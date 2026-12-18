@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 
@@ -79,7 +79,7 @@ describe("db schema declarative sync (e2e)", () => {
           expect(converged.exitCode, commandFailure(converged)).toBe(0);
           expect(yield* decodeJson(converged.stdout)).toMatchObject({ changed: false });
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     TEST_TIMEOUT_MS,
   );
 
@@ -120,7 +120,7 @@ describe("db schema declarative sync (e2e)", () => {
           expect(lenient.stderr).toContain("public.f");
           expect(lenient.stderr).toContain("Rerun with --strict-function-bodies to fail instead.");
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     TEST_TIMEOUT_MS,
   );
 });

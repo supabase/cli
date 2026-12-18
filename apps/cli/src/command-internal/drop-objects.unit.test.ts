@@ -27,10 +27,12 @@ const LINKED: ResolvedTarget = {
 } as ResolvedTarget;
 
 class DropFailed {
-  constructor(
-    readonly message: string,
-    readonly suggestion: string | undefined,
-  ) {}
+  readonly message: string;
+  readonly suggestion: string | undefined;
+  constructor(message: string, suggestion: string | undefined) {
+    this.message = message;
+    this.suggestion = suggestion;
+  }
 }
 
 type Failures = Partial<

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { Data, Deferred, Effect, PlatformError, Sink, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
@@ -83,11 +83,11 @@ describe("rollbackStart", () => {
         false,
         "/tmp/rollback-unit-test-workdir",
         false,
-      ).pipe(Effect.provide(BunServices.layer));
+      ).pipe(Effect.provide(Platform.layer));
       expect(stderr).toHaveBeenCalledTimes(1);
       expect(stderr).toHaveBeenCalledWith("Stopping containers...\n");
       expect(mock.spawned.map((args) => args[0])).toEqual(["ps", "container", "network"]);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("requests a volume prune when deleteVolumes is true", () => {
@@ -99,7 +99,7 @@ describe("rollbackStart", () => {
         true,
         "/tmp/rollback-unit-test-workdir",
         false,
-      ).pipe(Effect.provide(BunServices.layer));
+      ).pipe(Effect.provide(Platform.layer));
       expect(mock.spawned.map((args) => args[0])).toEqual([
         "ps",
         "container",
@@ -107,7 +107,7 @@ describe("rollbackStart", () => {
         "volume",
         "network",
       ]);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("swallows a rollback failure, logging it to stderr instead of failing the effect", () => {
@@ -120,11 +120,11 @@ describe("rollbackStart", () => {
         false,
         "/tmp/rollback-unit-test-workdir",
         false,
-      ).pipe(Effect.provide(BunServices.layer));
+      ).pipe(Effect.provide(Platform.layer));
       expect(stderr).toHaveBeenCalledTimes(2);
       expect(stderr).toHaveBeenNthCalledWith(1, "Stopping containers...\n");
       expect(stderr).toHaveBeenNthCalledWith(2, "failed to list containers: permission denied\n");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("logs a generic message to stderr when the underlying failure has no stderr text", () => {
@@ -137,11 +137,11 @@ describe("rollbackStart", () => {
         false,
         "/tmp/rollback-unit-test-workdir",
         false,
-      ).pipe(Effect.provide(BunServices.layer));
+      ).pipe(Effect.provide(Platform.layer));
       expect(stderr).toHaveBeenCalledTimes(2);
       expect(stderr).toHaveBeenNthCalledWith(1, "Stopping containers...\n");
       expect(stderr).toHaveBeenNthCalledWith(2, "failed to list containers\n");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 });
 

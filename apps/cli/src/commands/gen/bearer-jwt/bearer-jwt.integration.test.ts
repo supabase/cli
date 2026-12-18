@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, DateTime, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -1231,8 +1231,8 @@ describe("gen bearer-jwt integration", () => {
     const out = mockOutput({ format: "text", interactive: false });
     const analytics = mockAnalytics();
     const layer = Layer.mergeAll(
-      BunServices.layer,
-      BunCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       processControlLayer,
       CliOutput.layer(textCliOutputFormatter()),
       out.layer,

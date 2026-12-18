@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Data, Effect, FileSystem, Layer, Path, Redacted } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
@@ -281,7 +281,10 @@ describe("supabase db reset (stack e2e)", () => {
           expect(remoteReset.stderr).toContain("Resetting remote database");
           expect(yield* query(databaseUrl, nextval)).toEqual([{ value: 1 }]);
         }).pipe(
-          Effect.provide([Layer.merge(BunServices.layer, BunCrypto.layer), FetchHttpClient.layer]),
+          Effect.provide([
+            Layer.merge(Platform.layer, Platform.cryptoLayer),
+            FetchHttpClient.layer,
+          ]),
         ),
       { timeout: TEST_TIMEOUT_MS },
     );

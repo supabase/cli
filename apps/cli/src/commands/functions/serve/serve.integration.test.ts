@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { FileSystem, Path, PlatformError } from "effect";
 import { FetchHttpClient } from "effect/http";
 
@@ -135,9 +135,9 @@ vi.mock("../../../shared/functions/functions-docker.ts", () =>
       "../../../shared/functions/functions-docker.ts",
     ),
     import("effect"),
-    import("@effect/platform-bun"),
+    import("../../../shared/runtime/platform.ts"),
     import("../../../command-internal/docker-registry.ts"),
-  ]).then(([actual, { Effect, FileSystem }, { BunServices }, { getRegistryImageUrl }]) => ({
+  ]).then(([actual, { Effect, FileSystem }, Platform, { getRegistryImageUrl }]) => ({
     ...actual,
     ensureDockerNetwork: (networkMode: string, projectId: string) =>
       Effect.sync(() => {
@@ -179,7 +179,7 @@ vi.mock("../../../shared/functions/functions-docker.ts", () =>
         if (Effect.isEffect(result)) return yield* result;
         if ("failure" in result) return yield* Effect.fail(result.failure);
         return result;
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   })),
 );
 
@@ -249,7 +249,7 @@ const extractDockerEnvEntries = Effect.fnUntraced(function* (call: {
     return values;
   }
   return values.map((name) => `${name}=${env[name] ?? ""}`);
-}, Effect.provide(BunServices.layer));
+}, Effect.provide(Platform.layer));
 
 function mockQueuedProcessControl() {
   const signals = Effect.runSync(Queue.unbounded<CliProcessSignal>());
@@ -554,7 +554,7 @@ const writeCliConfig = Effect.fnUntraced(function* (content: string) {
   const path = yield* Path.Path;
   yield* fs.makeDirectory(path.join(tempRoot.current, "supabase"), { recursive: true });
   yield* fs.writeFileString(path.join(tempRoot.current, "supabase", "config.toml"), content);
-}, Effect.provide(BunServices.layer));
+}, Effect.provide(Platform.layer));
 
 const writeFunctionFile = Effect.fnUntraced(function* (
   slug: string,
@@ -566,7 +566,7 @@ const writeFunctionFile = Effect.fnUntraced(function* (
   const pathname = path.join(tempRoot.current, "supabase", "functions", slug, relativePath);
   yield* fs.makeDirectory(path.dirname(pathname), { recursive: true });
   yield* fs.writeFileString(pathname, contents);
-}, Effect.provide(BunServices.layer));
+}, Effect.provide(Platform.layer));
 
 const writeProjectFile = Effect.fnUntraced(function* (relativePath: string, contents: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -574,7 +574,7 @@ const writeProjectFile = Effect.fnUntraced(function* (relativePath: string, cont
   const pathname = path.join(tempRoot.current, relativePath);
   yield* fs.makeDirectory(path.dirname(pathname), { recursive: true });
   yield* fs.writeFileString(pathname, contents);
-}, Effect.provide(BunServices.layer));
+}, Effect.provide(Platform.layer));
 
 const decodeFunctionsContainerConfig = Schema.decodeEffect(
   Schema.fromJsonString(
@@ -685,7 +685,7 @@ describe("functions serve integration", () => {
       expect(out.stderrText).toContain(
         "Env name cannot start with SUPABASE_, skipping: SUPABASE_SKIP\n",
       );
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("uses an explicit env file instead of automatic Function env files", () => {
@@ -759,7 +759,7 @@ describe("functions serve integration", () => {
           entrypointPath: "supabase/functions/hello/index.ts",
         },
       });
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live.each([
@@ -791,7 +791,7 @@ describe("functions serve integration", () => {
         expect(error.message).toContain("unexpected character");
         expect(error.message).not.toContain("secret-value");
         expect(deployMockState.runCalls.some((call) => call.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("fails before starting the runtime when a Function env file is malformed", () => {
@@ -820,7 +820,7 @@ describe("functions serve integration", () => {
       ).toHaveLength(0);
       expect(deployMockState.networkCalls).toHaveLength(0);
       expect(deployMockState.volumeCalls).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -840,7 +840,7 @@ describe("functions serve integration", () => {
         expect(out.stderrText).toContain("Skipped serving Function: off\n");
         expect(deployMockState.volumeCalls).toHaveLength(1);
         expect(deployMockState.networkCalls).toHaveLength(1);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -865,7 +865,7 @@ describe("functions serve integration", () => {
       expect(error.message).toContain("failed to read file:");
       expect(error.message).not.toContain("missing.env");
       expect(deployMockState.volumeCalls).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -892,7 +892,7 @@ describe("functions serve integration", () => {
         expect(error.message).toContain(
           `failed to parse environment file: ${path.join(tempRoot.current, "supabase", "functions", "a", ".env")}`,
         );
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1074,7 +1074,7 @@ describe("functions serve integration", () => {
             ],
           },
         ]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1181,7 +1181,7 @@ describe("functions serve integration", () => {
           ),
         ),
       ).toBe(false);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -1258,7 +1258,7 @@ describe("functions serve integration", () => {
 
         expect(staleDirExistedAfterBringUp).toBe(false);
         expect(yield* fs.exists(staleMultilineEnvDir)).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1285,7 +1285,7 @@ describe("functions serve integration", () => {
           (call) => call.command === "docker" && call.args[0] === "create",
         ),
       ).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("sanitizes dotenv parse failures from config env files", () => {
@@ -1441,7 +1441,7 @@ describe("functions serve integration", () => {
             value.endsWith("/shared-import-map.json:ro"),
         ),
       ).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("binds git-root workspace imports for serve", () => {
@@ -1525,7 +1525,7 @@ describe("functions serve integration", () => {
             value.endsWith("/packages/shared/src/index.ts:ro"),
         ),
       ).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -1604,7 +1604,7 @@ describe("functions serve integration", () => {
         const resolvedOrmDir = yield* fs.realPath(path.join(tempRoot.current, "packages", "orm"));
         expect(bindValues.some((value) => value.startsWith(`${resolvedOrmDir}:`))).toBe(true);
         expect(bindValues.filter((value) => value.startsWith(`${resolvedOrmDir}/`))).toEqual([]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1688,7 +1688,7 @@ describe("functions serve integration", () => {
       expect(extractFlagValues(dockerCreate.args, "--workdir")).toEqual([
         toDockerPath(projectDir, path),
       ]);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("leaves the existing container alone when create loses a name conflict", () => {
@@ -1881,7 +1881,7 @@ describe("functions serve integration", () => {
         processControl.signal("SIGINT");
         const exit = yield* Fiber.await(fiber);
         expect(Exit.isSuccess(exit)).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1959,7 +1959,7 @@ describe("functions serve integration", () => {
         // ancestor's deno.json must never be borrowed for it.
         expect(functionsConfig).toHaveProperty("hello");
         expect(functionsConfig.hello).not.toHaveProperty("importMapPath");
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -2051,7 +2051,7 @@ describe("functions serve integration", () => {
             call.args.includes("reload"),
         ),
       ).toHaveLength(2);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   const dockerRestartHandler = (command: string, args: ReadonlyArray<string>) => {
@@ -2120,7 +2120,7 @@ describe("functions serve integration", () => {
       yield* restartOnce(writeProjectFile("supabase/.env", "EDGE_POLICY=oneshot\n"));
 
       expect(restartPolicies()).toEqual(["per_worker", "oneshot"]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("re-reads config.toml on each restart", () =>
@@ -2137,7 +2137,7 @@ describe("functions serve integration", () => {
       );
 
       expect(restartPolicies()).toEqual(["per_worker", "oneshot"]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("stops serving cleanly on a process signal", () => {
@@ -2332,7 +2332,7 @@ describe("functions serve integration", () => {
           ),
         ).toBe(true);
         expect(yield* fs.exists(stagingDir)).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -2840,7 +2840,7 @@ describe("functions serve integration", () => {
         expect(yield* telemetry.recorded).toStrictEqual([
           { serve_end_reason: "container_stopped", edge_runtime_exit_code: 15 },
         ]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.live(
@@ -4426,7 +4426,7 @@ describe("functions serve integration", () => {
           false,
         );
         expect(parsed.keys.some((key) => key.kty === "oct")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -4456,7 +4456,7 @@ describe("functions serve integration", () => {
       if (error instanceof Error) {
         expect(error.message).toContain("curve P-384 does not match algorithm ES256");
       }
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("fails when the explicit env file is missing", () => {
@@ -4503,7 +4503,7 @@ describe("functions serve integration", () => {
             "not a directory\n",
           );
           return { exitCode: 0, stdout: "", stderr: "" };
-        }).pipe(Effect.provide(BunServices.layer), Effect.orDie);
+        }).pipe(Effect.provide(Platform.layer), Effect.orDie);
       }
       throw new Error(`unexpected docker args: ${args.join(" ")}`);
     };
@@ -4540,7 +4540,7 @@ describe("functions serve integration", () => {
       ).toHaveLength(0);
       expect(deployMockState.networkCalls).toHaveLength(0);
       expect(deployMockState.volumeCalls).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("preserves the primary error when artifact cleanup also fails", () => {
@@ -4595,7 +4595,7 @@ describe("functions serve integration", () => {
         message: expect.stringContaining("An error occurred in Effect.tryPromise"),
       });
       expect(deployMockState.runCalls.filter((call) => call.args[0] === "create")).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   describe("Config.Validate / dotenv / env-override parity (CLI-1963)", () => {
@@ -4869,7 +4869,7 @@ describe("functions serve integration", () => {
           (call) => call.command === "docker" && call.args[0] === "create",
         ),
       ).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live.skipIf(isRoot)(
@@ -4902,7 +4902,7 @@ describe("functions serve integration", () => {
             (call) => call.command === "docker" && call.args[0] === "create",
           ),
         ).toHaveLength(0);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 });

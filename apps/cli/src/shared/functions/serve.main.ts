@@ -134,13 +134,14 @@ const isWorkerAlreadyRetired = (error: unknown) => {
   return WorkerAlreadyRetired !== undefined && error instanceof WorkerAlreadyRetired;
 };
 const GENERIC_FUNCTION_SERVE_MESSAGE = `Serving functions on http://127.0.0.1:${HOST_PORT}/functions/v1/<function-name>`;
-export enum RequestErrors {
-  MissingAuthHeader = "UNAUTHORIZED_NO_AUTH_HEADER",
-  InvalidLegacyJWT = "UNAUTHORIZED_JWT",
-  InvalidAsymmetricJWT = "UNAUTHORIZED_ASYMMETRIC_JWT",
-  InvalidTokenFormat = "UNAUTHORIZED_INVALID_JWT_FORMAT",
-  UnsupportedTokenAlgorithm = "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
-}
+export const RequestErrors = {
+  MissingAuthHeader: "UNAUTHORIZED_NO_AUTH_HEADER",
+  InvalidLegacyJWT: "UNAUTHORIZED_JWT",
+  InvalidAsymmetricJWT: "UNAUTHORIZED_ASYMMETRIC_JWT",
+  InvalidTokenFormat: "UNAUTHORIZED_INVALID_JWT_FORMAT",
+  UnsupportedTokenAlgorithm: "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
+} as const;
+export type RequestErrors = (typeof RequestErrors)[keyof typeof RequestErrors];
 
 interface AuthFailure {
   code: RequestErrors;

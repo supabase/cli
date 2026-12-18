@@ -43,7 +43,11 @@ export const makePoolSqlClient = (
 type TransformRows = (<A extends object>(rows: ReadonlyArray<A>) => ReadonlyArray<A>) | undefined;
 
 class PoolConnection implements SqlConnection.Connection {
-  constructor(private readonly pool: Pg.Pool) {}
+  private readonly pool: Pg.Pool;
+
+  constructor(pool: Pg.Pool) {
+    this.pool = pool;
+  }
 
   private withClient<A>(
     f: (client: Pg.ClientBase, resume: (_: Effect.Effect<A, SqlError>) => void) => void,
