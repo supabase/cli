@@ -29,7 +29,7 @@ export const serviceImagesDockerfile = [
   "",
   "FROM darthsim/imgproxy:v4.0.26 AS imgproxy",
   "",
-  "FROM supabase/edge-runtime:v1.82.0 AS edgeruntime",
+  "FROM supabase/edge-runtime:v1.83.0 AS edgeruntime",
   "",
   "FROM timberio/vector:0.58.0-alpine AS vector",
   "",
