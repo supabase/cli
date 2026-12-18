@@ -27,10 +27,9 @@ export const networkRestrictionsGet = Effect.fn("network-restrictions.get")(func
   const ref = yield* resolveProjectTarget(flags);
 
   yield* CommandProject.use((project) => project.register(ref));
-  const response = yield* ux.task(
-    "Fetching network restrictions...",
-    api.v1.getNetworkRestrictions({ ref }).pipe(Effect.catch(mapGetError)),
-  );
+  const response = yield* ux
+    .task("Fetching network restrictions...", api.v1.getNetworkRestrictions({ ref }))
+    .pipe(Effect.catch(mapGetError));
   return {
     output: { ...response, message: "" as const },
     hookData: {

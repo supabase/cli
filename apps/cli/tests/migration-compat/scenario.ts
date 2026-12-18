@@ -19,6 +19,7 @@ class ScenarioError extends Data.TaggedError("ScenarioError")<{
 interface Route {
   readonly body: unknown;
   readonly expectedRequestBody?: unknown;
+  readonly streamBody?: () => ReadableStream<Uint8Array>;
   readonly raw?: boolean;
   readonly contentType?: string;
   readonly nextResponse?: { readonly body: unknown; readonly status: number };
@@ -87,6 +88,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
               }
             }
             if (next) return Response.json(next.body, { status: next.status });
+            if (route.streamBody)
+              return new Response(route.streamBody(), {
+                status: route.status,
+                headers: { "content-type": "application/json" },
+              });
             if (route.multipart) return new Response(route.multipart(), { status: route.status });
             if (route.raw && typeof route.body === "string") {
               return new Response(route.body, {

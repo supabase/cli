@@ -57,15 +57,15 @@ export const networkRestrictionsUpdate = Effect.fn("network-restrictions.update"
   });
 
   if (flags.append) {
-    const response = yield* ux.task(
-      "Updating network restrictions...",
-      api.v1
-        .patchNetworkRestrictions({
+    const response = yield* ux
+      .task(
+        "Updating network restrictions...",
+        api.v1.patchNetworkRestrictions({
           ref,
           add: { dbAllowedCidrs: v4, dbAllowedCidrsV6: v6 },
-        })
-        .pipe(Effect.catch(mapUpdateError)),
-    );
+        }),
+      )
+      .pipe(Effect.catch(mapUpdateError));
     // The PATCH response always renders as `&[]`/`&[...]`, never `<nil>`; partition
     // returns concrete arrays to match, even when a type has no items.
     const partitioned = partitionPatchedCidrs(response.config.dbAllowedCidrs);
@@ -74,16 +74,16 @@ export const networkRestrictionsUpdate = Effect.fn("network-restrictions.update"
       hookData: { ...partitioned, applied: response.status === "applied" },
     };
   } else {
-    const response = yield* ux.task(
-      "Updating network restrictions...",
-      api.v1
-        .updateNetworkRestrictions({
+    const response = yield* ux
+      .task(
+        "Updating network restrictions...",
+        api.v1.updateNetworkRestrictions({
           ref,
           dbAllowedCidrs: v4,
           dbAllowedCidrsV6: v6,
-        })
-        .pipe(Effect.catch(mapUpdateError)),
-    );
+        }),
+      )
+      .pipe(Effect.catch(mapUpdateError));
     // POST /apply prints the response field directly; an omitted array renders as `<nil>`.
     return {
       output: { ...response, message: "" as const },

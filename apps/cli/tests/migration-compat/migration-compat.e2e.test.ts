@@ -196,10 +196,18 @@ for (const scenario of scenarios) {
             );
           } else if (
             scenario === networkRestrictions &&
-            /^append\/(json|stream-json)\/empty-timestamp$/.test(testCase.name)
+            /^append\/(json|stream-json)\/empty-(timestamp|both-timestamps|applied-at)$/.test(
+              testCase.name,
+            )
           ) {
             const historical = normalizeStdout(testCase.format, expected.stdout);
-            const timestamp = '"updated_at":"2026-01-01T00:00:00Z"';
+            const updated = '"updated_at":"2026-01-01T00:00:00Z"';
+            const applied = '"applied_at":"2026-01-02T00:00:00Z"';
+            const timestamp = testCase.name.endsWith("/empty-both-timestamps")
+              ? `${updated},${applied}`
+              : testCase.name.endsWith("/empty-applied-at")
+                ? applied
+                : updated;
             const status = '"status":"applied"';
             expect(historical).toContain(`${timestamp},${status}`);
             const reordered = historical.replace(

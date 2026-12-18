@@ -102,8 +102,9 @@ The `network-restrictions` scenario checks this in `{get,replace,append}/{json,s
 The remaining stdout bytes, stderr, exit status and ordered requests must match the historical
 capture.
 
-For `append/{json,stream-json}/empty-timestamp`, the shared encoder may place `status` before
-`updated_at` on success. The verifier swaps only those two fields in the expected bytes. No other
+For empty-list PATCH success in JSON and stream-JSON, `status` may move ahead of `updated_at`,
+`applied_at`, or both. The verifier accepts historical bytes or that move alone, preserving the
+order of the timestamps. Legacy YAML still matches the historical bytes exactly. No other
 case in this scenario has an allowance.
 
 ## Approved backup restore failure difference (CLI-3407)

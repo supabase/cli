@@ -561,6 +561,69 @@
         "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
+    },
+    "get/text/slow-denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nfailed to retrieve network restrictions; received: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/text/slow-denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\nfailed to apply network restrictions: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/empty-both-timestamps": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[]},\"updated_at\":\"2026-01-01T00:00:00Z\",\"applied_at\":\"2026-01-02T00:00:00Z\",\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/empty-applied-at": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[]},\"applied_at\":\"2026-01-02T00:00:00Z\",\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/empty-both-timestamps": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[]},\"updated_at\":\"2026-01-01T00:00:00Z\",\"applied_at\":\"2026-01-02T00:00:00Z\",\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-18T16:19:45.813Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/empty-applied-at": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[]},\"applied_at\":\"2026-01-02T00:00:00Z\",\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-18T16:19:45.917Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/text/slow-denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\nfailed to apply network restrictions: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }

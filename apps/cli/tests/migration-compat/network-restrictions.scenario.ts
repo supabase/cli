@@ -30,7 +30,7 @@ export const networkRestrictions: Scenario = {
             }));
       const variants =
         format === "text"
-          ? ["ok", ...(append ? ["empty-timestamp-yaml"] : [])]
+          ? ["ok", "slow-denied", ...(append ? ["empty-timestamp-yaml"] : [])]
           : [
               "ok",
               "denied",
@@ -40,18 +40,17 @@ export const networkRestrictions: Scenario = {
               "yaml",
               "toml",
               "env",
-              ...(append ? ["empty-timestamp"] : []),
+              ...(append ? ["empty-timestamp", "empty-both-timestamps", "empty-applied-at"] : []),
             ];
       return [
         ...validation,
         ...variants.map((variant): ScenarioCase => {
           const denied = variant.endsWith("denied");
-          const emptyTimestamp =
-            variant === "empty-timestamp" || variant === "empty-timestamp-yaml";
+          const emptyTimestamp = variant.startsWith("empty-");
           const legacy =
             variant === "mixed-denied" || variant === "empty-timestamp-yaml"
               ? "yaml"
-              : variant === "ok" || variant === "empty-timestamp" || denied
+              : variant === "ok" || emptyTimestamp || denied
                 ? undefined
                 : variant;
           return {
@@ -73,10 +72,29 @@ export const networkRestrictions: Scenario = {
                 required: true,
                 expectedRequestBody: get ? undefined : append ? { add: ranges } : ranges,
                 status: denied ? 403 : mode === "replace" ? 201 : 200,
+                ...(variant === "slow-denied"
+                  ? {
+                      streamBody: () =>
+                        new ReadableStream<Uint8Array>({
+                          async start(controller) {
+                            const encoder = new TextEncoder();
+                            controller.enqueue(encoder.encode('{"message":'));
+                            await Bun.sleep(600);
+                            controller.enqueue(encoder.encode('"Forbidden"}'));
+                            controller.close();
+                          },
+                        }),
+                    }
+                  : {}),
                 body: denied
                   ? { message: "Forbidden" }
                   : {
-                      ...(emptyTimestamp ? { updated_at: "2026-01-01T00:00:00Z" } : {}),
+                      ...(emptyTimestamp && variant !== "empty-applied-at"
+                        ? { updated_at: "2026-01-01T00:00:00Z" }
+                        : {}),
+                      ...(variant === "empty-applied-at" || variant === "empty-both-timestamps"
+                        ? { applied_at: "2026-01-02T00:00:00Z" }
+                        : {}),
                       config: emptyTimestamp
                         ? { dbAllowedCidrs: [] }
                         : append
