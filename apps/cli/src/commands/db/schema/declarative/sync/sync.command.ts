@@ -141,5 +141,5 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   withCliConfigFlags(config),
   pgDeltaAccess.annotate,
   withTargetPolicy({ group: "local-only", consent: "none" }),
-  withImpact({ default: "write", when: [{ flag: "exit-code", impact: "read" }] }),
+  withImpact({ default: "destructive", when: [{ flag: "exit-code", impact: "read" }] }),
 );

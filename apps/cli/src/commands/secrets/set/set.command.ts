@@ -91,5 +91,5 @@ export const secretsSetCommand = Command.make("set", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
-  withImpact("write"),
+  withImpact("destructive"),
 );

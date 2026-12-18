@@ -70,7 +70,7 @@ export const migrationUpCommand = Command.make("up", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
-  withImpact("write"),
+  withImpact("destructive"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

@@ -91,7 +91,7 @@ export const dbPushCommand = Command.make("push", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
-  withImpact({ default: "write", when: [{ flag: "dry-run", impact: "read" }] }),
+  withImpact({ default: "destructive", when: [{ flag: "dry-run", impact: "read" }] }),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

@@ -78,5 +78,5 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "account", consent: "yes" }),
-  withImpact("write"),
+  withImpact("destructive"),
 );

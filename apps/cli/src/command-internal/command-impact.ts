@@ -11,7 +11,7 @@ import { Command } from "effect/cli";
  */
 export type ImpactLevel = "read" | "write" | "destructive";
 
-/** Replaces a command's default impact when its flag is passed. */
+/** Replaces a command's default impact when its flag is set (a boolean flag, only when true). */
 interface ImpactCondition {
   readonly flag: string;
   readonly impact: ImpactLevel;
@@ -26,7 +26,7 @@ export interface CommandImpact {
 export interface CommandImpactInput {
   readonly default: ImpactLevel;
   /**
-   * The first condition whose flag is passed applies. A command with a `--dry-run` flag lists
+   * The first condition whose flag is set applies; a boolean flag counts only when it is true. A command with a `--dry-run` flag lists
    * `dry-run` first with `read`, so no other flag can make a dry run change state.
    */
   readonly when?: ReadonlyArray<ImpactCondition>;

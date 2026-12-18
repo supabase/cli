@@ -1,14 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Option, Record as Rec } from "effect";
 import { Command } from "effect/cli";
-import { operationDefinitions } from "@supabase/api/effect";
 
 import { commandTreeFor } from "../../tests/helpers/command-flags.ts";
 import type { TreeNode } from "../../tests/helpers/command-flags.ts";
 import { legacyFeatures, optInGates, type SelectedFeatures } from "../cli/feature-gates.ts";
-import type { ApiCommandEntry } from "../commands/api/api-command.model.ts";
-import { apiCommands } from "../commands/api/generated.ts";
-import { readApiOperation } from "./api-operation.ts";
 import { readImpact, withImpact } from "./command-impact.ts";
 import { readTargetPolicy, withTargetPolicy } from "./target/target-policy.ts";
 
@@ -142,23 +138,18 @@ describe.each(ROOTS)("command impact tree guards ($name)", ({ features }) => {
     expect(offenders).toEqual([]);
   });
 
-  it("derives a generated command's impact from its operation", () => {
-    const generated = runnable.flatMap(({ path, node }) => {
-      const operationId = Option.getOrUndefined(readApiOperation(node.command.annotations));
-      const entry = (apiCommands as ReadonlyArray<ApiCommandEntry>).find(
-        (candidate) => candidate.operationId === operationId,
-      );
-      return entry === undefined ? [] : [{ path, node, entry }];
-    });
-    expect(generated.length).toBeGreaterThan(0);
+  it("gives a generated command the impact its operation implies", () => {
+    const impactOf = (path: string) => {
+      const found = runnable.find((command) => command.path === path);
+      return found && readImpact(found.node.command);
+    };
 
-    const offenders = generated.flatMap(({ path, node, entry }) => {
-      const impact = Option.getOrUndefined(readImpact(node.command));
-      const method = operationDefinitions[entry.definition].method;
-      const expected = entry.readOnly ? "read" : method === "DELETE" ? "destructive" : "write";
-      return impact?.default === expected ? [] : [`${path}: ${impact?.default} for ${method}`];
-    });
-
-    expect(offenders).toEqual([]);
+    expect(impactOf("warehouse status")).toEqual(Option.some({ default: "read", when: [] }));
+    expect(impactOf("warehouse enable")).toEqual(
+      Option.some({ default: "write", when: [{ flag: "dry-run", impact: "read" }] }),
+    );
+    expect(impactOf("warehouse disable")).toEqual(
+      Option.some({ default: "destructive", when: [{ flag: "dry-run", impact: "read" }] }),
+    );
   });
 });

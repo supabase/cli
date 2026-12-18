@@ -145,5 +145,5 @@ export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", confi
     consent: "none",
     consentExemptReason: "reads the target and writes only local declarative files",
   }),
-  withImpact({ default: "write", when: [{ flag: "reset", impact: "destructive" }] }),
+  withImpact("destructive"),
 );
