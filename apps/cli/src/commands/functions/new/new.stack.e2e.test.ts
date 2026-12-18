@@ -149,7 +149,28 @@ describe("functions new (stack e2e)", () => {
           }).pipe(HttpClientRequest.bodyJson({ name: "e2e" }));
           const response = yield* http.execute(request).pipe(Effect.timeout(INVOKE_TIMEOUT_MS));
           const text = yield* response.text;
-          expect(response.status, `response body:\n${text}`).toBe(200);
+          // A 503 BOOT_ERROR only says the worker failed; the reason is in the Functions logs.
+          const functionsLogs =
+            response.status === 200
+              ? ""
+              : yield* runSupabaseEffect(
+                  ["stack", "logs", "--stack", stackId, "--service", "functions", "--tail", "200"],
+                  {
+                    cwd: projectDir,
+                    home: home.dir,
+                    env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
+                    exitTimeoutMs: CLEANUP_TIMEOUT_MS,
+                  },
+                ).pipe(
+                  Effect.map(
+                    (logs) =>
+                      `\nfunctions logs (stack logs exited ${logs.exitCode}):\n${logs.stdout}\n${logs.stderr}`,
+                  ),
+                  Effect.catch((error) =>
+                    Effect.succeed(`\nfunctions logs unavailable: ${error.message}`),
+                  ),
+                );
+          expect(response.status, `response body:\n${text}${functionsLogs}`).toBe(200);
           const decoded = yield* Schema.decodeEffect(Schema.fromJsonString(HelloResponseSchema))(
             text,
           );
