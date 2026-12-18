@@ -15,7 +15,7 @@ import {
   type ExampleInput,
   type Source,
 } from "./intent.ts";
-import { policyGate, policyPhases, type Evidence } from "./policy.ts";
+import { policyGate, policyPhases, nullableAlternative, type Evidence } from "./policy.ts";
 import { reproduceReads, type ReadCase } from "./reproduce.ts";
 import { classify, type Predicate } from "./predicate.ts";
 
@@ -134,7 +134,23 @@ function assess(
         const links = supabase && !anonymous && !rule && callerLinks(t, op, phase, uid);
         if (links)
           for (const link of links)
-            facts.push({ kind: "caller_link", phase, condition: "related_caller_bound", ...link });
+            facts.push(
+              "direct" in link
+                ? {
+                    kind: "direct_caller",
+                    phase,
+                    condition: "subject_match",
+                    column: link.column,
+                    alternative: links.length > 1,
+                  }
+                : {
+                    kind: "caller_link",
+                    phase,
+                    condition: "related_caller_bound",
+                    alternative: links.length > 1,
+                    ...link,
+                  },
+            );
         else blocker = proof === "budget" ? "analysis_limit" : "unsupported_expression";
       }
       continue;
@@ -161,6 +177,13 @@ function assess(
         });
         return review;
       }
+    }
+  }
+  if (blocker && !rule) {
+    const column = nullableAlternative(t, op);
+    if (column) {
+      facts.push({ kind: "sufficient_condition", column: column.name, condition: "is_null" });
+      return result(bound, "policy_model", "review", "nullable_alternative", "inspect_policy");
     }
   }
   if (blocker)

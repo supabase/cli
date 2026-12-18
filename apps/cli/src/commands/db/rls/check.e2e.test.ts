@@ -910,7 +910,7 @@ delete="member_of(team_id, team)"`,
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { addr, cwd, sql } = yield* project(host);
+          const { addr, cwd, sql, fs, path } = yield* project(host);
           const account = "00000000-0000-0000-0000-000000000022";
           const other = "00000000-0000-0000-0000-000000000033";
           const sub = `coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')`;
@@ -927,16 +927,18 @@ insert into docs values (10,'first'), (20,'second');
 grant select on docs,account_map to authenticated;
 alter table docs enable row level security;
 ${lookup}
+create policy omitted on docs for select;
 create policy account_docs on docs for select using(account=public.account_id());`);
           const read = yield* connectReference(Number(addr.split(":")[1]));
           yield* read("set role authenticated");
           const visible = "select title from docs order by title";
-          const check = Effect.fnUntraced(function* (code: number) {
+          const check = Effect.fnUntraced(function* (code: number, ...flags: string[]) {
             const run = yield* runSupabaseEffect(
               [
                 "db",
                 "rls",
                 "check",
+                ...flags,
                 "--identity",
                 "supabase",
                 "--table",
@@ -976,6 +978,24 @@ create policy account_docs on docs for select using(account=public.account_id())
                 ]),
               },
             ],
+          });
+          const maximum = path.join(cwd, "maximum.toml");
+          yield* fs.writeFileString(
+            maximum,
+            `[[rule]]
+table="public.docs"
+role="authenticated"
+select="false"`,
+          );
+          expect(yield* check(2, "--intent", maximum)).toMatchObject({
+            results: [{ property: "row_limit", status: "unknown", code: "unsupported_expression" }],
+          });
+          const baseline = path.join(cwd, "mapping.json");
+          yield* check(0, "--snapshot", baseline);
+          expect(yield* check(2, "--base", baseline)).toMatchObject({
+            changes: expect.arrayContaining([
+              expect.objectContaining({ kind: "policy", phase: "using", status: "unknown" }),
+            ]),
           });
           yield* sql(
             "create schema alternate; create table alternate.account_map(account bigint,subject_text text)",
@@ -1115,6 +1135,42 @@ insert into public.docs values (10,'${own}','own'),(30,'${other}','other');`);
           expect(alternative.report).toMatchObject({ results: [{ status: "unknown" }] });
 
           yield* admin(
+            "alter policy caller_bound on public.docs using(public.can_use(project_id, author_id))",
+          );
+          expect((yield* reader(read)).rows).toEqual(both);
+          expect((yield* runCheck()).report).toMatchObject({ results: [{ status: "unknown" }] });
+
+          const either = `alter policy caller_bound on public.docs using(
+            author_id=coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),
+               nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
+            or public.can_use(project_id))`;
+          yield* admin(either);
+          expect((yield* reader(read)).rows).toEqual([{ title: "own" }]);
+          expect((yield* runCheck()).report).toMatchObject({
+            results: [
+              {
+                status: "pass",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({
+                    kind: "direct_caller",
+                    column: "author_id",
+                    alternative: true,
+                  }),
+                  expect.objectContaining({
+                    kind: "caller_link",
+                    column: "project_id",
+                    alternative: true,
+                  }),
+                ]),
+              },
+            ],
+          });
+          yield* admin(either.replace("->>'sub'", "->>'other'"));
+          yield* reader(`set request.jwt.claims='{"sub":"${own}","other":"${other}"}'`);
+          expect((yield* reader(read)).rows).toEqual(both);
+          expect((yield* runCheck()).report).toMatchObject({ results: [{ status: "unknown" }] });
+
+          yield* admin(
             "alter policy caller_bound on public.docs using(public.can_use(public.key_of(project_id)))",
           );
           yield* admin(
@@ -1136,6 +1192,41 @@ grant select on public.access_view to authenticated;`);
           const shadowed = yield* runCheck();
           expect(shadowed.run.exitCode, shadowed.run.stderr + shadowed.run.stdout).toBe(2);
           expect(shadowed.report).toMatchObject({ results: [{ status: "unknown" }] });
+
+          yield* admin(`alter table docs alter column project_id drop not null;
+insert into docs values(null,'${other}','shared');
+alter policy caller_bound on docs using(project_id is null or public.can_use(project_id));
+grant update(title),delete on docs to authenticated;
+create policy edit on docs for update using(project_id is null or public.can_use(project_id));
+create policy remove on docs for delete using(project_id is null or public.can_use(project_id));`);
+          const ops = args.filter((a) => a !== "--operation" && a !== "select");
+          const all = yield* runSupabaseEffect([...ops, "--identity", "supabase"], { cwd });
+          expect(all.exitCode, all.stderr).toBe(1);
+          expect(yield* decode(all.stdout)).toMatchObject({
+            coverage: { reviews: 3, unknown: 0 },
+            results: expect.arrayContaining(
+              ["select", "delete", "update"].map((operation) =>
+                expect.objectContaining({
+                  key: expect.objectContaining({ operation }),
+                  status: "review",
+                  code: "nullable_alternative",
+                  evidence: expect.arrayContaining([
+                    expect.objectContaining({ kind: "sufficient_condition", column: "project_id" }),
+                  ]),
+                }),
+              ),
+            ),
+          });
+          expect(
+            (yield* reader("update docs set title='edited' where project_id is null")).rowCount,
+          ).toBe(1);
+          yield* admin(
+            "create policy limited on docs as restrictive for select using(project_id is not null)",
+          );
+          expect((yield* reader(read)).rows).toEqual(both);
+          expect((yield* runCheck()).report).toMatchObject({ results: [{ status: "unknown" }] });
+          yield* admin("drop policy limited on docs");
+          expect((yield* reader("delete from docs where project_id is null")).rowCount).toBe(1);
         }).pipe(Effect.provide(BunServices.layer)),
       ),
     { timeout: 120_000 },

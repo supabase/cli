@@ -274,6 +274,34 @@ export function policyTerms(t: Table, op: Operation, phase: "using" | "check") {
     }));
 }
 
+// A nullable key can satisfy a permissive OR even if every other branch is false.
+// Require the same witness in both UPDATE phases and rule out restrictive filters.
+export function nullableAlternative(t: Table, op: Operation) {
+  function candidates(n: Node | undefined): number[] {
+    if (n?.tag === "BOOLEXPR" && value(n, "boolop") === "or")
+      return (n.fields.get(":args") ?? []).flatMap(candidates);
+    if (
+      n?.tag !== "NULLTEST" ||
+      value(n, "nulltesttype") !== "0" ||
+      value(n, "argisrow") !== "false"
+    )
+      return [];
+    const col = field(n, "arg");
+    if (col?.tag !== "VAR" || value(col, "varno") !== "1" || value(col, "varlevelsup") !== "0")
+      return [];
+    const c = t.columns.find(
+      (x) => String(x.num) === value(col, "varattno") && String(x.type) === value(col, "vartype"),
+    );
+    return c && !c.required && [16, 19, 20, 23, 25, 2950].includes(c.type) ? [c.num] : [];
+  }
+  const phases = policyPhases(op).map((phase) => {
+    const terms = policyTerms(t, op, phase);
+    if (terms.some(({ policy, source }) => !policy.permissive && source !== null)) return [];
+    return terms.flatMap(({ source }) => (source === null ? [] : candidates(parseTree(source))));
+  });
+  return t.columns.find((c) => phases.every((p) => p.includes(c.num)));
+}
+
 export interface Evidence {
   kind: string;
   condition: string;
@@ -288,7 +316,7 @@ export interface Evidence {
   key?: string;
   via_lookup?: boolean;
   default_subject?: boolean;
-  mapping_branch?: boolean;
+  alternative?: boolean;
 }
 type Relation = { schema: string; table: string };
 

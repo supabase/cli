@@ -1,18 +1,20 @@
 import type { Operation, Table } from "./catalog.ts";
+import { boundSubject } from "./bound-subject.ts";
 import { keyOrigin } from "./key-origin.ts";
 import { linkParameters } from "./link-inputs.ts";
 import { field, identity, parseTree, policyTerms, value, type Node } from "./policy.ts";
 
-interface Link {
-  schema: string;
-  table: string;
-  column: string;
-  key: string;
-  subject: string;
-  via_lookup: boolean;
-  default_subject: boolean;
-  mapping_branch?: boolean;
-}
+type Link =
+  | { column: string; direct: true }
+  | {
+      schema: string;
+      table: string;
+      column: string;
+      key: string;
+      subject: string;
+      via_lookup: boolean;
+      default_subject: boolean;
+    };
 
 function call(node: Node, table: Table, uid: number | null): Link | undefined {
   const oid = Number(value(node, "funcid"));
@@ -77,9 +79,23 @@ export function callerLinks(
   phase: "using" | "check",
   uid: number | null,
 ): Link[] | undefined {
-  if (!table.links) return undefined;
+  const inputs = table.links;
   function prove(n: Node | undefined): Link[] | undefined {
-    if (n?.tag === "OPEXPR" && value(n, "opno") === "410") {
+    if (n?.tag === "OPEXPR" && value(n, "opno") === "2972") {
+      const args = n.fields.get(":args") ?? [];
+      if (args.length !== 2) return undefined;
+      const column = args.find((a) => a.tag === "VAR");
+      const subject = args.find((a) => a !== column);
+      if (
+        column &&
+        (boundSubject(subject) ||
+          identity(subject, table.canCallUid ? uid : null, table) === "subject")
+      ) {
+        const origin = keyOrigin(column, table, new Set());
+        if (origin?.type === 2950) return [{ direct: true, column: origin.name }];
+      }
+    }
+    if (inputs && n?.tag === "OPEXPR" && value(n, "opno") === "410") {
       const args = n.fields.get(":args") ?? [];
       if (args.length !== 2) return undefined;
       for (const [candidate, other] of [
@@ -88,13 +104,13 @@ export function callerLinks(
       ]) {
         if (candidate?.tag !== "FUNCEXPR" || value(candidate, "args") !== "<>") continue;
         const id = Number(value(candidate, "funcid"));
-        const maps = table.links?.mappings.get(id);
+        const maps = inputs.mappings.get(id);
         if (
           !maps ||
           !table.policies.some((p) => p.helpers.some((h) => h.oid === id && h.lookupSource))
         )
           continue;
-        const column = keyOrigin(other, table, table.links?.lookups ?? new Set());
+        const column = keyOrigin(other, table, inputs.lookups);
         if (column)
           return maps.map((m) => ({
             schema: m.schema,
@@ -102,7 +118,6 @@ export function callerLinks(
             key: m.key,
             subject: m.subject,
             column: column.name,
-            mapping_branch: maps.length > 1,
             via_lookup: other?.tag !== "VAR",
             default_subject: false,
           }));

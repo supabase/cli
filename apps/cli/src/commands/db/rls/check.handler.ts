@@ -200,9 +200,11 @@ const messages: Record<string, string> = {
   missing_statement_privilege: "Check column grants for projections, filters and RETURNING.",
   no_grant: "The role lacks a required privilege.",
   policy_closed: "No row can satisfy the applicable policies.",
+  nullable_alternative:
+    "A NULL value can satisfy the policy without a caller match. Check whether that exception is intended.",
   unbound_access: "The policy model admits a row without a caller match.",
   related_caller_bound:
-    "The policy requires a caller match through a related row. Confirm the relationship and its source.",
+    "Every admitting path requires a caller match. Confirm the referenced relationships and their sources.",
   caller_bound:
     "The policy requires a caller match. Confirm that the matching column identifies the intended owner.",
   intent_proved: "Every row admitted by the policies satisfies the rule.",
@@ -263,13 +265,21 @@ function describe(r: CheckResult) {
       lines.push(
         `  ${f.name} (${f.mode} ${f.phase === "check" ? "WITH CHECK" : "USING"})  ${condition}`,
       );
+    } else if (f.kind === "sufficient_condition") {
+      lines.push(
+        `  ${f.column} IS NULL is sufficient in every applicable policy phase. Row existence and statement success are unverified.`,
+      );
     } else if (f.kind === "proof") {
       lines.push(
         `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  The known conditions prove the limit even if the remaining checks allow every row.`,
       );
+    } else if (f.kind === "direct_caller") {
+      lines.push(
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.alternative ? "Alternative · " : ""}${f.column} matches the request subject.`,
+      );
     } else if (f.kind === "caller_link") {
       lines.push(
-        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.mapping_branch ? "In this lookup branch, " : ""}${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : ""}.`,
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.alternative ? "Alternative · " : ""}${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : ""}.`,
       );
     } else if (f.kind === "required_row") {
       lines.push(

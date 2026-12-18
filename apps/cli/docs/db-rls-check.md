@@ -11,13 +11,15 @@ Without rules, the checker distinguishes missing privileges, policy closure, dis
 
 ### When the caller match goes through another relation
 
-With the Supabase profile and no rule, `related_caller_bound` means that each admitted row requires a related row whose subject matches the request and whose key is linked to a column on the protected row. For example, a document’s project may identify a team, and the policy may require a row matching that team and the signed-in user. `caller_link` evidence identifies the relation, the subject and key columns, the originating document column, and whether an argument default or a lookup was involved.
+With the Supabase profile and no rule, `related_caller_bound` means every admitting path requires a caller match, and at least one path uses a related row. On that path the related row’s subject must match the request and its key must be linked to a column on the protected row. For example, a document’s project may identify a team, and the policy may require a row matching that team and the signed-in user. `caller_link` evidence identifies the relation, the subject and key columns, the originating document column, and whether an argument default or a lookup was involved.
 
 This is a necessary condition. A view can compute its output columns, multiple projects can map to the same team, and a user may be able to change a mapping. Verify those sources and use an explicit `member_of` rule to require a particular relationship. A default caller match never satisfies an explicit rule by itself.
 
 Postgres stores each default argument as a bound expression. For an omitted subject, the checker verifies the referenced function by its database identifier and checks its body. An explicitly supplied value takes precedence. The checker verifies the types of both equalities and rejects a named argument hidden by a relation column. The Supabase profile assumes that the request subject stays fixed and that built-in operators resolve through `pg_catalog` first. The checker follows a single read-only key projection even if a SQL function is marked volatile. It makes no assumption that two calls return the same value.
 
 A stable SQL function can map the JWT subject to a numeric account ID. The checker verifies each possible result of a `CASE` separately. Every result must select a `bigint` key using a text or UUID equality to the gateway subject. An unqualified mapping table requires a unique catalog match. This assumes a trusted authentication search path with no temporary objects shadowing that table. Qualify the table in the function when possible. A different claim, ambiguous relation or branch returning an unrelated ID leaves the proof incomplete.
+
+For a mixed `OR`, the checker verifies each alternative independently. For example, a direct author match or a team membership can both require the caller. The report marks the paths with `alternative`. An explicit `IS NULL` alternative on a nullable column can instead be sufficient on its own. The checker reports `nullable_alternative` for review only when that same condition is sufficient in every applicable phase and no restrictive condition can block it. This describes the policy expression. It cannot establish that a matching row exists or the statement will succeed.
 
 ## Specify a maximum and a required workflow
 
