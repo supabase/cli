@@ -53471,6 +53471,10 @@
                         "runtime": {
                           "type": "string"
                         },
+                        "main": {
+                          "type": "string",
+                          "description": "Entry file of a catalog runtime, as a path relative to the uploaded context. Omitted, the runtime looks for its conventional entry at the context root."
+                        },
                         "size": {
                           "type": "string"
                         },
@@ -53585,6 +53589,10 @@
                     "properties": {
                       "runtime": {
                         "type": "string"
+                      },
+                      "main": {
+                        "type": "string",
+                        "description": "Entry file of a catalog runtime, as a path relative to the uploaded context. Omitted, the runtime looks for its conventional entry at the context root."
                       },
                       "size": {
                         "type": "string"
@@ -53735,6 +53743,10 @@
                       "runtime": {
                         "example": "node",
                         "type": "string"
+                      },
+                      "main": {
+                        "type": "string",
+                        "description": "Entry file of a catalog runtime, as a path relative to the uploaded context. Omitted, the runtime looks for its conventional entry at the context root."
                       },
                       "size": {
                         "type": "string",
