@@ -47,17 +47,11 @@ const Policy = Schema.Struct({
 });
 export type Policy = typeof Policy.Type;
 export type Helper = Policy["helpers"][number];
+export type Projection = { schema: string; relation: string; attribute: string };
 export type HelperLookup = (
   requests: readonly { role: string; schema: string; routine: string }[],
-) => Effect.Effect<
-  readonly {
-    readonly role: string;
-    readonly schema: string;
-    readonly routine: string;
-    readonly helper: Helper;
-  }[],
-  DbExecError | Schema.SchemaError
->;
+  columns: readonly Projection[],
+) => Effect.Effect<typeof Bindings.Type, DbExecError | Schema.SchemaError>;
 const Table = Schema.Struct({
   oid: Schema.Finite,
   schema: Schema.String,
@@ -151,22 +145,42 @@ const helperEligibility = (supabase: boolean, nested: boolean) => `CROSS JOIN LA
           END AS reason) eligibility`;
 
 const helperLookupSql = `
+SELECT json_build_object('candidates',ARRAY(
 SELECT json_build_object('role',q.role,'schema',q.schema,'routine',q.routine,
-  'helper',${helperProjection})::text AS candidate
+  'helper',${helperProjection})
 FROM json_to_recordset($1::json) AS q(role text,schema text,routine text)
 JOIN pg_roles r ON r.rolname=q.role
 JOIN pg_namespace n ON n.nspname=q.schema
 JOIN pg_proc f ON f.pronamespace=n.oid AND f.proname=q.routine
 JOIN pg_language l ON l.oid=f.prolang
 ${helperEligibility(false, true)}
-LIMIT 257`;
+LIMIT 257),
+'columns', ARRAY(
+SELECT json_build_object('schema',q.schema,'relation',q.relation,'attribute',q.attribute,'type',a.atttypid::bigint)
+FROM json_to_recordset($2::json) AS q(schema text,relation text,attribute text)
+JOIN pg_namespace n ON n.nspname=q.schema
+JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=q.relation AND c.relkind='r'
+JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname=q.attribute AND a.attnum>0 AND NOT a.attisdropped
+))::text AS bindings`;
 
-const Candidate = Schema.fromJsonString(
+const Bindings = Schema.fromJsonString(
   Schema.Struct({
-    role: Schema.String,
-    schema: Schema.String,
-    routine: Schema.String,
-    helper: HelperSchema,
+    candidates: Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        schema: Schema.String,
+        routine: Schema.String,
+        helper: HelperSchema,
+      }),
+    ),
+    columns: Schema.Array(
+      Schema.Struct({
+        schema: Schema.String,
+        relation: Schema.String,
+        attribute: Schema.String,
+        type: Schema.Finite,
+      }),
+    ),
   }),
 );
 
@@ -292,15 +306,18 @@ export const inspectCatalog = Effect.fn("DbRls.inspectCatalog")(function* (
     const inventory = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Inventory))(
       rows[0]?.["inventory"],
     );
-    const load: HelperLookup = Effect.fn("DbRls.loadHelpers")(function* (requests) {
-      const found = yield* session.query(helperLookupSql, [JSON.stringify(requests)]);
+    const load: HelperLookup = Effect.fn("DbRls.loadHelpers")(function* (requests, columns) {
+      const rows = yield* session.query(helperLookupSql, [
+        JSON.stringify(requests),
+        JSON.stringify(columns),
+      ]);
+      const result = yield* Schema.decodeUnknownEffect(Bindings)(rows[0]?.["bindings"]);
       yield* Effect.annotateCurrentSpan({
         "rls.lookup_requests": requests.length,
-        "rls.lookup_candidates": found.length,
+        "rls.lookup_candidates": result.candidates.length,
+        "rls.lookup_columns": result.columns.length,
       });
-      return yield* Effect.forEach(found, (row) =>
-        Schema.decodeUnknownEffect(Candidate)(row["candidate"]),
-      );
+      return result;
     });
     return yield* prepareHelpers(inventory, load);
   }).pipe(Effect.ensuring(session.exec("ROLLBACK").pipe(Effect.ignore)));

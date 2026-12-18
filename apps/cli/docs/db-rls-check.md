@@ -117,6 +117,8 @@ create function public.can_read(who name, published boolean) returns boolean
 
 A stable invoker wrapper may also pass a declared project lookup into a membership helper. A successful lookup of a function signature alone cannot establish what its body allows. Omitted defaults, unresolved overloads, unqualified routine names, cycles and unsupported bodies stay unknown. The checker follows at most eight call edges and considers up to 256 role-specific routine names and 256 overload candidates per run. It never uses a truncated set of candidates to choose an overload.
 
+For a scalar lookup in an argument, the checker can fetch the projected column type from the catalog even if the table is outside the selected schemas. This does not add that table to the checks or read any rows. If analysis stops inside a resolved call, text output shows the chain. In JSON, the dependency evidence includes the root function in `name`, subsequent signatures in `via`, and the reason in `condition`. For example, `helper_cte` means a nested function uses a `WITH` query the checker cannot verify. SQL bodies are omitted.
+
 `api_exposure` reports the local schema configuration when available. REST publication, GraphQL operations and gateway configuration remain unverified. A function's EXECUTE grant alone cannot establish that an HTTP endpoint exists.
 
 ## Preserve ownership across updates

@@ -386,7 +386,11 @@ grant execute on function public.shared_policy(name) to reader_a,reader_b;`);
                 status: "unknown",
                 next_action: "inspect_helper",
                 evidence: expect.arrayContaining([
-                  expect.objectContaining({ condition: "helper_permission" }),
+                  expect.objectContaining({
+                    condition: "helper_permission",
+                    name: "public.shared_policy(name)",
+                    via: ["public.leaf_ok(name)"],
+                  }),
                 ]),
               }),
             ]),
@@ -394,25 +398,42 @@ grant execute on function public.shared_policy(name) to reader_a,reader_b;`);
           yield* sql(`create function public.cycle_a() returns boolean language sql stable security invoker as $$ select false $$;
 create function public.cycle_b() returns boolean language plpgsql stable security invoker as $$ begin return public.cycle_a(); end $$;
 create or replace function public.cycle_a() returns boolean language sql stable security invoker as $$ select public.cycle_b() $$;
-create policy recursion on helper_docs for select to reader_a using(public.cycle_a());`);
-          expect(
-            yield* check(
-              2,
-              "--identity",
-              "postgres",
-              "--operation",
-              "select",
-              "--table",
-              "public.helper_docs",
-              "--role",
-              "reader_a",
-            ),
-          ).toMatchObject({
+create policy recursion on helper_docs for select to reader_a using(public.cycle_a());
+create table internal.refs(owner_key name);
+grant usage on schema internal to reader_a;
+grant select on internal.refs to reader_a;
+create function internal.decision(who name) returns boolean language sql stable as $$
+  with private_body_marker as (select who=current_user as result) select result from private_body_marker
+$$;
+create function public.lookup_gate() returns boolean language sql stable as $$
+  select internal.decision((select owner_key from internal.refs))
+$$;
+create policy lookup on helper_docs for select to reader_a using(public.lookup_gate());`);
+          const unresolved = yield* check(
+            2,
+            "--identity",
+            "postgres",
+            "--operation",
+            "select",
+            "--schema",
+            "public",
+            "--table",
+            "public.helper_docs",
+            "--role",
+            "reader_a",
+          );
+          expect(JSON.stringify(unresolved)).not.toContain("private_body_marker");
+          expect(unresolved).toMatchObject({
             results: expect.arrayContaining([
               expect.objectContaining({
                 status: "unknown",
                 evidence: expect.arrayContaining([
                   expect.objectContaining({ condition: "helper_cycle" }),
+                  expect.objectContaining({
+                    condition: "helper_cte",
+                    name: "public.lookup_gate()",
+                    via: ["internal.decision(name)"],
+                  }),
                 ]),
               }),
             ]),

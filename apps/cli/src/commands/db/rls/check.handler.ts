@@ -80,7 +80,7 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
     : supabase && !flags.table.length
       ? defaults
       : [];
-  const inventory = yield* Effect.scoped(
+  const db = yield* Effect.scoped(
     Effect.gen(function* () {
       const connection = yield* DbConnection;
       const session = yield* connection
@@ -112,7 +112,6 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       );
     }),
   );
-  const db = inventory;
   const report = yield* analyze(db, flags, intent.rules, supabase, defaults, intent.examples);
   const revisions = { base: base?.revision ?? null, snapshot: snapshot?.revision ?? null };
   const changes = yield* snapshots(
@@ -168,6 +167,15 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
 
 const safe = (s: string) => JSON.stringify(s).slice(1, -1);
 const messages: Record<string, string> = {
+  helper_argument: "Cannot establish an argument type.",
+  helper_cycle: "The function call chain is recursive.",
+  helper_defaults: "The call omits a defaulted argument.",
+  helper_overload: "Cannot resolve one schema-qualified signature.",
+  helper_permission: "The role lacks schema usage or function execution privileges.",
+  helper_cte: "The function uses a WITH query the checker cannot verify.",
+  nested_body: "The nested function body is outside the supported expressions.",
+  helper_limit: "Helper analysis reached its size or depth limit.",
+  security_definer: "SECURITY DEFINER",
   membership_required: "Every admitted row requires the declared membership.",
   membership_dependency:
     "A relationship dependency needs privileges or an unsupported inner policy.",
@@ -255,7 +263,7 @@ function describe(r: CheckResult) {
       );
     } else if (f.kind === "dependency")
       lines.push(
-        `  References  ${f.name}${f.condition === "security_definer" ? " (SECURITY DEFINER)" : ""}`,
+        `  References  ${[f.name ?? "", ...(f.via ?? [])].join(" → ")}  ${label(f.condition)}`,
       );
     else if (f.kind === "model_example")
       lines.push(

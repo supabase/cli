@@ -1,12 +1,13 @@
 import type { Node as SqlNode } from "@libpg-query/parser";
 import { Effect } from "effect";
-import type { Helper, HelperLookup, Table } from "./catalog.ts";
+import type { Helper, HelperLookup, Projection, Table } from "./catalog.ts";
 
 export interface HelperPlan {
   helper: Helper;
   expr: SqlNode;
   calls: Map<SqlNode, HelperPlan>;
   blocker?: string;
+  via?: readonly string[];
 }
 
 type Request = { role: string; schema: string; routine: string };
@@ -65,7 +66,7 @@ function calls(expr: SqlNode) {
 }
 
 // Resolve only the projected type here. Membership verification checks the full correlation.
-function projectedType(n: SqlNode, tables: readonly Table[], role: string, helper: Helper) {
+function projection(n: SqlNode, helper: Helper): Projection | undefined {
   if (!("SubLink" in n) || n.SubLink.subLinkType !== "EXPR_SUBLINK") return undefined;
   const q = n.SubLink.subselect;
   if (!q || !("SelectStmt" in q)) return undefined;
@@ -91,18 +92,17 @@ function projectedType(n: SqlNode, tables: readonly Table[], role: string, helpe
     return undefined;
   const name = sqlName(fields.at(-1));
   if (!name || (fields.length === 1 && helper.language !== "sql")) return undefined;
-  const table = tables.find(
-    (t) => t.role === role && t.schema === rel.schemaname && t.table === rel.relname,
-  );
-  return table?.columns.find((c) => c.name === name)?.type;
+  if (!rel.relname) return undefined;
+  return { schema: rel.schemaname, relation: rel.relname, attribute: name };
 }
+const columnKey = ({ schema, relation, attribute }: Projection) =>
+  JSON.stringify([schema, relation, attribute]);
 
 function match(
   plan: HelperPlan,
   node: SqlNode,
   candidates: readonly Helper[],
-  tables: readonly Table[],
-  role: string,
+  columns: ReadonlyMap<string, number>,
 ): Helper | string {
   if (!("FuncCall" in node)) return "helper_overload";
   const types = (node.FuncCall.args ?? []).map((n) => {
@@ -111,7 +111,8 @@ function match(
     if ("A_Const" in n && n.A_Const.boolval) return 16;
     if ("A_Const" in n && n.A_Const.isnull) return null;
     if ("BoolExpr" in n || "BooleanTest" in n || "NullTest" in n) return 16;
-    return plan.calls.get(n)?.helper.returns ?? projectedType(n, tables, role, plan.helper);
+    const column = projection(n, plan.helper);
+    return column ? columns.get(columnKey(column)) : plan.calls.get(n)?.helper.returns;
   });
   if (types.includes(undefined)) return "helper_argument";
   if (candidates.some((h) => h.variadic)) return "helper_overload";
@@ -130,8 +131,6 @@ function match(
   const found = exact[0];
   if (!found || exact.length !== 1) return "helper_overload";
   if (found.arguments.length !== types.length) return "helper_defaults";
-  if (found.reason) return found.reason;
-  if (!found.source || found.returns !== 16) return "unresolved_body";
   return found;
 }
 
@@ -153,6 +152,7 @@ function validate(
     height = Math.max(height, 1 + validate(child, active, heights));
     if (child.blocker) {
       plan.blocker = child.blocker;
+      plan.via = [child.helper.name, ...(child.via ?? [])].slice(0, 8);
       break;
     }
   }
@@ -165,10 +165,10 @@ function validate(
 export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
   tables: readonly Table[],
   load: HelperLookup,
-  parse: (helper: Helper) => Effect.Effect<SqlNode | undefined>,
+  parse: (helper: Helper) => Effect.Effect<SqlNode | string | undefined>,
 ) {
   const roles = new Map<string, Map<number, HelperPlan>>();
-  const expressions = new Map<number, SqlNode | undefined>();
+  const expressions = new Map<number, SqlNode | string | undefined>();
   type Entry = { role: string; plan: HelperPlan; nodes: SqlNode[] };
   let pending: Entry[] = [];
   const add = Effect.fnUntraced(function* (role: string, helper: Helper) {
@@ -178,7 +178,7 @@ export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
     if (found) return found;
     if (!expressions.has(helper.oid)) expressions.set(helper.oid, yield* parse(helper));
     const expr = expressions.get(helper.oid);
-    if (!expr) return undefined;
+    if (!expr || typeof expr === "string") return expr;
     const plan: HelperPlan = { helper, expr, calls: new Map() };
     plans.set(helper.oid, plan);
     const nodes = calls(expr);
@@ -188,22 +188,33 @@ export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
   for (const t of tables)
     for (const p of t.policies) for (const h of p.helpers) if (h.source) yield* add(t.role, h);
   const families = new Map<string, Helper[]>();
+  const columns = new Map<string, number>();
   let remaining = 256;
   for (let depth = 0; pending.length; depth++) {
     const batch = pending;
     pending = [];
     const requests = new Map<string, Request>();
-    for (const { nodes, role } of batch)
+    const selected = new Map<string, Projection>();
+    for (const { nodes, role, plan } of batch)
       for (const node of nodes) {
         const request = routine(node, role);
-        if (request && !families.has(key(request))) requests.set(key(request), request);
+        if (!request || !("FuncCall" in node)) continue;
+        if (!families.has(key(request))) requests.set(key(request), request);
+        for (const arg of node.FuncCall.args ?? []) {
+          const column = projection(arg, plan.helper);
+          if (column && !columns.has(columnKey(column))) selected.set(columnKey(column), column);
+        }
       }
-    if (depth >= 8 || families.size + requests.size > 256) {
+    if (depth >= 8 || families.size + requests.size > 256 || columns.size + selected.size > 256) {
       for (const { plan } of batch) plan.blocker = "helper_limit";
       break;
     }
-    if (requests.size) {
-      const rows = yield* load([...requests.values()]);
+    if (requests.size || selected.size) {
+      const { candidates: rows, columns: found } = yield* load(
+        [...requests.values()],
+        [...selected.values()],
+      );
+      for (const column of found) columns.set(columnKey(column), column.type);
       remaining -= rows.length;
       // A truncated family cannot establish uniqueness, even if a matching row was returned.
       if (remaining < 0) {
@@ -217,15 +228,18 @@ export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
       for (const node of nodes) {
         const request = routine(node, role);
         const result = request
-          ? match(plan, node, families.get(key(request)) ?? [], tables, role)
+          ? match(plan, node, families.get(key(request)) ?? [], columns)
           : "helper_overload";
         if (typeof result === "string") {
           plan.blocker = result;
           break;
         }
-        const child = yield* add(role, result);
-        if (!child) {
-          plan.blocker = "nested_body";
+        const child =
+          result.reason ??
+          (result.source && result.returns === 16 ? yield* add(role, result) : undefined);
+        if (!child || typeof child === "string") {
+          plan.blocker = child || "nested_body";
+          plan.via = [result.name];
           break;
         }
         plan.calls.set(node, child);

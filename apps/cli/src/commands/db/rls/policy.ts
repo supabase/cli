@@ -211,6 +211,7 @@ const commands = { select: "r", insert: "a", update: "w", delete: "d" };
 export interface Evidence {
   kind: string;
   condition: string;
+  via?: readonly string[];
   name?: string;
   column?: string;
   phase?: string;
@@ -240,13 +241,16 @@ export function policyGate(
     if (term) (policy.permissive ? permissive : restrictive).push(term);
     else if (source !== null) {
       unsupported = true;
-      for (const helper of policy.helpers)
+      for (const helper of policy.helpers) {
+        const plan = t.helpers?.get(helper.oid);
         facts.push({
           kind: "dependency",
           name: helper.name,
           phase,
-          condition: helperCondition(helper, t.helpers?.get(helper.oid)),
+          condition: helperCondition(helper, plan),
+          ...(plan?.via ? { via: plan.via } : {}),
         });
+      }
     }
   }
   if (unsupported) return undefined;

@@ -67,6 +67,7 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
     }).pipe(Effect.orElseSucceed(() => undefined));
     const root = stmt?.stmts?.[0]?.stmt;
     if (!root || stmt?.stmts?.length !== 1 || !("SelectStmt" in root)) return undefined;
+    if (root.SelectStmt.withClause) return "helper_cte";
     return singleTarget(root.SelectStmt);
   });
   const roles = yield* bindHelpers(db.tables, load, parse);
