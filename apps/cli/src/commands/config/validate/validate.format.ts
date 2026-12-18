@@ -36,7 +36,10 @@ const STOP_LABELS: Readonly<Record<StopStage, string>> = {
 const PAYLOAD_VERSION = 1;
 
 export interface ValidateReport {
+  /** The config file relative to the workdir, as the JSON payload names it. */
   readonly file: string;
+  /** The config file's absolute path, as the text report names it. */
+  readonly path: string;
   readonly format: "toml" | "json" | "jsonc";
   readonly remotes: ReadonlyArray<string>;
   readonly problems: ReadonlyArray<ConfigProblem>;
@@ -59,8 +62,8 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 export function validateSummaryMessage(report: ValidateReport): string {
   const errors = errorsOf(report).length;
   return errors === 0
-    ? `${report.file} is valid`
-    : `${report.file} has ${plural(errors, "problem")}`;
+    ? `${report.path} is valid`
+    : `${report.path} has ${plural(errors, "problem")}`;
 }
 
 const safe = escapeControlCharacters;
@@ -68,7 +71,7 @@ const safe = escapeControlCharacters;
 const locationLabel = (report: ValidateReport, problem: ConfigProblem): string | undefined =>
   problem.location === undefined
     ? undefined
-    : `${safe(report.file)}:${problem.location.line}:${problem.location.column}`;
+    : `${safe(report.path)}:${problem.location.line}:${problem.location.column}`;
 
 function sortedByLocation(problems: ReadonlyArray<ConfigProblem>): ReadonlyArray<ConfigProblem> {
   return problems
@@ -92,7 +95,7 @@ function renderProblem(
   const glyph = problem.severity === "error" ? style.red("✗") : style.yellow("⚠");
   const subject = safe(
     problem.path === undefined
-      ? (problem.subject ?? problem.label ?? report.file)
+      ? (problem.subject ?? problem.label ?? report.path)
       : displayPath(problem.path),
   );
   const remote =
@@ -151,7 +154,7 @@ export function validateReport(
 ): string {
   const errors = errorsOf(report);
   const warnings = warningsOf(report);
-  const file = safe(report.file);
+  const file = safe(report.path);
   const out: Array<string> = [];
 
   for (const problem of sortedByLocation(report.problems)) {

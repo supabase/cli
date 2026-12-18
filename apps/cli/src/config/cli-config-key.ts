@@ -410,7 +410,7 @@ export const describeCliConfigOrigin = (
         ? `${origin.envName} (project env file)`
         : `${origin.envName} (${displayFile(ctx, origin.file)})`;
     case "config": {
-      const file = origin.file === undefined ? undefined : displayFile(ctx, origin.file);
+      const file = origin.file;
       if (origin.remote === undefined) return file ?? "config";
       return file === undefined
         ? `[remotes.${origin.remote}]`

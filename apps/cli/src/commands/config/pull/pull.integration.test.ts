@@ -774,7 +774,7 @@ describe("config pull integration", () => {
       expect(out.promptConfirmCalls).toHaveLength(1);
       // No [remotes.*] suffix for a root-bound write.
       expect(out.promptConfirmCalls[0]?.message).toBe(
-        `Apply 1 change(s) to ${path.join("supabase", "config.toml")}?`,
+        `Apply 1 change(s) to ${path.join(tempRoot.current, "supabase", "config.toml")}?`,
       );
       expect(out.stdoutText).toContain("not written (declined)");
     }).pipe(Effect.provide(layer));
@@ -1005,7 +1005,7 @@ describe("config pull integration", () => {
         const path = yield* Path.Path;
         yield* configPull({ ...noFlags, remote: branchRemote("staging") });
         expect(out.promptConfirmCalls[0]?.message).toBe(
-          `Apply 1 change(s) to ${path.join("supabase", "config.toml")} [remotes.prod]?`,
+          `Apply 1 change(s) to ${path.join(tempRoot.current, "supabase", "config.toml")} [remotes.prod]?`,
         );
       }).pipe(Effect.provide(layer));
     },
@@ -1986,7 +1986,7 @@ describe("config pull integration", () => {
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain(
-          `failed to parse ${path.join("supabase", "config.toml")}`,
+          `failed to parse ${path.join(tempRoot.current, "supabase", "config.toml")}`,
         );
       }
       expect(api.requests).toHaveLength(0);

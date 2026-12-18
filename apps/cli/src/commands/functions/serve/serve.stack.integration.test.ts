@@ -1213,7 +1213,7 @@ describe("experimental Stack Functions serve", () => {
         expect(Option.isSome(failure)).toBe(true);
         if (Option.isSome(failure))
           expect(failure.value.message).toBe(
-            "Enable edge_runtime in supabase/config.toml before serving Functions.",
+            `Enable edge_runtime in ${yield* fs.realPath(root)}/supabase/config.toml before serving Functions.`,
           );
       }
       expect(state.restartCount).toBe(0);

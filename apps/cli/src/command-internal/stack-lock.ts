@@ -758,7 +758,7 @@ export const rejectFrozenWithoutConfig = Effect.fn("StackLock.rejectFrozenWithou
     if (Option.isSome(lock))
       return yield* new LockResolutionError({
         reason: "frozen-missing",
-        message: `supabase/config.toml, config.json or config.jsonc not found, so ${LOCK_FILE} cannot be checked; commit your config file next to it`,
+        message: `supabase/config.toml, config.json or config.jsonc not found in ${projectRoot}, so ${LOCK_FILE} cannot be checked; commit your config file next to it`,
       });
     if (frozen)
       return yield* new LockResolutionError({

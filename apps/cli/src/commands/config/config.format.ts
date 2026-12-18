@@ -113,10 +113,14 @@ export interface ConfigEnvOrigin {
 
 export type ConfigEnvOriginLookup = (path: ReadonlyArray<string>) => ConfigEnvOrigin | undefined;
 
+/** An env file's path relative to `workdir`, as `from env` notes and the JSON payload name it. */
+export const workdirRelativeFile = (workdir: string, file: string): string =>
+  file.startsWith(workdir) ? file.slice(workdir.length).replace(/^[/\\]/, "") : file;
+
 /** Looks up the env origin of a change path, so a value an env variable overrode is marked as such. */
 export function configEnvOriginLookup(
   origins: ReadonlyMap<string, CliConfigKeyOrigin>,
-  relativeFile: (file: string) => string,
+  workdir: string,
 ): ConfigEnvOriginLookup {
   return (path) => {
     const origin = origins.get(path.join("."));
@@ -126,7 +130,7 @@ export function configEnvOriginLookup(
     return {
       tier: origin.tier,
       envName: origin.envName,
-      ...(origin.file === undefined ? {} : { file: relativeFile(origin.file) }),
+      ...(origin.file === undefined ? {} : { file: workdirRelativeFile(workdir, origin.file) }),
     };
   };
 }

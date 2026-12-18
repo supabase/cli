@@ -770,7 +770,7 @@ orioledb_version = "17.0.0.000"
       expect(Exit.isFailure(keyExit)).toBe(true);
       if (Exit.isFailure(keyExit))
         expect(String(keyExit.cause)).toContain(
-          "experimental.orioledb_version in supabase/config.toml is no longer supported. Use db.orioledb_version instead.",
+          `experimental.orioledb_version in ${removedKey}/supabase/config.toml is no longer supported. Use db.orioledb_version instead.`,
         );
 
       const envRoot = yield* project('project_id = "stack-config-orioledb-env"\n');

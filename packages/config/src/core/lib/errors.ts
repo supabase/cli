@@ -33,21 +33,19 @@ export class CliConfigRemovedKeyError extends Data.TaggedError("CliConfigRemoved
   }>;
 }> {
   override get message(): string {
-    const file = this.path.split(/[\\/]/).slice(-2).join("/");
     const [only, ...rest] = this.removedKeys;
     if (only !== undefined && rest.length === 0) {
-      return `${only.key} in ${file} is no longer supported. Use ${only.replacement} instead.`;
+      return `${only.key} in ${this.path} is no longer supported. Use ${only.replacement} instead.`;
     }
     return [
-      `${file} uses config keys that are no longer supported:`,
+      `${this.path} uses config keys that are no longer supported:`,
       ...this.removedKeys.map(({ key, replacement }) => `  ${key}: use ${replacement} instead.`),
     ].join("\n");
   }
 
   /** The edit that clears this error, for commands that print a remediation next to the message. */
   get suggestion(): string {
-    const file = this.path.split(/[\\/]/).slice(-2).join("/");
-    return `Update ${file}, then rerun the command.`;
+    return `Update ${this.path}, then rerun the command.`;
   }
 }
 
@@ -56,8 +54,7 @@ export class CliConfigFileConflictError extends Data.TaggedError("CliConfigFileC
   readonly paths: ReadonlyArray<string>;
 }> {
   override get message(): string {
-    const files = this.paths.map((path) => path.split(/[\\/]/).slice(-2).join("/"));
-    return `Found both ${files.join(" and ")}. Keep one and delete the other.`;
+    return `Found both ${this.paths.join(" and ")}. Keep one and delete the other.`;
   }
 }
 
@@ -71,8 +68,7 @@ export class CliConfigSchemaVersionError extends Data.TaggedError("CliConfigSche
   readonly supportedVersion: number;
 }> {
   override get message(): string {
-    const file = this.path.split(/[\\/]/).slice(-2).join("/");
-    return `${file} declares config schema v${this.declaredVersion}, but this version of the Supabase CLI only reads up to v${this.supportedVersion}. Upgrade the Supabase CLI to use this config.`;
+    return `${this.path} declares config schema v${this.declaredVersion}, but this version of the Supabase CLI only reads up to v${this.supportedVersion}. Upgrade the Supabase CLI to use this config.`;
   }
 }
 

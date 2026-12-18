@@ -553,7 +553,7 @@ enabled = true
           if (error.value instanceof CliConfigFileConflictError) {
             expect(error.value.paths).toEqual([jsonPath, jsoncPath]);
             expect(error.value.message).toBe(
-              "Found both supabase/config.json and supabase/config.jsonc. Keep one and delete the other.",
+              `Found both ${jsonPath} and ${jsoncPath}. Keep one and delete the other.`,
             );
           }
         }
@@ -584,7 +584,7 @@ enabled = true
           if (error.value instanceof CliConfigFileConflictError) {
             expect(error.value.paths).toEqual([jsonPath, jsoncPath]);
             expect(error.value.message).toBe(
-              "Found both supabase/config.json and supabase/config.jsonc. Keep one and delete the other.",
+              `Found both ${jsonPath} and ${jsoncPath}. Keep one and delete the other.`,
             );
           }
         }
@@ -2587,9 +2587,10 @@ describe("config io removed keys", () => {
   function loadTomlFailure(contents: string) {
     return Effect.gen(function* () {
       const cwd = yield* makeTempProject();
-      const error = yield* Effect.flip(loadCliConfigFile(yield* writeToml(cwd, contents)));
+      const filePath = yield* writeToml(cwd, contents);
+      const error = yield* Effect.flip(loadCliConfigFile(filePath));
       expect(error._tag).toBe("CliConfigRemovedKeyError");
-      return error;
+      return { error, filePath };
     });
   }
 
@@ -2672,7 +2673,7 @@ project_id = "stagingrefaaaaaaaaaa"
   ])("rejects $name", ({ toml, key, replacement }) =>
     runConfigEffect(
       Effect.gen(function* () {
-        const error = yield* loadTomlFailure(`project_id = "abc123"\n\n${toml}`);
+        const { error } = yield* loadTomlFailure(`project_id = "abc123"\n\n${toml}`);
 
         expect(error).toMatchObject({ removedKeys: [{ key, replacement }] });
       }),
@@ -2682,15 +2683,15 @@ project_id = "stagingrefaaaaaaaaaa"
   test("names the key, the file and the replacement", () =>
     runConfigEffect(
       Effect.gen(function* () {
-        const error = yield* loadTomlFailure(
+        const { error, filePath } = yield* loadTomlFailure(
           'project_id = "abc123"\n\n[inbucket]\nenabled = true\n',
         );
 
         expect(error.message).toBe(
-          "inbucket in supabase/config.toml is no longer supported. Use local_smtp instead.",
+          `inbucket in ${filePath} is no longer supported. Use local_smtp instead.`,
         );
         expect(error).toMatchObject({
-          suggestion: "Update supabase/config.toml, then rerun the command.",
+          suggestion: `Update ${filePath}, then rerun the command.`,
         });
       }),
     ));
@@ -2698,7 +2699,7 @@ project_id = "stagingrefaaaaaaaaaa"
   test("reports every removed key in one error, the top level before each remote", () =>
     runConfigEffect(
       Effect.gen(function* () {
-        const error = yield* loadTomlFailure(
+        const { error, filePath } = yield* loadTomlFailure(
           `project_id = "abc123"
 
 [inbucket]
@@ -2721,7 +2722,7 @@ enabled = false
 
         expect(error.message).toBe(
           [
-            "supabase/config.toml uses config keys that are no longer supported:",
+            `${filePath} uses config keys that are no longer supported:`,
             "  inbucket: use local_smtp instead.",
             "  experimental.orioledb_version: use db.orioledb_version instead.",
             "  auth.external.slack: use auth.external.slack_oidc instead.",
@@ -2730,7 +2731,7 @@ enabled = false
           ].join("\n"),
         );
         expect(error).toMatchObject({
-          suggestion: "Update supabase/config.toml, then rerun the command.",
+          suggestion: `Update ${filePath}, then rerun the command.`,
         });
       }),
     ));
@@ -3743,7 +3744,7 @@ describe("config io schema version", () => {
             supportedVersion: 1,
           });
           expect(error instanceof CliConfigSchemaVersionError ? error.message : "").toBe(
-            `supabase/${file} declares config schema v${version}, but this version of the Supabase CLI only reads up to v1. Upgrade the Supabase CLI to use this config.`,
+            `${path} declares config schema v${version}, but this version of the Supabase CLI only reads up to v1. Upgrade the Supabase CLI to use this config.`,
           );
         }),
       ),

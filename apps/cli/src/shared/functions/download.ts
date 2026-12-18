@@ -890,11 +890,7 @@ const resolveEdgeRuntimeImage = Effect.fn("functions.download.resolveEdgeRuntime
     // per-container, right before `ensureDockerNetwork` (see the caller).
     rawImage: edgeRuntimeImage(edgeRuntimeVersion, yield* slimImagesEnabled),
     projectEnvValues: context.projectEnvValues,
-    configFile: configFileRefFromPath(
-      yield* Path.Path,
-      dependencies.projectRoot,
-      context.configPath,
-    ),
+    configFile: configFileRefFromPath(context.configPath),
   };
 });
 

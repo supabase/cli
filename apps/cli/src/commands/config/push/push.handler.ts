@@ -28,7 +28,6 @@ import { resolveProjectTarget } from "../../../command-internal/target/resolve-p
 import { targetIsBranchAttribute } from "../../../command-internal/target/target-identity.ts";
 import {
   missingProjectConfigMessageEffect,
-  relativeConfigPath,
   requireExplicitWorkdirProject,
 } from "../../../command-internal/workdir-project.ts";
 import { validateWorkdirIsDirectory } from "../../../command-internal/workdir-validation.ts";
@@ -177,7 +176,7 @@ const loadPushConfig = Effect.fn("config.push.loadConfig")(function* (
       projectRef: Option.some(ref),
       tolerateUnreadableLinkedRef: true,
     })
-    .pipe(mapConfigLoadError(cliSettings, (message) => new ConfigPushLoadConfigError({ message })));
+    .pipe(mapConfigLoadError((message) => new ConfigPushLoadConfigError({ message })));
   if (!resolvedConfig.hasConfigFile) {
     return yield* new ConfigPushLoadConfigError({
       message: yield* missingProjectConfigMessageEffect(cliSettings),
@@ -190,9 +189,7 @@ const loadPushConfig = Effect.fn("config.push.loadConfig")(function* (
     loaded,
     lookup: (name: string) => referenced[name],
     dotenvPrivateKeys: resolvedConfig.dotenvPrivateKeys,
-    originFor: configEnvOriginLookup(resolvedConfig.origins, (file) =>
-      relativeConfigPath(cliSettings.workdir, file),
-    ),
+    originFor: configEnvOriginLookup(resolvedConfig.origins, cliSettings.workdir),
   };
 });
 
@@ -257,7 +254,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
       );
     }
     const config = loaded.config;
-    const configPath = relativeConfigPath(cliSettings.workdir, loaded.path);
+    const configPath = loaded.path;
 
     // 3. Assert every `encrypted:` value in the document can be decrypted, even fields `config
     // push` never itself pushes — this must run before the cost matrix or any service is touched.

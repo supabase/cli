@@ -358,13 +358,14 @@ describe("gen signing-key integration", () => {
         yield* writeJsonConfig("{}\n");
         yield* genSigningKey({ algorithm: "ES256", append: false });
 
-        expect(out.stderrText).toContain(path.join("supabase", "config.json"));
+        expect(out.stderrText).toContain(
+          `in your ${path.join(tempRoot.current, "supabase", "config.json")}`,
+        );
         expect(out.stderrText).toContain(
           '{ "auth": { "signing_keys_path": "./signing_keys.json" } }',
         );
         expect(out.stderrText).not.toContain("config.toml");
         expect(out.stderrText).not.toContain("[auth]");
-        expect(out.stderrText).not.toContain(tempRoot.current);
       }).pipe(Effect.provide(layer));
     },
   );

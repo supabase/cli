@@ -16,7 +16,6 @@ import { DebugLogger } from "../../../shared/output/debug-logger.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { DEFAULT_CONFIG_FILE } from "../../../command-internal/config-advice.ts";
 import { mapHttpError, sanitizeInlineName } from "../../../command-internal/http-errors.ts";
-import { relativeConfigPath } from "../../../command-internal/workdir-project.ts";
 import {
   InvalidSecretPairError,
   SecretsEnvFileOpenError,
@@ -139,7 +138,7 @@ export const secretsSet = Effect.fn("secrets.set")(function* (flags: SecretsSetF
               : debugLogger.debug(
                   `failed to parse ${
                     loadedResolvedConfig.hasConfigFile
-                      ? relativeConfigPath(cliSettings.workdir, loadedResolvedConfig.loaded.path)
+                      ? loadedResolvedConfig.loaded.path
                       : DEFAULT_CONFIG_FILE.path
                   }: schema validation failed`,
                 ),
@@ -164,11 +163,7 @@ export const secretsSet = Effect.fn("secrets.set")(function* (flags: SecretsSetF
           // even though decode then failed. Emitted ahead of the debug log below to preserve
           // that order.
           return reportRemote(cause.appliedRemote).pipe(
-            Effect.andThen(
-              debugLogger.debug(
-                `failed to parse ${relativeConfigPath(cliSettings.workdir, cause.path)}: ${shortMessage}`,
-              ),
-            ),
+            Effect.andThen(debugLogger.debug(`failed to parse ${cause.path}: ${shortMessage}`)),
             Effect.as<ConfigSecretSource>({
               edgeRuntime: recoverEdgeRuntimeConfig(cause)?.edge_runtime,
               resolvedConfig: undefined,

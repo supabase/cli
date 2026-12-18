@@ -19,7 +19,6 @@ import { Tty } from "../../../shared/runtime/tty.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { bold } from "../../../command-internal/colors.ts";
-import { configDisplayPath } from "../../../command-internal/config-advice.ts";
 import { validateWorkdirIsDirectory } from "../../../command-internal/workdir-validation.ts";
 import type { FunctionsNewFlags } from "./new.command.ts";
 import {
@@ -161,17 +160,17 @@ const promptForIdeSettings = Effect.fn("functions.new.promptIdeSettings")(functi
 });
 
 const writeJsonFunctionConfig = Effect.fn("functions.new.writeJsonConfig")(function* (
-  workdir: string,
   document: ParsedCliConfigDocument,
   slug: string,
   verifyJwt: boolean,
 ) {
-  const path = yield* Path.Path;
   const output = yield* Output;
-  const relPath = configDisplayPath(path, workdir, document.path);
 
   if (jsonDeclaredFunctionSlugs(document).has(slug)) {
-    yield* output.raw(`functions.${slug} is already declared in ${bold(relPath)}\n`, "stderr");
+    yield* output.raw(
+      `functions.${slug} is already declared in ${bold(document.path)}\n`,
+      "stderr",
+    );
     return;
   }
 
@@ -188,7 +187,7 @@ const writeJsonFunctionConfig = Effect.fn("functions.new.writeJsonConfig")(funct
   ]);
   if (outcome.kind === "refused") {
     return yield* new FunctionsNewWriteError({
-      path: relPath,
+      path: document.path,
       message: `failed to update config: ${outcome.refusal.detail}`,
     });
   }
@@ -197,7 +196,7 @@ const writeJsonFunctionConfig = Effect.fn("functions.new.writeJsonConfig")(funct
     Effect.mapError(
       (cause) =>
         new FunctionsNewWriteError({
-          path: relPath,
+          path: document.path,
           message: `failed to update config: ${cause.message}`,
         }),
     ),
@@ -215,15 +214,14 @@ const appendFunctionConfig = Effect.fnUntraced(function* (
 
   const jsonConfig = yield* locateJsonConfig(workdir);
   if (jsonConfig !== undefined) {
-    return yield* writeJsonFunctionConfig(workdir, jsonConfig, slug, verifyJwt);
+    return yield* writeJsonFunctionConfig(jsonConfig, slug, verifyJwt);
   }
 
-  const relPath = path.join("supabase", "config.toml");
-  const configPath = path.join(workdir, relPath);
+  const configPath = path.join(workdir, "supabase", "config.toml");
   const existing = yield* fs.readFileString(configPath).pipe(Effect.option);
 
   if (Option.isSome(existing) && hasFunctionConfigDeclaration(existing.value, slug)) {
-    yield* output.raw(`[functions.${slug}] is already declared in ${bold(relPath)}\n`, "stderr");
+    yield* output.raw(`[functions.${slug}] is already declared in ${bold(configPath)}\n`, "stderr");
     return;
   }
 
@@ -236,7 +234,7 @@ const appendFunctionConfig = Effect.fnUntraced(function* (
       Effect.mapError(
         (cause) =>
           new FunctionsNewWriteError({
-            path: relPath,
+            path: configPath,
             message: `failed to append config: ${String(cause)}`,
           }),
       ),

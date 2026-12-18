@@ -251,11 +251,16 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
     // Tracked separately (not collapsed into one boolean) so the confirmation body and the
     // abort error can each name exactly which path(s) are dirty.
     const dirtyPaths: ReadonlyArray<string> = [
-      ...(configDirty ? [runPlan.context.configPath] : []),
+      ...(configDirty ? [runPlan.context.workdirRelativeConfigPath] : []),
       ...(migrationsDirty ? ["supabase/migrations"] : []),
       ...(functionsDirty ? ["supabase/functions"] : []),
     ];
     const dirty = dirtyPaths.length > 0;
+    // `dirtyPaths` feeds the structured `dirty_paths`; the text names the resolved config file by
+    // its absolute path.
+    const dirtyPathsText = dirtyPaths.map((dirtyPath) =>
+      dirtyPath === runPlan.context.workdirRelativeConfigPath ? runPlan.configFilePath : dirtyPath,
+    );
 
     // Auto-runs whenever `supabase/migrations` is missing or empty, even without
     // `--with-migration-history` (ADR 0024's bootstrap decision): a fresh checkout has nothing
@@ -297,7 +302,7 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
             runPlan.scope,
             runPlan.plan,
             ref,
-            runPlan.context.configPath,
+            runPlan.configFilePath,
           )
         : undefined;
     const confirmBody = pullConfirmMessage({
@@ -306,7 +311,7 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
       configDiffText,
       willFetchMigrationHistory: shouldFetchMigrationHistory,
       migrationHistoryReason,
-      dirtyPaths,
+      dirtyPaths: dirtyPathsText,
     });
 
     // Printed ahead of both the dry-run early return and the real confirmation prompt, so a
@@ -322,7 +327,7 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
             dryRun: true,
             hasWork: runPlan.hasWork,
             confirmed: false,
-            configFilePath: runPlan.context.configPath,
+            configFilePath: runPlan.context.workdirRelativeConfigPath,
           },
           configPullPayloadFor(runPlan, { dryRun: true, declined: false }),
         ),
@@ -350,7 +355,7 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
       const tty = yield* Tty;
       if (yes || output.format !== "text" || !tty.stdinIsTty) {
         return yield* new PullUncommittedChangesError({
-          message: pullDirtyWarningMessage(dirtyPaths),
+          message: pullDirtyWarningMessage(dirtyPathsText),
         });
       }
     }
@@ -381,7 +386,7 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
           pullConfigStepResult(
             // `pullConfigStep` returns the plan's absolute `configFilePath`; overridden here to
             // the workdir-relative path, matching the dry-run branch above.
-            { ...configCapture.value, configFilePath: runPlan.context.configPath },
+            { ...configCapture.value, configFilePath: runPlan.context.workdirRelativeConfigPath },
             configPullPayloadFor(runPlan, { dryRun: false, declined: false }),
           ),
         );

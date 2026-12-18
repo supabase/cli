@@ -862,8 +862,8 @@ describe("experimental stack start", () => {
       );
       expect(normalizeCliError(error)).toMatchObject({
         code: "ExperimentalStackStartError",
-        message: "inbucket in supabase/config.toml is no longer supported. Use local_smtp instead.",
-        suggestion: "Update supabase/config.toml, then rerun the command.",
+        message: `inbucket in ${root}/supabase/config.toml is no longer supported. Use local_smtp instead.`,
+        suggestion: `Update ${root}/supabase/config.toml, then rerun the command.`,
       });
       expect(fixture.composed).toBe(0);
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
@@ -2611,8 +2611,8 @@ describe("experimental stack start", () => {
 
         expect(error).toMatchObject({
           message: expect.stringContaining("Cannot bind api at 0.0.0.0:54999"),
-          suggestion: expect.stringMatching(
-            /`api\.port` in supabase\/config\.toml.*already saved this port.*previous automatic port is released/,
+          suggestion: expect.stringContaining(
+            `\`api.port\` in ${root}/supabase/config.toml (or SUPABASE_API_PORT) to a free port. The stack already saved this port`,
           ),
         });
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),

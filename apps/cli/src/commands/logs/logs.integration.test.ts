@@ -1,6 +1,7 @@
 import { LogsClipboard } from "./logs.clipboard.ts";
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
+import { join } from "node:path";
 import {
   Cause,
   ConfigProvider,
@@ -598,8 +599,7 @@ describe("unified logs", () => {
       const repo = yield* makeComputeProject({ "supabase/config.toml": "" });
       const setup = yield* prepare({ workdir: repo.dir, format: "json", routes: {} });
       const local = baseFlags({ remote: Option.none() });
-      const enable =
-        "Set [experimental.stack] enabled = true in supabase/config.toml, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.";
+      const enable = `Set [experimental.stack] enabled = true in ${join(repo.dir, "supabase", "config.toml")}, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.`;
       const tail = yield* logs(local).pipe(Effect.provide(setup.layer), Effect.flip);
       const sources = yield* logsSources({ ...local, service: Option.none() }).pipe(
         Effect.provide(setup.layer),

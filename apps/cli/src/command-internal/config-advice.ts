@@ -1,51 +1,31 @@
 import type { ConfigFormat } from "@supabase/config/effect";
 import { cliConfigFormatForPath } from "@supabase/config/internal";
-import type { Path } from "effect";
 import { CliConfigKeys } from "../config/cli-config-keys.ts";
 import type { ExperimentalFeature } from "../shared/config/experimental-feature.ts";
 
-/** The project config file a message points at: its format and workdir-relative path. */
+/** The project config file a message points at: its format and path (absolute once a file is resolved). */
 export interface ConfigFileRef {
   readonly format: ConfigFormat;
   readonly path: string;
 }
 
-/** Where `supabase init` writes the config, so the file a project without one will get. */
+/** Where `supabase init` writes the config, so the file a project without one will get; the only relative path, since no file is resolved yet. */
 export const DEFAULT_CONFIG_FILE: ConfigFileRef = {
   format: "json",
   path: "supabase/config.jsonc",
 };
 
-/** A config file's workdir-relative path as messages show it, with `/` separators on every platform. */
-export const configDisplayPath = (path: Path.Path, workdir: string, filePath: string): string =>
-  path.relative(workdir, filePath).replaceAll("\\", "/");
-
-/** The config file at an absolute `configPath`; `undefined` reads as no file. */
-export const configFileRefFromPath = (
-  path: Path.Path,
-  workdir: string,
-  configPath: string | undefined,
-): ConfigFileRef =>
+/** The config file at an absolute `configPath`, named by that path; `undefined` reads as no file. */
+export const configFileRefFromPath = (configPath: string | undefined): ConfigFileRef =>
   configPath === undefined
     ? DEFAULT_CONFIG_FILE
-    : {
-        format: cliConfigFormatForPath(configPath),
-        path: configDisplayPath(path, workdir, configPath),
-      };
+    : { format: cliConfigFormatForPath(configPath), path: configPath };
 
-export const configFileRefOf = (
-  path: Path.Path,
-  workdir: string,
-  resolvedConfig: {
-    readonly hasConfigFile: boolean;
-    readonly loaded: { readonly path: string };
-  },
-): ConfigFileRef =>
-  configFileRefFromPath(
-    path,
-    workdir,
-    resolvedConfig.hasConfigFile ? resolvedConfig.loaded.path : undefined,
-  );
+export const configFileRefOf = (resolvedConfig: {
+  readonly hasConfigFile: boolean;
+  readonly loaded: { readonly path: string };
+}): ConfigFileRef =>
+  configFileRefFromPath(resolvedConfig.hasConfigFile ? resolvedConfig.loaded.path : undefined);
 
 /** A setting as advice reads it: `[section] key = value` in TOML, `` `section.key` to `value` `` in JSON. */
 export const configSetting = (

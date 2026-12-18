@@ -27,7 +27,7 @@ import {
 import {
   alreadyConvertedMessage,
   alreadyConvertedPayload,
-  CONVERTED_MESSAGE,
+  convertedMessage,
   convertPayload,
   convertReport,
   convertWarnings,
@@ -35,12 +35,12 @@ import {
   dryRunPayload,
   jsonPrecedenceMessage,
   refusalMessage,
-  JSONC_APPEARED_MESSAGE,
-  JSONC_CHANGED_NOTE,
-  JSONC_REMOVED_NOTE,
-  JSONC_SYMLINK_MESSAGE,
-  NOT_UTF8_MESSAGE,
-  TOML_SYMLINK_MESSAGE,
+  jsoncAppearedMessage,
+  jsoncChangedNote,
+  jsoncRemovedNote,
+  jsoncSymlinkMessage,
+  notUtf8Message,
+  tomlSymlinkMessage,
   backupCheckFailureMessage,
   backupFailureMessage,
   backupUnverifiedMessage,
@@ -82,10 +82,12 @@ const trustSchemaDomainInVscode = Effect.fn("config.convert.vscode")(function* (
 const refuseSymlinks = Effect.fnUntraced(function* (tomlPath: string, jsoncPath: string) {
   const fs = yield* FileSystem.FileSystem;
   if (yield* isSymlink(fs, tomlPath)) {
-    return yield* new ConfigConvertUnsupportedError({ message: TOML_SYMLINK_MESSAGE });
+    return yield* new ConfigConvertUnsupportedError({ message: tomlSymlinkMessage(tomlPath) });
   }
   if (yield* isSymlink(fs, jsoncPath)) {
-    return yield* new ConfigConvertUnsupportedError({ message: JSONC_SYMLINK_MESSAGE });
+    return yield* new ConfigConvertUnsupportedError({
+      message: jsoncSymlinkMessage(jsoncPath, tomlPath),
+    });
   }
 });
 
@@ -124,7 +126,6 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
     const parsed = yield* readConfigDocument();
     const configDir = path.dirname(parsed.path);
     if (parsed.format === "json") {
-      const jsonFile = path.basename(parsed.path);
       const tomlExists = yield* fs
         .exists(path.join(configDir, "config.toml"))
         .pipe(
@@ -132,22 +133,26 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
         );
       if (tomlExists) {
         return yield* new ConfigConvertAlreadyJsonError({
-          message: jsonPrecedenceMessage(jsonFile),
+          message: jsonPrecedenceMessage(path.join(configDir, "config.toml"), parsed.path),
         });
       }
       if (output.format === "text") {
-        yield* output.raw(`${alreadyConvertedMessage(jsonFile)}\n`);
+        yield* output.raw(`${alreadyConvertedMessage(parsed.path)}\n`);
       } else {
-        yield* output.success(alreadyConvertedMessage(jsonFile), alreadyConvertedPayload(jsonFile));
+        yield* output.success(
+          alreadyConvertedMessage(parsed.path),
+          alreadyConvertedPayload(path.basename(parsed.path)),
+        );
       }
       return;
     }
 
-    yield* requireUtf8(parsed.path, NOT_UTF8_MESSAGE);
+    yield* requireUtf8(parsed.path, notUtf8Message(parsed.path));
     const outcome = yield* convertCliConfigTomlToJsonc(parsed.rawText).pipe(
       Effect.catchTag(
         "CliConfigConvertError",
-        (error) => new ConfigConvertUnsupportedError({ message: refusalMessage(error) }),
+        (error) =>
+          new ConfigConvertUnsupportedError({ message: refusalMessage(error, parsed.path) }),
       ),
       Effect.withSpan("config.convert.render"),
     );
@@ -160,14 +165,15 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
 
     const jsoncPath = path.join(configDir, "config.jsonc");
     yield* refuseSymlinks(parsed.path, jsoncPath);
-    const backupPath = yield* freeBackupPath(configDir, "config.toml", backupCheckFailureMessage);
+    const backupPath = yield* freeBackupPath(configDir, "config.toml", (cause) =>
+      backupCheckFailureMessage(cause, parsed.path),
+    );
     const backup = `supabase/${path.basename(backupPath)}`;
-    const windows = runtimeInfo.platform === "win32";
-    const root = path.relative(runtimeInfo.cwd, cliSettings.workdir);
     const undo = undoCommand(
-      windows ? root.replaceAll("\\", "/") : root,
-      backup,
-      windows ? "windows" : "posix",
+      backupPath,
+      parsed.path,
+      jsoncPath,
+      runtimeInfo.platform === "win32" ? "windows" : "posix",
     );
 
     if (flags.dryRun) {
@@ -178,14 +184,16 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
         moved: outcome.movedComments,
         vscodeFailure: vscode.failure,
       });
-      const message = dryRunMessage(vscode.updated, backup);
+      const message = dryRunMessage(vscode.updated, parsed.path, jsoncPath, backupPath);
       if (output.format === "text") {
         yield* output.raw(outcome.text);
         yield* output.raw(
           `\n${convertReport(
             {
               dryRun: true,
-              backup,
+              tomlPath: parsed.path,
+              jsoncPath,
+              backupPath,
               undo,
               moved: outcome.movedComments,
               vscodeUpdated: vscode.updated,
@@ -219,17 +227,18 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
       sourceText: parsed.rawText,
       messages: {
         permissions: (cause) =>
-          `Could not read the permissions of supabase/config.toml: ${cause}. Nothing was converted.`,
-        write: writeFailureMessage,
-        targetAppeared: JSONC_APPEARED_MESSAGE,
+          `Could not read the permissions of ${parsed.path}: ${cause}. Nothing was converted.`,
+        write: (cause) => writeFailureMessage(cause, parsed.path),
+        targetAppeared: jsoncAppearedMessage(jsoncPath, parsed.path),
         rollback: {
-          removed: JSONC_REMOVED_NOTE,
-          changed: JSONC_CHANGED_NOTE,
-          removalFailure: jsoncRemovalFailureNote,
+          removed: jsoncRemovedNote(jsoncPath, parsed.path),
+          changed: jsoncChangedNote(jsoncPath, parsed.path),
+          removalFailure: (cause) => jsoncRemovalFailureNote(cause, jsoncPath, parsed.path),
         },
-        backupFailure: (cause, note) => backupFailureMessage(backup, cause, note),
-        backupUnverified: (cause) => backupUnverifiedMessage(backup, cause, undo),
-        sourceChanged: tomlChangedMessage(backup, undo),
+        backupFailure: (cause, note) => backupFailureMessage(parsed.path, backupPath, cause, note),
+        backupUnverified: (cause) =>
+          backupUnverifiedMessage(parsed.path, jsoncPath, backupPath, cause, undo),
+        sourceChanged: tomlChangedMessage(parsed.path, jsoncPath, backupPath, undo),
       },
     });
 
@@ -240,7 +249,9 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
         convertReport(
           {
             dryRun: false,
-            backup,
+            tomlPath: parsed.path,
+            jsoncPath,
+            backupPath,
             undo,
             moved: outcome.movedComments,
             vscodeUpdated: vscode.updated,
@@ -251,7 +262,7 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
       );
     } else {
       yield* output.success(
-        CONVERTED_MESSAGE,
+        convertedMessage(parsed.path, jsoncPath),
         convertPayload({
           schema: outcome.schemaRef,
           backup,

@@ -2,7 +2,6 @@ import { convertCliConfigJsoncToToml } from "@supabase/config/effect/convert";
 import { Effect, FileSystem, Option, Path } from "effect";
 
 import { canPrompt } from "../../../command-internal/hosted-consent/hosted-consent.prompt.ts";
-import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { telemetrySendsThisRun } from "../../../shared/telemetry/identity.ts";
@@ -23,7 +22,7 @@ import {
 } from "./convert.errors.ts";
 import { refusalMessage } from "./convert.format.ts";
 import {
-  ALREADY_TOML_MESSAGE,
+  alreadyTomlMessage,
   alreadyTomlPayload,
   convertedToTomlMessage,
   convertToTomlPayload,
@@ -75,7 +74,6 @@ const promptForReason = Effect.fnUntraced(function* () {
 
 export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigConvertFlags) {
   const output = yield* Output;
-  const cliSettings = yield* CommandSettings;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runtimeInfo = yield* RuntimeInfo;
@@ -88,9 +86,9 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
 
   if (parsed.format !== "json") {
     if (output.format === "text") {
-      yield* output.raw(`${ALREADY_TOML_MESSAGE}\n`);
+      yield* output.raw(`${alreadyTomlMessage(parsed.path)}\n`);
     } else {
-      yield* output.success(ALREADY_TOML_MESSAGE, alreadyTomlPayload());
+      yield* output.success(alreadyTomlMessage(parsed.path), alreadyTomlPayload());
     }
     return;
   }
@@ -102,14 +100,16 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
     .exists(tomlPath)
     .pipe(Effect.mapError((cause) => new ConfigConvertLoadConfigError({ message: cause.message })));
   if (tomlExists) {
-    return yield* new ConfigConvertTomlExistsError({ message: tomlExistsMessage(jsonFile) });
+    return yield* new ConfigConvertTomlExistsError({
+      message: tomlExistsMessage(tomlPath, parsed.path),
+    });
   }
 
-  yield* requireUtf8(parsed.path, jsonNotUtf8Message(jsonFile));
+  yield* requireUtf8(parsed.path, jsonNotUtf8Message(parsed.path));
   const outcome = yield* convertCliConfigJsoncToToml(parsed.rawText).pipe(
     Effect.catchTag(
       "CliConfigConvertError",
-      (error) => new ConfigConvertUnsupportedError({ message: refusalMessage(error, jsonFile) }),
+      (error) => new ConfigConvertUnsupportedError({ message: refusalMessage(error, parsed.path) }),
     ),
     Effect.withSpan("config.convert.render"),
   );
@@ -121,22 +121,22 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
   yield* recordCommandTelemetry({ [PropConvertMovedCommentCount]: outcome.movedComments.length });
 
   if (yield* isSymlink(fs, parsed.path)) {
-    return yield* new ConfigConvertUnsupportedError({ message: jsonSymlinkMessage(jsonFile) });
+    return yield* new ConfigConvertUnsupportedError({ message: jsonSymlinkMessage(parsed.path) });
   }
   if (yield* isSymlink(fs, tomlPath)) {
-    return yield* new ConfigConvertUnsupportedError({ message: tomlSymlinkMessage(jsonFile) });
+    return yield* new ConfigConvertUnsupportedError({
+      message: tomlSymlinkMessage(tomlPath, parsed.path),
+    });
   }
   const backupPath = yield* freeBackupPath(configDir, jsonFile, (cause) =>
-    toTomlBackupCheckFailureMessage(jsonFile, cause),
+    toTomlBackupCheckFailureMessage(parsed.path, cause),
   );
   const backup = `supabase/${path.basename(backupPath)}`;
-  const windows = runtimeInfo.platform === "win32";
-  const root = path.relative(runtimeInfo.cwd, cliSettings.workdir);
   const undo = undoToTomlCommand(
-    windows ? root.replaceAll("\\", "/") : root,
-    backup,
-    jsonFile,
-    windows ? "windows" : "posix",
+    backupPath,
+    parsed.path,
+    tomlPath,
+    runtimeInfo.platform === "win32" ? "windows" : "posix",
   );
 
   if (flags.dryRun) {
@@ -144,19 +144,26 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
       yield* output.raw(outcome.text);
       yield* output.raw(
         `\n${toTomlReport(
-          { dryRun: true, jsonFile, backup, undo, moved: outcome.movedComments },
+          {
+            dryRun: true,
+            jsonPath: parsed.path,
+            tomlPath,
+            backupPath,
+            undo,
+            moved: outcome.movedComments,
+          },
           reportStyle(process.stderr),
         )}`,
         "stderr",
       );
     } else {
       yield* output.success(
-        dryRunToTomlMessage(jsonFile, backup),
+        dryRunToTomlMessage(parsed.path, tomlPath, backupPath),
         dryRunToTomlPayload({
           schema: outcome.schemaRef,
           backup,
           moved: outcome.movedComments,
-          warnings: toTomlWarnings({ dryRun: true, undo, moved: outcome.movedComments }),
+          warnings: toTomlWarnings({ dryRun: true, tomlPath, undo, moved: outcome.movedComments }),
           content: outcome.text,
         }),
       );
@@ -172,35 +179,44 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
     sourceText: parsed.rawText,
     messages: {
       permissions: (cause) =>
-        `Could not read the permissions of supabase/${jsonFile}: ${cause}. Nothing was converted.`,
-      write: (cause) => tomlWriteFailureMessage(jsonFile, cause),
-      targetAppeared: tomlAppearedMessage(jsonFile),
+        `Could not read the permissions of ${parsed.path}: ${cause}. Nothing was converted.`,
+      write: (cause) => tomlWriteFailureMessage(parsed.path, cause),
+      targetAppeared: tomlAppearedMessage(tomlPath, parsed.path),
       rollback: {
-        removed: tomlRemovedNote(jsonFile),
-        changed: tomlChangedNote(jsonFile),
-        removalFailure: (detail) => tomlRemovalFailureNote(jsonFile, detail),
+        removed: tomlRemovedNote(tomlPath, parsed.path),
+        changed: tomlChangedNote(tomlPath, parsed.path),
+        removalFailure: (detail) => tomlRemovalFailureNote(tomlPath, parsed.path, detail),
       },
-      backupFailure: (cause, note) => toTomlBackupFailureMessage(jsonFile, backup, cause, note),
-      backupUnverified: (cause) => toTomlBackupUnverifiedMessage(jsonFile, backup, cause, undo),
-      sourceChanged: jsonChangedMessage(jsonFile, backup, undo),
+      backupFailure: (cause, note) =>
+        toTomlBackupFailureMessage(parsed.path, backupPath, cause, note),
+      backupUnverified: (cause) =>
+        toTomlBackupUnverifiedMessage(parsed.path, tomlPath, backupPath, cause, undo),
+      sourceChanged: jsonChangedMessage(parsed.path, tomlPath, backupPath, undo),
     },
   });
 
   if (output.format === "text") {
     yield* output.raw(
       toTomlReport(
-        { dryRun: false, jsonFile, backup, undo, moved: outcome.movedComments },
+        {
+          dryRun: false,
+          jsonPath: parsed.path,
+          tomlPath,
+          backupPath,
+          undo,
+          moved: outcome.movedComments,
+        },
         reportStyle(process.stdout),
       ),
     );
   } else {
     yield* output.success(
-      convertedToTomlMessage(jsonFile),
+      convertedToTomlMessage(parsed.path, tomlPath),
       convertToTomlPayload({
         schema: outcome.schemaRef,
         backup,
         moved: outcome.movedComments,
-        warnings: toTomlWarnings({ dryRun: false, undo, moved: outcome.movedComments }),
+        warnings: toTomlWarnings({ dryRun: false, tomlPath, undo, moved: outcome.movedComments }),
       }),
     );
   }

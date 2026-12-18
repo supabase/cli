@@ -836,6 +836,39 @@ describe("gen types", () => {
   );
 
   it.effect(
+    "names the absolute path of a parent directory's config.toml when it uses a removed key",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* makeWorkdir("supabase-gen-types-ancestor-removed-");
+        yield* writeConfig(
+          root,
+          ['project_id = "demo"', "", "[inbucket]", "enabled = true"].join("\n"),
+        );
+        const sub = path.join(root, "apps", "web");
+        yield* makeDirectory(sub);
+        const resolved = yield* resolveWorkdir(Option.none(), Option.none(), sub, path);
+        const { layer, api } = yield* setup({
+          workdir: resolved.workdir,
+          skipConfig: true,
+          explicitWorkdir: resolved.explicit,
+          projectId: Option.some(VALID_REF),
+          projectTypes: "ok",
+        });
+        const exit = yield* genTypes(
+          defaultFlags({ remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const) }),
+        ).pipe(Effect.provide(layer), Effect.exit);
+
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(String(exit.cause)).toContain(
+            `inbucket in ${path.join(root, "supabase", "config.toml")} is no longer supported. Use local_smtp instead.`,
+          );
+        }
+        expect(api.requests).toHaveLength(0);
+      }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.effect(
     "an explicit --workdir naming a directory that does not exist at all fails before any config load",
     () =>
       Effect.gen(function* () {

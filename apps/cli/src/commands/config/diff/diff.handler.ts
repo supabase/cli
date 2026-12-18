@@ -19,11 +19,7 @@ import { sanitizeErrorBody } from "../../../command-internal/http-errors.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { targetIsBranchAttribute } from "../../../command-internal/target/target-identity.ts";
 import { configIsRecord } from "../config.paths.ts";
-import {
-  loadResolvedConfig,
-  loadTargetResolvedConfig,
-  relativeConfigPath,
-} from "../config.load.ts";
+import { loadResolvedConfig, loadTargetResolvedConfig } from "../config.load.ts";
 import { configApiScope, configEnvOriginLookup, configScopeLine } from "../config.format.ts";
 import { configProjectConfigTry } from "../config.project-config.ts";
 import { withAnnouncedTarget } from "../../../shared/output/command-target.service.ts";
@@ -99,9 +95,7 @@ export const configDiff = Effect.fn("config.diff")(function* (flags: ConfigDiffF
       makeLoadError,
     );
     const loaded = resolvedConfig.loaded;
-    const originFor = configEnvOriginLookup(resolvedConfig.origins, (file) =>
-      relativeConfigPath(cliSettings.workdir, file),
-    );
+    const originFor = configEnvOriginLookup(resolvedConfig.origins, cliSettings.workdir);
 
     const context: ConfigDiffContext = {
       projectRef: ref,
@@ -171,14 +165,7 @@ export const configDiff = Effect.fn("config.diff")(function* (flags: ConfigDiffF
         yield* withAnnouncedTarget(configDiffPayload(changeSet, scope, context, originFor)),
       );
     } else {
-      yield* output.raw(
-        renderConfigDiffText(
-          changeSet,
-          scope,
-          originFor,
-          relativeConfigPath(cliSettings.workdir, loaded.path),
-        ),
-      );
+      yield* output.raw(renderConfigDiffText(changeSet, scope, originFor, loaded.path));
     }
 
     // `--exit-code` sets exit 2 for drift, distinct from the 1 every other failure uses, so a

@@ -193,9 +193,7 @@ export const cliConfigValuesLayer = Layer.effect(
         yield* printOnce(deprecatedKeyLine(deprecatedPath));
       }
       if (parsed !== null) {
-        const displayPath = (filePath: string) =>
-          path.relative(target.workdir, filePath).replaceAll("\\", "/");
-        const used = displayPath(parsed.path);
+        const used = parsed.path;
         const declaration = parsed.schemaDeclaration;
         if (declaration !== undefined && declaration.version === undefined) {
           yield* printOnce(unrecognizedSchemaLine(used, declaration.ref));
@@ -207,9 +205,8 @@ export const cliConfigValuesLayer = Layer.effect(
           yield* printOnce(unknownKeysLine(used, unknownKeys));
         }
         for (const ignoredPath of parsed.ignoredPaths) {
-          const ignored = displayPath(ignoredPath);
           yield* warnOnce(
-            `Ignoring ${ignored} because ${used} takes precedence. Delete the file you don't use.`,
+            `Ignoring ${ignoredPath} because ${used} takes precedence. Delete the file you don't use.`,
           );
         }
       }

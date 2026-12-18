@@ -16,7 +16,7 @@ import {
   parseCliConfigDocument,
 } from "@supabase/config/internal";
 import { operationDefinitions } from "@supabase/api/effect";
-import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
+import { Effect, FileSystem, Option, Path, Result, Schema, SchemaIssue } from "effect";
 
 import { CommandPlatformApi } from "../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
@@ -36,7 +36,7 @@ import {
   configPathKey,
 } from "../commands/config/config.paths.ts";
 import { configFileName } from "./config-advice.ts";
-import { loadDeclaredFileConfig, relativeConfigPath } from "../commands/config/config.load.ts";
+import { loadDeclaredFileConfig } from "../commands/config/config.load.ts";
 import {
   CONFIG_CLASS_LABELS,
   configApiScope,
@@ -130,9 +130,9 @@ export interface ConfigPullContext {
   readonly branch: string | undefined;
   /** The local file's `$schema` ref (or the current schema URL). */
   readonly configSchema: string;
-  /** The config file path, rendered relative like the rest of the family
-   * (`supabase/config.toml`). */
-  readonly configPath: string;
+  /** The config file path relative to the workdir (`supabase/config.toml`), for structured
+   * output only; messages name the absolute {@link ConfigPullRunPlan.configFilePath}. */
+  readonly workdirRelativeConfigPath: string;
   readonly format: ConfigFormat;
   /** Matched `[remotes.<name>]` block the diff operand was merged from — independent of
    * `destination` (a brand-new `[remotes.*]` block being created has no applied overlay to
@@ -565,7 +565,7 @@ export const openConfigPullSource = Effect.fn("ConfigPull.openSource")(function*
     // concurrent edit rather than re-reading, which would reopen the race this baseline
     // exists to close.
     return yield* new ConfigPullFileChangedError({
-      message: `${relativeConfigPath(cliSettings.workdir, loaded.path)} could not be read: the config loader returned no on-disk text. Rerun the command.`,
+      message: `${loaded.path} could not be read: the config loader returned no on-disk text. Rerun the command.`,
     });
   }
 
@@ -596,6 +596,7 @@ export const planConfigPullRun = Effect.fn("ConfigPull.plan")(function* (
   const output = yield* Output;
   const api = yield* CommandPlatformApi;
   const cliSettings = yield* CommandSettings;
+  const path = yield* Path.Path;
   const { ref, branch } = request.target;
 
   const branchLabelCandidate =
@@ -635,7 +636,7 @@ export const planConfigPullRun = Effect.fn("ConfigPull.plan")(function* (
     projectRef: ref,
     branch,
     configSchema: loaded.schemaRef ?? CLI_CONFIG_SCHEMA_URL,
-    configPath: relativeConfigPath(cliSettings.workdir, loaded.path),
+    workdirRelativeConfigPath: path.relative(cliSettings.workdir, loaded.path),
     format: loaded.format,
     appliedRemote: loaded.appliedRemote,
     destination,
@@ -757,13 +758,13 @@ export const applyConfigPullRun = Effect.fn("ConfigPull.apply")(function* (input
       "PlatformError",
       () =>
         new ConfigPullFileChangedError({
-          message: `${context.configPath} changed on disk while config pull was running; rerun the command to pick up the current file.`,
+          message: `${configFilePath} changed on disk while config pull was running; rerun the command to pick up the current file.`,
         }),
     ),
   );
   if (currentText !== input.source.text) {
     return yield* new ConfigPullFileChangedError({
-      message: `${context.configPath} changed on disk while config pull was running; rerun the command to pick up the current file.`,
+      message: `${configFilePath} changed on disk while config pull was running; rerun the command to pick up the current file.`,
     });
   }
 
@@ -783,7 +784,7 @@ export const applyConfigPullRun = Effect.fn("ConfigPull.apply")(function* (input
     const { reason, path, detail } = editOutcome.refusal;
     const location = path.length === 0 ? "" : ` at ${configRenderPath(path)}`;
     return yield* new ConfigPullUnsupportedLayoutError({
-      message: `cannot write ${context.configPath}: ${configPullRefusalPhrase(reason)}${location} — ${detail}. ${configPullRefusalRemediation(reason)}`,
+      message: `cannot write ${configFilePath}: ${configPullRefusalPhrase(reason)}${location} — ${detail}. ${configPullRefusalRemediation(reason)}`,
     });
   }
   yield* configValues
@@ -1016,7 +1017,7 @@ export function configPullPayload(
   return {
     schema_version: CONFIG_PULL_PAYLOAD_VERSION,
     config_schema: context.configSchema,
-    config_path: context.configPath,
+    config_path: context.workdirRelativeConfigPath,
     format: context.format,
     target: {
       project_ref: context.projectRef,
