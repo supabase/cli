@@ -80,7 +80,7 @@ import {
 import * as jose from "jose";
 
 const EXCLUDED_ENVS = new Set(["HOME", "HOSTNAME", "PATH", "PWD"]);
-// Deno WebCrypto cannot verify P-521 signatures, so ES512 is reported as unsupported.
+// edge-runtime's WebCrypto (v1.82.0) rejects P-521 keys, so ES512 is reported as unsupported.
 const ASYMMETRIC_JWT_ALGORITHMS = new Set(["RS256", "ES256", "ES384"]);
 const bootstrapConfig = Effect.runSync(
   Effect.gen(function* () {
