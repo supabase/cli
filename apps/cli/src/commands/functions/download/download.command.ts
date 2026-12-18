@@ -112,5 +112,5 @@ export const functionsDownloadCommand = Command.make("download", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
-  withImpact("write"),
+  withImpact("destructive"),
 );

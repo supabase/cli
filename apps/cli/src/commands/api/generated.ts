@@ -35,19 +35,6 @@ export const apiCommands = [
     description:
       "Stops replication and removes the Warehouse publication, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.",
     readOnly: false,
-    impact: {
-      default: "write",
-      when: [
-        {
-          flag: "dry-run",
-          impact: "read",
-        },
-        {
-          flag: "delete-data",
-          impact: "destructive",
-        },
-      ],
-    },
     confirmDescription: true,
     searchHints: {
       intents: [

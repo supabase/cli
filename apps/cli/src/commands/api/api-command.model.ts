@@ -1,5 +1,4 @@
 import type { OperationId } from "@supabase/api/effect";
-import type { CommandImpactInput } from "../../command-internal/command-impact.ts";
 import type { SearchHintsInput } from "../../command-internal/search-hints.ts";
 
 /** Where a generated command's input lands in the API request. */
@@ -76,8 +75,6 @@ export interface ApiCommandEntry {
   readonly summary: string;
   readonly description?: string;
   readonly readOnly: boolean;
-  /** Replaces the impact derived from the HTTP method, for an operation the method misstates. */
-  readonly impact?: CommandImpactInput;
   /** Show the API description as impact details before hosted consent. */
   readonly confirmDescription?: true;
   /** Request body: an envelope that wraps the fields in `data.attributes`. */

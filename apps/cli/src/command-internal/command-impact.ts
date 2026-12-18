@@ -5,9 +5,9 @@ import { Command } from "effect/cli";
  * What running a command does to state.
  *
  * - `read`: changes no state.
- * - `write`: creates or changes state, and the change can be undone or redone, or the lost data
- *   can be rebuilt from what remains.
- * - `destructive`: deletes data, or overwrites it so it cannot be recovered.
+ * - `write`: creates or changes state. Whatever it replaces or removes can be set again or rebuilt
+ *   from what remains.
+ * - `destructive`: deletes or overwrites data that cannot be set again or rebuilt from what remains.
  */
 export type ImpactLevel = "read" | "write" | "destructive";
 
@@ -37,8 +37,9 @@ class CommandImpactAnnotation extends Context.Service<CommandImpactAnnotation, C
 ) {}
 
 /**
- * Declares what running the leaf does to state, readable without running its handler. Pass a level
- * when no flag changes it.
+ * Declares what running the command does to state, readable without running its handler. Every
+ * runnable command declares one, including a command that also has subcommands; a group that only
+ * holds subcommands declares none. Pass a level when no flag changes it.
  */
 export const withImpact = (impact: ImpactLevel | CommandImpactInput) =>
   Command.annotate(

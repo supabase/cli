@@ -102,9 +102,11 @@ describe.each(ROOTS)("command impact tree guards ($name)", ({ features }) => {
       .filter(({ node }) => node.flags.has("dry-run"))
       .filter(({ node }) =>
         Option.exists(readImpact(node.command), ({ default: level, when }) => {
-          const needsCondition = level !== "read" || when.some(({ flag }) => flag !== "dry-run");
           const first = when[0];
-          return needsCondition && !(first?.flag === "dry-run" && first.impact === "read");
+          return (
+            (level !== "read" || when.length > 0) &&
+            !(first?.flag === "dry-run" && first.impact === "read")
+          );
         }),
       )
       .map(({ path }) => path);
@@ -154,25 +156,9 @@ describe.each(ROOTS)("command impact tree guards ($name)", ({ features }) => {
       const impact = Option.getOrUndefined(readImpact(node.command));
       const method = operationDefinitions[entry.definition].method;
       const expected = entry.readOnly ? "read" : method === "DELETE" ? "destructive" : "write";
-      return entry.impact !== undefined || impact?.default === expected
-        ? []
-        : [`${path}: ${impact?.default} for ${method}`];
+      return impact?.default === expected ? [] : [`${path}: ${impact?.default} for ${method}`];
     });
 
     expect(offenders).toEqual([]);
-  });
-
-  it("lets an operation's policy replace the impact its HTTP method implies", () => {
-    const disable = runnable.find(({ path }) => path === "warehouse disable");
-
-    expect(disable && readImpact(disable.node.command)).toEqual(
-      Option.some({
-        default: "write",
-        when: [
-          { flag: "dry-run", impact: "read" },
-          { flag: "delete-data", impact: "destructive" },
-        ],
-      }),
-    );
   });
 });

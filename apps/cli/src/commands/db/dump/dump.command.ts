@@ -142,7 +142,7 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
     default: "read",
     when: [
       { flag: "dry-run", impact: "read" },
-      { flag: "file", impact: "write" },
+      { flag: "file", impact: "destructive" },
     ],
   }),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),

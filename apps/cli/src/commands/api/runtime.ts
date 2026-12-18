@@ -357,17 +357,15 @@ const permissionsOf = (entry: ApiCommandEntry, resolved: ResolvedWait | undefine
 
 /**
  * A read-only operation reads. Any other is taken to delete data when its HTTP method is DELETE and
- * to change state otherwise, unless the entry says better; `--dry-run` only prints the request, so
- * it reads.
+ * to change state otherwise; `--dry-run` only prints the request, so it reads.
  */
 const impactOf = (entry: ApiCommandEntry): CommandImpactInput =>
-  entry.impact ??
-  (entry.readOnly
+  entry.readOnly
     ? { default: "read" }
     : {
         default: definitionOf(entry).method === "DELETE" ? "destructive" : "write",
         when: [{ flag: "dry-run", impact: "read" }],
-      });
+      };
 
 const leafOf = (entry: ApiCommandEntry) => {
   const verb = entry.command[entry.command.length - 1] ?? entry.operationId;
