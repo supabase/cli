@@ -15,22 +15,36 @@ const byScoreThenPath = (a: CommandHit, b: CommandHit): number =>
   Math.round(b.score / SCORE_PRECISION) - Math.round(a.score / SCORE_PRECISION) ||
   comparePath(a.indexed.entry.path, b.indexed.entry.path);
 
-/** Every matching entry, groups included, best first. */
+const commandHits = (index: SearchIndex, terms: ReadonlyArray<string>): ReadonlyArray<CommandHit> =>
+  terms.length === 0
+    ? []
+    : index.commands.search(terms.join(" ")).flatMap(({ id, score, match }): Array<CommandHit> => {
+        const indexed = itemAt(index.entries, id);
+        return typeof id === "number" && indexed !== undefined
+          ? [{ entryIndex: id, indexed, score, match }]
+          : [];
+      });
+
+/** Each entry once, at the better of its own and its admitted score, with its own match details. */
+const mergeAdmitted = (
+  own: ReadonlyArray<CommandHit>,
+  admitted: ReadonlyArray<CommandHit>,
+): ReadonlyArray<CommandHit> => {
+  const best = new Map(own.map((hit) => [hit.entryIndex, hit]));
+  for (const hit of admitted) {
+    const current = best.get(hit.entryIndex);
+    if (current === undefined) best.set(hit.entryIndex, hit);
+    else if (hit.score > current.score) best.set(hit.entryIndex, { ...current, score: hit.score });
+  }
+  return [...best.values()].toSorted(byScoreThenPath);
+};
+
+/** Every matching entry, groups included, merged with the entries their flags admitted, best first. */
 export const matchCommands = (
   index: SearchIndex,
   terms: ReadonlyArray<string>,
-): ReadonlyArray<CommandHit> =>
-  terms.length === 0
-    ? []
-    : index.commands
-        .search(terms.join(" "))
-        .flatMap(({ id, score, match }): Array<CommandHit> => {
-          const indexed = itemAt(index.entries, id);
-          return typeof id === "number" && indexed !== undefined
-            ? [{ entryIndex: id, indexed, score, match }]
-            : [];
-        })
-        .toSorted(byScoreThenPath);
+  admitted: ReadonlyArray<CommandHit> = [],
+): ReadonlyArray<CommandHit> => mergeAdmitted(commandHits(index, terms), admitted);
 
 /** The keys of every group above a path: `a b c` is under `a` and `a b`. */
 const ancestorKeys = (path: ReadonlyArray<string>): ReadonlyArray<string> =>

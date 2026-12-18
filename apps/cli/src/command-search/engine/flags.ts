@@ -4,8 +4,11 @@ import { itemAt, type SearchIndex } from "./build-index.ts";
 import type { CommandHit } from "./rank.ts";
 import { compareText } from "../surface/surface-order.ts";
 import {
+  COMMAND_BOOST,
   COMMON_VALUE_WORDS,
+  FLAG_BOOST,
   FLAGS_PER_MATCH,
+  GROUP_BOOST,
   MIN_DISTINCTIVE_VALUE_LENGTH,
   SCORE_PRECISION,
 } from "./tuning.ts";
@@ -174,6 +177,107 @@ const namesContext = (
   );
 };
 
+interface AnalysedFlag {
+  readonly flagHit: FlagHit;
+  readonly matches: ReadonlyArray<readonly [string, ReadonlyArray<string>]>;
+  /** Whether the flag matched on a choice value and not on its name. */
+  readonly valueOnly: boolean;
+  /** The choice the query asks for, when it matched only by value and one choice fits. */
+  readonly value: string | undefined;
+}
+
+const analyse = (
+  flagHit: FlagHit,
+  variants: ReadonlySet<string>,
+  terms: ReadonlyArray<string>,
+): AnalysedFlag => {
+  const matches = Object.entries(flagHit.match);
+  const nameMatched = matches.some(([, fields]) =>
+    fields.some((field) => FLAG_NAME_FIELDS.has(field)),
+  );
+  const valueTerms = matches
+    .filter(([term, fields]) => variants.has(term) && fields.includes("flagChoices"))
+    .map(([term]) => term);
+  const valueOnly = !nameMatched && valueTerms.length > 0;
+  const value = valueOnly ? resolveValue(flagHit.flag.choices ?? [], valueTerms, terms) : undefined;
+  return { flagHit, matches, valueOnly, value };
+};
+
+/** Whether the query names the flag with a term the command did not match on its own. */
+const isNamed = (
+  { matches }: AnalysedFlag,
+  variants: ReadonlySet<string>,
+  own: ReadonlySet<string>,
+): boolean =>
+  matches.some(
+    ([term, fields]) =>
+      variants.has(term) && !own.has(term) && fields.some((field) => FLAG_NAME_FIELDS.has(field)),
+  );
+
+/** The value the query asks for, when it may be shown: a distinctive one, or any when the query names its context. */
+const suggestibleValue = (
+  { flagHit, value }: AnalysedFlag,
+  variants: ReadonlySet<string>,
+  own: ReadonlySet<string>,
+): string | undefined =>
+  value !== undefined &&
+  (isDistinctiveValue(value) || namesContext(flagHit.match, value, variants, own))
+    ? value
+    : undefined;
+
+const variantsOf = (terms: ReadonlyArray<string>): ReadonlySet<string> =>
+  new Set(terms.flatMap((term) => queryTerm(term) ?? []));
+
+const NOTHING_OWN: ReadonlySet<string> = new Set();
+
+/**
+ * Whether a flag hit points at its command even when nothing else of the command matched: the
+ * query names the flag or one of its aliases, or asks for a choice of it that may be shown. A flag
+ * that matched only on its description or its hints does not: one everyday word shared with a
+ * long hint says little about which command the user means.
+ */
+const pointsAtCommand = (flagHit: FlagHit, terms: ReadonlyArray<string>): boolean => {
+  const variants = variantsOf(terms);
+  const analysed = analyse(flagHit, variants, terms);
+  return (
+    analysed.matches.some(([term, fields]) => variants.has(term) && fields.includes("flagText")) ||
+    suggestibleValue(analysed, variants, NOTHING_OWN) !== undefined
+  );
+};
+
+/**
+ * What a flag hit's score is worth to its command: the weight the command index gives a flag's
+ * name over the weight the flag index gives it. Naming a flag is then no stronger evidence for its
+ * command when the match comes from the flag index than when it comes from the command index.
+ */
+const ADMISSION_SCALE = COMMAND_BOOST.flagNames / FLAG_BOOST.flagText;
+
+/**
+ * A candidate for each command that a flag hit points at, scored from its best such hit (equal
+ * scores by flag name, as the hits come in). A group's candidate is weighted as the command index
+ * weights a group, so it still ranks below a command with the same evidence.
+ */
+export const admittedCommands = (
+  index: SearchIndex,
+  flagHits: ReadonlyArray<FlagHit>,
+  terms: ReadonlyArray<string>,
+): ReadonlyArray<CommandHit> => {
+  const admitted = new Map<number, CommandHit>();
+  for (const flagHit of flagHits) {
+    if (admitted.has(flagHit.entryIndex) || !pointsAtCommand(flagHit, terms)) continue;
+    const indexed = itemAt(index.entries, flagHit.entryIndex);
+    if (indexed === undefined) continue;
+    const weight = indexed.kind === "group" ? ADMISSION_SCALE * GROUP_BOOST : ADMISSION_SCALE;
+    admitted.set(flagHit.entryIndex, {
+      entryIndex: flagHit.entryIndex,
+      indexed,
+      score: flagHit.score * weight,
+      match: {},
+    });
+  }
+  return [...admitted.values()];
+};
+
 /**
  * Sorts a command's matching flags into the one the query names by value, the ones it names
  * outright, and the rest. At most one flag is suggested by value: a distinctive value, or any value
@@ -187,7 +291,7 @@ const classify = (
   terms: ReadonlyArray<string>,
   negated: boolean,
 ): ReadonlyArray<ClassifiedFlag> => {
-  const variants = new Set(terms.flatMap((term) => queryTerm(term) ?? []));
+  const variants = variantsOf(terms);
   const own = new Set(
     Object.entries(hit.match)
       .filter(([, fields]) => fields.some((field) => COMMAND_OWN_FIELDS.has(field)))
@@ -195,38 +299,25 @@ const classify = (
   );
   const analysed = flagHits.flatMap((flagHit) => {
     const reading = polarity(flagHit, own, negated);
-    if (reading === "dropped") return [];
-    const matches = Object.entries(flagHit.match);
-    const nameMatched = matches.some(([, fields]) =>
-      fields.some((field) => FLAG_NAME_FIELDS.has(field)),
-    );
-    const valueTerms = matches
-      .filter(([term, fields]) => variants.has(term) && fields.includes("flagChoices"))
-      .map(([term]) => term);
-    const valueOnly = !nameMatched && valueTerms.length > 0;
-    const value = valueOnly
-      ? resolveValue(flagHit.flag.choices ?? [], valueTerms, terms)
-      : undefined;
-    return [{ flagHit, matches, valueOnly, value, favoured: reading === "favoured" }];
+    return reading === "dropped"
+      ? []
+      : [{ ...analyse(flagHit, variants, terms), favoured: reading === "favoured" }];
   });
-  const candidates = analysed.flatMap(({ flagHit, value }) =>
-    value !== undefined &&
-    (isDistinctiveValue(value) || namesContext(flagHit.match, value, variants, own))
-      ? [{ flagHit, value }]
-      : [],
-  );
+  const candidates = analysed.flatMap((flag) => {
+    const value = suggestibleValue(flag, variants, own);
+    return value === undefined ? [] : [{ flagHit: flag.flagHit, value }];
+  });
   const suggestion = candidates.find(({ value }) => isDistinctiveValue(value)) ?? candidates[0];
 
-  return analysed.flatMap(({ flagHit, matches, valueOnly, favoured }): Array<ClassifiedFlag> => {
+  return analysed.flatMap((flag): Array<ClassifiedFlag> => {
+    const { flagHit, valueOnly, favoured } = flag;
     if (suggestion?.flagHit === flagHit) {
       return [{ flag: flagHit.flag, role: "suggested", value: suggestion.value, favoured }];
     }
     if (valueOnly && suggestion !== undefined) return [];
-    const named = matches.some(
-      ([term, fields]) =>
-        variants.has(term) && !own.has(term) && fields.some((field) => FLAG_NAME_FIELDS.has(field)),
-    );
-    return [{ flag: flagHit.flag, role: named ? "named" : "other", favoured }];
+    return [
+      { flag: flagHit.flag, role: isNamed(flag, variants, own) ? "named" : "other", favoured },
+    ];
   });
 };
 
