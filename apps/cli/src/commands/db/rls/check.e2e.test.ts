@@ -1,0 +1,288 @@
+import { BunServices } from "@effect/platform-bun";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, FileSystem, Path, Schema } from "effect";
+import { runDockerEffect, runSupabaseEffect } from "../../../../tests/helpers/cli.ts";
+import { observeReference } from "../../../../tests/helpers/rls-reference.ts";
+
+const project = Effect.fn("Test.rlsProject")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-check-" });
+  const db = yield* Effect.acquireRelease(
+    runDockerEffect([
+      "run",
+      "-d",
+      "--rm",
+      "--tmpfs",
+      "/var/lib/postgresql/data:mode=1777",
+      "-p",
+      "127.0.0.1::5432",
+      "--user",
+      "postgres",
+      "--entrypoint",
+      "sleep",
+      "postgres:17-alpine",
+      "180",
+    ]).pipe(Effect.map((r) => r.stdout.trim())),
+    (id) => runDockerEffect(["rm", "-f", id]).pipe(Effect.orDie),
+  );
+  const exec = (...args: string[]) => runDockerEffect(["exec", db, ...args]);
+  const sql = (statement: string) =>
+    exec("psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-h", "/tmp", "-d", "postgres", "-c", statement);
+  yield* exec(
+    "sh",
+    "-ec",
+    `echo postgres > /tmp/pass
+initdb -D /var/lib/postgresql/data/test --auth-host=scram-sha-256 --auth-local=trust --pwfile=/tmp/pass
+echo "host postgres postgres,catalog_reader 0.0.0.0/0 scram-sha-256" >> /var/lib/postgresql/data/test/pg_hba.conf
+pg_ctl -D /var/lib/postgresql/data/test -l /tmp/log -o "-k /tmp -h 0.0.0.0" -w start || { cat /tmp/log >&2; exit 1; }`,
+  );
+  const addr = (yield* runDockerEffect(["port", db, "5432/tcp"])).stdout.trim();
+  expect(addr).toMatch(/^127\.0\.0\.1:\d+$/);
+  yield* fs.makeDirectory(path.join(cwd, "supabase"));
+  yield* fs.writeFileString(
+    path.join(cwd, "supabase", "config.toml"),
+    `project_id = "checks"
+[db]
+port = ${addr.split(":")[1]}
+major_version = 17
+[api]
+schemas = ["public"]
+`,
+  );
+
+  return { fs, path, cwd, addr, sql };
+});
+const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+describe("supabase db rls check", () => {
+  it.live(
+    "keeps model examples at review and verifies a migration with no user rows",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { fs, path, cwd, addr, sql } = yield* project();
+          yield* sql(`create role anon;
+create role authenticated;
+create schema auth;
+grant usage on schema auth to authenticated;
+create function auth.uid() returns uuid language sql stable as $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+create table posts(author_id uuid not null, published boolean not null, title text, body text, notes text);
+grant select(title,body) on posts to authenticated;
+alter table posts enable row level security;
+create policy mine on posts for select to authenticated using(author_id=(select auth.uid()));
+create policy feed on posts for select to authenticated using(true);`);
+          const check = Effect.fnUntraced(function* (code: number, ...args: string[]) {
+            const run = yield* runSupabaseEffect(
+              ["db", "rls", "check", "--output-format", "json", ...args],
+              { cwd },
+            );
+            expect(run.exitCode, run.stderr + run.stdout).toBe(code);
+            const report = yield* decode(run.stdout);
+            expect(report).toMatchObject({ schema_version: 1, exit_code: code });
+            return report;
+          });
+          expect(yield* check(1)).toMatchObject({
+            intent_file: null,
+            scope: { route: "direct_table", statement_shape: "operation_only" },
+            coverage: {
+              selected: 8,
+              missing_privilege: 7,
+              policy_closed: 0,
+              passed: 0,
+              reviews: 1,
+              violations: 0,
+              unknown: 0,
+              unknown_reasons: {},
+            },
+            results: expect.arrayContaining([
+              expect.objectContaining({
+                status: "review",
+                code: "unbound_access",
+                property: "caller_match",
+                basis: "policy_model",
+              }),
+              expect.objectContaining({
+                status: "denied",
+                code: "no_grant",
+                property: "direct_privilege",
+                basis: "catalog",
+              }),
+            ]),
+          });
+          yield* sql(`create role customer;
+create role readers;
+grant readers to customer;
+create table docs(owner_role name, title text);
+grant select(title), insert, update, delete on docs to readers;
+alter table docs enable row level security;
+create policy owned on docs for all to readers using(owner_role=current_user);`);
+          expect(
+            yield* check(
+              0,
+              `--remote=postgresql://postgres:postgres@${addr}/postgres?sslmode=disable`,
+              "--table",
+              "public.docs",
+              "--role",
+              "customer",
+            ),
+          ).toMatchObject({
+            target: { profile: "postgres" },
+            results: ["select", "insert", "update", "delete"].map((operation) => ({
+              key: { operation },
+              status: "pass",
+              code: "caller_bound",
+            })),
+          });
+          const file = path.join(cwd, "supabase", "rls-check.toml");
+          yield* fs.writeFileString(
+            file,
+            `[[rule]]
+table="public.posts"
+role="authenticated"
+columns=["title","body"]
+select="author_id = auth.uid() OR published IS TRUE"`,
+          );
+          const focus = [
+            "--role",
+            "authenticated",
+            "--operation",
+            "select",
+            "--table",
+            "public.posts",
+          ];
+          expect(yield* check(1, ...focus, "--reproduce")).toMatchObject({
+            scope: { filtered: true },
+            results: [
+              {
+                status: "review",
+                code: "policy_outside_intent",
+                property: "row_limit",
+                basis: "policy_model",
+                evidence: expect.arrayContaining([
+                  { kind: "model_example", condition: "synthetic_read" },
+                ]),
+              },
+            ],
+          });
+          const unavailable = yield* runSupabaseEffect(
+            ["db", "rls", "check", ...focus, "--reproduce", "--output-format", "text"],
+            { cwd, env: { DOCKER_CONTEXT: "missing-rls-fixture-context", DOCKER_HOST: undefined } },
+          );
+          expect(unavailable.exitCode, unavailable.stderr).toBe(1);
+          expect(unavailable.stdout).toContain("REVIEW  public.posts");
+          expect(unavailable.stdout).toContain("Confirmation unknown");
+          yield* sql("alter policy feed on posts using(published is true)");
+          expect(yield* check(0, ...focus)).toMatchObject({
+            results: [{ status: "pass", code: "intent_proved" }],
+          });
+          yield* sql("grant select(notes) on posts to public");
+          expect(yield* check(1, ...focus)).toMatchObject({
+            results: [
+              {
+                status: "violation",
+                code: "column_grant_outside_intent",
+                basis: "catalog",
+                property: "grant_limit",
+                evidence: [{ column: "notes" }],
+              },
+            ],
+          });
+          yield* sql(
+            "revoke select(notes) on posts from public; alter policy feed on posts using(exists(select 1))",
+          );
+          expect(yield* check(2, ...focus)).toMatchObject({
+            coverage: { unknown: 1, unknown_reasons: { unsupported_expression: 1 } },
+            results: [{ status: "unknown", code: "unsupported_expression", basis: "incomplete" }],
+          });
+          yield* sql(`drop policy feed on posts;
+alter function auth.uid() security definer;
+create view feed as select title from posts;
+grant select on feed to authenticated;`);
+          expect(yield* check(2, ...focus)).toMatchObject({
+            results: [
+              {
+                status: "unknown",
+                next_action: "inspect_helper",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({
+                    kind: "dependency",
+                    name: "auth.uid()",
+                    condition: "security_definer",
+                  }),
+                ]),
+              },
+            ],
+            other_routes: [{ kind: "owner_view", name: "public.feed" }],
+          });
+          expect(yield* check(3, "--remote")).toMatchObject({
+            results: [],
+            errors: [{ code: "unsupported_target" }],
+          });
+          expect(yield* check(3, "--intent", "missing.toml")).toMatchObject({
+            results: [],
+            errors: [{ code: "intent_read_error" }],
+          });
+          expect((yield* sql("select count(*) from posts")).stdout.trim()).toBe("0");
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
+
+  it.live(
+    "compares the CLI with independent Postgres statements and stored rows",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { addr, cwd } = yield* project();
+          const expected = yield* observeReference(Number(addr.split(":")[1]));
+          const run = yield* runSupabaseEffect(
+            [
+              "db",
+              "rls",
+              "check",
+              "--output-format",
+              "json",
+              `--remote=postgresql://catalog_reader:fixture@${addr}/postgres?sslmode=disable`,
+              "--role",
+              "alice",
+              "--role",
+              "auditor",
+            ],
+            { cwd },
+          );
+          expect(run.exitCode, run.stderr + run.stdout.slice(0, 1000)).toBe(1);
+          const report = yield* Schema.decodeEffect(
+            Schema.fromJsonString(
+              Schema.Struct({
+                exit_code: Schema.Finite,
+                results: Schema.Array(
+                  Schema.Struct({
+                    key: Schema.Struct({
+                      schema: Schema.String,
+                      table: Schema.String,
+                      role: Schema.String,
+                      operation: Schema.String,
+                    }),
+                    status: Schema.String,
+                    code: Schema.String,
+                  }),
+                ),
+              }),
+            ),
+          )(run.stdout);
+          expect(report.exit_code).toBe(1);
+          for (const row of expected) {
+            const matches = report.results.filter(
+              (r) =>
+                r.key.table === row.key.table &&
+                r.key.role === row.key.role &&
+                r.key.operation === row.key.operation,
+            );
+            expect(matches, row.key.table).toEqual([row]);
+          }
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
+});

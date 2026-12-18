@@ -1,0 +1,191 @@
+import { BunServices } from "@effect/platform-bun";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, FileSystem, Option, Path } from "effect";
+import { analyze } from "./analyze.ts";
+import type { Inventory, Policy, Table } from "./catalog.ts";
+import type { CheckFlags } from "./check.command.ts";
+import { readIntent } from "./intent.ts";
+
+const roleMatch =
+  "{OPEXPR :opno 93 :args ({VAR :varno 1 :varattno 1 :vartype 19 :varlevelsup 0} {SQLVALUEFUNCTION :op 10 :type 19})}";
+const allowed = "{CONST :consttype 16 :constisnull false :constvalue 1 [ 1 0 0 0 0 0 0 0 ]}";
+const published = "{VAR :varno 1 :varattno 2 :vartype 16 :varlevelsup 0}";
+const mine: Policy = {
+  name: "mine",
+  helpers: [],
+  command: "*",
+  permissive: true,
+  using: roleMatch,
+  check: null,
+};
+const grants = { select: true, insert: true, update: true };
+const table: Table = {
+  schema: "public",
+  table: "docs",
+  role: "customer",
+  kind: "r",
+  usage: true,
+  enabled: true,
+  owner: false,
+  forced: false,
+  bypass: false,
+  ...grants,
+  delete: true,
+  complex: false,
+  rewrite: false,
+  canCallUid: false,
+  columns: [
+    { name: "owner_role", num: 1, type: 19, required: false, ...grants },
+    { name: "published", num: 2, type: 16, required: false, ...grants },
+  ],
+  policies: [mine],
+};
+const flags: CheckFlags = {
+  local: false,
+  linked: false,
+  remote: Option.none(),
+  projectRef: Option.none(),
+  dbUrl: Option.none(),
+  intent: Option.none(),
+  reproduce: false,
+  table: [],
+  role: [],
+  schema: [],
+  operation: [],
+};
+
+const run = (changes: Partial<Table>, rule?: string, selectors: Partial<CheckFlags> = {}) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      if (rule !== undefined) {
+        yield* fs.makeDirectory(path.join(cwd, "supabase"));
+        yield* fs.writeFileString(
+          path.join(cwd, "supabase", "rls-check.toml"),
+          `[[rule]]
+table = "public.docs"
+role = "customer"
+${rule}
+`,
+        );
+      }
+      const { rules } = yield* readIntent(cwd, Option.none());
+      const db: Inventory = {
+        version: 170012,
+        database: "example",
+        roles: ["customer"],
+        privileged: ["postgres"],
+        schemas: ["public"],
+        uid: null,
+        tables: [{ ...table, ...changes }],
+        routes: [],
+      };
+      return yield* analyze(db, { ...flags, ...selectors }, rules, false, []);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+describe("direct table access", () => {
+  it.effect("uses ALL's USING as the write check unless WITH CHECK overrides it", () =>
+    Effect.gen(function* () {
+      const rule = 'update = "owner_role = current_user"';
+      const initial = yield* run({}, rule);
+      expect(initial.results.map((r) => r.code)).toEqual([
+        "caller_bound",
+        "caller_bound",
+        "intent_proved",
+        "caller_bound",
+      ]);
+      const changed = yield* run({ policies: [{ ...mine, check: allowed }] }, rule);
+      expect(changed.results.map((r) => r.code)).toEqual([
+        "caller_bound",
+        "unbound_access",
+        "policy_outside_intent",
+        "caller_bound",
+      ]);
+      expect(changed.results[2]?.evidence).toMatchObject([
+        { kind: "grant" },
+        { phase: "using", condition: "role_match" },
+        { phase: "check", condition: "always_true" },
+      ]);
+    }),
+  );
+  it.effect(
+    "combines restrictive gates with all permissive alternatives and keeps default deny separate",
+    () =>
+      Effect.gen(function* () {
+        const open = { ...mine, name: "everyone", using: allowed };
+        const limited = { ...mine, permissive: false };
+        const result = yield* run({ policies: [open, limited] }, undefined, {
+          operation: ["delete"],
+        });
+        expect(result.results).toMatchObject([{ status: "pass", code: "caller_bound" }]);
+        const closed = yield* run({ policies: [limited] }, undefined, { operation: ["delete"] });
+        expect(closed.results).toMatchObject([{ status: "denied", code: "policy_closed" }]);
+      }),
+  );
+  it.effect("distinguishes NOT published from IS NOT TRUE on nullable rows", () =>
+    Effect.gen(function* () {
+      const policies = [{ ...mine, using: `{BOOLEANTEST :arg ${published} :booltesttype 1}` }];
+      const select = { operation: ["select"] };
+      expect((yield* run({ policies }, 'select = "NOT published"', select)).results).toMatchObject([
+        { status: "review" },
+      ]);
+      expect(
+        (yield* run({ policies }, 'select = "published IS NOT TRUE"', select)).results,
+      ).toMatchObject([{ status: "pass" }]);
+    }),
+  );
+  it.effect("requires enforcement even for an intentional public read", () =>
+    Effect.gen(function* () {
+      const read = (changes: Partial<Table>) =>
+        run(changes, 'select = "TRUE"', { operation: ["select"] });
+      expect((yield* read({ enabled: false })).results).toMatchObject([{ code: "rls_disabled" }]);
+      expect((yield* read({ owner: true })).results).toMatchObject([{ code: "rls_bypassed" }]);
+      expect((yield* read({ owner: true, forced: true })).results).toMatchObject([
+        { status: "pass" },
+      ]);
+      expect((yield* read({ bypass: true, forced: true })).results).toMatchObject([
+        { code: "rls_bypassed" },
+      ]);
+    }),
+  );
+  it.effect(
+    "validates the entire file even when the broken rule is outside the operation filter",
+    () =>
+      Effect.gen(function* () {
+        const issue = yield* Effect.flip(
+          run({}, 'select = "publised IS TRUE"', { operation: ["insert"] }),
+        );
+        expect(issue).toMatchObject({
+          code: "unknown_column",
+          line: 4,
+          column: 11,
+          path: "supabase/rls-check.toml",
+        });
+        expect(yield* Effect.flip(run({}, 'select = "TRUE"\ndelete = "FALSE"'))).toMatchObject({
+          code: "invalid_intent",
+        });
+        expect(yield* Effect.flip(run({}, 'select = "TRUE; SELECT 1"'))).toMatchObject({
+          code: "invalid_expression",
+        });
+      }),
+  );
+  it.effect("preserves the review when a synthetic read would ignore constraints", () =>
+    Effect.gen(function* () {
+      const result = yield* run({ complex: true }, 'select = "FALSE"', {
+        operation: ["select"],
+        reproduce: true,
+      });
+      expect(result.results).toMatchObject([
+        {
+          status: "review",
+          evidence: expect.arrayContaining([
+            { kind: "confirmation_unknown", condition: "unsupported_fixture" },
+          ]),
+        },
+      ]);
+    }),
+  );
+});

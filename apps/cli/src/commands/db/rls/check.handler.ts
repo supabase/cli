@@ -1,0 +1,256 @@
+import { Effect, Option } from "effect";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
+import { DbConnection } from "../../../command-internal/db-connection.service.ts";
+import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
+import { DnsResolverFlag, OutputFlag } from "../../../command-internal/global-flags.ts";
+import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
+import { resolveTarget } from "../../../command-internal/target/resolve-target.ts";
+import { Output } from "../../../shared/output/output.service.ts";
+import { ProcessControl } from "../../../shared/runtime/process-control.service.ts";
+import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { analyze, type CheckResult } from "./analyze.ts";
+import { inspectCatalog } from "./catalog.ts";
+import { readIntent, problem, type Problem } from "./intent.ts";
+import { gatewayAssumptions, gatewayRoles } from "./supabase.ts";
+import type { CheckFlags } from "./check.command.ts";
+
+const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
+  if (Option.isSome(yield* OutputFlag))
+    return yield* Effect.fail(
+      problem("unsupported_format", unsupportedOutputFlagMessage("db rls check")),
+    );
+  const remote = Option.getOrUndefined(flags.remote);
+  const directOnly = problem(
+    "unsupported_target",
+    "Use the local stack or --remote=<postgres-url>. Linked logins can change the database.",
+  );
+  if (flags.linked || Option.isSome(flags.projectRef) || (remote && remote._tag !== "DbUrl"))
+    return yield* Effect.fail(directOnly);
+  const settings = yield* CommandSettings;
+  const intent = yield* readIntent(settings.workdir, flags.intent);
+  const target = yield* resolveTarget(flags).pipe(
+    Effect.mapError(() => problem("invalid_target", "Check your database target flags.")),
+  );
+  if (target.kind === "linked") return yield* Effect.fail(directOnly);
+  const dnsResolver = yield* DnsResolverFlag;
+  const resolver = yield* DbConfigResolver;
+  const cfg = yield* resolver
+    .resolveConnection({
+      target,
+      dnsResolver,
+      password: Option.none(),
+      networkBanRemoval: Option.none(),
+      resolveVaultSecrets: false,
+      dryRun: true,
+    })
+    .pipe(
+      Effect.mapError(() =>
+        problem(
+          "connection_config",
+          "Cannot resolve the database. Check the project and connection settings.",
+        ),
+      ),
+    );
+  const supabase = target.kind === "local";
+  const defaults = cfg.exposedSchemas ?? ["public"];
+  const roles = supabase && !flags.role.length ? gatewayRoles : flags.role;
+  const schemas = flags.schema.length
+    ? flags.schema
+    : supabase && !flags.table.length
+      ? defaults
+      : [];
+  const db = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const connection = yield* DbConnection;
+      const session = yield* connection
+        .connect(cfg.conn, { dnsResolver, isLocal: cfg.isLocal })
+        .pipe(
+          Effect.mapError(() =>
+            problem(
+              "connection_failed",
+              "Could not connect to Postgres. Check that the selected database is running.",
+            ),
+          ),
+        );
+      return yield* inspectCatalog(
+        session,
+        roles.length ? [...new Set([...roles, ...intent.rules.map((r) => r.role)])] : [],
+        schemas.length ? [...new Set([...schemas, ...intent.rules.map((r) => r.schema)])] : [],
+        intent.rules.map((r) => r.role),
+        supabase,
+      ).pipe(
+        Effect.mapError(() =>
+          problem(
+            "catalog_failed",
+            "Could not read the Postgres catalog. Check the server version and catalog permissions.",
+          ),
+        ),
+      );
+    }),
+  );
+  const report = yield* analyze(db, flags, intent.rules, supabase, defaults);
+  const { results } = report;
+  const exit_code = results.some((r) => r.status === "review" || r.status === "violation")
+    ? 1
+    : !results.length || results.some((r) => r.status === "unknown")
+      ? 2
+      : 0;
+  return {
+    schema_version: 1,
+    exit_code,
+    target: { kind: target.kind, profile: supabase ? "supabase" : "postgres", name: db.database },
+    intent_file: intent.file,
+    assumptions: [
+      "stable_catalog",
+      "fixed_effective_role",
+      "standard_postgres_semantics",
+      ...(supabase ? gatewayAssumptions : []),
+    ],
+    ...report,
+  };
+});
+
+const safe = (s: string) => JSON.stringify(s).slice(1, -1);
+const messages: Record<string, string> = {
+  no_grant: "The role lacks a required privilege.",
+  policy_closed: "No row can satisfy the applicable policies.",
+  unbound_access: "The policy model admits a row without a caller match.",
+  caller_bound:
+    "The policy requires a caller match. Confirm that the matching column identifies the intended owner.",
+  intent_proved: "Every row admitted by the policies satisfies the rule.",
+  policy_outside_intent: "The policy model admits a row outside the rule.",
+  fixture_limit: "The run reached its limit of 32 synthetic examples.",
+  column_grant_outside_intent: "The role has column privileges outside the rule.",
+  rls_disabled: "The role has a grant and RLS is off.",
+  rls_bypassed: "RLS does not apply to this role.",
+  unsupported_postgres: "Policy analysis requires Postgres 17.",
+  unsupported_expression: "A policy uses an unsupported expression or an unverified helper.",
+  foreign_table: "Foreign table access depends on the remote server.",
+  analysis_limit: "The policy exceeds the analysis budget.",
+  rewrite_rules: "A rewrite rule may redirect this operation.",
+  inspect_helper: "Check the referenced functions and test which rows they admit.",
+  inspect_policy: "Check the policy conditions and the roles they apply to.",
+  inspect_grant: "Check table, column, inherited and PUBLIC grants.",
+  inspect_role: "Check ownership, FORCE ROW LEVEL SECURITY and BYPASSRLS.",
+  inspect_table: "Inspect the table's row security settings and grants.",
+  inspect_version: "Check the server version.",
+  docker_or_image_unavailable:
+    "Could not run local Docker with the cached postgres:17-alpine image.",
+  unsupported_fixture: "The schema or request cannot be reproduced by this fixture.",
+  postgres_version_mismatch: "The local image and source server versions differ.",
+  read_unconfirmed: "The fixture did not confirm the read.",
+};
+const label = (code: string) => messages[code] ?? code.replaceAll("_", " ");
+
+function describe(r: CheckResult) {
+  const { schema, table, role, operation } = r.key;
+  const columns = r.evidence.flatMap((f) =>
+    f.condition === "granted" && f.column ? [f.column] : [],
+  );
+  const projection = columns.length ? `(${columns.join(", ")})` : "";
+  const lines = [
+    `${r.status.toUpperCase()}  ${schema}.${table} · ${role} · ${operation.toUpperCase()}${projection}`,
+    `  ${label(r.code)}`,
+  ];
+  if (r.intent)
+    lines.push(`  Expected  ${r.intent.predicate}  (${r.intent.path}:${r.intent.line})`);
+  for (const f of r.evidence) {
+    if (f.kind === "policy") {
+      const condition =
+        f.condition === "always_true"
+          ? "always true"
+          : f.condition === "subject_match"
+            ? `${f.column} matches the request subject`
+            : f.condition === "role_match"
+              ? `${f.column} matches the database role`
+              : f.condition === "is_true"
+                ? `${f.column} is true`
+                : label(f.condition);
+      lines.push(
+        `  ${f.name} (${f.mode} ${f.phase === "check" ? "WITH CHECK" : "USING"})  ${condition}`,
+      );
+    } else if (f.kind === "dependency")
+      lines.push(
+        `  References  ${f.name}${f.condition === "security_definer" ? " (SECURITY DEFINER)" : ""}`,
+      );
+    else if (f.kind === "model_example")
+      lines.push(
+        "  Model example  A synthetic reader read a row outside the rule under the reconstructed policy. The original policy remains untested.",
+      );
+    else if (f.kind === "confirmation_unknown")
+      lines.push(`  Confirmation unknown  ${label(f.condition)}`);
+    else if (f.condition === "outside_limit") lines.push(`  Extra column grant  ${f.column}`);
+    else if (f.condition === "no_schema_usage") lines.push("  Missing USAGE on the schema.");
+  }
+  if (r.evidence.filter((f) => f.mode === "permissive" && f.phase === "using").length > 1)
+    lines.push(
+      "  Permissive USING policies combine with OR. All restrictive conditions must also hold.",
+    );
+  if (r.next_action !== "none") lines.push(`  Next  ${label(r.next_action)}`);
+  return lines.map(safe).join("\n");
+}
+
+const failure = (error: Problem) => ({
+  schema_version: 1,
+  exit_code: 3,
+  target: null,
+  scope: null,
+  coverage: null,
+  intent_file: error.path ?? null,
+  results: [],
+  other_routes: [],
+  assumptions: [],
+  errors: [error],
+});
+export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
+  const output = yield* Output;
+  const control = yield* ProcessControl;
+  const telemetry = yield* TelemetryState;
+  yield* Effect.gen(function* () {
+    const report = yield* run(flags).pipe(
+      Effect.match({ onFailure: failure, onSuccess: (r) => ({ ...r, errors: [] }) }),
+    );
+    if (output.format !== "text") yield* output.result(report);
+    else if (!report.scope) {
+      for (const e of report.errors)
+        yield* output.raw(
+          safe(
+            [[e.path, e.line, e.column].filter(Boolean).join(":"), e.code, e.message]
+              .filter(Boolean)
+              .join("  "),
+          ) + "\n",
+          "stderr",
+        );
+    } else {
+      const { scope, results } = report;
+      const details = results.filter((r) => scope.filtered || r.status !== "denied");
+      const c = report.coverage;
+      const counts = [
+        `${c.passed} pass`,
+        `${c.missing_privilege + c.policy_closed} denied (${c.missing_privilege} missing privilege, ${c.policy_closed} closed by policy)`,
+        `${c.reviews} review`,
+        `${c.violations} violation`,
+        `${c.unknown} unknown`,
+      ];
+      const lines = [
+        safe(
+          `${report.target.profile} · ${report.target.name} · ${scope.schemas.join(", ")} · ${scope.roles.join(", ")}`,
+        ),
+        safe(
+          `Intent  ${report.intent_file ?? "default checks"} · Assumes ${report.assumptions.map((a) => a.replaceAll("_", " ")).join(", ")}`,
+        ),
+        ...details.map(describe),
+        ...(scope.excluded_roles.length
+          ? [safe("Excluded privileged roles  " + scope.excluded_roles.join(", "))]
+          : []),
+        ...report.other_routes.map((r) => safe(`Unchecked ${r.kind} ${r.name} · ${r.role}`)),
+        results.length
+          ? counts.join(" · ")
+          : "No eligible tables. Check the role and schema selection.",
+        `Direct table policies and grants only · statements untested${scope.filtered ? " (filtered)" : ""} · ${report.other_routes.length} other routes`,
+      ];
+      yield* output.raw(lines.join("\n") + "\n");
+    }
+    yield* control.setExitCode(report.exit_code);
+  }).pipe(Effect.ensuring(telemetry.flush));
+});

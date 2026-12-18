@@ -16,7 +16,9 @@ const TARGET_COPY: Readonly<Record<TargetKind, TargetCopy>> = {
   selectable: {
     scope: "local or remote",
     summary: (hint) =>
-      `Local by default. Pass --remote for the linked project, or --remote=${hint}.`,
+      hint === "<url>"
+        ? "Local by default. Pass --remote=<url> to connect directly to Postgres."
+        : `Local by default. Pass --remote for the linked project, or --remote=${hint}.`,
   },
   hosted: {
     scope: "remote only",

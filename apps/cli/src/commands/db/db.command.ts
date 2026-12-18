@@ -5,6 +5,7 @@ import { dbDumpCommand } from "./dump/dump.command.ts";
 import { dbPushCommand } from "./push/push.command.ts";
 import { dbPullCommand } from "./pull/pull.command.ts";
 import { dbResetCommand } from "./reset/reset.command.ts";
+import { dbRlsCommand } from "./rls/check.command.ts";
 import { dbLintCommand } from "./lint/lint.command.ts";
 import { dbStartCommand } from "./start/start.command.ts";
 import { dbQueryCommand } from "./query/query.command.ts";
@@ -34,6 +35,7 @@ export const dbCommand = Command.make("db").pipe(
     dbPullCommand,
     dbResetCommand,
     dbLintCommand,
+    dbRlsCommand,
     dbStartCommand,
     dbQueryCommand,
     dbAdvisorsCommand,

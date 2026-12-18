@@ -1,0 +1,95 @@
+import { Command, Flag } from "effect/cli";
+import type * as CliCommand from "effect/cli/Command";
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
+import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
+import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
+import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { dbReadLayer } from "../shared/db-read.layer.ts";
+import { check } from "./check.handler.ts";
+
+const selector = (name: string, description: string) =>
+  Flag.String(name).pipe(Flag.withDescription(description), Flag.atLeast(0));
+const config = {
+  ...targetFlags({ subject: "database", dbUrl: true, urlOnly: true }),
+  table: selector("table", "Check a schema-qualified table. Repeat to include more tables."),
+  schema: selector("schema", "Check tables in this schema. Repeat to include more schemas."),
+  role: selector("role", "Check access as this database role. Repeat to include more roles."),
+  operation: selector(
+    "operation",
+    "Check `select`, `insert`, `update`, or `delete`. Repeat to include more operations.",
+  ),
+  intent: Flag.String("intent").pipe(
+    Flag.optional,
+    Flag.withDescription(
+      "Require rules from this TOML file instead of looking for `supabase/rls-check.toml`.",
+    ),
+  ),
+  reproduce: Flag.Boolean("reproduce").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription(
+      "Illustrate a SELECT review using synthetic rows and a reconstructed policy. The example cannot confirm actual access. Requires local Docker and a cached `postgres:17-alpine` image matching the server.",
+    ),
+  ),
+};
+export type CheckFlags = CliCommand.Command.Config.Infer<typeof config>;
+const leaf = Command.make("check", config).pipe(
+  withSidebar({ title: "Check row level security" }),
+  Command.withDescription(
+    "Check direct table access using read-only Postgres metadata. On Postgres 17, check whether policies require a caller match or meet the limits in `supabase/rls-check.toml`. Local checks use `anon` and `authenticated`. A direct URL uses the plain Postgres profile. Exit codes are 0 for pass or denied, 1 for review or violation, 2 for incomplete, and 3 for input or connection errors.",
+  ),
+  Command.withShortDescription("Check direct table access"),
+  Command.withExamples([
+    {
+      command: "supabase db rls check",
+      description: "Check the local database without a rules file",
+    },
+    {
+      command: "supabase db rls check --table public.posts --role authenticated --operation select",
+      description: "Explain read access to posts",
+    },
+    {
+      command: "supabase db rls check --intent supabase/rls-check.toml --output-format json",
+      description: "Require an intent file and return a JSON report",
+    },
+  ]),
+  Command.withHandler((flags) =>
+    check(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
+  ),
+  Command.provide(commandRuntimeLayer(["db", "rls", "check"])),
+  Command.provide(dbReadLayer),
+  Command.provide(cliConfigValuesLayer),
+  withCliConfigFlags(config),
+  withTargetPolicy({
+    group: "selectable",
+    consent: "none",
+    consentExemptReason: "reads only Postgres catalog metadata",
+  }),
+  withPermissions({
+    operations: [],
+    noApiEffectFlags: [
+      "stack",
+      "local",
+      "linked",
+      "db-url",
+      "project-ref",
+      "remote",
+      "table",
+      "schema",
+      "role",
+      "operation",
+      "intent",
+      "reproduce",
+    ],
+  }),
+);
+export const dbRlsCommand = Command.make("rls").pipe(
+  Command.withDescription("Inspect row level security (RLS) policies."),
+  Command.withSubcommands([leaf]),
+  Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
+);

@@ -1,0 +1,307 @@
+import { gatewayRoles } from "./supabase.ts";
+import { Effect } from "effect";
+import { operations, type Inventory, type Operation, type Table } from "./catalog.ts";
+import type { CheckFlags } from "./check.command.ts";
+import { bindIntent, problem, qualifiedName, type RuleInput, type Source } from "./intent.ts";
+import { decodePolicy } from "./policy.ts";
+import { reproduceReads, type ReadCase } from "./reproduce.ts";
+import { classify, evidence, type Predicate } from "./predicate.ts";
+
+const commands = { select: "r", insert: "a", update: "w", delete: "d" };
+interface Evidence {
+  kind: string;
+  condition: string;
+  name?: string;
+  column?: string;
+  phase?: string;
+  mode?: string;
+}
+export interface CheckResult {
+  key: { schema: string; table: string; role: string; operation: Operation };
+  readonly property:
+    | "grant_limit"
+    | "direct_privilege"
+    | "rls_enforcement"
+    | "row_limit"
+    | "caller_match";
+  readonly basis: "catalog" | "policy_model" | "incomplete";
+  readonly status: "pass" | "denied" | "review" | "violation" | "unknown";
+  intent: Source | null;
+  readonly code: string;
+  evidence: Evidence[];
+  next_action: string;
+}
+interface Bound {
+  source: Source;
+  predicate: Predicate;
+}
+
+function assess(
+  t: Table,
+  op: Operation,
+  uid: number | null,
+  anonymous: boolean,
+  version: number,
+  supabase: boolean,
+  cases: Map<CheckResult, ReadCase>,
+  rule?: Bound,
+): CheckResult {
+  const key = { schema: t.schema, table: t.table, role: t.role, operation: op };
+  const facts: Evidence[] = [];
+  const result = (
+    property: CheckResult["property"],
+    basis: CheckResult["basis"],
+    status: CheckResult["status"],
+    code: string,
+    next_action = "none",
+  ): CheckResult => ({
+    key,
+    property,
+    basis,
+    status,
+    code,
+    intent: rule?.source ?? null,
+    evidence: facts,
+    next_action,
+  });
+  const columnGrants = op === "delete" ? [] : t.columns.filter((c) => c[op]);
+  const extra = columnGrants.filter(
+    (c) => rule?.source.columns && !rule.source.columns.includes(c.name),
+  );
+  if (extra.length) {
+    for (const c of extra)
+      facts.push({ kind: "grant", condition: "outside_limit", column: c.name });
+    return result(
+      "grant_limit",
+      "catalog",
+      "violation",
+      "column_grant_outside_intent",
+      "inspect_grant",
+    );
+  }
+  if (!t.usage || (!t[op] && !columnGrants.length)) {
+    facts.push({ kind: "grant", condition: t.usage ? "absent" : "no_schema_usage" });
+    return result("direct_privilege", "catalog", "denied", "no_grant");
+  }
+  facts.push({ kind: "grant", condition: t[op] ? "table" : "column" });
+  for (const c of columnGrants)
+    if (!t[op]) facts.push({ kind: "grant", condition: "granted", column: c.name });
+  const bound = rule ? "row_limit" : "caller_match";
+  if (t.kind === "f")
+    return result(bound, "incomplete", "unknown", "foreign_table", "inspect_table");
+  if (t.rewrite) return result(bound, "incomplete", "unknown", "rewrite_rules", "inspect_table");
+  if (!t.enabled)
+    return result("rls_enforcement", "catalog", "review", "rls_disabled", "inspect_table");
+  if (t.bypass || (t.owner && !t.forced))
+    return result("rls_enforcement", "catalog", "review", "rls_bypassed", "inspect_role");
+  if (version < 170000 || version >= 180000)
+    return result(bound, "incomplete", "unknown", "unsupported_postgres", "inspect_version");
+  const policies = t.policies.filter((p) => p.command === "*" || p.command === commands[op]);
+  const phases =
+    op === "update"
+      ? (["using", "check"] as const)
+      : op === "insert"
+        ? (["check"] as const)
+        : (["using"] as const);
+  let outside = false;
+  let blocker: string | undefined;
+  for (const phase of phases) {
+    const permissive: Predicate[] = [];
+    const restrictive: Predicate[] = [];
+    let unsupported = false;
+    for (const policy of policies) {
+      const source = phase === "using" ? policy.using : (policy.check ?? policy.using);
+      const term = source === null ? undefined : decodePolicy(source, t, uid);
+      facts.push({
+        kind: "policy",
+        name: policy.name,
+        phase,
+        mode: policy.permissive ? "permissive" : "restrictive",
+        ...(term ? evidence(term) : { condition: source === null ? "absent" : "unsupported" }),
+      });
+      if (term) (policy.permissive ? permissive : restrictive).push(term);
+      else if (source !== null) {
+        unsupported = true;
+        for (const helper of policy.helpers)
+          facts.push({
+            kind: "dependency",
+            name: helper.name,
+            phase,
+            condition: helper.definer ? "security_definer" : "helper",
+          });
+      }
+    }
+    if (unsupported) {
+      blocker = "unsupported_expression";
+      continue;
+    }
+    const gate: Predicate = {
+      kind: "and",
+      terms: [{ kind: "or", terms: permissive }, ...restrictive],
+    };
+    const outcome = classify(gate, rule?.predicate, anonymous, supabase);
+    if (outcome === "closed") return result(bound, "policy_model", "denied", "policy_closed");
+    if (outcome === "budget") blocker = "analysis_limit";
+    if (typeof outcome === "object") {
+      outside = true;
+      if (rule && op === "select") {
+        const review = result(
+          bound,
+          "policy_model",
+          "review",
+          "policy_outside_intent",
+          "inspect_policy",
+        );
+        cases.set(review, {
+          table: t,
+          gate,
+          expected: rule.predicate,
+          values: outcome.values,
+          anonymous,
+        });
+        return review;
+      }
+    }
+  }
+  if (blocker)
+    return result(
+      bound,
+      "incomplete",
+      "unknown",
+      blocker,
+      facts.some((f) => f.kind === "dependency") ? "inspect_helper" : "inspect_policy",
+    );
+  if (outside)
+    return result(
+      bound,
+      "policy_model",
+      "review",
+      rule ? "policy_outside_intent" : "unbound_access",
+      "inspect_policy",
+    );
+  return result(bound, "policy_model", "pass", rule ? "intent_proved" : "caller_bound");
+}
+
+const matches = (row: Table, key: { schema: string; table: string }) =>
+  key.schema === row.schema && key.table === row.table;
+
+export const analyze = Effect.fn("DbRls.analyze")(function* (
+  db: Inventory,
+  flags: CheckFlags,
+  rules: readonly RuleInput[],
+  supabase: boolean,
+  defaults: readonly string[],
+) {
+  const wanted = [...new Set(flags.table)].map(qualifiedName);
+  const selectedOps = operations.filter(
+    (op) => !flags.operation.length || flags.operation.includes(op),
+  );
+  const roles = flags.role.length
+    ? [...new Set(flags.role)]
+    : supabase
+      ? [...new Set([...gatewayRoles, ...rules.map((r) => r.role)])]
+      : db.roles;
+  const schemas = flags.schema.length
+    ? [...new Set(flags.schema)]
+    : flags.table.length
+      ? [...new Set(wanted.flatMap((n) => (n ? [n.schema] : [])))]
+      : supabase
+        ? [...new Set([...defaults, ...rules.map((r) => r.schema)])]
+        : db.schemas;
+  if (flags.operation.some((op) => !selectedOps.some((x) => x === op)))
+    return yield* Effect.fail(
+      problem("invalid_operation", "Choose select, insert, update, or delete."),
+    );
+  if (roles.some((name) => !db.roles.includes(name)))
+    return yield* Effect.fail(
+      problem("unknown_role", "A selected role does not exist. Check the database and --role."),
+    );
+  if (flags.schema.some((name) => !db.schemas.includes(name)))
+    return yield* Effect.fail(problem("unknown_schema", "A selected schema does not exist."));
+  const rows = db.tables.filter(
+    (t) =>
+      roles.includes(t.role) &&
+      schemas.includes(t.schema) &&
+      (!wanted.length || wanted.some((n) => n && matches(t, n))),
+  );
+  if (wanted.some((n) => !n || !rows.some((t) => matches(t, n))))
+    return yield* Effect.fail(
+      problem(
+        "unknown_table",
+        "Select an existing schema-qualified table within the specified schemas.",
+      ),
+    );
+  const filtered = !!(
+    flags.schema.length ||
+    flags.table.length ||
+    flags.role.length ||
+    flags.operation.length
+  );
+  if (filtered && !rows.length)
+    return yield* Effect.fail(problem("empty_selection", "No tables match the selection."));
+  const bound = new Map<Table, Map<Operation, Bound>>();
+  for (const rule of rules) {
+    const row = db.tables.find((t) => t.role === rule.role && matches(t, rule));
+    if (!row)
+      return yield* Effect.fail({
+        ...problem("unknown_target", "The rule names a missing table or role."),
+        path: rule.source.path,
+        line: rule.source.line,
+      });
+    const predicate = yield* bindIntent(rule.source, row, supabase);
+    const map = bound.get(row) ?? new Map<Operation, Bound>();
+    map.set(rule.operation, { source: rule.source, predicate });
+    bound.set(row, map);
+  }
+  const cases = new Map<CheckResult, ReadCase>();
+  const results = rows.flatMap((row) =>
+    selectedOps.map((op) =>
+      assess(
+        row,
+        op,
+        supabase ? db.uid : null,
+        supabase && row.role === "anon",
+        db.version,
+        supabase,
+        cases,
+        bound.get(row)?.get(op),
+      ),
+    ),
+  );
+  if (flags.reproduce) yield* reproduceReads(cases, db.version);
+  const unknown = results.filter((r) => r.status === "unknown");
+  const noGrant = results.filter((r) => r.code === "no_grant").length;
+  const coverage = {
+    selected: results.length,
+    missing_privilege: noGrant,
+    policy_closed: results.filter((r) => r.code === "policy_closed").length,
+    passed: results.filter((r) => r.status === "pass").length,
+    reviews: results.filter((r) => r.status === "review").length,
+    violations: results.filter((r) => r.status === "violation").length,
+    unknown: unknown.length,
+    unknown_reasons: Object.fromEntries(
+      [...new Set(unknown.map((r) => r.code))]
+        .sort()
+        .map((code) => [code, unknown.filter((r) => r.code === code).length]),
+    ),
+  };
+  yield* Effect.annotateCurrentSpan({
+    "rls.checks": results.length,
+    "rls.unknown": unknown.length,
+  });
+  return {
+    scope: {
+      filtered,
+      route: "direct_table",
+      statement_shape: "operation_only",
+      schemas,
+      roles,
+      operations: selectedOps,
+      excluded_roles: db.privileged,
+      ...(wanted.length ? { tables: wanted } : {}),
+    },
+    results,
+    coverage,
+    other_routes: db.routes.filter((r) => roles.includes(r.role) && schemas.includes(r.schema)),
+  };
+});

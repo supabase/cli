@@ -1,0 +1,175 @@
+import type { Table } from "./catalog.ts";
+import { constant, negate, type Predicate } from "./predicate.ts";
+
+interface Node {
+  tag: string;
+  fields: Map<string, Node[]>;
+}
+
+// Decode PostgreSQL's bound node representation, not SQL emitted by a deparser.
+// An unrecognized layout can only produce an unknown result.
+function parseTree(source: string): Node | undefined {
+  if (source.length > 65536) return undefined;
+  const tokens = source.match(/\\[\s\S]|[{}()[\]]|(?:\\[\s\S]|[^\s{}()[\]\\])+/g) ?? [];
+  let index = 0;
+  function read(depth: number): Node | undefined {
+    const start = tokens[index++];
+    if (!start || depth > 48) return undefined;
+    const fields = new Map<string, Node[]>();
+    if (start !== "{") return { tag: start, fields };
+    const tag = tokens[index++];
+    if (!tag) return undefined;
+    while (tokens[index] !== "}") {
+      const field = tokens[index++];
+      if (!field?.startsWith(":") || fields.has(field)) return undefined;
+      const list: Node[] = [];
+      const sequence = tokens[index] === "(";
+      if (sequence) index++;
+      while (!sequence || tokens[index] !== ")") {
+        const item = read(depth + 1);
+        if (!item) return undefined;
+        list.push(item);
+        if (!sequence) break;
+      }
+      if (sequence) index++;
+      if (field === ":constvalue" && tokens[index] === "[") {
+        index++;
+        while (tokens[index] !== "]") {
+          const byte = tokens[index++];
+          if (!byte || !/^-?\d+$/.test(byte)) return undefined;
+          list.push({ tag: byte, fields: new Map() });
+        }
+        index++;
+      }
+      fields.set(field, list);
+    }
+    index++;
+    return { tag, fields };
+  }
+  const root = read(0);
+  return index === tokens.length ? root : undefined;
+}
+const field = (node: Node | undefined, name: string) => node?.fields.get(":" + name)?.[0];
+const value = (node: Node | undefined, name: string) => field(node, name)?.tag;
+
+function identity(node: Node | undefined, uid: number | null) {
+  if (node?.tag === "SUBLINK" && value(node, "subLinkType") === "4") {
+    const query = field(node, "subselect");
+    if (
+      query?.tag !== "QUERY" ||
+      value(query, "commandType") !== "1" ||
+      [
+        "rtable",
+        "cteList",
+        "setOperations",
+        "limitOffset",
+        "limitCount",
+        "havingQual",
+        "groupClause",
+        "groupingSets",
+        "windowClause",
+        "sortClause",
+        "distinctClause",
+      ].some((k) => value(query, k) !== "<>") ||
+      value(field(query, "jointree"), "quals") !== "<>" ||
+      query.fields.get(":targetList")?.length !== 1
+    )
+      return undefined;
+    return identity(field(field(query, "targetList"), "expr"), uid);
+  }
+  if (
+    node?.tag === "SQLVALUEFUNCTION" &&
+    value(node, "op") === "10" &&
+    value(node, "type") === "19"
+  )
+    return "role";
+  if (
+    uid !== null &&
+    node?.tag === "FUNCEXPR" &&
+    value(node, "funcid") === String(uid) &&
+    value(node, "args") === "<>"
+  )
+    return "subject";
+  return undefined;
+}
+
+export function decodePolicy(
+  source: string,
+  table: Table,
+  uid: number | null,
+): Predicate | undefined {
+  const column = (n: Node | undefined) =>
+    n?.tag === "VAR" && value(n, "varlevelsup") === "0" && value(n, "varno") === "1"
+      ? table.columns.find(
+          (c) => String(c.num) === value(n, "varattno") && String(c.type) === value(n, "vartype"),
+        )
+      : undefined;
+  function decode(n: Node | undefined): Predicate | undefined {
+    const args = n?.fields.get(":args") ?? [];
+    switch (n?.tag) {
+      case "VAR": {
+        const c = column(n);
+        return c?.type === 16 ? { kind: "boolean", column: c } : undefined;
+      }
+      case "CONST": {
+        if (value(n, "consttype") !== "16") return undefined;
+        if (value(n, "constisnull") === "true") return constant(null);
+        const bytes = n.fields.get(":constvalue")?.slice(1);
+        if (!bytes?.length || bytes.some((b) => b.tag !== "0" && b.tag !== "1")) return undefined;
+        return constant(bytes.some((v) => v.tag === "1"));
+      }
+      case "OPEXPR": {
+        if (args.length !== 2) return undefined;
+        const left = column(args[0]);
+        const c = left ?? column(args[1]);
+        const kind = identity(args[left ? 1 : 0], uid);
+        if (!c || !kind) return undefined;
+        const op = value(n, "opno");
+        const [eq, ne] = kind === "subject" ? ["2972", "2973"] : ["93", "643"];
+        if (c.type !== (kind === "subject" ? 2950 : 19)) return undefined;
+        const comparison: Predicate = { kind, column: c };
+        return op === eq ? comparison : op === ne ? negate(comparison) : undefined;
+      }
+      case "BOOLEXPR": {
+        const kind = value(n, "boolop");
+        const terms = args.map(decode);
+        if (kind === "not") return terms.length === 1 && terms[0] ? negate(terms[0]) : undefined;
+        if (
+          (kind === "and" || kind === "or") &&
+          terms.length > 0 &&
+          terms.every((t) => t !== undefined)
+        )
+          return { kind, terms };
+        return undefined;
+      }
+      case "BOOLEANTEST":
+      case "NULLTEST": {
+        const c = column(field(n, "arg"));
+        if (n.tag === "NULLTEST" && c && [19, 2950].includes(c.type)) {
+          const term: Predicate = { kind: "null_column", column: c };
+          return value(n, "nulltesttype") === "0"
+            ? term
+            : value(n, "nulltesttype") === "1"
+              ? negate(term)
+              : undefined;
+        }
+        const arg = decode(field(n, "arg"));
+        if (!arg) return undefined;
+        const index =
+          n.tag === "BOOLEANTEST"
+            ? Number(value(n, "booltesttype"))
+            : 4 + Number(value(n, "nulltesttype"));
+        if (!Number.isInteger(index) || index < 0 || index > 5) return undefined;
+        const test: Predicate = {
+          kind: "is",
+          arg,
+          value: index < 2 ? true : index < 4 ? false : null,
+        };
+        return index % 2 === 1 ? negate(test) : test;
+      }
+      default:
+        return undefined;
+    }
+  }
+  return decode(parseTree(source));
+}

@@ -16,6 +16,7 @@ interface SelectableRemoteFlagVariant {
   readonly kind: "selectable";
   readonly subject: TargetSubject;
   readonly dbUrl: boolean;
+  readonly urlOnly?: boolean;
 }
 
 interface HostedRemoteFlagVariant {
@@ -32,16 +33,20 @@ const takesDbUrl = (variant: RemoteFlagVariant): boolean =>
 /** What the variant's `--remote` takes; the help rows, flag description and errors read it. */
 const valueHintOf = (variant: RemoteFlagVariant): string => {
   if (variant.kind === "hosted") return variant.parent ? "<ref>" : "<ref|branch>";
+  if (variant.urlOnly) return "<url>";
   return variant.dbUrl ? "<ref|branch|url>" : "<ref|branch>";
 };
 
 const acceptedValuesOf = (variant: RemoteFlagVariant): string => {
+  if (variant.kind === "selectable" && variant.urlOnly) return "a Postgres URL";
   if (variant.kind === "hosted" && variant.parent) return "a project ref";
   const url = takesDbUrl(variant) ? "a postgres:// URL, " : "";
   return `${url}a project ref or a branch name`;
 };
 
 const remoteDescription = (variant: RemoteFlagVariant): string => {
+  if (variant.kind === "selectable" && variant.urlOnly)
+    return "Connect directly to Postgres. Pass `--remote=<url>` with an existing login.";
   const hint = valueHintOf(variant);
   if (variant.kind === "hosted") {
     return `Target another project: \`--remote=${hint}\`. Defaults to the linked project.`;
@@ -175,14 +180,16 @@ export interface TargetFlagValuesWithDbUrl extends TargetFlagValues {
  * `--project-ref` aliases for selectable commands.
  */
 export function targetFlags(
-  options: TargetFlagOptions & { readonly dbUrl: true },
+  options: TargetFlagOptions & { readonly dbUrl: true; readonly urlOnly?: boolean },
 ): TargetFlagDeclarations & DbUrlFlagDeclaration;
 export function targetFlags(
   options: TargetFlagOptions & { readonly dbUrl: false },
 ): TargetFlagDeclarations;
-export function targetFlags(options: TargetFlagOptions & { readonly dbUrl: boolean }) {
+export function targetFlags(
+  options: TargetFlagOptions & { readonly dbUrl: boolean; readonly urlOnly?: boolean },
+) {
   const base = {
-    remote: remoteFlag({ kind: "selectable", subject: options.subject, dbUrl: options.dbUrl }),
+    remote: remoteFlag({ kind: "selectable", ...options }),
     local: localFlag(),
     linked: linkedFlag(),
     projectRef: projectRefFlag(),
