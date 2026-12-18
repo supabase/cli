@@ -139,4 +139,39 @@ describe("command search flags", () => {
       ["speed", undefined],
     ]);
   });
+
+  it("breaks a tie between values only on a value spelled out as whole words", () => {
+    const index = indexOf([
+      entry("race start", {
+        summary: "Start a race",
+        flags: [
+          { name: "speed", description: "Pick a track", choices: ["fast lane", "slow lane"] },
+        ],
+      }),
+    ]);
+
+    const [partial] = searchIndex(index, "race track breakfast lane", { limit: 10 }).matches;
+
+    expect(partial?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([
+      ["speed", undefined],
+    ]);
+  });
+
+  it("breaks a tie between values only on words among the 32 terms that are read", () => {
+    const index = indexOf([
+      entry("race start", {
+        summary: "Start a race",
+        flags: [
+          { name: "speed", description: "Pick a track", choices: ["fast lane", "slow lane"] },
+        ],
+      }),
+    ]);
+    const padding = "zzzz ".repeat(29);
+
+    const [late] = searchIndex(index, `race track lane ${padding}fast lane`, { limit: 10 }).matches;
+
+    expect(late?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([
+      ["speed", undefined],
+    ]);
+  });
 });
