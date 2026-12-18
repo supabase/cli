@@ -913,7 +913,7 @@ function removeProperty(
   }
   // An explicit removal also takes the comment lines directly above the property as its heading,
   // unless they touch a line that stays: only a blank line, the start of the file or the line
-  // opening the object mark the block as the property's own. A save leaves comments alone.
+  // that opens the object mark the block as the property's own. A save leaves comments alone.
   if (heading) {
     let top = lineStart;
     while (top > 0) {
@@ -923,9 +923,11 @@ function removeProperty(
       }
       top = above;
     }
-    const aboveBlock =
-      top === 0 ? "" : text.slice(text.lastIndexOf("\n", top - 2) + 1, top - 1).replace(/\r$/, "");
-    if (/^\s*$/.test(aboveBlock) || /\{\s*$/.test(aboveBlock)) {
+    const aboveStart = top === 0 ? 0 : text.lastIndexOf("\n", top - 2) + 1;
+    const aboveBlock = text.slice(aboveStart, Math.max(top - 1, 0)).replace(/\r$/, "");
+    const opensObject =
+      object.children[0] === property && object.offset >= aboveStart && object.offset < top;
+    if (top === 0 || /^\s*$/.test(aboveBlock) || opensObject) {
       lineStart = top;
     }
   }

@@ -1531,6 +1531,21 @@ verify_jwt = true
 `);
   });
 
+  test("does not take a comment as the object's opening line just because it ends in `{`", () => {
+    const source = `{
+  "a": 1, // "legacy": {
+  //   "enabled": false },
+  "b": 2
+}
+`;
+    const { text } = applied(applyConfigEdits(source, "json", [{ path: ["b"], remove: true }]));
+    expect(text).toBe(`{
+  "a": 1 // "legacy": {
+  //   "enabled": false },
+}
+`);
+  });
+
   test("a JSONC save that drops a key leaves the comments around it alone", () => {
     const source = `{
   "functions": {
