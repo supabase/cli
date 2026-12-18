@@ -35,6 +35,10 @@ function render(p: Predicate, anonymous: boolean): string {
       return `(not ${sub(p.arg)})`;
     case "is":
       return `(${sub(p.arg)} is ${p.value})`;
+    case "case":
+      return `(case when ${sub(p.test)} then ${sub(p.yes)} else ${sub(p.no)} end)`;
+    case "coalesce":
+      return `coalesce(${p.terms.map(sub).join(", ")})`;
     case "and":
     case "or":
       return p.terms.length
@@ -45,8 +49,11 @@ function render(p: Predicate, anonymous: boolean): string {
 
 function usesSubject(p: Predicate): boolean {
   switch (p.kind) {
+    case "case":
+      return [p.test, p.yes, p.no].some(usesSubject);
     case "and":
     case "or":
+    case "coalesce":
       return p.terms.some(usesSubject);
     case "is":
     case "not":

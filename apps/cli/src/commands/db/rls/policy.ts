@@ -163,6 +163,30 @@ export function decodePolicy(
         const comparison: Predicate = { kind, column: c };
         return op === eq ? comparison : op === ne ? negate(comparison) : undefined;
       }
+      case "CASEEXPR": {
+        if (
+          value(n, "arg") !== "<>" ||
+          value(n, "casetype") !== "16" ||
+          !args.length ||
+          args.length > 32
+        )
+          return undefined;
+        let result = decode(field(n, "defresult"));
+        if (!result) return undefined;
+        for (const arm of [...args].reverse()) {
+          if (arm.tag !== "CASEWHEN") return undefined;
+          const test = decode(field(arm, "expr"));
+          const yes = decode(field(arm, "result"));
+          if (!test || !yes) return undefined;
+          result = { kind: "case", test, yes, no: result };
+        }
+        return result;
+      }
+      case "COALESCEEXPR": {
+        if (value(n, "coalescetype") !== "16" || !args.length) return undefined;
+        const terms = args.map(decode);
+        return terms.every((t) => t !== undefined) ? { kind: "coalesce", terms } : undefined;
+      }
       case "BOOLEXPR": {
         const kind = value(n, "boolop");
         const terms = args.map(decode);

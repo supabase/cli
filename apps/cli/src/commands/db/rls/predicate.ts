@@ -4,7 +4,8 @@ export type Truth = boolean | null;
 export type Predicate =
   | { kind: "constant"; value: Truth }
   | { kind: "boolean" | "subject" | "role" | "null_column"; column: Column }
-  | { kind: "and" | "or"; terms: readonly Predicate[] }
+  | { kind: "and" | "or" | "coalesce"; terms: readonly Predicate[] }
+  | { kind: "case"; test: Predicate; yes: Predicate; no: Predicate }
   | { kind: "not"; arg: Predicate }
   | { kind: "is"; arg: Predicate; value: Truth };
 
@@ -32,6 +33,18 @@ export const evaluate = (
       const value = evaluate(p.arg, values, anonymous);
       return value === null ? null : !value;
     }
+    case "case":
+      return evaluate(
+        evaluate(p.test, values, anonymous) === true ? p.yes : p.no,
+        values,
+        anonymous,
+      );
+    case "coalesce":
+      for (const term of p.terms) {
+        const value = evaluate(term, values, anonymous);
+        if (value !== null) return value;
+      }
+      return null;
     case "and":
     case "or": {
       const decisive = p.kind === "or";
@@ -51,8 +64,11 @@ export const atoms = (p: Predicate): Column[] => {
     case "is":
     case "not":
       return atoms(p.arg);
+    case "case":
+      return [p.test, p.yes, p.no].flatMap(atoms);
     case "and":
     case "or":
+    case "coalesce":
       return p.terms.flatMap(atoms);
     case "constant":
       return [];

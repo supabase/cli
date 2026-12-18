@@ -51,13 +51,24 @@ function routine(node: SqlNode, role: string): Request | undefined {
 // Visit arguments first. The enclosing call needs their bound result types.
 function calls(expr: SqlNode) {
   const nodes: SqlNode[] = [];
+  const visited = new Set<SqlNode>();
   function visit(n: SqlNode | undefined, depth: number): void {
-    if (!n || depth > 32) return;
+    if (!n || depth > 32 || visited.has(n)) return;
+    visited.add(n);
     if ("FuncCall" in n) {
       for (const a of n.FuncCall.args ?? []) visit(a, depth + 1);
       nodes.push(n);
     } else if ("BoolExpr" in n) {
       for (const a of n.BoolExpr.args ?? []) visit(a, depth + 1);
+    } else if ("CaseExpr" in n) {
+      for (const arm of n.CaseExpr.args ?? [])
+        if ("CaseWhen" in arm) {
+          visit(arm.CaseWhen.expr, depth + 1);
+          visit(arm.CaseWhen.result, depth + 1);
+        }
+      visit(n.CaseExpr.defresult, depth + 1);
+    } else if ("CoalesceExpr" in n) {
+      for (const a of n.CoalesceExpr.args ?? []) visit(a, depth + 1);
     } else if ("BooleanTest" in n) visit(n.BooleanTest.arg, depth + 1);
     else if ("NullTest" in n) visit(n.NullTest.arg, depth + 1);
   }

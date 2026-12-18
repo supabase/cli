@@ -1,6 +1,7 @@
 import type { Node as SqlNode, SelectStmt } from "@libpg-query/parser";
 import type { HelperPlan } from "./binding.ts";
 import { bindHelpers, sqlName, parameter } from "./binding.ts";
+import { inlineCte, isPlainSelect } from "./cte.ts";
 import { parseReturn } from "./plpgsql.ts";
 import { readsSubject } from "./supabase.ts";
 import { Effect } from "effect";
@@ -11,21 +12,10 @@ import { constant, negate, type Predicate } from "./predicate.ts";
 function singleTarget(stmt: SelectStmt | undefined) {
   if (
     !stmt ||
-    stmt.op !== "SETOP_NONE" ||
-    stmt.targetList?.length !== 1 ||
+    !isPlainSelect(stmt) ||
+    stmt.withClause ||
     stmt.fromClause ||
-    stmt.whereClause ||
-    stmt.distinctClause ||
-    stmt.intoClause ||
-    stmt.groupClause ||
-    stmt.havingClause ||
-    stmt.windowClause ||
-    stmt.valuesLists ||
-    stmt.sortClause ||
-    stmt.limitOffset ||
-    stmt.limitCount ||
-    stmt.lockingClause ||
-    stmt.withClause
+    stmt.targetList?.length !== 1
   )
     return undefined;
   const target = stmt.targetList[0];
@@ -67,7 +57,7 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
     }).pipe(Effect.orElseSucceed(() => undefined));
     const root = stmt?.stmts?.[0]?.stmt;
     if (!root || stmt?.stmts?.length !== 1 || !("SelectStmt" in root)) return undefined;
-    if (root.SelectStmt.withClause) return "helper_cte";
+    if (root.SelectStmt.withClause) return inlineCte(root.SelectStmt, helper) ?? "helper_cte";
     return singleTarget(root.SelectStmt);
   });
   const roles = yield* bindHelpers(db.tables, load, parse);
@@ -258,6 +248,26 @@ export function scalar(
         if (n.A_Const.isnull) return constant(null);
         if (n.A_Const.boolval) return constant(n.A_Const.boolval.boolval === true);
       }
+      if ("CaseExpr" in n) {
+        const { arg, args, defresult } = n.CaseExpr;
+        if (arg || !args?.length || args.length > 32) return undefined;
+        let result = defresult ? lower(defresult, depth + 1) : constant(null);
+        if (!result) return undefined;
+        for (const arm of [...args].reverse()) {
+          if (!("CaseWhen" in arm)) return undefined;
+          const test = lower(arm.CaseWhen.expr, depth + 1);
+          const yes = lower(arm.CaseWhen.result, depth + 1);
+          if (!test || !yes) return undefined;
+          result = { kind: "case", test, yes, no: result };
+        }
+        return result;
+      }
+      if ("CoalesceExpr" in n) {
+        const terms = n.CoalesceExpr.args?.map((child) => lower(child, depth + 1));
+        return terms?.length && terms.every((t) => t !== undefined)
+          ? { kind: "coalesce", terms }
+          : undefined;
+      }
       if ("BoolExpr" in n) {
         const terms = n.BoolExpr.args?.map((child) => lower(child, depth + 1));
         if (!terms?.length || !terms.every((t) => t !== undefined)) return undefined;
@@ -323,7 +333,8 @@ export function scalar(
     const p = stack.pop();
     if (!p || --remaining < 0) return undefined;
     if (p.kind === "not" || p.kind === "is") stack.push(p.arg);
-    if (p.kind === "and" || p.kind === "or") stack.push(...p.terms);
+    if (p.kind === "case") stack.push(p.test, p.yes, p.no);
+    if (p.kind === "and" || p.kind === "or" || p.kind === "coalesce") stack.push(...p.terms);
   }
   return term;
 }

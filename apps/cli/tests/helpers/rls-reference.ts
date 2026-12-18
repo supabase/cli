@@ -189,6 +189,114 @@ const examples = [
     { published: true },
   ),
   example("cached_caller", "select", ["using(cached_owner(owner_role))"], "alice", "one", opaque),
+  example(
+    "case_direct",
+    "select",
+    ["using(case when published then false else coalesce(owner_role=current_user,false) end)"],
+    "alice",
+    "one",
+    bound,
+    { published: null },
+  ),
+  example(
+    "case_direct_peer",
+    "select",
+    ["using(case when published then true else owner_role=current_user end)"],
+    "bob",
+    "one",
+    open,
+    { published: true },
+  ),
+  example("case_false", "select", ["using(coalesce(published,true))"], "bob", "filtered", open, {
+    published: false,
+  }),
+  example("cte_own", "select", ["using(cte_gate(owner_role, published))"], "alice", "one", bound, {
+    published: true,
+  }),
+  example(
+    "cte_peer",
+    "select",
+    ["using(cte_gate(owner_role, published))"],
+    "bob",
+    "filtered",
+    bound,
+    { published: true },
+  ),
+  example(
+    "cte_null",
+    "select",
+    ["using(cte_gate(owner_role, published))"],
+    null,
+    "filtered",
+    bound,
+    { published: true },
+  ),
+  example(
+    "cte_insert_denied",
+    "insert",
+    ["for insert with check(cte_gate(owner_role, published))"],
+    "bob",
+    "42501",
+    bound,
+    { published: true },
+  ),
+  example(
+    "case_own",
+    "select",
+    ["using(case_gate(owner_role, published))"],
+    "alice",
+    "one",
+    bound,
+    { published: true },
+  ),
+  example(
+    "case_peer",
+    "select",
+    ["using(case_gate(owner_role, published))"],
+    "bob",
+    "filtered",
+    bound,
+    { published: true },
+  ),
+  example(
+    "case_null",
+    "select",
+    ["using(case_gate(owner_role, published))"],
+    null,
+    "filtered",
+    bound,
+    { published: true },
+  ),
+  example(
+    "case_no_else",
+    "select",
+    ["using(case_nullable(published))"],
+    "alice",
+    "filtered",
+    open,
+    { published: null },
+  ),
+  example(
+    "case_nested",
+    "select",
+    ["using(case_nested_gate(owner_role, published))"],
+    "alice",
+    "one",
+    bound,
+    { published: true },
+  ),
+  example("cte_multirow", "select", ["using(cte_multi(published))"], "alice", "one", opaque, {
+    published: true,
+  }),
+  example(
+    "cte_filtered",
+    "select",
+    ["using(cte_filtered(published))"],
+    "alice",
+    "filtered",
+    opaque,
+    { published: true },
+  ),
   example("pl_owner", "select", ["using(pl_owns(owner_role))"], "alice", "one", bound),
   example("pl_peer", "select", ["using(pl_owns(owner_role))"], "bob", "filtered", bound),
   example("pl_null", "select", ["using(pl_flag(published))"], null, "one", open, {
@@ -382,6 +490,13 @@ export const observeReference = Effect.fn("Test.observeRlsReference")(function* 
     create function several(boolean) returns boolean language sql stable as $$ select $1; select true $$;
     create function with_filter(boolean) returns boolean language sql stable as $$ select $1 where false $$;
     create function cached_owner(name) returns boolean language sql immutable set search_path=pg_catalog as $$ select $1=current_user $$;
+    create function cte_gate(name, boolean) returns boolean language sql stable set search_path=pg_catalog as $$ with a as materialized (select $1 = current_user as mine, $2 as enabled), b as (select a.mine and a.enabled as allowed from a) select allowed from b $$;
+    create function case_gate(name, boolean) returns boolean language sql stable set search_path=pg_catalog as $$ select case when $1 = current_user then coalesce($2, false) else false end $$;
+    create function case_nullable(boolean) returns boolean language sql stable set search_path=pg_catalog as $$ select case when $1 is true then true end $$;
+    create function case_leaf(boolean) returns boolean language sql stable set search_path=pg_catalog as $$ select coalesce($1, false) $$;
+    create function case_nested_gate(name, boolean) returns boolean language sql stable set search_path=pg_catalog as $$ select case when $1 = current_user then public.case_leaf($2) else false end $$;
+    create function cte_multi(boolean) returns boolean language sql stable set search_path=pg_catalog as $$ with a as (select $1 as allowed union all select true) select allowed from a $$;
+    create function cte_filtered(boolean) returns boolean language sql stable set search_path=pg_catalog as $$ with a as (select $1 as allowed where false) select allowed from a $$;
     create function pl_owns(who name) returns boolean language plpgsql stable set search_path=pg_catalog as $$ begin return who=current_user; end; $$;
     create function pl_flag(boolean) returns boolean language plpgsql stable as $$ begin return $1 is not false; end; $$;
     create function pl_multi_step(boolean) returns boolean language plpgsql stable as $$ begin perform 1; return not $1; end; $$;
