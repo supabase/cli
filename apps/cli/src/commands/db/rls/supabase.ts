@@ -16,3 +16,31 @@ export const gatewayAssumptions = [
   "anon_has_no_subject",
   "trusted_auth_search_path",
 ];
+
+type Parser = typeof import("@libpg-query/parser");
+type Return = NonNullable<ReturnType<typeof import("./plpgsql.ts").parseReturn>>;
+
+// The profile assumes trusted resolution of built-ins and consistent gateway subject settings.
+export function readsSubject(parser: Parser, body: Return) {
+  const local = body.locals[0];
+  if (
+    body.locals.length !== 1 ||
+    !local?.default_val ||
+    local.datatype.PLpgSQL_type.typname.trim() !== "text" ||
+    !/^[a-z_][a-z0-9_]*$/.test(local.refname) ||
+    local.refname === "found"
+  )
+    return false;
+  const syntax = (query: string) => {
+    const { stmts } = parser.parseSync(`select ${query}`);
+    return stmts?.length === 1
+      ? JSON.stringify(stmts[0]?.stmt, (key, v) => (key === "location" ? undefined : v))
+      : undefined;
+  };
+  return (
+    syntax(local.default_val.PLpgSQL_expr.query) ===
+      syntax(
+        `coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),(nullif(current_setting('request.jwt.claims',true),'')::jsonb ->> 'sub'))`,
+      ) && syntax(body.query) === syntax(`nullif("${local.refname}",'')::uuid`)
+  );
+}

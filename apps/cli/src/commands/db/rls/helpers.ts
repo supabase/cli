@@ -1,4 +1,6 @@
 import type { Node as SqlNode, SelectStmt } from "@libpg-query/parser";
+import { parseReturn } from "./plpgsql.ts";
+import { readsSubject } from "./supabase.ts";
 import { Effect } from "effect";
 import type { Column, Inventory, Policy } from "./catalog.ts";
 import { constant, negate, type Predicate } from "./predicate.ts";
@@ -36,7 +38,7 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (db: I
   for (const t of db.tables)
     for (const p of t.policies)
       for (const h of p.helpers) {
-        if (h.source && h.language === "sql") eligible.set(h.oid, h);
+        if (h.source) eligible.set(h.oid, h);
       }
   if (!eligible.size) return db;
   const parser = yield* Effect.tryPromise(() => import("@libpg-query/parser")).pipe(
@@ -49,12 +51,24 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (db: I
   );
   if (!ready) return db;
   const plans = new Map<number, HelperPlan>();
+  const subjects = new Set<number>();
   for (const helper of eligible.values()) {
     const source = helper.source;
     if (!source || source.includes("\0")) continue;
-    const stmt = yield* Effect.try(() => parser.parseSync(source)).pipe(
-      Effect.orElseSucceed(() => undefined),
-    );
+    const stmt = yield* Effect.try(() => {
+      if (helper.language === "sql") return parser.parseSync(source);
+      if (helper.language !== "plpgsql") return undefined;
+      const body = parseReturn(parser, source);
+      if (!body) return undefined;
+      if (helper.returns === 2950) {
+        if (readsSubject(parser, body)) subjects.add(helper.oid);
+        return undefined;
+      }
+      // DECLARE can introduce aliases that are absent from the returned datum list.
+      if (body.locals.length || !/^\s*begin\b/i.test(source) || helper.names.includes("found"))
+        return undefined;
+      return parser.parseSync(`select ${body.query}`);
+    }).pipe(Effect.orElseSucceed(() => undefined));
     const root = stmt?.stmts?.[0]?.stmt;
     if (!root || stmt?.stmts?.length !== 1 || !("SelectStmt" in root)) continue;
     const expr = singleTarget(root.SelectStmt);
@@ -64,10 +78,33 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (db: I
     "rls.helper_count": eligible.size,
     "rls.single_expression": plans.size,
   });
-  return { ...db, tables: db.tables.map((t) => ({ ...t, helpers: plans })) };
+  return {
+    ...db,
+    tables: db.tables.map((t) => ({
+      ...t,
+      helpers: plans,
+      subjects: new Set(
+        t.policies.flatMap((p) =>
+          p.helpers.filter((h) => h.source && subjects.has(h.oid)).map((h) => h.oid),
+        ),
+      ),
+    })),
+  };
 });
 
-export function parameter(n: SqlNode | undefined, h: Helper) {
+export function helperCondition(helper: Helper, plan?: HelperPlan) {
+  if (helper.reason) return helper.reason;
+  if (!plan) return helper.source ? "unresolved_body" : "helper";
+  const { expr } = plan;
+  if ("FuncCall" in expr)
+    return expr.FuncCall.args?.some((arg) => "SubLink" in arg)
+      ? "delegated_lookup"
+      : "delegated_call";
+  if ("SubLink" in expr) return "relational_expression";
+  return "helper";
+}
+
+function parameter(n: SqlNode | undefined, h: Helper) {
   if (!n) return -1;
   if ("ParamRef" in n) return (n.ParamRef.number ?? 0) - 1;
   if ("ColumnRef" in n) {

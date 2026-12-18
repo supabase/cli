@@ -1,4 +1,4 @@
-import { scalar } from "./helpers.ts";
+import { helperCondition, scalar } from "./helpers.ts";
 import type { Table, Operation } from "./catalog.ts";
 import { constant, negate, evidence, type Predicate } from "./predicate.ts";
 
@@ -53,7 +53,7 @@ export function parseTree(source: string): Node | undefined {
 export const field = (node: Node | undefined, name: string) => node?.fields.get(":" + name)?.[0];
 export const value = (node: Node | undefined, name: string) => field(node, name)?.tag;
 
-export function identity(node: Node | undefined, uid: number | null) {
+export function identity(node: Node | undefined, uid: number | null, table: Table) {
   if (node?.tag === "SUBLINK" && value(node, "subLinkType") === "4") {
     const query = field(node, "subselect");
     if (
@@ -76,7 +76,7 @@ export function identity(node: Node | undefined, uid: number | null) {
       query.fields.get(":targetList")?.length !== 1
     )
       return undefined;
-    return identity(field(field(query, "targetList"), "expr"), uid);
+    return identity(field(field(query, "targetList"), "expr"), uid, table);
   }
   if (
     node?.tag === "SQLVALUEFUNCTION" &&
@@ -85,9 +85,9 @@ export function identity(node: Node | undefined, uid: number | null) {
   )
     return "role";
   if (
-    uid !== null &&
     node?.tag === "FUNCEXPR" &&
-    value(node, "funcid") === String(uid) &&
+    ((uid !== null && value(node, "funcid") === String(uid)) ||
+      table.subjects?.has(Number(value(node, "funcid")))) &&
     value(node, "args") === "<>"
   )
     return "subject";
@@ -155,7 +155,7 @@ export function decodePolicy(
         if (args.length !== 2) return undefined;
         const left = column(args[0]);
         const c = left ?? column(args[1]);
-        const kind = identity(args[left ? 1 : 0], uid);
+        const kind = identity(args[left ? 1 : 0], uid, table);
         if (!c || !kind) return undefined;
         const op = value(n, "opno");
         const [eq, ne] = kind === "subject" ? ["2972", "2973"] : ["93", "643"];
@@ -245,7 +245,7 @@ export function policyGate(
           kind: "dependency",
           name: helper.name,
           phase,
-          condition: helper.reason ?? "helper",
+          condition: helperCondition(helper, t.helpers?.get(helper.oid)),
         });
     }
   }

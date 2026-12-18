@@ -163,7 +163,8 @@ export const bindRelationship = Effect.fnUntraced(function* (
       pair(
         supabase ? "2972" : "93",
         (a, b) =>
-          variable(a, idx, subject.num) && identity(b, uid) === (supabase ? "subject" : "role"),
+          variable(a, idx, subject.num) &&
+          identity(b, uid, outer) === (supabase ? "subject" : "role"),
       ) &&
       (!active ||
         conditions.some(

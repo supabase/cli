@@ -29,6 +29,7 @@ const Policy = Schema.Struct({
       oid: Schema.Finite,
       body: Schema.NullOr(Schema.String),
       language: Schema.String,
+      returns: Schema.Finite,
       strict: Schema.Boolean,
       fixed: Schema.Boolean,
       arguments: Schema.Array(Schema.Finite),
@@ -71,7 +72,10 @@ const Table = Schema.Struct({
   columns: Schema.Array(Column),
   policies: Schema.Array(Policy),
 });
-export type Table = typeof Table.Type & { readonly helpers?: ReadonlyMap<number, HelperPlan> };
+export type Table = typeof Table.Type & {
+  readonly helpers?: ReadonlyMap<number, HelperPlan>;
+  readonly subjects?: ReadonlySet<number>;
+};
 const Route = Schema.Struct({
   owner: Schema.String,
   writable: Schema.Boolean,
@@ -168,7 +172,7 @@ roles AS MATERIALIZED (
         'name',p.polname,'command',p.polcmd,'permissive',p.polpermissive,
         'using',p.polqual::text,'check',p.polwithcheck::text,
         'helpers',ARRAY(SELECT json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef,'oid',f.oid::bigint,
-          'language',l.lanname,'strict',f.proisstrict,'fixed',coalesce(f.proconfig=ARRAY['search_path=pg_catalog'],false),
+          'language',l.lanname,'returns',f.prorettype::bigint,'strict',f.proisstrict,'fixed',coalesce(f.proconfig=ARRAY['search_path=pg_catalog'],false),
           'arguments',ARRAY(SELECT arg::bigint FROM unnest(f.proargtypes) arg),
           'names',coalesce(f.proargnames,ARRAY[]::text[]),
           'reason',eligibility.reason,
@@ -182,7 +186,7 @@ roles AS MATERIALIZED (
             WHEN l.lanname NOT IN ('sql','plpgsql') THEN 'helper_language'
             WHEN f.proconfig IS NOT NULL AND f.proconfig<>ARRAY['search_path=pg_catalog'] THEN 'helper_settings'
             WHEN NOT has_function_privilege(r.oid,f.oid,'EXECUTE') THEN 'helper_permission'
-            WHEN f.prokind<>'f' OR f.proretset OR f.prorettype<>16 OR f.proargmodes IS NOT NULL OR f.pronargdefaults>0 OR f.pronargs>16 THEN 'helper_signature'
+            WHEN f.prokind<>'f' OR f.proretset OR (f.prorettype<>16 AND NOT (${supabase ? "l.lanname='plpgsql' AND f.prorettype=2950 AND f.pronargs=0 AND f.provolatile='s' AND f.proconfig IS NULL AND has_schema_privilege(r.oid,n.oid,'USAGE')" : "false"})) OR f.proargmodes IS NOT NULL OR f.pronargs>16 THEN 'helper_signature'
             WHEN octet_length(f.prosrc)>16384 THEN 'helper_limit'
           END AS reason) eligibility
           WHERE d.classid='pg_policy'::regclass AND d.objid=p.oid AND d.refclassid='pg_proc'::regclass

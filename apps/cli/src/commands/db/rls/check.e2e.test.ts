@@ -264,7 +264,40 @@ select="author_id = auth.uid() OR published IS TRUE"`,
             coverage: { unknown: 1, unknown_reasons: { unsupported_expression: 1 } },
             results: [{ status: "unknown", code: "unsupported_expression", basis: "incomplete" }],
           });
+          const subject = `create or replace function auth.caller() returns uuid language plpgsql stable as $$
+declare claim text := coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''), nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub');
+begin return nullif(claim,'')::uuid; end $$;`;
           yield* sql(`drop policy feed on posts;
+${subject}
+alter policy mine on posts using(author_id=auth.caller());`);
+          const own = "00000000-0000-0000-0000-000000000001";
+          const other = "00000000-0000-0000-0000-000000000002";
+          const observe = `begin;
+insert into posts(author_id,published,title) values ('${own}',false,'own'),('${other}',false,'other');
+set local role authenticated;
+set local request.jwt.claims='{"sub":"${own}","alternate":"${other}"}';
+select title from posts;
+set local request.jwt.claim.sub='${other}';
+select title from posts;
+rollback`;
+          expect((yield* sql(observe)).stdout.trim().split("\n").slice(-4)).toEqual([
+            "own",
+            "SET",
+            "other",
+            "ROLLBACK",
+          ]);
+          expect(yield* check(0, ...focus)).toMatchObject({ results: [{ code: "intent_proved" }] });
+          yield* sql(subject.replace("->> 'sub'", "->> 'alternate'"));
+          expect((yield* sql(observe)).stdout.trim().split("\n").slice(-4)).toEqual([
+            "other",
+            "SET",
+            "other",
+            "ROLLBACK",
+          ]);
+          expect(yield* check(2, ...focus)).toMatchObject({
+            results: [{ code: "unsupported_expression" }],
+          });
+          yield* sql(`alter policy mine on posts using(author_id=(select auth.uid()));
 alter function auth.uid() security definer;
 create view feed as select title from posts;
 grant select on feed to authenticated;`);
