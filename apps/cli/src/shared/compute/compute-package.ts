@@ -55,8 +55,15 @@ const MAX_LINK_HOPS = 40;
  */
 function archiveContainsFile(entries: ReadonlyArray<TarEntry>, relativePath: string): boolean {
   const kinds = new Map<string, TarEntry>();
+  // Prefixed and extra files carry no entries for their parent directories.
+  const parents = new Set<string>();
   for (const entry of entries) {
-    kinds.set(entry.path.endsWith("/") ? entry.path.slice(0, -1) : entry.path, entry);
+    const key = entry.path.endsWith("/") ? entry.path.slice(0, -1) : entry.path;
+    kinds.set(key, entry);
+    const segments = key.split("/");
+    for (let index = 1; index < segments.length; index++) {
+      parents.add(segments.slice(0, index).join("/"));
+    }
   }
   let pending = relativePath.split("/");
   let resolved: Array<string> = [];
@@ -75,7 +82,11 @@ function archiveContainsFile(entries: ReadonlyArray<TarEntry>, relativePath: str
     const candidate = [...resolved, segment].join("/");
     const entry = kinds.get(candidate);
     if (entry === undefined) {
-      return false;
+      if (pending.length === 0 || !parents.has(candidate)) {
+        return false;
+      }
+      resolved = [...resolved, segment];
+      continue;
     }
     if (entry.linkTarget !== undefined) {
       hops++;
@@ -241,13 +252,31 @@ const collectEntries = (
     return { entries, excludedCount } satisfies CollectedEntries;
   });
 
+/**
+ * With `prefix`, the directory's entries are stored under that path instead of at the archive
+ * root, and `extraFiles` are added as regular files at the paths given.
+ */
 export const packageComputeDirectory = Effect.fn("Compute.package")(function* (
   dir: string,
   exclude: ComputeExcludeMatcher = NO_COMPUTE_EXCLUSIONS,
+  options: {
+    readonly prefix?: string;
+    readonly extraFiles?: ReadonlyArray<{ readonly path: string; readonly contents: Uint8Array }>;
+  } = {},
 ) {
   const path = yield* Path.Path;
   const collected = yield* collectEntries(path, dir, "", exclude);
+  const prefix = options.prefix ?? "";
+  const entries: Array<TarEntry> = collected.entries.map((entry) =>
+    prefix === "" ? entry : { ...entry, path: `${prefix}/${entry.path}` },
+  );
+  for (const file of options.extraFiles ?? []) {
+    entries.push({ path: file.path, contents: file.contents, mode: 0o644, mtime: 0 });
+  }
+  return yield* archiveEntries({ entries, excludedCount: collected.excludedCount });
+});
 
+const archiveEntries = Effect.fnUntraced(function* (collected: CollectedEntries) {
   const tar = yield* createTar(collected.entries);
   const archive = yield* Effect.try({
     try: () => gzipSync(tar),

@@ -89,6 +89,12 @@ const config = {
     ),
     Flag.withDefault(false),
   ),
+  legacySourceTreeBundling: Flag.Boolean("legacy-source-tree-bundling").pipe(
+    Flag.withDescription(
+      "Also upload the files the entry's imports reach outside the source directory, found the way `supabase functions deploy` finds them. This flag requires the `functions` runtime and enables `legacy_source_tree_bundling` for this push.",
+    ),
+    Flag.withDefault(false),
+  ),
   ...projectTargetFlags(),
 } as const;
 
@@ -137,7 +143,13 @@ export const computePushCommand = Command.make("push", config).pipe(
           { operationId: "v2-create-compute-instance-upload", kind: "required" },
           { operationId: "v2-deploy-a-compute-instance", kind: "required" },
         ],
-        noApiEffectFlags: ["instances", "exposure", "secrets-scope", "secrets-scope:custom"],
+        noApiEffectFlags: [
+          "instances",
+          "exposure",
+          "secrets-scope",
+          "secrets-scope:custom",
+          "legacy-source-tree-bundling",
+        ],
       },
       withContext(
         withCondition(computeRead, { flag: "no-wait", is: false }),

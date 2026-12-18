@@ -1,4 +1,5 @@
 import { BunServices } from "@effect/platform-bun";
+import { gunzipSync } from "node:zlib";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, Predicate, Schedule, FileSystem, Path, Schema } from "effect";
 import {
@@ -34,6 +35,7 @@ import {
   InvalidComputeExcludeError,
   MissingComputeExposureError,
   UnknownComputeSecretsScopeError,
+  InvalidComputeLegacyBundlingError,
   InvalidComputeMainError,
 } from "../../../../shared/compute/compute.errors.ts";
 import { computePush } from "./push.handler.ts";
@@ -84,6 +86,7 @@ function flags(overrides: Partial<ComputePushFlags> = {}): ComputePushFlags {
     instances: Option.none(),
     exposure: Option.none(),
     noWait: false,
+    legacySourceTreeBundling: false,
     remote: Option.none(),
     projectRef: Option.none(),
     secretsScope: Option.none(),
@@ -2430,6 +2433,229 @@ describe("compute push", () => {
           expect(error).toMatchObject({
             detail: expect.stringContaining("not a file in the packaged upload"),
           });
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+  });
+
+  describe("[compute.api] legacy_source_tree_bundling", () => {
+    /** The file paths in the uploaded archive, in archive order. */
+    const uploadedPaths = (requests: ReadonlyArray<{ url: string; bytes: Uint8Array }>) => {
+      const upload = requests.find((request) => request.url.includes("/deploy-context/"));
+      const raw = new Uint8Array(gunzipSync(upload?.bytes ?? new Uint8Array(0)));
+      const decoder = new TextDecoder();
+      const field = (offset: number, length: number) =>
+        decoder.decode(raw.subarray(offset, offset + length)).split("\u0000")[0] ?? "";
+      const paths: Array<string> = [];
+      for (let offset = 0; offset + 512 <= raw.length;) {
+        const name = field(offset, 100);
+        if (name === "") {
+          break;
+        }
+        const prefix = field(offset + 345, 155);
+        const fullName = prefix === "" ? name : `${prefix}/${name}`;
+        if (!fullName.endsWith("/")) {
+          paths.push(fullName);
+        }
+        const size = Number.parseInt(field(offset + 124, 12), 8);
+        offset += 512 + Math.ceil(size / 512) * 512;
+      }
+      return paths;
+    };
+    const functionsConfig = (extra = "legacy_source_tree_bundling = true\n") =>
+      `project_id = "demo"\n\n[compute.api]\nruntime = "functions"\n${extra}`;
+    const sharedImport = {
+      "supabase/compute/api/index.ts":
+        'import { greet } from "../_shared/greet.ts";\nexport default { fetch: () => new Response(greet()) };\n',
+      "supabase/compute/_shared/greet.ts": 'export const greet = () => "hi";\n',
+      "supabase/compute/_shared/unused.ts": "export {};\n",
+      "supabase/compute/api/deno.json": '{ "imports": {} }\n',
+      "supabase/compute/api/deno.lock": '{ "version": "5" }\n',
+      "supabase/compute/api/notes.md": "not imported\n",
+    };
+
+    it.effect("uploads the import walk from the files' common parent and sets main", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": functionsConfig(),
+          ...sharedImport,
+        });
+        const { layer, out, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push();
+
+          const deploy = http.requests.find((request) => request.url.endsWith("/deploy"));
+          const spec = (yield* decodeDeploy(deploy?.body ?? "{}")).data.attributes.spec;
+          expect(spec.runtime).toBe("functions");
+          expect(spec.main).toBe("api/index.ts");
+          expect(out.stderrText).toContain(
+            "Packaged supabase/compute with legacy source-tree bundling (6 files",
+          );
+          expect(out.stderrText).toContain(", main api/index.ts).");
+          expect(uploadedPaths(http.requests).toSorted()).toEqual([
+            "_shared/greet.ts",
+            "api/deno.json",
+            "api/deno.lock",
+            "api/index.js",
+            "api/index.ts",
+            "api/notes.md",
+          ]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("sends no main when the entry is index.ts at the upload root", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": functionsConfig(""),
+          "supabase/compute/api/index.ts": "export default { fetch: () => new Response() };\n",
+        });
+        const { layer, out, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push({ legacySourceTreeBundling: true });
+
+          const deploy = http.requests.find((request) => request.url.endsWith("/deploy"));
+          expect(
+            (yield* decodeDeploy(deploy?.body ?? "{}")).data.attributes.spec,
+          ).not.toHaveProperty("main");
+          expect(out.stderrText).toContain(
+            "Packaged supabase/compute/api with legacy source-tree bundling (2 files",
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("uploads an import map the deno.json points to outside the source", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": functionsConfig(),
+          "supabase/import_map.json": '{ "imports": {} }\n',
+          "supabase/compute/api/deno.json": '{ "importMap": "../../import_map.json" }\n',
+          "supabase/compute/api/index.ts": "export default { fetch: () => new Response() };\n",
+        });
+        const { layer, out, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push();
+
+          const deploy = http.requests.find((request) => request.url.endsWith("/deploy"));
+          expect((yield* decodeDeploy(deploy?.body ?? "{}")).data.attributes.spec.main).toBe(
+            "compute/api/index.ts",
+          );
+          expect(out.stderrText).toContain(
+            "Packaged supabase with legacy source-tree bundling (4 files",
+          );
+          expect(uploadedPaths(http.requests).toSorted()).toEqual([
+            "compute/api/deno.json",
+            "compute/api/index.js",
+            "compute/api/index.ts",
+            "import_map.json",
+          ]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses it for a runtime other than functions", () =>
+      Effect.gen(function* () {
+        const repo = yield* project();
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push({ legacySourceTreeBundling: true }).pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeLegacyBundlingError);
+          expect(error).toMatchObject({ detail: expect.stringContaining("node runtime") });
+          expect((error as InvalidComputeLegacyBundlingError).suggestion).toContain(
+            "Remove --legacy-source-tree-bundling,",
+          );
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("applies exclude to the source directory", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": functionsConfig(
+            'legacy_source_tree_bundling = true\nexclude = ["*.md"]\n',
+          ),
+          ...sharedImport,
+        });
+        const { layer, out } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push();
+
+          expect(out.stderrText).toContain(
+            "Packaged supabase/compute with legacy source-tree bundling (5 files",
+          );
+          expect(out.stderrText).toContain("excluded 1 path");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses an index.ts that exclude leaves out, before minting a slot", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": functionsConfig(
+            'legacy_source_tree_bundling = true\nexclude = ["index.ts"]\n',
+          ),
+          ...sharedImport,
+        });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push().pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeMainError);
+          expect(error).toMatchObject({
+            detail: expect.stringContaining(
+              "supabase/compute/api/index.ts, which is not a file in the packaged upload",
+            ),
+          });
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("falls back to supabase/functions/import_map.json, as functions deploy does", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": functionsConfig(),
+          "supabase/functions/import_map.json":
+            '{ "imports": { "shared/": "../compute/_shared/" } }\n',
+          "supabase/compute/api/index.ts":
+            'import { greet } from "shared/greet.ts";\nexport default { fetch: () => new Response(greet()) };\n',
+          "supabase/compute/_shared/greet.ts": 'export const greet = () => "hi";\n',
+        });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push();
+
+          expect(uploadedPaths(http.requests)).toEqual(
+            expect.arrayContaining(["functions/import_map.json", "compute/_shared/greet.ts"]),
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses a missing index.ts when no main is recorded", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": functionsConfig(),
+          "supabase/compute/api/server.ts": "export default {};\n",
+        });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push().pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeLegacyBundlingError);
+          expect(error).toMatchObject({ suggestion: expect.stringContaining("main") });
           expect(http.requests).toHaveLength(0);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),

@@ -110,6 +110,18 @@ const computeEntry = Schema.Struct({
       tags,
     }),
   ),
+  legacy_source_tree_bundling: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: dedent`
+        For the \`functions\` runtime only: also upload the files the entry's imports reach
+        outside \`source\`, found the way \`supabase functions deploy\` finds them, with the
+        import map it would pick. Those files must be inside the project directory.
+        A compatibility mode for Edge Functions that share code outside their folder.
+      `,
+      examples: [true],
+      tags,
+    }),
+  ),
 });
 
 /** `[compute]` — one `[compute.<name>]` table per Compute service, keyed by name. */

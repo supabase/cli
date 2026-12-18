@@ -1855,6 +1855,11 @@
               "items": {
                 "type": "string"
               }
+            },
+            "legacy_source_tree_bundling": {
+              "type": "boolean",
+              "description": "For the `functions` runtime only: also upload the files the entry's imports reach\noutside `source`, found the way `supabase functions deploy` finds them, with the\nimport map it would pick. Those files must be inside the project directory.\nA compatibility mode for Edge Functions that share code outside their folder.",
+              "examples": [true]
             }
           },
           "additionalProperties": true

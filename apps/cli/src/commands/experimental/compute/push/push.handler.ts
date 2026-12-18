@@ -19,7 +19,12 @@ import {
   formatBytes,
   packageComputeDirectory,
 } from "../../../../shared/compute/compute-package.ts";
-import { compileComputeExclude } from "../../../../shared/compute/compute-exclude.ts";
+import { collectLegacySourceTree } from "../../../../shared/functions/deploy.ts";
+import { toSlash } from "../../../../shared/functions/functions-docker.ts";
+import {
+  compileComputeExclude,
+  type ComputeExcludeMatcher,
+} from "../../../../shared/compute/compute-exclude.ts";
 import { displayPath } from "../../../../shared/compute/compute-paths.ts";
 import type { ComputeEntry } from "../../../../shared/compute/compute-config.ts";
 import {
@@ -59,6 +64,7 @@ import {
   ComputeSourceMissingError,
   MissingComputeExposureError,
   UnknownComputeSecretsScopeError,
+  InvalidComputeLegacyBundlingError,
   InvalidComputeMainError,
 } from "../../../../shared/compute/compute.errors.ts";
 import { requireHostedMutationConsent } from "../../../../command-internal/hosted-consent/hosted-consent.ts";
@@ -319,6 +325,102 @@ const resolveMain = Effect.fnUntraced(function* (options: {
   return main;
 });
 
+/** Whether this push adds the files the entry's imports reach outside `source` to the upload. */
+const resolveLegacyBundling = Effect.fnUntraced(function* (options: {
+  readonly config: ConfigFileRef;
+  readonly name: string;
+  readonly entry: ComputeEntry | undefined;
+  readonly flag: boolean;
+  readonly runtime: string;
+}) {
+  const { config, name } = options;
+  const fromConfig = options.entry?.legacy_source_tree_bundling === true;
+  const legacy = options.flag || fromConfig;
+  if (legacy && options.runtime !== "functions") {
+    const requestedBy = [
+      ...(fromConfig ? [settingRef(config, name, "legacy_source_tree_bundling")] : []),
+      ...(options.flag ? ["--legacy-source-tree-bundling"] : []),
+    ].join(" and ");
+    return yield* new InvalidComputeLegacyBundlingError({
+      detail: `Legacy source-tree bundling was requested for "${name}", which uses the ${options.runtime} runtime.`,
+      suggestion: `Only the functions runtime supports it. Remove ${requestedBy}, or set ${settingRef(config, name, "runtime")} to "functions".`,
+    });
+  }
+  return legacy;
+});
+
+/** The deepest directory, as forward-slash segments, that holds every directory given. */
+function commonParent(directories: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> {
+  const [first, ...rest] = directories;
+  if (first === undefined) {
+    return [];
+  }
+  let length = first.length;
+  for (const segments of rest) {
+    let shared = 0;
+    while (shared < Math.min(length, segments.length) && segments[shared] === first[shared]) {
+      shared++;
+    }
+    length = shared;
+  }
+  return first.slice(0, length);
+}
+
+/**
+ * Packages the source directory, minus `exclude`, with the files `functions deploy`'s import
+ * walk reaches outside it, rooted at their common parent. The returned `main` is the entry
+ * relative to that root, or `undefined` when it is the root `index.ts` the runtime finds itself.
+ */
+const packageLegacySourceTree = Effect.fnUntraced(function* (options: {
+  readonly projectRoot: string;
+  readonly config: ConfigFileRef;
+  readonly name: string;
+  readonly sourceDir: string;
+  readonly sourceDisplay: string;
+  readonly main: string | undefined;
+  readonly exclude: ComputeExcludeMatcher;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const output = yield* Output;
+  const { config, name, sourceDir } = options;
+
+  const entrypoint = path.join(sourceDir, ...(options.main ?? "index.ts").split("/"));
+  if (options.main === undefined && !(yield* fs.exists(entrypoint))) {
+    return yield* new InvalidComputeLegacyBundlingError({
+      detail: `Legacy source-tree bundling starts from ${options.sourceDisplay}/index.ts, which does not exist.`,
+      suggestion: `Create it, or set ${settingRef(config, name, "main")} to the function's entry file.`,
+    });
+  }
+
+  const sourcePath = toSlash(path.relative(options.projectRoot, sourceDir));
+  const outside = yield* collectLegacySourceTree({
+    name,
+    projectRoot: options.projectRoot,
+    entrypoint,
+    skipUnder: sourcePath,
+    onWarning: (text) => output.raw(text, "stderr"),
+  });
+
+  const sourceSegments = sourcePath.split("/");
+  const root = commonParent([
+    sourceSegments,
+    ...outside.map((file) => file.path.split("/").slice(0, -1)),
+  ]);
+  const strip = (pathname: string) => pathname.split("/").slice(root.length).join("/");
+  const packaged = yield* packageComputeDirectory(sourceDir, options.exclude, {
+    prefix: sourceSegments.slice(root.length).join("/"),
+    extraFiles: outside.map((file) => ({ path: strip(file.path), contents: file.contents })),
+  });
+  const entry = strip(toSlash(path.relative(options.projectRoot, entrypoint)));
+  return {
+    packaged,
+    entry,
+    main: entry === "index.ts" ? undefined : entry,
+    rootDisplay: root.length === 0 ? "." : root.join("/"),
+  };
+});
+
 /**
  * What to do about a compute whose source directory is not there at all.
  *
@@ -367,6 +469,7 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
   readonly secretsScope: Option.Option<ComputeSecretsScope>;
   /** `--no-wait`: return once the deploy is accepted instead of blocking on the build. */
   readonly noWait: boolean;
+  readonly legacySourceTreeBundling: boolean;
   readonly pollSchedule?: Schedule.Schedule<unknown>;
   readonly pollRetrySchedule?: Schedule.Schedule<unknown>;
   /** Suppresses this step's human output when `-o` owns stdout. */
@@ -468,7 +571,15 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
   // finding it out mid-walk would mean reporting it after the packaging step announced itself.
   const exclude = yield* compileComputeExclude({ name, patterns: compute.entry?.exclude });
 
-  const main = yield* resolveMain({
+  const legacy = yield* resolveLegacyBundling({
+    config,
+    name,
+    entry: compute.entry,
+    flag: input.legacySourceTreeBundling,
+    runtime,
+  });
+
+  const recordedMain = yield* resolveMain({
     config,
     name,
     recorded: compute.entry?.main,
@@ -483,17 +594,41 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     "compute.exposure": exposure,
     "compute.instances": instances,
     "compute.secrets_scope": secretsScope,
-    "compute.main_set": main !== undefined,
+    "compute.legacy_source_tree_bundling": legacy,
   });
 
   let contextUploadId: string;
+  let main = recordedMain;
   {
     const packaging = yield* output.task("Packaging compute...");
-    const packaged = yield* packageComputeDirectory(compute.sourceDir, exclude).pipe(
-      Effect.tapError(() => packaging.fail()),
-    );
+    let packagedDisplay = sourceDisplay;
+    let packaged: Effect.Success<ReturnType<typeof packageComputeDirectory>>;
+    // The file the build starts from, relative to the archive root, when the CLI knows it.
+    let entry = recordedMain;
+    let entryDisplay = `${sourceDisplay}/${recordedMain}`;
+    if (legacy) {
+      const tree = yield* packageLegacySourceTree({
+        projectRoot: project.projectRoot,
+        config,
+        name,
+        sourceDir: compute.sourceDir,
+        sourceDisplay,
+        main: recordedMain,
+        exclude,
+      }).pipe(Effect.tapError(() => packaging.fail()));
+      packaged = tree.packaged;
+      main = tree.main;
+      entry = tree.entry;
+      entryDisplay = `${sourceDisplay}/${recordedMain ?? "index.ts"}`;
+      packagedDisplay = `${tree.rootDisplay} with legacy source-tree bundling`;
+    } else {
+      packaged = yield* packageComputeDirectory(compute.sourceDir, exclude).pipe(
+        Effect.tapError(() => packaging.fail()),
+      );
+    }
     yield* packaging.clear;
     yield* Effect.annotateCurrentSpan({
+      "compute.main_set": main !== undefined,
       "compute.file_count": packaged.fileCount,
       "compute.excluded_count": packaged.excludedCount,
       "compute.bundle_bytes": packaged.archive.length,
@@ -506,7 +641,7 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
       ? `, excluded ${packaged.excludedCount} ${packaged.excludedCount === 1 ? "path" : "paths"}`
       : "";
     yield* output.raw(
-      `Packaged ${sourceDisplay} (${packaged.fileCount} files, ${formatBytes(
+      `Packaged ${packagedDisplay} (${packaged.fileCount} files, ${formatBytes(
         packaged.archive.length,
       )}${excludedNote}${mainNote}).\n`,
       "stderr",
@@ -531,11 +666,15 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
 
     // Checked against the archive rather than the disk: `exclude` can drop the file or a link's
     // target, and a case-insensitive checkout accepts a spelling the archive doesn't carry.
-    if (main !== undefined && !packaged.containsFile(main)) {
+    if (entry !== undefined && !packaged.containsFile(entry)) {
       const setting = settingRef(config, name, "main");
+      const excludeSetting = settingRef(config, name, "exclude");
       return yield* new InvalidComputeMainError({
-        detail: `${setting} names ${sourceDisplay}/${main}, which is not a file in the packaged upload.`,
-        suggestion: `Check the spelling of ${setting}, and narrow ${settingRef(config, name, "exclude")} if it leaves the file or a link's target out.`,
+        detail: `${recordedMain === undefined ? "Legacy source-tree bundling starts from" : `${setting} names`} ${entryDisplay}, which is not a file in the packaged upload.`,
+        suggestion:
+          recordedMain === undefined
+            ? `Narrow ${excludeSetting} so ${entryDisplay} is packaged.`
+            : `Check the spelling of ${setting}, and narrow ${excludeSetting} if it leaves the file or a link's target out.`,
       });
     }
 
@@ -805,6 +944,7 @@ export const computePush = Effect.fn("compute.push")(function* (
         exposure: flags.exposure,
         secretsScope: flags.secretsScope.pipe(Option.orElse(() => flags.secretsScopeCustom)),
         noWait: flags.noWait,
+        legacySourceTreeBundling: flags.legacySourceTreeBundling,
         machineOutput,
         ...(options.pollSchedule === undefined ? {} : { pollSchedule: options.pollSchedule }),
         ...(options.pollRetrySchedule === undefined
