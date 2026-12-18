@@ -1,9 +1,8 @@
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { type V1GetSslEnforcementConfigOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Path, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
@@ -21,7 +20,23 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { sslEnforcementGet } from "./get.handler.ts";
+import { sslEnforcementGetDelivery, type SslEnforcementGetFlags } from "./get.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const sslEnforcementGet = (flags: SslEnforcementGetFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(sslEnforcementGetDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["ssl-enforcement", "get"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -161,9 +176,7 @@ describe("ssl-enforcement get integration", () => {
     const { layer, out } = setup({ format: "json", response: SSL_ENFORCED });
     return Effect.gen(function* () {
       yield* sslEnforcementGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
         currentConfig: { database: true },
         appliedSuccessfully: true,
       });
@@ -174,9 +187,9 @@ describe("ssl-enforcement get integration", () => {
     const { layer, out } = setup({ format: "stream-json", response: SSL_ENFORCED });
     return Effect.gen(function* () {
       yield* sslEnforcementGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ currentConfig: { database: true } });
+      expect(out.events.filter((event) => event.type === "result")).toMatchObject([
+        { data: { currentConfig: { database: true } } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -370,16 +383,6 @@ describe("ssl-enforcement get integration", () => {
         expect(causeText).toContain("SslEnforcementGetNetworkError");
         expect(causeText).toContain("failed to retrieve SSL enforcement config");
       }
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
-    const { layer, out } = setup({ format: "json", status: 503, response: SSL_ENFORCED });
-    return Effect.gen(function* () {
-      yield* sslEnforcementGet({ remote: Option.none(), projectRef: Option.none() }).pipe(
-        withJsonErrorHandling,
-      );
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
     }).pipe(Effect.provide(layer));
   });
 

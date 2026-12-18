@@ -423,10 +423,10 @@ describe("experimental stack start native lifecycle", () => {
             );
             expect(Exit.isFailure(failedStart)).toBe(true);
             if (!Exit.isFailure(failedStart)) return;
+            const realConfigPath = path.join(yield* fs.realPath(root), "supabase", "config.toml");
             expect(Cause.findErrorOption(failedStart.cause)).toMatchObject(
               Option.some({
-                suggestion:
-                  "Set `studio.port` in supabase/config.toml (or SUPABASE_STUDIO_PORT) to a free port.",
+                suggestion: `Set \`studio.port\` in ${realConfigPath} (or SUPABASE_STUDIO_PORT) to a free port.`,
               }),
             );
           }),
@@ -494,10 +494,10 @@ describe("experimental stack start native lifecycle", () => {
                   `127\\.0\\.0\\.1:${occupiedPort}(: Cannot bind TCP listener| is in use by another process)`,
                 ),
               );
+              const realConfigPath = path.join(yield* fs.realPath(root), "supabase", "config.toml");
               expect(Cause.findErrorOption(failedStart.cause)).toMatchObject(
                 Option.some({
-                  suggestion:
-                    "Set `db.port` in supabase/config.toml (or SUPABASE_DB_PORT) to a free port.",
+                  suggestion: `Set \`db.port\` in ${realConfigPath} (or SUPABASE_DB_PORT) to a free port.`,
                 }),
               );
               const ownerPid = ownerPids[attempt];

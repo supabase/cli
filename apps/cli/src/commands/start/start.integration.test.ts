@@ -1751,6 +1751,7 @@ describe("start integration", () => {
 
     it.effect("fails a removed config key with its replacement as the suggestion", () =>
       Effect.gen(function* () {
+        const configPath = `${tempRoot.current}/supabase/config.toml`;
         const { layer, child } = yield* setup({
           configContents: 'project_id = "demo"\n\n[inbucket]\nenabled = true\n',
         });
@@ -1761,9 +1762,8 @@ describe("start integration", () => {
           const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
           expect(normalizeCliError(error)).toMatchObject({
             code: "StartConfigLoadError",
-            message:
-              "inbucket in supabase/config.toml is no longer supported. Use local_smtp instead.",
-            suggestion: "Update supabase/config.toml, then rerun the command.",
+            message: `inbucket in ${configPath} is no longer supported. Use local_smtp instead.`,
+            suggestion: `Update ${configPath}, then rerun the command.`,
           });
         }
         expect(child.spawned).toEqual([]);
@@ -1806,8 +1806,7 @@ describe("start integration", () => {
           const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
           expect(error).toMatchObject({
             _tag: "StartConfigLoadError",
-            message:
-              "Found both supabase/config.json and supabase/config.jsonc. Keep one and delete the other.",
+            message: `Found both ${workdir}/supabase/config.json and ${workdir}/supabase/config.jsonc. Keep one and delete the other.`,
           });
         }
         expect(child.spawned).toEqual([]);
@@ -2103,7 +2102,7 @@ describe("start integration", () => {
           const { layer, out } = yield* setup({ skipConfig: true, interactive: true });
           yield* start(flags()).pipe(Effect.provide(Layer.mergeAll(layer, noShellEnv)));
           expect(out.stderrText).toContain(
-            "run `supabase stop`, remove the fixed ports from supabase/config.json, then set `experimental.stack.enabled` to `true`",
+            `run \`supabase stop\`, remove the fixed ports from ${supabaseDir}/config.json, then set \`experimental.stack.enabled\` to \`true\``,
           );
         }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
       );

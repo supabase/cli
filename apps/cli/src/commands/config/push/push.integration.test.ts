@@ -511,7 +511,7 @@ describe("config push integration", () => {
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to parse supabase/config.toml: Invalid TOML document: incomplete key-value: cannot find end of key (line 1, column 1)",
+        `failed to parse ${tempRoot.current}/supabase/config.toml: Invalid TOML document: incomplete key-value: cannot find end of key (line 1, column 1)`,
       );
       expect(api.requests).toHaveLength(0);
     }).pipe(Effect.provide(layer));
@@ -540,7 +540,7 @@ describe("config push integration", () => {
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to parse supabase/config.json: Invalid symbol (line 1, column 2)",
+        `failed to parse ${tempRoot.current}/supabase/config.json: Invalid symbol (line 1, column 2)`,
       );
       expect(api.requests).toHaveLength(0);
     }).pipe(Effect.provide(layer));
@@ -1199,7 +1199,7 @@ max_rows = 1000
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.",
+        `failed to read supabase/config.toml, config.json or config.jsonc in ${tempRoot.current} or any parent directory: file not found. Run \`supabase init\` to create one.`,
       );
     }).pipe(Effect.provide(layer));
   });
@@ -1792,7 +1792,7 @@ otp_expiry = 120
     return Effect.gen(function* () {
       yield* configPush({ remote: Option.none(), projectRef: Option.none() });
       expect(out.stderrText).toContain(
-        "Note: 1 remote property is not declared in supabase/config.toml and was left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).",
+        `Note: 1 remote property is not declared in ${tempRoot.current}/supabase/config.toml and was left unchanged (config push no longer resets undeclared properties to their defaults; run \`supabase config diff\` to inspect).`,
       );
       expect(
         api.requests.some((r) => r.method === "PATCH" || r.method === "PUT" || r.method === "POST"),
@@ -2148,7 +2148,7 @@ secret = "${DOTENVX_ENCRYPTED_VALUE}"
           Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
         );
         expect(message).toBe(
-          "auth.external.slack in supabase/config.toml is no longer supported. Use auth.external.slack_oidc instead.",
+          `auth.external.slack in ${tempRoot.current}/supabase/config.toml is no longer supported. Use auth.external.slack_oidc instead.`,
         );
         expect(api.requests).toHaveLength(0);
       }).pipe(Effect.provide(layer));

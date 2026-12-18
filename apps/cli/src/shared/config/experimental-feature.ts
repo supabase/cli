@@ -151,11 +151,8 @@ export const readProjectConfigFileRef = (input: {
   FileSystem.FileSystem | Path.Path | Stdio.Stdio
 > =>
   Effect.gen(function* () {
-    const path = yield* Path.Path;
     const project = yield* findProject(input);
-    return project === undefined
-      ? undefined
-      : configFileRefFromPath(path, project.workdir, project.configPath);
+    return project === undefined ? undefined : configFileRefFromPath(project.configPath);
   }).pipe(Effect.orElseSucceed(() => undefined));
 
 /**

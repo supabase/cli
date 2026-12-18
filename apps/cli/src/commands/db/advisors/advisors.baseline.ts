@@ -16,7 +16,6 @@ import type { MigrationChecksPolicy } from "../../../command-internal/migration-
 import { stripControlSequences } from "../../../shared/output/strip-control-sequences.ts";
 import {
   missingProjectConfigMessageEffect,
-  relativeConfigPath,
 } from "../../../command-internal/workdir-project.ts";
 import { DbAdvisorsBaselineError } from "../../../command-internal/advisors/advisors.errors.ts";
 
@@ -151,7 +150,7 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
   const resolvedConfig = yield* requireBaselineConfig();
   // The file as written, without env or `[remotes.*]` overlays, since the edit rewrites it.
   const loaded = yield* resolvedConfig.fileDeclared.pipe(Effect.mapError(configError));
-  const configPath = relativeConfigPath(cliSettings.workdir, loaded.path);
+  const configPath = loaded.path;
 
   const table =
     appliedRemote === undefined

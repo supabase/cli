@@ -5,6 +5,7 @@ import {
   type AppliedConfigEdit,
   type ConfigEdit,
   type ConfigEditOutcome,
+  updateJsonDocument,
 } from "./config-edit.ts";
 import { parseJsonc } from "./jsonc.ts";
 
@@ -1217,5 +1218,476 @@ describe("applyConfigEdits (toml): randomized property test", () => {
         );
       }
     }
+  });
+});
+
+describe("applyConfigEdits: removal", () => {
+  test("removes a table and its subtables, keeping the comments above the next header", () => {
+    const source = `# top
+project_id = "demo"
+
+# Remove me
+[functions.hello]
+verify_jwt = true
+
+[functions.hello.static]
+files = ["a"]
+# A comment that should be keep
+[functions.other]
+verify_jwt = false
+
+# Database settings
+[db]
+port = 54322
+`;
+    const { text, applied: done } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`# top
+project_id = "demo"
+
+# A comment that should be keep
+[functions.other]
+verify_jwt = false
+
+# Database settings
+[db]
+port = 54322
+`);
+    expect(done).toEqual([{ path: ["functions", "hello"], action: "removed", createdTables: [] }]);
+  });
+
+  test("keeps the `#:schema` directive when removing the first table", () => {
+    const source = `#:schema https://supabase.com/schemas/config/v1.json
+[functions.hello]
+enabled = true
+[db]
+port = 54322
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`#:schema https://supabase.com/schemas/config/v1.json
+[db]
+port = 54322
+`);
+  });
+
+  test("removes the heading comment of the first table but keeps the `#:schema` directive", () => {
+    const source = `#:schema https://supabase.com/schemas/config/v1.json
+# The hello function
+[functions.hello]
+enabled = true
+[db]
+port = 54322
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`#:schema https://supabase.com/schemas/config/v1.json
+[db]
+port = 54322
+`);
+  });
+
+  test("does not keep a `#:schema` line in the middle of the file, where it would become the declaration", () => {
+    const source = `[functions.a]
+x = 1
+
+#:schema https://supabase.com/schemas/config/v2.json
+[functions.b]
+x = 2
+[db]
+port = 54322
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions"], remove: true }]),
+    );
+    expect(text).toBe(`[db]
+port = 54322
+`);
+  });
+
+  test("removes a key written as a dotted key or an inline table", () => {
+    const source = `[functions]
+hello.verify_jwt = true
+other = { verify_jwt = false }
+kept = { verify_jwt = true }
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [
+        { path: ["functions", "hello"], remove: true },
+        { path: ["functions", "other"], remove: true },
+      ]),
+    );
+    expect(text).toBe(`[functions]
+kept = { verify_jwt = true }
+`);
+  });
+
+  test("never treats a bracketed line inside a multiline string as a header", () => {
+    const source = `[functions.hello]
+notes = """
+[label]/*.txt
+"""
+
+[db]
+port = 1
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[db]
+port = 1
+`);
+  });
+
+  test("takes the separating blank lines with a table at the end of the file", () => {
+    const source = `[db]
+port = 1
+
+[functions.hello]
+verify_jwt = true
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[db]
+port = 1
+`);
+  });
+
+  test("leaves the document untouched when the path is not declared", () => {
+    const source = `[db]\nport = 1\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(source);
+  });
+
+  test("refuses to remove through an array of tables", () => {
+    const source = `[[functions.hello]]\nverify_jwt = true\n`;
+    expect(
+      refusalReason(
+        applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+      ),
+    ).toBe("array_of_tables_on_path");
+  });
+
+  test("moves an entry in one call by removing it and setting its replacement", () => {
+    const source = `project_id = "demo"
+
+[functions.hello]
+verify_jwt = true
+`;
+    const outcome = applied(
+      applyConfigEdits(source, "toml", [
+        { path: ["functions", "hello"], remove: true },
+        { path: ["compute", "hello"], value: { runtime: "functions", verify_jwt: true } },
+      ]),
+    );
+    expect(SmolToml.parse(outcome.text)).toEqual({
+      project_id: "demo",
+      compute: { hello: { runtime: "functions", verify_jwt: true } },
+    });
+    expect(outcome.applied.map((edit) => edit.action)).toEqual(["removed", "inserted"]);
+  });
+
+  test("removes a JSONC property and keeps the comments around it", () => {
+    const source = `{
+  // hand-written
+  "project_id": "demo",
+  "functions": {
+    // remove me
+    "hello": { "verify_jwt": true },
+    // keep me
+    "other": { "verify_jwt": false }
+  }
+}
+`;
+    const outcome = applied(
+      applyConfigEdits(source, "json", [
+        { path: ["functions", "hello"], remove: true },
+        { path: ["compute", "hello"], value: { runtime: "functions" } },
+      ]),
+    );
+    expect(outcome.text).toContain("// hand-written");
+    expect(outcome.text).toContain("// keep me");
+    expect(outcome.text).not.toContain("// remove me");
+    expect(outcome.text).toEqual(`{
+  // hand-written
+  "project_id": "demo",
+  "functions": {
+    // keep me
+    "other": { "verify_jwt": false }
+  },
+  "compute": {
+    "hello": {
+      "runtime": "functions"
+    }
+  }
+}
+`);
+  });
+
+  test("removes a table's heading and trailing comments, as functions new writes them", () => {
+    const source = `project_id = "demo"
+
+# The hello function
+[functions.hello]
+enabled = true
+verify_jwt = true
+# Specifies static files to be bundled with the function. Supports glob patterns.
+# static_files = [ "./functions/hello/*.html" ]
+
+[functions.other]
+enabled = true
+# static_files = [ "./functions/other/*.html" ]
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`project_id = "demo"
+
+[functions.other]
+enabled = true
+# static_files = [ "./functions/other/*.html" ]
+`);
+  });
+
+  test("keeps a comment block set apart at the end of the file", () => {
+    const source = `[db]
+port = 1
+
+[functions.hello]
+verify_jwt = true
+
+# [auth]
+# enabled = true
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[db]
+port = 1
+
+# [auth]
+# enabled = true
+`);
+  });
+
+  test("keeps a comment between properties when removing a property that shares its line", () => {
+    const source = `{ "functions": { "a": { "enabled": true }, /* b is the billing fn */ "b": { "enabled": true } } }\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "a"], remove: true }]),
+    );
+    expect(text).toBe(`{ "functions": { /* b is the billing fn */ "b": { "enabled": true } } }\n`);
+  });
+
+  test("keeps a comment that touches the table above, when removing the table below it", () => {
+    const source = `[functions.other]
+enabled = true
+# static_files = [ "./functions/other/*.html" ]
+[functions.hello]
+verify_jwt = true
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[functions.other]
+enabled = true
+# static_files = [ "./functions/other/*.html" ]
+`);
+  });
+
+  test("keeps a comment that describes the parent table, when removing a child table", () => {
+    const source = `[functions]
+# Each function gets its own table below.
+[functions.hello]
+verify_jwt = true
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[functions]
+# Each function gets its own table below.
+`);
+  });
+
+  test("removes the only property of a one-line object that has a trailing comma", () => {
+    const source = `{ "functions": { "hello-world": { "enabled": true }, } }\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "hello-world"], remove: true }]),
+    );
+    expect(text).toBe(`{ "functions": {} }\n`);
+  });
+
+  test("removes the only dotted key under an explicit table, by its table or by the key", () => {
+    for (const path of [
+      ["functions", "hello"],
+      ["functions", "hello", "verify_jwt"],
+    ]) {
+      const { text } = applied(
+        applyConfigEdits("[functions]\nhello.verify_jwt = true\n", "toml", [
+          { path, remove: true },
+        ]),
+      );
+      expect(text).toBe("[functions]\n");
+    }
+  });
+
+  test("accepts a removal already covered by a removed ancestor, in either order", () => {
+    const toml = "[functions]\nhello = { verify_jwt = true }\n";
+    const json = '{ "functions": { "hello": { "verify_jwt": true } } }\n';
+    const parent = { path: ["functions", "hello"], remove: true } as const;
+    const child = { path: ["functions", "hello", "verify_jwt"], remove: true } as const;
+    for (const edits of [
+      [parent, child],
+      [child, parent],
+    ]) {
+      expect(applied(applyConfigEdits(toml, "toml", edits)).text).toBe("[functions]\n");
+      expect(JSON.parse(applied(applyConfigEdits(json, "json", edits)).text)).toEqual({
+        functions: {},
+      });
+    }
+  });
+
+  test("refuses to remove a key beneath an array of tables", () => {
+    expect(
+      refusalReason(
+        applyConfigEdits("[[functions.hello]]\nverify_jwt = true\n", "toml", [
+          { path: ["functions", "hello", "verify_jwt"], remove: true },
+        ]),
+      ),
+    ).toBe("array_of_tables_on_path");
+  });
+
+  test("leaves a JSON document untouched when the path is not declared", () => {
+    const source = `{ "project_id": "demo" }\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(source);
+  });
+
+  test("leaves an empty object when removing the only property of a multi-line JSONC object", () => {
+    const source = `{\n  "functions": {\n    "hello": { "verify_jwt": true }\n  }\n}\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`{\n  "functions": {}\n}\n`);
+  });
+
+  test("edit carrying `remove: false` should not treated as removal", () => {
+    const source = `[db]\nport = 1\n`;
+    const edit = { path: ["db", "port"], value: 5432, remove: false };
+
+    const { text } = applied(applyConfigEdits(source, "toml", [edit as unknown as ConfigEdit]));
+
+    expect(text).toContain("port = 5432");
+  });
+
+  test("keeps a commented-out line that touches the property above, when removing a JSONC property", () => {
+    const source = `{
+  "functions": {
+    "a": { "enabled": true },
+    // "legacy": { "enabled": false },
+    "b": { "enabled": true }
+  }
+}
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "b"], remove: true }]),
+    );
+    expect(text).toBe(`{
+  "functions": {
+    "a": { "enabled": true }
+    // "legacy": { "enabled": false },
+  }
+}
+`);
+  });
+
+  test("does not take a comment as the object's opening line just because it ends in `{`", () => {
+    const source = `{
+  "a": 1, // "legacy": {
+  //   "enabled": false },
+  "b": 2
+}
+`;
+    const { text } = applied(applyConfigEdits(source, "json", [{ path: ["b"], remove: true }]));
+    expect(text).toBe(`{
+  "a": 1 // "legacy": {
+  //   "enabled": false },
+}
+`);
+  });
+
+  test.each([
+    ["a", "b"],
+    ["b", "a"],
+  ])("removes the same JSONC text whatever the order of the removals (%s, %s)", (first, second) => {
+    const source = `{
+  "functions": {
+    "a": { "enabled": true },
+    // b heading
+    "b": { "enabled": true },
+    "c": { "enabled": true }
+  }
+}
+`;
+    const { text } = applied(
+      applyConfigEdits(
+        source,
+        "json",
+        [first, second].map((key) => ({ path: ["functions", key], remove: true as const })),
+      ),
+    );
+    expect(text).toBe(`{
+  "functions": {
+    "c": { "enabled": true }
+  }
+}
+`);
+  });
+
+  test("a JSONC save that drops a key leaves the comments around it alone", () => {
+    const source = `{
+  "functions": {
+    "a": { "enabled": true },
+    // "legacy": { "enabled": false },
+    "b": { "enabled": true }
+  }
+}
+`;
+    const text = updateJsonDocument(source, { functions: { a: { enabled: true } } });
+    expect(text).toBe(`{
+  "functions": {
+    "a": { "enabled": true }
+    // "legacy": { "enabled": false },
+  }
+}
+`);
+  });
+
+  test("a set edit cannot carry a `remove` field", () => {
+    const withRemove = { path: ["db", "port"], value: 5432, remove: false };
+    // @ts-expect-error `remove` must not be set on a set edit
+    const edit: ConfigEdit = withRemove;
+    // oxlint-disable-next-line typescript/no-meaningless-void-operator -- keeps `edit` used
+    void edit;
+  });
+
+  test.each(["toml", "json"] as const)("refuses an empty removal path (%s)", (format) => {
+    const source =
+      format === "json"
+        ? '{ "functions": { "hello": {} } }\n'
+        : "[functions.hello]\nverify_jwt = true\n";
+    const outcome = applyConfigEdits(source, format, [
+      { path: [], remove: true },
+      { path: ["functions", "hello"], remove: true },
+    ]);
+
+    expect(outcome.kind).toBe("refused");
   });
 });

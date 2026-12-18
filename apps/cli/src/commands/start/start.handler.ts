@@ -468,7 +468,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // Docker publishes every port on every interface, so a loopback-only request cannot be met.
     const loopback = containerLoopbackRejection(config.local?.listen_address);
     if (loopback !== undefined) return yield* new StartInvalidConfigError(loopback);
-    const configFile = configFileRefOf(path, cliSettings.workdir, context.resolvedConfig);
+    const configFile = configFileRefOf(context.resolvedConfig);
     // Resolved here (project `.env` aware) so it can be threaded through to `startDatabase`'s
     // own `setup.experimental` below.
     const experimental = yield* resolveExperimentalWithProjectEnv(projectEnvValues);

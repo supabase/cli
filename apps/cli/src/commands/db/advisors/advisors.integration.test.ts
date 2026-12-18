@@ -586,7 +586,7 @@ describe("db advisors — linked", () => {
           `[db.migrations.checks.exclude]\nrls_disabled_in_public = ["public.root"]\n\n[remotes.prod]\nproject_id = "${VALID_REF}"\n\n[remotes.prod.db.migrations.checks.exclude]\nrls_disabled_in_public = ["public.kept", "public.legacy"]\n`,
         );
         expect(out.stdoutText).toContain(
-          "to [remotes.prod.db.migrations.checks.exclude] in supabase/config.toml",
+          `to [remotes.prod.db.migrations.checks.exclude] in ${configPath}:`,
         );
       }).pipe(Effect.provide(layer));
     },

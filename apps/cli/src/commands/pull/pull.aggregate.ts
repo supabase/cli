@@ -15,8 +15,8 @@ import type {
  * across all four steps.
  */
 
-// Duplicated from `workdir-project.ts`'s `relativeConfigPath` so this module stays
-// Effect-import-free.
+// Plain string helper (no Effect or `Path` service) so this module stays Effect-import-free; it
+// shapes the structured `written` lists, not messages.
 function pullRelativeToWorkdir(workdir: string, path: string): string {
   return path.startsWith(workdir) ? path.slice(workdir.length).replace(/^[/\\]/, "") : path;
 }

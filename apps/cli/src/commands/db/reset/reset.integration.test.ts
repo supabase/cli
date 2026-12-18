@@ -1,5 +1,6 @@
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
+import { join } from "node:path";
 import {
   Cause,
   Deferred,
@@ -2191,7 +2192,7 @@ describe("db reset", () => {
             "WARNING: skipped seeding storage buckets: Storage is disabled for this stack.",
           );
           expect(out.stderrText).toContain(
-            "Set [storage] enabled = true in supabase/config.toml, run supabase stack stop " +
+            `Set [storage] enabled = true in ${join(tmp.current, "supabase", "config.toml")}, run supabase stack stop ` +
               "followed by supabase stack start without -x storage, then supabase seed buckets.",
           );
           expect(out.stderrText).not.toContain(

@@ -16,7 +16,7 @@ import {
   parseCliConfigDocument,
 } from "@supabase/config/internal";
 import { operationDefinitions } from "@supabase/api/effect";
-import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
+import { Effect, FileSystem, Option, Path, Result, Schema, SchemaIssue } from "effect";
 
 import { CommandPlatformApi } from "../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
@@ -36,7 +36,7 @@ import {
   configPathKey,
 } from "../commands/config/config.paths.ts";
 import { configFileName } from "./config-advice.ts";
-import { loadDeclaredFileConfig, relativeConfigPath } from "../commands/config/config.load.ts";
+import { loadDeclaredFileConfig } from "../commands/config/config.load.ts";
 import {
   CONFIG_CLASS_LABELS,
   configApiScope,
@@ -52,6 +52,7 @@ import {
 } from "../commands/config/config.format.ts";
 import { configProjectConfigTry } from "../commands/config/config.project-config.ts";
 import { configReadStatusMessage } from "../commands/config/config.read-status.ts";
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import {
   configPullCreatedBlockLabel,
   configPullDestinationLine,
@@ -130,9 +131,9 @@ export interface ConfigPullContext {
   readonly branch: string | undefined;
   /** The local file's `$schema` ref (or the current schema URL). */
   readonly configSchema: string;
-  /** The config file path, rendered relative like the rest of the family
-   * (`supabase/config.toml`). */
-  readonly configPath: string;
+  /** The config file path relative to the workdir (`supabase/config.toml`), for structured
+   * output only; messages name the absolute {@link ConfigPullRunPlan.configFilePath}. */
+  readonly workdirRelativeConfigPath: string;
   readonly format: ConfigFormat;
   /** Matched `[remotes.<name>]` block the diff operand was merged from — independent of
    * `destination` (a brand-new `[remotes.*]` block being created has no applied overlay to
@@ -193,6 +194,8 @@ function configPullRefusalPhrase(reason: ConfigEditRefusalReason): string {
       return "an inline table on this path";
     case "env_reference_target":
       return "an existing env() reference at this path";
+    case "empty_removal_path":
+      return "a removal with an empty path";
     case "verification_mismatch":
       return "a verification mismatch after editing";
     case "parse_error":
@@ -217,6 +220,7 @@ function configPullRefusalRemediation(reason: ConfigEditRefusalReason): string {
       return "config pull does not support writing through an array of tables ([[...]]); restructure it by hand, then rerun.";
     case "env_reference_target":
       return "Replace the env(...) reference with a literal value, then rerun.";
+    case "empty_removal_path":
     case "verification_mismatch":
     case "parse_error":
       return "This is a CLI bug; nothing was written. Please report it.";
@@ -565,7 +569,7 @@ export const openConfigPullSource = Effect.fn("ConfigPull.openSource")(function*
     // concurrent edit rather than re-reading, which would reopen the race this baseline
     // exists to close.
     return yield* new ConfigPullFileChangedError({
-      message: `${relativeConfigPath(cliSettings.workdir, loaded.path)} could not be read: the config loader returned no on-disk text. Rerun the command.`,
+      message: `${escapeControlCharacters(loaded.path)} could not be read: the config loader returned no on-disk text. Rerun the command.`,
     });
   }
 
@@ -596,6 +600,7 @@ export const planConfigPullRun = Effect.fn("ConfigPull.plan")(function* (
   const output = yield* Output;
   const api = yield* CommandPlatformApi;
   const cliSettings = yield* CommandSettings;
+  const path = yield* Path.Path;
   const { ref, branch } = request.target;
 
   const branchLabelCandidate =
@@ -635,7 +640,7 @@ export const planConfigPullRun = Effect.fn("ConfigPull.plan")(function* (
     projectRef: ref,
     branch,
     configSchema: loaded.schemaRef ?? CLI_CONFIG_SCHEMA_URL,
-    configPath: relativeConfigPath(cliSettings.workdir, loaded.path),
+    workdirRelativeConfigPath: path.relative(cliSettings.workdir, loaded.path),
     format: loaded.format,
     appliedRemote: loaded.appliedRemote,
     destination,
@@ -757,13 +762,13 @@ export const applyConfigPullRun = Effect.fn("ConfigPull.apply")(function* (input
       "PlatformError",
       () =>
         new ConfigPullFileChangedError({
-          message: `${context.configPath} changed on disk while config pull was running; rerun the command to pick up the current file.`,
+          message: `${escapeControlCharacters(configFilePath)} changed on disk while config pull was running; rerun the command to pick up the current file.`,
         }),
     ),
   );
   if (currentText !== input.source.text) {
     return yield* new ConfigPullFileChangedError({
-      message: `${context.configPath} changed on disk while config pull was running; rerun the command to pick up the current file.`,
+      message: `${escapeControlCharacters(configFilePath)} changed on disk while config pull was running; rerun the command to pick up the current file.`,
     });
   }
 
@@ -783,7 +788,7 @@ export const applyConfigPullRun = Effect.fn("ConfigPull.apply")(function* (input
     const { reason, path, detail } = editOutcome.refusal;
     const location = path.length === 0 ? "" : ` at ${configRenderPath(path)}`;
     return yield* new ConfigPullUnsupportedLayoutError({
-      message: `cannot write ${context.configPath}: ${configPullRefusalPhrase(reason)}${location} — ${detail}. ${configPullRefusalRemediation(reason)}`,
+      message: `cannot write ${escapeControlCharacters(configFilePath)}: ${configPullRefusalPhrase(reason)}${location} — ${detail}. ${configPullRefusalRemediation(reason)}`,
     });
   }
   yield* configValues
@@ -851,7 +856,7 @@ function warningMessage(warning: ConfigPullWarning, configPath: string): string 
     case "array_drift":
       return `${path} is an array also declared at the config root — the two copies will not stay in sync.`;
     case "uncommitted_changes":
-      return `${configPath} has uncommitted or untracked changes. Commit or stash them (-u for untracked), or rerun with --force.`;
+      return `${escapeControlCharacters(configPath)} has uncommitted or untracked changes. Commit or stash them (-u for untracked), or rerun with --force.`;
     case "unpushable":
       return `${path} was written here, but \`config push\` cannot send it back to the platform — it will keep showing as out of sync.`;
     case "would_invalidate": {
@@ -1016,7 +1021,7 @@ export function configPullPayload(
   return {
     schema_version: CONFIG_PULL_PAYLOAD_VERSION,
     config_schema: context.configSchema,
-    config_path: context.configPath,
+    config_path: context.workdirRelativeConfigPath,
     format: context.format,
     target: {
       project_ref: context.projectRef,
