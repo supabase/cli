@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   create as createStack,
@@ -217,7 +217,7 @@ const payload = Effect.fn("FunctionsServeE2e.payload")(function* (
   return yield* Schema.decodeUnknownEffect(Payload)(yield* response.json);
 });
 
-const layer = Layer.mergeAll(BunServices.layer, BunCrypto.layer, FetchHttpClient.layer);
+const layer = Layer.mergeAll(Platform.layer, Platform.cryptoLayer, FetchHttpClient.layer);
 
 /**
  * Follows a service's statuses from the first one it delivers and returns a fiber that resolves

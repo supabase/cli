@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
@@ -87,7 +87,7 @@ const inProcess = <A, E>(
         ),
         Layer.provide(mockRuntimeInfo({ homeDir: tempRoot.current, cwd: tempRoot.current })),
         Layer.provide(mockTty({ stdoutIsTty: false })),
-        Layer.provide([BunServices.layer, BunCrypto.layer]),
+        Layer.provide([Platform.layer, Platform.cryptoLayer]),
         Layer.provide(options.http),
         Layer.provide(
           processEnvLayer({
@@ -140,7 +140,7 @@ describe("relay login arm", () => {
       );
       expect(yield* read).toBe("relay");
       expect(server.flagRequests).toHaveLength(2);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   // An unknown variant is not cached on disk, so only the in-process memo prevents a second request.
@@ -166,7 +166,7 @@ describe("relay login arm", () => {
       );
       expect(yield* inProcess(readAtHint, { http: server.layer, env: AGENT })).toBe("control");
       expect(server.flagRequests).toHaveLength(1);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live.each([
@@ -187,7 +187,7 @@ describe("relay login arm", () => {
       expect(server.flagRequests).toEqual([]);
       expect(server.exposures()).toEqual([]);
       expect(Option.isNone(yield* readCache)).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("makes no request when a command only sends events", () => {
@@ -275,7 +275,7 @@ describe("relay login arm", () => {
       expect(server.events[2]?.properties).not.toHaveProperty("relay_login_arm");
       expect(server.exposures()).toEqual([]);
       expect(server.flagRequests).toHaveLength(1);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("leaves a fresh cached arm off events while the relay switch is off", () => {
@@ -288,7 +288,7 @@ describe("relay login arm", () => {
       expect(server.events).toHaveLength(1);
       expect(server.events[0]?.properties).not.toHaveProperty("relay_login_arm");
       expect(server.flagRequests).toHaveLength(1);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("leaves the login session off events while the relay switch is off", () => {
@@ -303,7 +303,7 @@ describe("relay login arm", () => {
       );
       expect(server.events).toHaveLength(1);
       expect(server.events[0]?.properties).not.toHaveProperty("login_session_id");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -358,7 +358,7 @@ describe("relay login arm", () => {
       expect(elapsed).toBeLessThan(3_500);
       expect(requests.filter((pathname) => pathname.startsWith("/flags"))).toHaveLength(1);
       expect(Option.isNone(yield* readCache)).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live.each([
@@ -374,7 +374,7 @@ describe("relay login arm", () => {
       expect(Option.isNone(yield* readCache)).toBe(true);
       expect(yield* read).toBeUndefined();
       expect(server.flagRequests).toHaveLength(2);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("counts a network read that got no arm, as unassigned", () => {

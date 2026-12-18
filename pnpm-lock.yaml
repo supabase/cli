@@ -325,6 +325,9 @@ importers:
       '@effect/platform-bun':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/sql-pg':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
@@ -394,6 +397,9 @@ importers:
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1
+      marked:
+        specifier: ^15.0.12
+        version: 15.0.12
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -418,6 +424,9 @@ importers:
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0-beta.tsrs5
+      undici:
+        specifier: 8.14.0
+        version: 8.14.0
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
@@ -523,9 +532,9 @@ importers:
 
   packages/cli-test-helpers:
     dependencies:
-      '@effect/platform-bun':
+      '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(redis@6.4.0(@opentelemetry/api@1.10.0))
       effect:
         specifier: 'catalog:'
         version: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
@@ -619,6 +628,9 @@ importers:
       jose:
         specifier: ^6.3.1
         version: 6.3.1
+      undici:
+        specifier: 8.14.0
+        version: 8.14.0
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'

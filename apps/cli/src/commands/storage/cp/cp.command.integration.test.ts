@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
@@ -46,8 +46,8 @@ function setup(
   const identity = makeTelemetryIdentity(undefined);
   const layer = Layer.mergeAll(
     commandExecutorLayer,
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     CliOutput.layer(textCliOutputFormatter()),
     out.layer,
     commandTargetLayer.pipe(Layer.provide(out.layer)),

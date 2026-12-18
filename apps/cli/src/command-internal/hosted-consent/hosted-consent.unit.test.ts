@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Redacted } from "effect";
 
@@ -97,7 +97,7 @@ const harness = (scenario: Scenario) => {
       : Layer.succeed(AiTool, { name: Option.some(scenario.aiTool) }),
     scenario.withoutFilesystem === true
       ? Layer.empty
-      : Layer.merge(BunServices.layer, mockRuntimeInfo({ cwd: scenario.cwd ?? "/test/project" })),
+      : Layer.merge(Platform.layer, mockRuntimeInfo({ cwd: scenario.cwd ?? "/test/project" })),
     scenario.workdir === undefined
       ? Layer.empty
       : mockCommandSettings({ workdir: scenario.workdir }),
@@ -232,7 +232,7 @@ describe("requireHostedMutationConsent", () => {
           yield* fs.writeFileString(path.join(dir, name), contents);
         }
         return yield* body(dir);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer));
 
     it.effect(
       "grants when set in the shell environment and echoes SUPABASE_YES as the source",
@@ -434,7 +434,7 @@ describe("requireHostedMutationConsent", () => {
           suggestion:
             "Re-run with --yes to confirm. SUPABASE_YES in supabase/.env does not confirm hosted changes; pass --yes.",
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     );
 
     it.effect("says a working-directory .env SUPABASE_YES does not confirm hosted changes", () =>
@@ -448,7 +448,7 @@ describe("requireHostedMutationConsent", () => {
           suggestion:
             "Re-run with --yes to confirm. SUPABASE_YES in .env does not confirm hosted changes; pass --yes.",
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     );
   });
 
@@ -516,6 +516,8 @@ describe("requireHostedMutationConsent", () => {
         const error = failureOf(yield* run.exit);
         expect(error).toBeInstanceOf(HostedMutationDeclinedError);
         expect(error).toMatchObject({ message: "context canceled" });
+        expect(run.out.promptConfirmCalls).toHaveLength(1);
+        expect(run.out.stderrText).not.toContain("did not match");
       }),
     );
 
@@ -544,7 +546,12 @@ describe("requireHostedMutationConsent", () => {
       it.effect("fails with DeclinedError when the typed answer differs", () =>
         Effect.gen(function* () {
           const run = consent({ ...interactiveTerminal, textResponses: ["apis"] }, typed);
-          expect(failureOf(yield* run.exit)).toBeInstanceOf(HostedMutationDeclinedError);
+          const error = failureOf(yield* run.exit);
+          expect(error).toBeInstanceOf(HostedMutationDeclinedError);
+          expect(error).toMatchObject({ message: "context canceled" });
+          expect(run.out.stderrText).toContain(
+            'Confirmation did not match "api". Nothing was changed.\n',
+          );
         }),
       );
     });
@@ -605,7 +612,7 @@ describe("hostedMutationPreapproval", () => {
       const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-consent-" });
       yield* fs.writeFileString(path.join(cwd, ".env.local"), "SUPABASE_YES=1\n");
       expect(Option.isNone(yield* preapproval({ shellYes: "1", cwd }))).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 

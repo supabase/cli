@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import process from "node:process";
-import { BunCrypto, BunPath, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { ConfigEnvPins, definedEnv } from "./config-env-pins.ts";
 import {
   Console,
@@ -74,7 +74,7 @@ const { defaultTestHomeDir, defaultTestConfigDir } = Effect.runSync(
       `supabase-cli-test-home-${process.pid.toString(36)}-${suffix}`,
     );
     return { defaultTestHomeDir: homeDir, defaultTestConfigDir: path.join(homeDir, ".supabase") };
-  }).pipe(Effect.provide(BunPath.layer)),
+  }).pipe(Effect.provide(Platform.pathLayer)),
 );
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -740,13 +740,13 @@ export function emptyEnv(env: Readonly<Record<string, string | undefined>> = {})
   const projectLinkStateLayer = mockProjectLinkState();
   const analytics = mockAnalytics();
   return Layer.mergeAll(
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     runtimeInfoLayer,
     cliProjectContextLayer,
     cliProjectHomeLayer,
     projectLinkStateLayer,
-    legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
+    legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
     analytics.layer,
     mockTelemetryRuntime(),
     mockTty(),
@@ -755,7 +755,7 @@ export function emptyEnv(env: Readonly<Record<string, string | undefined>> = {})
       Layer.provide(runtimeInfoLayer),
       Layer.provide(cliProjectContextLayer),
       Layer.provide(envLayer),
-      Layer.provide(BunServices.layer),
+      Layer.provide(Platform.layer),
     ),
   );
 }

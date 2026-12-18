@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { CliConfigStore } from "@supabase/config/effect/io";
 import {
   Cause,
@@ -691,14 +691,14 @@ export function withoutParseErrorHelpDump<A, E, R>(
 }
 
 function cliProjectContextLayerFor(runtimeLayer: Layer.Layer<never>) {
-  return cliProjectContextLayer.pipe(Layer.provide(runtimeLayer), Layer.provide(BunServices.layer));
+  return cliProjectContextLayer.pipe(Layer.provide(runtimeLayer), Layer.provide(Platform.layer));
 }
 
 function cliSettingsLayerFor(runtimeLayer: Layer.Layer<never>) {
   return cliSettingsLayer.pipe(
     Layer.provide(cliProjectContextLayerFor(runtimeLayer)),
     Layer.provide(runtimeLayer),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
 }
 
@@ -707,7 +707,7 @@ function cliProjectHomeLayerFor(runtimeLayer: Layer.Layer<never>) {
     Layer.provide(cliSettingsLayerFor(runtimeLayer)),
     Layer.provide(cliProjectContextLayerFor(runtimeLayer)),
     Layer.provide(runtimeLayer),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
 }
 
@@ -789,7 +789,7 @@ export function cliProgramFor<
     Layer.provideMerge(fallbackCommandLayer),
     Layer.provideMerge(cliArgsLayer(cliArgs)),
     Layer.provideMerge(
-      Layer.mergeAll(BunServices.layer, BunCrypto.layerSecureRandom, BunCrypto.layerDigest),
+      Layer.mergeAll(Platform.layer, Platform.secureRandomLayer, Platform.digestLayer),
     ),
   );
   return withoutParseErrorHelpDump(
@@ -828,7 +828,10 @@ export function cliProgramFor<
 class CliNonZeroExit {
   readonly _tag = "CliNonZeroExit";
   readonly name = "CliNonZeroExit";
-  constructor(readonly code: number) {}
+  readonly code: number;
+  constructor(code: number) {
+    this.code = code;
+  }
 }
 
 export const runCli = Effect.fnUntraced(function* <
@@ -846,7 +849,7 @@ export const runCli = Effect.fnUntraced(function* <
   const rawArgs = yield* Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio;
     return yield* stdio.args;
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
   const cliArgs = prepareCliArgs(rootCommand, rawArgs);
   const { args } = cliArgs;
 
@@ -870,7 +873,7 @@ export const runCli = Effect.fnUntraced(function* <
   const signalAwareLayer = processControlLayer.pipe(
     Layer.provideMerge(runtimeInfoLayer),
     Layer.provideMerge(ttyLayer),
-    Layer.provideMerge(BunServices.layer),
+    Layer.provideMerge(Platform.layer),
   );
   const signalAwareProgram = (holdUntilExit: Effect.Effect<void>) =>
     Effect.scoped(
@@ -908,8 +911,8 @@ export const runCli = Effect.fnUntraced(function* <
   );
   const handledProgramLayer = processControlLayer.pipe(
     Layer.provideMerge(runtimeInfoLayer),
-    Layer.provideMerge(BunServices.layer),
-    Layer.provideMerge(BunCrypto.layerSecureRandom),
+    Layer.provideMerge(Platform.layer),
+    Layer.provideMerge(Platform.secureRandomLayer),
     Layer.provideMerge(cliConfigProviderLayer),
   );
 

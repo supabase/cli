@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 
@@ -27,6 +27,6 @@ describe("config diff CLI surface", () => {
       expect(combined).toContain(
         " or any parent directory: file not found. Run `supabase init` to create one.",
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

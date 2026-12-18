@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "./platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Duration, Effect, Fiber, Layer, Option, Queue, Ref, Stream } from "effect";
 import { systemError, type PlatformError } from "effect/PlatformError";
@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import { mockTty } from "../../../tests/helpers/mocks.ts";
+import { withoutBunNodeShim } from "../../../tests/helpers/node-path.ts";
 import { Stdin } from "./stdin.service.ts";
 import { stdinLayerFrom } from "./stdin.layer.ts";
 
@@ -290,19 +291,23 @@ const killOnTimeout =
       ),
     );
 
-describe("stdinLayer over fd 0", () => {
-  it.live(
-    "waits out a non-blocking fd 0 until the answer lands",
-    () =>
+// The fixtures need a POSIX shell and `fcntl` to make fd 0 non-blocking.
+describe.skipIf(process.platform === "win32")("stdinLayer over fd 0", () => {
+  it.live.each(["bun", "node"] as const)(
+    "waits out a non-blocking fd 0 until the answer lands (%s)",
+    (runtime) =>
       Effect.gen(function* () {
         // perl flips `O_NONBLOCK` on stdin (Bun cannot) and execs into the reader
         // so fd 0 stays non-blocking. The first prompt must run its window out to
         // None rather than treat the empty read as a dead descriptor; the second
         // reads the answer once that window closes.
-        const bun = Bun.which("bun");
+        const executable =
+          runtime === "bun"
+            ? Bun.which("bun")
+            : Bun.which("node", { PATH: withoutBunNodeShim(process.env["PATH"] ?? "") });
         const perl = Bun.which("perl");
-        if (!bun || !perl) {
-          return yield* Effect.die(new Error("bun and perl executables not found"));
+        if (!executable || !perl) {
+          return yield* Effect.die(new Error(`${runtime} and perl executables not found`));
         }
         const here = (file: string) =>
           JSON.stringify(fileURLToPath(new URL(file, import.meta.url)));
@@ -317,7 +322,10 @@ describe("stdinLayer over fd 0", () => {
          fcntl(STDIN, F_SETFL, O_NONBLOCK) or die "fcntl: $!";
          print STDERR ((fcntl(STDIN, F_GETFL, 0) & O_NONBLOCK) ? "nonblock\\n" : "block\\n");
          exec @ARGV or die "exec: $!";`,
-              bun,
+              executable,
+              ...(runtime === "node"
+                ? ["--conditions=@supabase/source", "--input-type=module"]
+                : []),
               "-e",
               `import { Effect, Layer, Option } from "effect";
          import { Stdin } from ${here("./stdin.service.ts")};
@@ -367,8 +375,61 @@ describe("stdinLayer over fd 0", () => {
       }).pipe(
         // A failed assertion must not leave the child waiting on its second prompt.
         Effect.scoped,
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
       ),
+    30_000,
+  );
+
+  it.live(
+    "outlives a read still in flight after the consumer stopped (node)",
+    () =>
+      Effect.gen(function* () {
+        // Node keeps reading ahead after the consumer took its first chunk; on the non-blocking fd
+        // that read fails EAGAIN, often after the stream's listeners were removed.
+        const node = Bun.which("node", { PATH: withoutBunNodeShim(process.env["PATH"] ?? "") });
+        const perl = Bun.which("perl");
+        if (!node || !perl) {
+          return yield* Effect.die(new Error("node and perl executables not found"));
+        }
+        const here = (file: string) =>
+          JSON.stringify(fileURLToPath(new URL(file, import.meta.url)));
+        const script = `import { Effect, Layer, Stream } from "effect";
+         import { Stdin } from ${here("./stdin.service.ts")};
+         import { stdinLayer } from ${here("./stdin.layer.ts")};
+         import { ttyLayer } from ${here("./tty.layer.ts")};
+         const program = Effect.gen(function* () {
+           const stdin = yield* Stdin;
+           yield* stdin.pipedBytesStream.pipe(Stream.take(1), Stream.runDrain);
+           yield* Effect.sleep("1 second");
+           console.log("done");
+         });
+         Effect.runPromise(program.pipe(Effect.provide(stdinLayer.pipe(Layer.provide(ttyLayer))))).then(
+           () => process.exit(0),
+         );`;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const output = yield* spawner.string(
+          ChildProcess.make(
+            "sh",
+            [
+              "-c",
+              // The producer holds the pipe open until the reader is done, so no EOF ends the read early.
+              `d=$(mktemp -d)
+              "$0" -e '$|=1; print "x" x 100; select(undef, undef, undef, 0.05) until -e $ARGV[0]' "$d/done" |
+                { "$0" -e 'use Fcntl; fcntl(STDIN, F_SETFL, O_NONBLOCK) or die; exec @ARGV' "$@"; echo "exit $?"; : > "$d/done"; }
+              rm -r "$d"`,
+              perl,
+              node,
+              "--conditions=@supabase/source",
+              "--input-type=module",
+              "-e",
+              script,
+            ],
+            { cwd: import.meta.dirname, stderr: "pipe" },
+          ),
+          { includeStderr: true },
+        );
+        expect(output.trim().split("\n").slice(-2)).toStrictEqual(["done", "exit 0"]);
+      }).pipe(Effect.provide(Platform.layer)),
     30_000,
   );
 
@@ -440,7 +501,7 @@ describe("stdinLayer over fd 0", () => {
         const [answers, left] = stdout.trim().split("\n");
         expect(answers).toBe("line-0 line-1 line-2");
         expect(payload.length - Number(left)).toBeLessThanOrEqual(256 * 1024);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     30_000,
   );
 });

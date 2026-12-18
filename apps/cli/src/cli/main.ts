@@ -1,8 +1,9 @@
-#!/usr/bin/env bun
-import { BunServices } from "@effect/platform-bun";
+#!/usr/bin/env node
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, Exit, Layer, Record as Rec, Stdio } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { runCli } from "../shared/cli/run.ts";
+import { keepClosedPipesNonFatal } from "../shared/runtime/process-control.layer.ts";
 import { upgradeNoticeHook } from "../command-internal/upgrade-notice.ts";
 import { analyticsLayerFor } from "../telemetry/analytics.layer.ts";
 import { defaultCompleteDeps, tryComplete } from "./complete.ts";
@@ -14,11 +15,13 @@ import { cliConfigProviderLayer } from "../shared/config/cli-config-provider.lay
 import { legacyFeatures, optInGates, resolveSelectedFeatures } from "./feature-gates.ts";
 import { cliEntrypointForFeatures, rootCommandForFeatures } from "./root.ts";
 
+keepClosedPipesNonFatal();
+
 const args = await Effect.runPromise(
   Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio;
     return yield* stdio.args;
-  }).pipe(Effect.provide(BunServices.layer)),
+  }).pipe(Effect.provide(Platform.layer)),
 );
 
 // One run for the selection and the opt-in advice inputs, so startup builds the services once.
@@ -37,7 +40,7 @@ const { selectionExit, offFeatures, configFile } = await Effect.runPromise(
     );
     const configFile = yield* readProjectConfigFileRef({ args, cwd: process.cwd() });
     return { selectionExit, offFeatures, configFile };
-  }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, cliConfigProviderLayer))),
+  }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, cliConfigProviderLayer))),
 );
 const selectedFeatures = Exit.isSuccess(selectionExit) ? selectionExit.value : legacyFeatures;
 const { rootCommand: selectedRoot, agentDefaultOutputFormat } = cliEntrypointForFeatures(

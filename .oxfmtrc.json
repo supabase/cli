@@ -2,6 +2,7 @@
   "ignorePatterns": [
     "apps/cli/src/shared/feedback/database.types.ts",
     "packages/stack/src/functions/generated/",
+    "apps/cli/src/**/*.generated.ts",
     "apps/cli-e2e/fixtures/",
     "apps/cli/schemas/",
     "apps/cli/tests/migration-compat/branches-selector.baseline.json",

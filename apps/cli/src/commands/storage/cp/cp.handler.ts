@@ -1,5 +1,5 @@
 import type { CliConfig } from "@supabase/config";
-import { BunPath } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Effect, FileSystem, Option, Path, Result, Stream } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
@@ -61,7 +61,7 @@ export const storageCp = Effect.fn("storage.cp")(function* (flags: StorageCpFlag
   const cliSettings = yield* CommandSettings;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
+  const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
   const runtimeInfo = yield* RuntimeInfo;
 
   const jobsFlag = Option.getOrElse(flags.jobs, () => 1);

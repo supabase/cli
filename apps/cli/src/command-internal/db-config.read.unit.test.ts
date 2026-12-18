@@ -1,4 +1,4 @@
-import { BunPath, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -31,7 +31,7 @@ import {
   type CommandTelemetryAttributeValues,
 } from "../telemetry/command-telemetry-attributes.ts";
 
-const servicesLive = Layer.mergeAll(BunServices.layer, cliConfigValuesTestLayer);
+const servicesLive = Layer.mergeAll(Platform.layer, cliConfigValuesTestLayer);
 
 function withConfig(content: string | undefined) {
   return Effect.gen(function* () {
@@ -43,7 +43,7 @@ function withConfig(content: string | undefined) {
       yield* fs.writeFileString(path.join(dir, "supabase", "config.toml"), content);
     }
     return dir;
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
 }
 
 const writeFile = (dir: string, segments: ReadonlyArray<string>, content: string) =>
@@ -51,14 +51,14 @@ const writeFile = (dir: string, segments: ReadonlyArray<string>, content: string
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* fs.writeFileString(path.join(dir, ...segments), content);
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
 
 const makeDir = (dir: string, segments: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* fs.makeDirectory(path.join(dir, ...segments), { recursive: true });
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
 
 const withEnv =
   (values: Readonly<Record<string, string>>) =>
@@ -84,7 +84,7 @@ const loadEnv = (workdir: string) =>
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     return yield* loadProjectEnvValues(fs, path, workdir);
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
 
 describe("read (lenient) vs check (throws) split", () => {
   const withServices = <A, E>(
@@ -200,7 +200,7 @@ describe("readDbConfig", () => {
       expect(v.password).toBe("postgres");
       expect(v.projectId).toBe(sanitizeProjectId(path.basename(dir)));
       expect(v.denoVersion).toBe(2);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   // A known-good test vector: decrypts to "value" under the keypair below.
@@ -348,7 +348,7 @@ describe("readDbConfig", () => {
       // A bare leading `/` has no Windows volume name, so it resolves as relative and joins to
       // `supabase/`, unlike Node's `path.win32.isAbsolute`, which treats a leading separator as
       // rooted at the current drive. Tests `resolveSeedSqlPath` directly with
-      // `BunPath.layerWin32` instead of the full `readDbConfig` pipeline, since that pipeline
+      // `Platform.win32PathLayer` instead of the full `readDbConfig` pipeline, since that pipeline
       // needs the real (POSIX-pathed) `Path.Path` service to open the temp config file on disk.
       const originalPlatform = process.platform;
       Object.defineProperty(process, "platform", { value: "win32" });
@@ -357,7 +357,7 @@ describe("readDbConfig", () => {
         const resolved = resolveSeedSqlPath(path, "/schemas/*.sql");
         expect(resolved).toBe("supabase/schemas/*.sql");
       }).pipe(
-        Effect.provide(BunPath.layerWin32),
+        Effect.provide(Platform.win32PathLayer),
         Effect.ensuring(
           Effect.sync(() => {
             Object.defineProperty(process, "platform", { value: originalPlatform });
@@ -639,7 +639,7 @@ describe("readDbConfig", () => {
           `Invalid db.seed.enabled in ${path.join(dir, "supabase", "config.toml")}`,
         );
       }
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("decodes a numeric string db.port", () => {
@@ -1325,7 +1325,7 @@ describe("readDbConfig", () => {
           `Invalid api.auto_expose_new_tables in ${path.join(dir, "supabase", "config.toml")}`,
         );
       }
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("honors SUPABASE_API_AUTO_EXPOSE_NEW_TABLES env override (AutomaticEnv)", () => {
@@ -1413,7 +1413,7 @@ describe("readDbConfig", () => {
           `Invalid storage.enabled in ${path.join(dir, "supabase", "config.toml")}`,
         );
       }
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("fails with DbConfigLoadError when config.toml is present but unreadable", () => {
@@ -1665,7 +1665,7 @@ describe("readDbConfig", () => {
           `experimental.orioledb_version in ${path.join(dir, "supabase", "config.toml")} is no longer supported. Use db.orioledb_version instead.`,
         );
       }
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("ignores an empty experimental.orioledb_version", () => {
@@ -2037,7 +2037,7 @@ describe("readDbConfig", () => {
           `Invalid db.major_version in ${path.join(dir, "supabase", "config.toml")}: "17foo" is not a non-negative integer.`,
         );
       }
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("expands env(VAR) for db.major_version", () => {
@@ -2087,7 +2087,7 @@ describe("readDbConfig", () => {
           `Invalid edge_runtime.deno_version in ${path.join(dir, "supabase", "config.toml")}: "2foo" is not a non-negative integer.`,
         );
       }
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("rejects a malformed [remotes.*] project_id on every load", () => {
@@ -2238,7 +2238,7 @@ describe("readDbConfig [experimental.pgdelta]", () => {
           );
         }),
       ),
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
     );
   });
 
@@ -2271,7 +2271,7 @@ describe("resolveDeclarativeDir", () => {
           formatOptions: Option.none(),
         }),
       ).toBe(path.join("supabase", "schemas"));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("uses the configured declarative_schema_path when set", () =>
@@ -2284,7 +2284,7 @@ describe("resolveDeclarativeDir", () => {
           formatOptions: Option.none(),
         }),
       ).toBe(path.join("supabase", "db", "decl"));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
 
