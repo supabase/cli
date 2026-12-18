@@ -1,5 +1,6 @@
 import MiniSearch, { type SearchOptions } from "minisearch";
 import type {
+  ActiveSelection,
   SearchEntry,
   SearchFlag,
   SearchHintSet,
@@ -126,14 +127,21 @@ const sharedOptions = {
   processTerm: queryTerm,
 } satisfies SearchOptions;
 
-export const buildSearchIndex = (shards: ReadonlyArray<SearchSurfaceShard>): SearchIndex => {
+/** The entries of one backend's `--help`, then everything the index knows is computed from them alone. */
+export const buildSearchIndex = (
+  shards: ReadonlyArray<SearchSurfaceShard>,
+  selection: ActiveSelection,
+): SearchIndex => {
   const entries = shards.flatMap(({ entries: own, category }): ReadonlyArray<IndexedEntry> =>
-    own.map((entry) => ({
-      entry,
-      key: entry.path.join(" "),
-      kind: entry.hasSubcommands ? "group" : "command",
-      category,
-    })),
+    own
+      // A match must agree with the `--help` that follows it, so entries of the other backend are left out.
+      .filter((entry) => entry.selection === "all" || entry.selection === selection)
+      .map((entry) => ({
+        entry,
+        key: entry.path.join(" "),
+        kind: entry.hasSubcommands ? "group" : "command",
+        category,
+      })),
   );
   const flagEntries = entries.flatMap(({ entry }, entryIndex) =>
     (entry.flags ?? []).map((flag): IndexedFlag => ({ entryIndex, flag })),

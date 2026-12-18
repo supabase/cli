@@ -1,5 +1,5 @@
 import type { MatchInfo } from "minisearch";
-import { comparePath, compareText } from "../surface/surface-order.ts";
+import { comparePath } from "../surface/surface-order.ts";
 import { itemAt, type IndexedEntry, type SearchIndex } from "./build-index.ts";
 import { SCORE_PRECISION } from "./tuning.ts";
 
@@ -10,11 +10,10 @@ export interface CommandHit {
   readonly match: MatchInfo;
 }
 
-/** Best score first; equal scores by path, then selection, whatever order the shards came in. */
+/** Best score first; equal scores by path, whatever order the shards came in. */
 const byScoreThenPath = (a: CommandHit, b: CommandHit): number =>
   Math.round(b.score / SCORE_PRECISION) - Math.round(a.score / SCORE_PRECISION) ||
-  comparePath(a.indexed.entry.path, b.indexed.entry.path) ||
-  compareText(a.indexed.entry.selection, b.indexed.entry.selection);
+  comparePath(a.indexed.entry.path, b.indexed.entry.path);
 
 const commandHits = (index: SearchIndex, terms: ReadonlyArray<string>): ReadonlyArray<CommandHit> =>
   terms.length === 0

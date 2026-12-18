@@ -1,4 +1,8 @@
-import type { SearchEntry, SearchSurfaceShard } from "../surface/surface.schema.ts";
+import type {
+  ActiveSelection,
+  SearchEntry,
+  SearchSurfaceShard,
+} from "../surface/surface.schema.ts";
 import { buildSearchIndex, type SearchIndex } from "./build-index.ts";
 import type { CommandHit } from "./rank.ts";
 
@@ -24,8 +28,10 @@ const shardsOf = (entries: ReadonlyArray<SearchEntry>): ReadonlyArray<SearchSurf
   }));
 };
 
-export const indexOf = (entries: ReadonlyArray<SearchEntry>): SearchIndex =>
-  buildSearchIndex(shardsOf(entries));
+export const indexOf = (
+  entries: ReadonlyArray<SearchEntry>,
+  selection: ActiveSelection = "legacy",
+): SearchIndex => buildSearchIndex(shardsOf(entries), selection);
 
 /** A ranked hit at a path, for tests of the steps that read hits. */
 export const hit = (path: string, score: number): CommandHit => {
