@@ -1,224 +1,189 @@
-# Advanced Platform Configuration
+# Profiles
 
-This document captures the intended design for advanced non-default backend routing in the new
-CLI.
+A profile tells the CLI which Supabase platform to talk to. It is a set of four endpoints:
 
-The file is intentionally named `profile.md` to preserve continuity with the earlier discussion
-and the previous `profile` concept. The design in this document does **not** recommend carrying the
-previous `profile` abstraction forward. The preferred term in the new CLI is **platform**.
+- `api_url`: the Management API base URL
+- `dashboard_url`: the dashboard base URL, used in links and hints
+- `project_host`: the project subdomain host, so a project URL is `https://<ref>.<project_host>`
+- `pooler_host`: the domain that connection pooler hostnames must belong to
 
-## Overview
+Most users never set a profile and get Supabase production. Profiles exist for Supabase developers
+working against staging or a local platform, for partner platforms, and for tests that point the
+CLI at a mock API.
 
-Most CLI users should implicitly target Supabase production without needing to learn any extra
-concepts or configure any additional state.
+Code: [`profile.ts`](../src/command-internal/profile.ts) (built-in profiles),
+[`profile-load.ts`](../src/command-internal/profile-load.ts) (loading and validation),
+[`command-settings.layer.ts`](../src/config/command-settings.layer.ts) (selection), and
+[`profile-file.ts`](../src/config/profile-file.ts) (the saved profile).
 
-A much smaller group of users needs to point the CLI somewhere else:
+## Choosing a Profile
 
-- Supabase developers working against staging
-- advanced customer teams pointing at their own platform
-- CI or debugging workflows that temporarily need alternate endpoints
+Every command resolves one profile before it does anything else. The first match wins:
 
-The goal is to support those cases cleanly without turning non-default backend routing into a
-first-class everyday feature.
+1. `--profile <value>`. When the flag is passed more than once, the last one wins.
+2. `SUPABASE_PROFILE=<value>`. An empty value counts as unset.
+3. The contents of `$SUPABASE_HOME/profile` (default `~/.supabase/profile`), trimmed. A missing or
+   empty file counts as unset.
+4. `supabase` (production).
 
-## Why Not Profiles
+A value that fails to load is an error. The CLI never falls back to production when the selected
+profile is broken. The error is raised before the workdir check, flag validation, or any API
+request.
 
-The previous `profile` abstraction became too broad.
+## Built-in Profiles
 
-It started as a way to switch API endpoints, but it ended up bundling multiple unrelated concerns:
+A value that matches a built-in name, ignoring case, selects that built-in:
 
-- Management API routing
-- dashboard URL selection
-- project hostname derivation
-- pooler hostname validation
-- auth token scoping
-- product-specific behavior
-- project-region policy
+| Name               | `api_url`                    | `dashboard_url`                    | `project_host`  | `pooler_host`    |
+| ------------------ | ---------------------------- | ---------------------------------- | --------------- | ---------------- |
+| `supabase`         | `https://api.supabase.com`   | `https://supabase.com/dashboard`   | `supabase.co`   | `supabase.com`   |
+| `supabase-staging` | `https://api.supabase.green` | `https://supabase.green/dashboard` | `supabase.red`  | `supabase.green` |
+| `supabase-local`   | `http://localhost:8080`      | `http://localhost:8082`            | `supabase.red`  | (none)           |
+| `snap`             | `https://cloudapi.snap.com`  | `https://cloud.snap.com/dashboard` | `snapcloud.dev` | `snapcloud.co`   |
 
-That made `profile` convenient in the short term but leaky as an architecture. A single switch
-silently affected networking, auth, validation, and product behavior at once.
+`supabase-local` has no pooler host, which turns off the pooler hostname check described below.
 
-The new CLI should not revive that abstraction. Routing to a different backend is a real need, but
-it should be modeled narrowly and explicitly.
+## Profile Files
 
-## Terminology
+Any other value is read as a path to a profile file. The path is resolved against the current
+working directory.
 
-The preferred term is **platform**.
+The file name must end in one of these extensions: `json`, `toml`, `yaml`, `yml`, `properties`,
+`props`, `prop`, `hcl`, `tfvars`, `dotenv`, `env`, `ini`. The content is always parsed as YAML,
+whatever the extension, so in practice use `.yaml` or `.json`.
 
-In this design, **platform** means:
-
-- which backend and endpoint set the CLI talks to
-
-This term should stay separate from other existing concepts:
-
-- **target** means `local` vs `remote`
-- **workspace link** means repo-local linked project/branch metadata
-- **session** means stored authentication state
-
-These concerns are related, but they are not the same thing and should not be collapsed into one
-shared abstraction.
-
-## UX Principles
-
-The UX should follow these rules:
-
-- Supabase production is the implicit default.
-- Most users should never need to learn about platforms.
-- Non-default platforms are a power-user and internal escape hatch.
-- The CLI should not ship a public catalog of built-in staging or customer platforms.
-- `login` should not implicitly mutate global platform state as a side effect.
-
-This keeps the common path simple while still leaving room for advanced routing when needed.
-
-## Configuration Model
-
-Advanced named platforms should live in `SUPABASE_HOME`.
-
-The format should be JSON, not TOML.
-
-The model should support:
-
-- multiple named platform entries
-- one default selected named platform
-- direct endpoint environment overrides for one-off use and CI
-
-Recommended resolution order:
-
-1. Explicit endpoint environment overrides
-2. Named platform selected by env var, if present
-3. Default named platform from `SUPABASE_HOME`
-4. Built-in Supabase production defaults
-
-This gives advanced users persistent configuration without making non-default state part of the
-everyday CLI surface.
-
-## Config Shape
-
-The exact filename under `SUPABASE_HOME` is still open, but the structure should look like this:
-
-```json
-{
-  "platform": {
-    "default": "staging"
-  },
-  "platforms": {
-    "staging": {
-      "api_url": "https://api.supabase.green",
-      "dashboard_url": "https://supabase.green/dashboard",
-      "project_host": "supabase.red",
-      "pooler_host": "supabase.green"
-    },
-    "customer_acme": {
-      "api_url": "https://api.acme.example",
-      "dashboard_url": "https://console.acme.example",
-      "project_host": "acme.example",
-      "pooler_host": "acme.example"
-    }
-  }
-}
+```yaml
+name: my-platform
+api_url: https://api.example.test
+dashboard_url: https://dashboard.example.test
+project_host: example.test
+pooler_host: pooler.example.test
 ```
 
-Each platform entry should support:
+| Key             | Required | Format                | Used for                                  |
+| --------------- | -------- | --------------------- | ----------------------------------------- |
+| `name`          | yes      | any string            | The keyring account for stored tokens     |
+| `api_url`       | yes      | `http` or `https` URL | Management API requests                   |
+| `dashboard_url` | yes      | `http` or `https` URL | Dashboard links and hints                 |
+| `project_host`  | yes      | hostname              | Project URLs and direct database hosts    |
+| `pooler_host`   | no       | hostname              | Pooler hostname check; omit to disable it |
+| `docs_url`      | no       | `http` or `https` URL | Validated, otherwise unused               |
+| `client_id`     | no       | lowercase UUID v4     | Validated, otherwise unused               |
+| `studio_image`  | no       | any string            | Accepted, unused                          |
+| `regions`       | no       | not validated         | Accepted, unused                          |
 
-- `api_url`
-- `dashboard_url`
-- `project_host`
-- `pooler_host` optional
+Validation rules:
 
-Validation rules should be strict:
+- Keys are matched case-insensitively. If two keys differ only in case, the later one wins.
+- Unknown keys fail, and the error lists them in sorted order.
+- Scalars are coerced to strings: numbers are stringified, booleans become `1` or `0`, and `null`
+  becomes an empty string. Objects and arrays fail, except for `regions`.
+- Missing required fields and malformed values are reported together in one error.
 
-- keys are fixed and explicit
-- URLs must be absolute URLs
-- hosts must be hostnames, not URLs
-- unknown keys fail fast
-- missing named platforms fail with a targeted error
+## Logging In Saves the Profile
 
-This should be treated as advanced configuration, not a loose bag of arbitrary overrides.
+When `login` succeeds and a profile was chosen with `--profile` or `SUPABASE_PROFILE`, the CLI
+writes that value to `$SUPABASE_HOME/profile`. Every later command without `--profile` or
+`SUPABASE_PROFILE` then uses that profile.
 
-## Auth Scoping
+- The value is saved as given. For a profile file, that is the path, not the `name:` field, so a
+  relative path is resolved again from each later command's working directory. Use an absolute
+  path.
+- `login --profile supabase` counts as an explicit choice, so it saves `supabase`. This is how you
+  switch back to production.
+- If the file cannot be written, `login` fails.
+- With no profile flag and no `SUPABASE_PROFILE`, `login` leaves the saved file unchanged.
 
-Stored auth should be partitioned by **resolved platform identity**, not by local alias name.
+## Credentials
 
-That means the auth namespace should be derived from the fully resolved platform endpoint set, not
-just from a user-chosen label like `staging` or `customer_acme`.
+An access token is resolved in this order:
 
-Why this matters:
+1. `SUPABASE_ACCESS_TOKEN`, whatever the profile.
+2. The OS keyring, service `Supabase CLI`, account set to the profile name. That is the built-in
+   name, or the `name:` field of a profile file.
+3. The legacy keyring account `access-token`.
+4. The file `$SUPABASE_HOME/access-token`.
 
-- prod and staging tokens must never bleed into each other
-- custom-platform tokens must stay isolated from Supabase production
-- alias renames should not unexpectedly orphan or duplicate auth state
+Only step 2 is per profile. The legacy keyring account and the fallback file are shared by all
+profiles. Two profile files with the same `name:` share one keyring entry, even if their endpoints
+differ. Setting `SUPABASE_NO_KEYRING` skips the keyring, and so does running on WSL.
 
-It is acceptable for two aliases that resolve to the same platform identity to intentionally share
-auth.
+`logout` deletes the active profile's keyring entry. It also makes a best-effort attempt to delete
+the legacy entry.
 
-## Architecture Boundaries
+## What a Profile Controls
 
-The routing model should fit into the new CLI architecture like this:
+- **Management API requests** go to `api_url`. A profile is the only way to redirect them.
+- **Project URLs** are built from `project_host`, for example in `link`, `services`, `db pull`,
+  and storage commands.
+- **Dashboard links** in errors and hints use `dashboard_url`.
+- **Pooler hostname check:** a linked project's saved pooler connection string is used only if its
+  host belongs to `pooler_host`. This guards against being redirected to an unexpected host. An
+  empty `pooler_host` turns the check off.
+- **TLS pinning:** for `supabase`, `supabase-staging`, and `snap` only, remote database connections
+  to that profile's project or pooler hosts are pinned to the bundled Supabase CA. `supabase-local`
+  and profile files are not pinned.
 
-- `CliSettings` resolves the effective platform endpoints
-- auth consumes a resolved platform identity
-- workspace link remains separate from platform selection
-- target selection remains `local` vs `remote`
+## Environment Variables
 
-Product-specific behavior should not be hidden inside platform routing.
+| Variable                 | Effect                                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------------------------- |
+| `SUPABASE_PROFILE`       | Selects a profile: a built-in name or a profile file path                                       |
+| `SUPABASE_HOME`          | Folder holding the saved `profile` file and the `access-token` fallback (default `~/.supabase`) |
+| `SUPABASE_ACCESS_TOKEN`  | Overrides any stored token, for every profile                                                   |
+| `SUPABASE_NO_KEYRING`    | Skips the OS keyring                                                                            |
+| `SUPABASE_API_URL`       | Does not redirect CLI commands; see below                                                       |
+| `SUPABASE_DASHBOARD_URL` | Does not change CLI commands; see below                                                         |
+| `SUPABASE_PROJECT_HOST`  | Does not change CLI commands; see below                                                         |
 
-If a future product or partner integration needs special behavior, that should be modeled
-explicitly through its own capability or plugin boundary, not as an incidental side effect of
-choosing a platform entry.
+The shared `CliSettings` layer ([`cli-settings.layer.ts`](../src/shared/config/cli-settings.layer.ts))
+reads `SUPABASE_API_URL`, `SUPABASE_DASHBOARD_URL`, and `SUPABASE_PROJECT_HOST`. Commands read their
+endpoints from `CommandSettings`, which uses the profile instead. To point the CLI at another API,
+use a profile file. `SUPABASE_API_URL` is still read by `packages/api` tooling, such as the OpenAPI
+download script.
 
-## Important Interfaces
+## Common Workflows
 
-The advanced config surface this design assumes:
+Use staging, and keep using it:
 
-- `SUPABASE_API_URL`
-- `SUPABASE_DASHBOARD_URL`
-- `SUPABASE_PROJECT_HOST`
-- `SUPABASE_POOLER_HOST`
-- optional named selector env var, likely `SUPABASE_PLATFORM`
-- `SUPABASE_HOME` as the storage root for advanced global platform config
+```sh
+supabase login --profile supabase-staging
+supabase projects list   # uses staging
+```
 
-Platform entry fields:
+Switch back to production:
 
-- `api_url`
-- `dashboard_url`
-- `project_host`
-- `pooler_host`
+```sh
+supabase login --profile supabase
+```
 
-These are advanced interfaces. They should be stable and deliberate, but they should not dominate
-the main user-facing CLI experience.
+Use staging for a single command without changing the saved profile:
 
-## Non-Goals
+```sh
+SUPABASE_PROFILE=supabase-staging supabase projects list
+```
 
-This design does not propose:
+Point the CLI at a mock or locally running API with a profile file:
 
-- a public `supabase platform ...` command group
-- a built-in first-party staging alias in the public UX
-- customer-specific platform definitions baked into the CLI
-- plugin or product behavior encoded directly inside platform config
-- backward compatibility with previous `profile` names or storage behavior
+```sh
+SUPABASE_PROFILE=/abs/path/my-platform.yaml supabase projects list
+```
 
-## Open Follow-up Work
+The E2E harness ([`harness.ts`](../../../packages/cli-test-helpers/src/harness.ts)) and
+`bench-cli --api-url` work this way. They write a temporary profile file that points at the replay
+server and set `SUPABASE_PROFILE`.
 
-- Decide the final JSON filename and exact location under `SUPABASE_HOME`
-- Decide whether `SUPABASE_PLATFORM` should exist as the named-platform selector env var
-- Update auth design docs to scope stored auth by resolved platform identity
-- Update config docs once implementation starts
-- Decide later whether a low-visibility internal or admin command is needed for inspecting or
-  debugging resolved platform state
+To check which profile is active, run a command with `--debug`. It prints where the profile came
+from and `Using profile: <name> (<project_host>)`. If commands go to an unexpected platform, check
+`$SUPABASE_HOME/profile` for a value saved by an earlier `login`.
 
-## Summary
+## Known Gaps
 
-The new CLI should keep the old filename `profile.md` for continuity, but the actual design should
-move away from the old `profile` abstraction.
-
-The right model is:
-
-- production-by-default UX
-- `platform` as the advanced routing concept
-- JSON config in `SUPABASE_HOME`
-- strict validation
-- env var overrides for CI and one-off use
-- auth scoped by resolved platform identity
-
-This preserves a simple default experience while giving advanced users a clear and well-bounded way
-to point the CLI at a different platform.
+- A few call sites look up endpoints by profile name in the built-in table, not from the loaded
+  profile. For a profile file, these fall back to production values:
+  - the dashboard link printed by `functions deploy`
+  - the unpause hint for a paused project in `link`
+  - the project host used by `branches get`
+- `login` changes the profile for every later command, not just the login itself.
+- Stored tokens are keyed by profile name, not by endpoints, and the fallback token file is shared by
+  all profiles.
