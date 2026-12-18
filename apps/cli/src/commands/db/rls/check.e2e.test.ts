@@ -200,11 +200,15 @@ select="author_id = auth.uid() OR published IS TRUE"`,
           expect(unavailable.stdout).toContain("REVIEW  public.posts");
           expect(unavailable.stdout).toContain("Confirmation unknown");
           yield* sql("alter policy feed on posts using(published is true)");
-          expect(yield* check(0, ...focus)).toMatchObject({
+          const baseline = path.join(cwd, "approved.json");
+          expect(yield* check(0, ...focus, "--snapshot", baseline)).toMatchObject({
             results: [{ status: "pass", code: "intent_proved" }],
           });
           yield* sql("grant select(notes) on posts to public");
-          expect(yield* check(1, ...focus)).toMatchObject({
+          expect(yield* check(1, ...focus, "--base", baseline)).toMatchObject({
+            changes: expect.arrayContaining([
+              expect.objectContaining({ kind: "grants", direction: "expanded", added: ["notes"] }),
+            ]),
             results: [
               {
                 status: "violation",

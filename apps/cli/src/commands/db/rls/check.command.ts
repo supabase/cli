@@ -36,6 +36,16 @@ const config = {
       "Require rules from this TOML file instead of looking for `supabase/rls-check.toml`.",
     ),
   ),
+  snapshot: Flag.String("snapshot").pipe(
+    Flag.optional,
+    Flag.withDescription(
+      "Save sensitive authorization metadata to a new local file for future comparisons.",
+    ),
+  ),
+  base: Flag.String("base").pipe(
+    Flag.optional,
+    Flag.withDescription("Compare grants, policy gates and intent with a trusted local snapshot."),
+  ),
   reproduce: Flag.Boolean("reproduce").pipe(
     Flag.withDefault(false),
     Flag.withDescription(
@@ -92,6 +102,8 @@ const leaf = Command.make("check", config).pipe(
       "operation",
       "intent",
       "reproduce",
+      "base",
+      "snapshot",
     ],
   }),
 );

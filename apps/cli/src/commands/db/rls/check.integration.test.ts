@@ -1,6 +1,7 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Option, Path } from "effect";
+import { snapshots } from "./snapshot.ts";
 import { analyze } from "./analyze.ts";
 import type { Inventory, Policy, Table } from "./catalog.ts";
 import type { CheckFlags } from "./check.command.ts";
@@ -52,6 +53,8 @@ const flags: CheckFlags = {
   dbUrl: Option.none(),
   intent: Option.none(),
   reproduce: false,
+  base: Option.none(),
+  snapshot: Option.none(),
   table: [],
   role: [],
   schema: [],
@@ -88,11 +91,51 @@ ${rule}
         memberships: [],
         defaults: [],
       };
-      return yield* analyze(db, { ...flags, ...selectors }, rules, false, [], examples);
+      const options = { ...flags, ...selectors };
+      const report = yield* analyze(db, options, rules, false, [], examples);
+      return { ...report, changes: yield* snapshots(options, db, report, false, examples) };
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
 describe("direct table access", () => {
+  it.effect("compares policy semantics and preserves approved limits across rule removal", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = Option.some(path.join(yield* fs.makeTempDirectoryScoped(), "approved.json"));
+      const select = { operation: ["select"] },
+        save = { ...select, snapshot: file },
+        check = { ...select, base: file };
+      const rule = 'select = "owner_role = current_user"';
+      yield* run({}, rule, save);
+      expect(yield* Effect.flip(run({}, undefined, save))).toMatchObject({
+        code: "snapshot_write_error",
+      });
+      const changed = (using: string | null, intent = rule) =>
+        run({ policies: [{ ...mine, using }] }, intent, check);
+      expect((yield* changed(`{BOOLEANTEST :arg ${roleMatch} :booltesttype 0}`)).changes).toEqual(
+        [],
+      );
+      expect((yield* changed(allowed)).changes).toMatchObject([
+        { kind: "policy", direction: "expanded" },
+      ]);
+      expect((yield* changed(null)).changes).toMatchObject([
+        { kind: "policy", direction: "restricted" },
+      ]);
+      expect((yield* changed(published)).changes).toMatchObject([
+        { kind: "policy", direction: "mixed" },
+      ]);
+      expect((yield* changed("{FUNCEXPR :funcid 10000}")).changes).toMatchObject([
+        { kind: "policy", status: "unknown" },
+      ]);
+      expect(
+        (yield* run({ policies: [{ ...mine, using: allowed }] }, undefined, check)).changes,
+      ).toMatchObject([
+        { kind: "intent", current: null, previous_check: "policy_outside_intent" },
+        { kind: "policy", direction: "expanded" },
+      ]);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
   it.effect("checks both versions of an updated row when RETURNING adds a SELECT requirement", () =>
     Effect.gen(function* () {
       const workflow = `update="owner_role = current_user"

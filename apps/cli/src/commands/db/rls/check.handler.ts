@@ -8,6 +8,7 @@ import { resolveTarget } from "../../../command-internal/target/resolve-target.t
 import { Output } from "../../../shared/output/output.service.ts";
 import { ProcessControl } from "../../../shared/runtime/process-control.service.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { snapshots } from "./snapshot.ts";
 import { analyze, type CheckResult } from "./analyze.ts";
 import { inspectCatalog } from "./catalog.ts";
 import { readIntent, problem, type Problem } from "./intent.ts";
@@ -92,7 +93,8 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
     }),
   );
   const report = yield* analyze(db, flags, intent.rules, supabase, defaults, intent.examples);
-  const results = [...report.results, ...report.examples];
+  const changes = yield* snapshots(flags, db, report, supabase, intent.examples);
+  const results = [...report.results, ...report.examples, ...changes];
   const exit_code = results.some((r) => r.status === "review" || r.status === "violation")
     ? 1
     : !results.length || results.some((r) => r.status === "unknown")
@@ -111,6 +113,9 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       "standard_postgres_semantics",
       ...(supabase ? gatewayAssumptions : []),
     ],
+    base: Option.getOrNull(flags.base),
+    snapshot: Option.getOrNull(flags.snapshot),
+    changes,
     ...report,
   };
 });
@@ -247,6 +252,28 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
           `Intent  ${report.intent_file ?? "default checks"} · Assumes ${report.assumptions.map((a) => a.replaceAll("_", " ")).join(", ")}`,
         ),
         ...details.map(describe),
+        ...(report.snapshot ? [safe(`Saved sensitive snapshot  ${report.snapshot}`)] : []),
+        ...(report.base
+          ? [
+              safe(
+                `Compared with ${report.base} · ${report.changes.length} changes or unresolved comparisons`,
+              ),
+            ]
+          : []),
+        ...report.changes.map((c) =>
+          safe(
+            [
+              c.status.toUpperCase(),
+              c.kind,
+              "phase" in c ? c.phase : "",
+              "direction" in c ? c.direction : "",
+              c.key ? `${c.key.schema}.${c.key.table} · ${c.key.role} · ${c.key.operation}` : "",
+              "item" in c ? c.item : "",
+            ]
+              .filter(Boolean)
+              .join("  "),
+          ),
+        ),
         ...report.examples.map((e) =>
           safe(
             `${e.status.toUpperCase()}  Example ${e.name} · expected ${e.expected}, modeled ${e.observed} · ${label(e.code)} (${e.path}:${e.line})`,

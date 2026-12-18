@@ -58,3 +58,15 @@ List columns used by an UPDATE or DELETE filter in `read`. The model assumes the
 Policy analysis targets Postgres 17. The bounded evaluator checks all modeled combinations of up to nine inputs, including SQL NULL. Unrecognized expressions, functions, versions and over-budget checks remain unknown. A review is a prompt to inspect a setting or a possible row in the model. `--reproduce` illustrates eligible SELECT reviews with synthetic data in local Docker using a cached matching `postgres:17-alpine` image. It cannot confirm actual access.
 
 For automation check `schema_version`, `scope`, `assumptions` and each expected key as well as `exit_code`. Exit 0 means the selected checks passed or an upper bound was satisfied by denial. Exit 1 signals review or violation, including unmet examples. Exit 2 signals incomplete coverage without a higher-priority finding. Exit 3 means invalid input or acquisition failure. A filter narrows the claim. Avoid treating dropped checks or newly missing privileges as fixes.
+
+## Compare two independently prepared databases
+
+```sh
+supabase db rls check --snapshot /private/approved.json
+# After preparing the candidate database in an isolated CI job
+supabase db rls check --base /private/approved.json --output-format json
+```
+
+Use the same profile, Postgres version and filters. Supply a trusted local file. The command never checks out branches or executes migrations. A snapshot contains sensitive names, grant metadata, model truth tables, rules and synthetic example definitions. Store it privately outside the repository. Creation is exclusive, with mode 0600 on POSIX. A missing or unreadable baseline fails the run.
+
+Read `changes` alongside the current results. Grant and row-filter comparisons report expansions, restrictions and changes in both directions. The row comparison uses the same modeled inputs across databases, independent of physical column numbers. UPDATE compares USING and WITH CHECK separately. These describe policy conditions, not changes in executable SQL. Review intent changes even when the new policy matches the new rule. `previous_check` evaluates the previous modeled limit when possible. Scope changes and removed entries require review. Incompatible or opaque gates cannot yield a clean comparison.
