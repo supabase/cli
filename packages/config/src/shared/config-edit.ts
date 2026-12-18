@@ -46,6 +46,7 @@ export interface ConfigEdit {
 export interface ConfigRemoval {
   readonly path: ReadonlyArray<string>;
   readonly remove: true;
+  readonly value?: never;
 }
 
 export type ConfigEditRefusalReason =
