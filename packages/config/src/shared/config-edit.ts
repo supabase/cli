@@ -1314,9 +1314,14 @@ function removeJsonPaths(
   } catch (cause) {
     return refused("parse_error", [], describeError(cause));
   }
-  const live = outermostPaths(paths).filter(
-    (path) => path.length > 0 && isDeclaredAtPath(parsed, path),
-  );
+  // Document order, so that what a removal leaves behind for the next one to look at does not
+  // depend on the order the caller listed them in.
+  const root = parseTree(source, undefined, { allowTrailingComma: true });
+  const offsetOf = (path: ReadonlyArray<string>): number =>
+    root === undefined ? 0 : (findNodeAtLocation(root, [...path])?.parent?.offset ?? 0);
+  const live = outermostPaths(paths)
+    .filter((path) => path.length > 0 && isDeclaredAtPath(parsed, path))
+    .sort((left, right) => offsetOf(left) - offsetOf(right));
   if (live.length === 0) {
     return removedOutcome(source, paths);
   }

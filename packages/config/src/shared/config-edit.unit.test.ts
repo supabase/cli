@@ -1546,6 +1546,34 @@ verify_jwt = true
 `);
   });
 
+  test.each([
+    ["a", "b"],
+    ["b", "a"],
+  ])("removes the same JSONC text whatever the order of the removals (%s, %s)", (first, second) => {
+    const source = `{
+  "functions": {
+    "a": { "enabled": true },
+    // b heading
+    "b": { "enabled": true },
+    "c": { "enabled": true }
+  }
+}
+`;
+    const { text } = applied(
+      applyConfigEdits(
+        source,
+        "json",
+        [first, second].map((key) => ({ path: ["functions", key], remove: true as const })),
+      ),
+    );
+    expect(text).toBe(`{
+  "functions": {
+    "c": { "enabled": true }
+  }
+}
+`);
+  });
+
   test("a JSONC save that drops a key leaves the comments around it alone", () => {
     const source = `{
   "functions": {
