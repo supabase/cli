@@ -89,6 +89,21 @@ role = "authenticated"
 select = "member_of(team_id, team)"
 ```
 
+For a SQL helper that reads a CTE, a positive `EXISTS` can establish a necessary membership test even if other conditions further limit access. For example, the checker can follow the membership keys in this helper when the policy calls `public.team_member(team_id)` and the intent declares `member_of(team_id, team)`.
+
+```sql
+create function public.team_member(uuid) returns boolean
+  language sql stable set search_path = pg_catalog as $$
+  with permitted as (
+    select m.team_id from public.members m
+    where m.team_id = $1 and m.user_id = current_user and m.active
+  )
+  select exists (select 1 from permitted)
+$$;
+```
+
+Without a relationship rule, `required_row` in the evidence means the indicated policy phase can succeed only if the named relation contributes a row. It does not say which row, whether the caller is a member, or whether the caller can change that relation. A permissive alternative without the same requirement prevents that conclusion unless a restrictive policy requires it. Aggregates such as `count(*)` can produce a row on empty input, so an `EXISTS` over an aggregate alone is insufficient.
+
 For reports linked through a project, add `via = { table = "public.projects", id = "id", key = "org_id" }` to the relationship and use `select = "member_of(project_id, team)"` on the report table. Omit `active` only when membership requires no Boolean flag. Use UUID keys. The subject is a UUID for the Supabase profile and a `name` for the Postgres profile.
 
 The checker recognizes a correlated EXISTS with the declared equalities, an optional active flag and at most one intervening table. Write the intervening table first in an inner join. On PostgreSQL 17 with `--identity postgres`, the policy can also call a stable SQL or PL/pgSQL invoker helper with one UUID argument, `SET search_path = pg_catalog` and an expression such as `EXISTS (SELECT 1 FROM public.members m WHERE m.team_id = $1 AND m.user_id = current_user AND m.active)`. A declared `via` can replace `$1` with a lookup such as `(SELECT p.org_id FROM public.projects p WHERE p.id = $1)`. Each permissive alternative must require the relationship unless a restrictive policy requires it for all alternatives. Unsupported joins and dependencies stay unknown. This is a necessary condition at query time. Check `relationship.dependencies` for write privileges separately. Membership changes, revocation timing, comparison of relational filters and a guarantee that every member can read are outside this proof.

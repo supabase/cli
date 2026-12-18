@@ -409,8 +409,7 @@ create function public.lookup_gate() returns boolean language sql stable as $$
   select internal.decision((select owner_key from internal.refs))
 $$;
 create policy lookup on helper_docs for select to reader_a using(public.lookup_gate());`);
-          const unresolved = yield* check(
-            2,
+          const lookupFocus = [
             "--identity",
             "postgres",
             "--operation",
@@ -421,7 +420,8 @@ create policy lookup on helper_docs for select to reader_a using(public.lookup_g
             "public.helper_docs",
             "--role",
             "reader_a",
-          );
+          ];
+          const unresolved = yield* check(2, ...lookupFocus);
           expect(JSON.stringify(unresolved)).not.toContain("private_body_marker");
           expect(unresolved).toMatchObject({
             results: expect.arrayContaining([
@@ -437,6 +437,44 @@ create policy lookup on helper_docs for select to reader_a using(public.lookup_g
                 ]),
               }),
             ]),
+          });
+          const admin = yield* connectReference(Number(addr.split(":")[1]));
+          const reader = yield* connectReference(Number(addr.split(":")[1]));
+          const needsRef = `create or replace function internal.decision(who name) returns boolean language sql stable as $$
+            with config as (select false as disabled)
+            select case when (select disabled from config) then false else
+              (with permitted as materialized (select owner_key from internal.refs where owner_key=who)
+               select exists(select owner_key from permitted) and (select bool_or(owner_key=current_user) from permitted))
+            end $$;`;
+          yield* admin(`drop policy recursion on helper_docs; drop policy nested on helper_docs;
+insert into helper_docs values ('reader_b'); ${needsRef}`);
+          yield* reader("set role reader_a");
+          const visible = "select owner_role from helper_docs";
+          expect((yield* reader(visible)).rows).toEqual([]);
+          const required = expect.objectContaining({
+            kind: "required_row",
+            schema: "internal",
+            table: "refs",
+            phase: "using",
+          });
+          expect(yield* check(2, ...lookupFocus)).toMatchObject({
+            results: [{ status: "unknown", evidence: expect.arrayContaining([required]) }],
+          });
+          yield* admin("insert into internal.refs values ('reader_a')");
+          expect((yield* reader(visible)).rows).toEqual([{ owner_role: "reader_b" }]);
+          yield* admin(
+            "delete from internal.refs; create policy alternative on helper_docs for select to reader_a using(true)",
+          );
+          expect((yield* reader(visible)).rows).toEqual([{ owner_role: "reader_b" }]);
+          expect(yield* check(2, ...lookupFocus)).toMatchObject({
+            results: [{ status: "unknown", evidence: expect.not.arrayContaining([required]) }],
+          });
+          yield* admin(`drop policy alternative on helper_docs;
+create or replace function internal.decision(who name) returns boolean language sql stable as $$
+ with permitted as (select count(*) as n from internal.refs) select exists(select 1 from permitted) $$`);
+          expect((yield* reader(visible)).rows).toEqual([{ owner_role: "reader_b" }]);
+          expect(yield* check(2, ...lookupFocus)).toMatchObject({
+            results: [{ status: "unknown", evidence: expect.not.arrayContaining([required]) }],
           });
         }).pipe(Effect.provide(BunServices.layer)),
       ),
@@ -560,6 +598,22 @@ alter policy team2 on reports using(project_member(project_id));`);
             dependency_limits: [{ status: "pass", table: "members", writes: [] }],
             results: [{ code: "membership_required" }, { code: "membership_required" }],
           });
+          const cteMember = `create or replace function team_member(uuid) returns boolean language sql stable set search_path=pg_catalog as $$
+ with candidates as (select m.team_id from public.members m where m.team_id=$1 and m.user_id=current_user and m.active and length(m.user_id::text)>0)
+ select exists(select 1 from candidates) and (select count(*) from candidates)>0 $$;`;
+          yield* sql(cteMember);
+          expect((yield* sql(visible)).stdout.trim().split("\n").slice(-2)).toEqual([
+            "draft",
+            "draft",
+          ]);
+          expect(yield* check(0)).toMatchObject({
+            results: [{ code: "membership_required" }, { code: "membership_required" }],
+          });
+          yield* sql(cteMember.replace(" and m.active", ""));
+          expect(yield* check(2)).toMatchObject({
+            results: [{ code: "membership_unverified" }, { code: "membership_required" }],
+          });
+          yield* sql(cteMember);
           const qualified = `create or replace function public.project_member(uuid) returns boolean language plpgsql stable security invoker set search_path=pg_catalog as $$
  begin return public.team_member((select p.org_id from public.projects p where p.id=$1)); end; $$;`;
           yield* sql(

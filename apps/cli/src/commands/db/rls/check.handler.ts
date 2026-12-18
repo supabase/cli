@@ -172,7 +172,7 @@ const messages: Record<string, string> = {
   helper_defaults: "The call omits a defaulted argument.",
   helper_overload: "Cannot resolve one schema-qualified signature.",
   helper_permission: "The role lacks schema usage or function execution privileges.",
-  helper_cte: "The function uses a WITH query the checker cannot verify.",
+  helper_cte: "The checker cannot fully evaluate this WITH query.",
   nested_body: "The nested function body is outside the supported expressions.",
   helper_limit: "Helper analysis reached its size or depth limit.",
   security_definer: "SECURITY DEFINER",
@@ -260,6 +260,10 @@ function describe(r: CheckResult) {
                 : label(f.condition);
       lines.push(
         `  ${f.name} (${f.mode} ${f.phase === "check" ? "WITH CHECK" : "USING"})  ${condition}`,
+      );
+    } else if (f.kind === "required_row") {
+      lines.push(
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"} requires a row from ${f.schema}.${f.table}. Caller match remains unverified.`,
       );
     } else if (f.kind === "dependency")
       lines.push(

@@ -176,10 +176,10 @@ function validate(
 export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
   tables: readonly Table[],
   load: HelperLookup,
-  parse: (helper: Helper) => Effect.Effect<SqlNode | string | undefined>,
+  parse: (helper: Helper) => Effect.Effect<SqlNode | undefined>,
 ) {
   const roles = new Map<string, Map<number, HelperPlan>>();
-  const expressions = new Map<number, SqlNode | string | undefined>();
+  const expressions = new Map<number, SqlNode | undefined>();
   type Entry = { role: string; plan: HelperPlan; nodes: SqlNode[] };
   let pending: Entry[] = [];
   const add = Effect.fnUntraced(function* (role: string, helper: Helper) {
@@ -189,8 +189,9 @@ export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
     if (found) return found;
     if (!expressions.has(helper.oid)) expressions.set(helper.oid, yield* parse(helper));
     const expr = expressions.get(helper.oid);
-    if (!expr || typeof expr === "string") return expr;
+    if (!expr) return undefined;
     const plan: HelperPlan = { helper, expr, calls: new Map() };
+    if ("SelectStmt" in expr) plan.blocker = "helper_cte";
     plans.set(helper.oid, plan);
     const nodes = calls(expr);
     if (nodes.length) pending.push({ role, plan, nodes });

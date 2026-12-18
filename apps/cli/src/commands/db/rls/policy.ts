@@ -1,4 +1,4 @@
-import { helperCondition, scalar } from "./helpers.ts";
+import { helperCondition, helperRow, scalar } from "./helpers.ts";
 import type { Table, Operation } from "./catalog.ts";
 import { constant, negate, evidence, type Predicate } from "./predicate.ts";
 
@@ -236,11 +236,36 @@ export interface Evidence {
   kind: string;
   condition: string;
   via?: readonly string[];
+  schema?: string;
+  table?: string;
   name?: string;
   column?: string;
   phase?: string;
   mode?: string;
 }
+type Relation = { schema: string; table: string };
+
+function mandatoryRow(n: Node | undefined, t: Table): Relation | undefined {
+  if (n?.tag === "FUNCEXPR") {
+    const plan = t.helpers?.get(Number(value(n, "funcid")));
+    const row = helperRow(plan);
+    return row ? { schema: row.schema, table: row.table } : undefined;
+  }
+  if (n?.tag === "BOOLEANTEST" && value(n, "booltesttype") === "0")
+    return mandatoryRow(field(n, "arg"), t);
+  if (n?.tag !== "BOOLEXPR") return undefined;
+  const args = n.fields.get(":args") ?? [];
+  const rows = args.map((child) => mandatoryRow(child, t));
+  if (value(n, "boolop") === "and") return rows.find((r) => !!r);
+  return value(n, "boolop") === "or" ? commonRow(rows) : undefined;
+}
+function commonRow(rows: readonly (Relation | undefined)[]) {
+  const first = rows[0];
+  return first && rows.every((r) => r?.schema === first.schema && r.table === first.table)
+    ? first
+    : undefined;
+}
+
 export function policyGate(
   t: Table,
   op: Operation,
@@ -252,6 +277,8 @@ export function policyGate(
   const permissive: Predicate[] = [];
   const restrictive: Predicate[] = [];
   let unsupported = false;
+  const alternatives: (Relation | undefined)[] = [];
+  let mandatory: Relation | undefined;
   for (const policy of policies) {
     const source = phase === "using" ? policy.using : (policy.check ?? policy.using);
     const term = source === null ? undefined : decodePolicy(source, t, uid);
@@ -262,6 +289,11 @@ export function policyGate(
       mode: policy.permissive ? "permissive" : "restrictive",
       ...(term ? evidence(term) : { condition: source === null ? "absent" : "unsupported" }),
     });
+    if (source !== null && t.helpers?.size) {
+      const row = term ? undefined : mandatoryRow(parseTree(source), t);
+      if (policy.permissive) alternatives.push(row);
+      else mandatory ??= row;
+    }
     if (term) (policy.permissive ? permissive : restrictive).push(term);
     else if (source !== null) {
       unsupported = true;
@@ -277,7 +309,12 @@ export function policyGate(
       }
     }
   }
-  if (unsupported) return undefined;
+  if (unsupported) {
+    const row = mandatory ?? commonRow(alternatives);
+    if (row && alternatives.length)
+      facts.push({ kind: "required_row", condition: "relation_nonempty", phase, ...row });
+    return undefined;
+  }
   return {
     kind: "and",
     terms: [{ kind: "or", terms: permissive }, ...restrictive],

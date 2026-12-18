@@ -1,6 +1,7 @@
 import type { Node as SqlNode, SelectStmt } from "@libpg-query/parser";
 import type { HelperPlan } from "./binding.ts";
 import { bindHelpers, sqlName, parameter } from "./binding.ts";
+import { requiredRow } from "./required-row.ts";
 import { inlineCte, isPlainSelect } from "./cte.ts";
 import { parseReturn } from "./plpgsql.ts";
 import { readsSubject } from "./supabase.ts";
@@ -57,7 +58,7 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
     }).pipe(Effect.orElseSucceed(() => undefined));
     const root = stmt?.stmts?.[0]?.stmt;
     if (!root || stmt?.stmts?.length !== 1 || !("SelectStmt" in root)) return undefined;
-    if (root.SelectStmt.withClause) return inlineCte(root.SelectStmt, helper) ?? "helper_cte";
+    if (root.SelectStmt.withClause) return inlineCte(root.SelectStmt, helper) ?? root;
     return singleTarget(root.SelectStmt);
   });
   const roles = yield* bindHelpers(db.tables, load, parse);
@@ -74,6 +75,16 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
     })),
   };
 });
+
+export function helperRow(plan: HelperPlan | undefined) {
+  for (let i = 0; plan && i <= 8; i++) {
+    if (!plan.helper.stable || plan.blocker !== "helper_cte") return undefined;
+    if ("SelectStmt" in plan.expr) return requiredRow(plan.expr.SelectStmt);
+    if (!("FuncCall" in plan.expr)) return undefined;
+    plan = plan.calls.get(plan.expr);
+  }
+  return undefined;
+}
 
 export function helperCondition(helper: Helper, plan?: HelperPlan) {
   if (helper.reason) return helper.reason;
@@ -162,7 +173,7 @@ export function helperMembership(
     const args = current.expr.FuncCall.args;
     const callee = current.calls.get(current.expr);
     if (
-      current.blocker ||
+      (current.blocker && current.blocker !== "helper_cte") ||
       !callee ||
       !wrapper.stable ||
       wrapper.strict ||
@@ -179,7 +190,7 @@ export function helperMembership(
   }
   const { helper, expr } = current;
   if (
-    current.blocker ||
+    (current.blocker && current.blocker !== "helper_cte") ||
     !helper.fixed ||
     helper.strict ||
     !helper.stable ||
@@ -187,14 +198,27 @@ export function helperMembership(
     helper.arguments[0] !== 2950
   )
     return false;
-  const members = lookup(expr, inner, helper, "EXISTS_SUBLINK");
+  const row = helperRow(current);
+  const from = row?.source.fromClause?.[0];
+  const direct = lookup(expr, inner, helper, "EXISTS_SUBLINK");
+  const members =
+    row &&
+    row.schema === inner.schema &&
+    row.table === inner.table &&
+    from &&
+    "RangeVar" in from &&
+    from.RangeVar.inh
+      ? { alias: from.RangeVar.alias?.aliasname, where: row.source.whereClause }
+      : direct;
   if (
-    !members ||
-    !("A_Const" in members.target) ||
-    members.target.A_Const.ival?.ival !== 1 ||
+    !members?.alias ||
+    helper.names.includes(members.alias) ||
+    !members.where ||
     !("BoolExpr" in members.where) ||
     members.where.BoolExpr.boolop !== "AND_EXPR"
   )
+    return false;
+  if (direct && (!("A_Const" in direct.target) || direct.target.A_Const.ival?.ival !== 1))
     return false;
   const { alias } = members;
   const terms = members.where.BoolExpr.args;
@@ -202,7 +226,8 @@ export function helperMembership(
     spec.via && !linked ? matchesLink(v, helper) : positional(v);
   const active = spec.active;
   return (
-    terms?.length === 2 + Number(!!active) &&
+    !!terms &&
+    terms.length >= 2 + Number(!!active) &&
     terms.some((n) => equality(n, alias, spec.key, matchesKey)) &&
     terms.some((n) =>
       equality(
