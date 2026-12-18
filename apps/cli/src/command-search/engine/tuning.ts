@@ -33,3 +33,6 @@ export const MIN_COVERAGE = 0.5;
 
 /** And only when it leads the next match outside its own family by at least this share of its score. */
 export const MIN_MARGIN = 0.1;
+
+/** Scores closer than this are one score, so a tie is broken by path rather than by float noise. */
+export const SCORE_PRECISION = 1e-9;

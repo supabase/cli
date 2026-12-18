@@ -42,4 +42,20 @@ describe("command search flags", () => {
 
     expect(match?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([["lang", "python"]]);
   });
+
+  it("orders flags with equal scores by name, whatever their order in the command", () => {
+    const flagNames = (names: ReadonlyArray<string>) => {
+      const index = indexOf([
+        entry("db push", {
+          summary: "Show widgets",
+          flags: names.map((name) => ({ name, description: "Show widgets" })),
+        }),
+      ]);
+      const [match] = searchIndex(index, "widgets", { limit: 10 }).matches;
+      return match?.flags.map(({ flag }) => flag.name);
+    };
+
+    expect(flagNames(["zulu", "alpha"])).toEqual(["alpha", "zulu"]);
+    expect(flagNames(["alpha", "zulu"])).toEqual(["alpha", "zulu"]);
+  });
 });

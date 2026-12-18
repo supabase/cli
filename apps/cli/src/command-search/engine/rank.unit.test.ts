@@ -37,4 +37,27 @@ describe("command search ranking", () => {
 
     expect(keysFor(storage, "buckets")).toEqual(["storage"]);
   });
+
+  it("orders equal scores by path, then selection, whatever the shard order", () => {
+    const widgets = [
+      entry("bravo go", { summary: "Manage widgets" }),
+      entry("alpha go", { summary: "Manage widgets", selection: "stack" }),
+      entry("alpha go", { summary: "Manage widgets", selection: "legacy" }),
+    ];
+    const ordered = (entries: typeof widgets) => {
+      const index = indexOf(entries);
+      return rankCommands(index, userTerms("widgets", index.vocabulary)).map(({ indexed }) => [
+        indexed.key,
+        indexed.entry.selection,
+      ]);
+    };
+    const expected = [
+      ["alpha go", "legacy"],
+      ["alpha go", "stack"],
+      ["bravo go", "all"],
+    ];
+
+    expect(ordered(widgets)).toEqual(expected);
+    expect(ordered(widgets.toReversed())).toEqual(expected);
+  });
 });
