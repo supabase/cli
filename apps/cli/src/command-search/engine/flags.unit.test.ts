@@ -115,4 +115,28 @@ describe("command search flags", () => {
     expect(first?.flag.name).toBe("access");
     expect(match?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([["lang", "python"]]);
   });
+
+  it("resolves a value from the text of the query that is read, not the text after it", () => {
+    const index = indexOf([
+      entry("race start", {
+        summary: "Start a race",
+        flags: [
+          { name: "speed", description: "Pick a track", choices: ["fast lane", "slow lane"] },
+        ],
+      }),
+    ]);
+    const padding = "zzzz ".repeat(100);
+
+    const [spelled] = searchIndex(index, "race track lane fast lane", { limit: 10 }).matches;
+    const [cutOff] = searchIndex(index, `race track lane ${padding}fast lane`, {
+      limit: 10,
+    }).matches;
+
+    expect(spelled?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([
+      ["speed", "fast lane"],
+    ]);
+    expect(cutOff?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([
+      ["speed", undefined],
+    ]);
+  });
 });

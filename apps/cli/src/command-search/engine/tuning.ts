@@ -65,3 +65,7 @@ export const COMMON_VALUE_WORDS: ReadonlySet<string> = new Set([
   "wait",
   "warn",
 ]);
+
+/** The most of a query that is read; the rest is ignored, so a pasted wall of text cannot make a search slow. */
+export const MAX_QUERY_LENGTH = 500;
+export const MAX_QUERY_TERMS = 32;

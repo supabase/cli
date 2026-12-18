@@ -25,4 +25,24 @@ describe("command search query terms", () => {
     expect(keys("undo")).toEqual(["migration down", "tools rewind"]);
     expect(keys("down")).toEqual(["migration down"]);
   });
+
+  it("ignores terms after the 32nd and text after 500 characters", () => {
+    const vocabulary = new Set<string>();
+    const names = Array.from(
+      { length: 40 },
+      (_unused, at) => `term${String(at + 1).padStart(2, "0")}`,
+    );
+    const longWords = ["a", "b", "c"].map((letter) => letter.repeat(200));
+
+    expect(userTerms(names.join(" "), vocabulary)).toEqual(names.slice(0, 32));
+    expect(userTerms(longWords.join(" "), vocabulary)).toEqual(longWords.slice(0, 2));
+    expect(userTerms("a".repeat(600), vocabulary)).toEqual(["a".repeat(500)]);
+
+    const endsAtLimit = [`${"a".repeat(200)} ${"b".repeat(200)} ${"c".repeat(98)}`, "d".repeat(50)];
+    expect(userTerms(endsAtLimit.join(" "), vocabulary)).toEqual([
+      "a".repeat(200),
+      "b".repeat(200),
+      "c".repeat(98),
+    ]);
+  });
 });
