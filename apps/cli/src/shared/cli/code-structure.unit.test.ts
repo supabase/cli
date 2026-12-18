@@ -314,8 +314,10 @@ layer(Platform.layer)("code structure", (it) => {
   it.effect("does not keep barrel index.ts files under src", () =>
     Effect.gen(function* () {
       const { path } = yield* layout;
+      // `compute new` scaffolds stacks/ verbatim, and the functions runtime's entry is index.ts.
+      const stacksDir = path.join(srcDir, "shared", "compute", "stacks") + path.sep;
       const indexFiles = (yield* walk(srcDir)).filter(
-        (filePath) => path.basename(filePath) === "index.ts",
+        (filePath) => path.basename(filePath) === "index.ts" && !filePath.startsWith(stacksDir),
       );
       expect(indexFiles).toEqual([]);
     }),
