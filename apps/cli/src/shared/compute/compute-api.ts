@@ -369,7 +369,7 @@ const COMPUTE_POLL_READ_RETRY = Schedule.spaced("2 seconds").pipe(
  * Verdicts about the route, the project or its enrolment, none of which a retry can change — so
  * these surface on the first read instead of holding the poll open for the full retry window.
  */
-const isPermanentReadFailure = (error: unknown) =>
+const isComputeTargetUnavailable = (error: unknown) =>
   error instanceof ComputeRouteNotFoundError ||
   error instanceof ComputeUnavailableError ||
   error instanceof ComputeProjectNotFoundError;
@@ -389,6 +389,7 @@ export const awaitComputeBuild = Effect.fn("Compute.awaitBuild")(function* (
      * re-resolve against whatever this checkout happens to be linked to.
      */
     readonly refSuffix?: string;
+    readonly statusCommand?: string;
   } = {},
 ) {
   let attempts = 0;
@@ -399,7 +400,7 @@ export const awaitComputeBuild = Effect.fn("Compute.awaitBuild")(function* (
     const compute = yield* getCompute(api, projectRef, name).pipe(
       Effect.retry({
         schedule: options.retrySchedule ?? COMPUTE_POLL_READ_RETRY,
-        while: (error) => !isPermanentReadFailure(error),
+        while: (error) => !isComputeTargetUnavailable(error),
       }),
     );
     if (Option.isNone(compute)) {
@@ -423,7 +424,7 @@ export const awaitComputeBuild = Effect.fn("Compute.awaitBuild")(function* (
   if (settled === undefined) {
     return yield* new ComputeBuildTimeoutError({
       detail: `"${name}" was still building when this command stopped waiting.`,
-      suggestion: `Check on it with \`supabase compute status ${name}${options.refSuffix ?? ""}\`.`,
+      suggestion: `Check on it with \`${options.statusCommand ?? `supabase compute status ${name}${options.refSuffix ?? ""}`}\`.`,
     });
   }
 

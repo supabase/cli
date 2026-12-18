@@ -7,11 +7,26 @@ import { Output } from "../../shared/output/output.service.ts";
 import { sanitizeErrorBody } from "../../command-internal/http-errors.ts";
 import { BootstrapTemplateDownloadError, BootstrapTemplateListError } from "./bootstrap.errors.ts";
 
+export const HostedTemplateManifest = Schema.Struct({
+  compute: Schema.NonEmptyString,
+  storage: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ name: Schema.NonEmptyString, public: Schema.optionalKey(Schema.Boolean) }),
+    ),
+  ),
+  migrations: Schema.optionalKey(Schema.Boolean),
+  readinessPath: Schema.optionalKey(Schema.String),
+  launchPath: Schema.optionalKey(Schema.String),
+});
+
+export interface HostedTemplateManifest extends Schema.Schema.Type<typeof HostedTemplateManifest> {}
+
 export interface StarterTemplate {
   readonly name: string;
   readonly description: string;
   readonly url: string;
   readonly start: string;
+  readonly hosted?: unknown;
 }
 
 interface TemplateServiceShape {
@@ -157,7 +172,7 @@ export const templateServiceLayer = Layer.effect(
         const owner = parts[1] ?? "";
         const repo = parts[2] ?? "";
         const ref = parts[4] ?? "";
-        const root = parts.slice(5).join("/");
+        const root = parts.slice(5).join("/").replace(/\/+$/, "");
 
         const downloads: Array<{ readonly localPath: string; readonly remoteUrl: string }> = [];
         const queue: Array<string> = [root];

@@ -7,9 +7,9 @@ import {
   emitComputeMachineOutput,
   rejectComputeEnvOutput,
   computeRemoteSuffix,
-} from "../compute.output.ts";
+} from "../../../../shared/compute/compute-output.ts";
 import { renderComputeLogLine, computeLogLevel, computeLogText } from "../compute-logs.format.ts";
-import { ComputeFollowNotSupportedError } from "../compute.errors.ts";
+import { ComputeFollowNotSupportedError } from "../../../../shared/compute/compute-command.errors.ts";
 import { CommandPlatformApi } from "../../../../auth/command-platform-api.service.ts";
 import {
   fetchComputeLogs,
@@ -33,8 +33,11 @@ import {
 import { resolveProjectTarget } from "../../../../command-internal/target/resolve-project-target.ts";
 import { LinkedProjectCache } from "../../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
-import { validateComputeName } from "../compute.shared.ts";
-import { computeMachineOutputRequested, computeRenderFormat } from "../compute.output.ts";
+import { validateComputeName } from "../../../../shared/compute/compute-project.ts";
+import {
+  computeMachineOutputRequested,
+  computeRenderFormat,
+} from "../../../../shared/compute/compute-output.ts";
 import type { ComputeLogsFlags } from "./logs.command.ts";
 
 const SEEN_ID_LIMIT = 5000;

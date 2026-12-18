@@ -41,6 +41,7 @@ interface RecordedRequest {
    * analytics logs endpoint puts the whole SQL query here.
    */
   readonly urlParams: Readonly<Record<string, string>>;
+  readonly queryEntries: ReadonlyArray<readonly [string, string]>;
   /** The request body decoded as UTF-8 — meaningful for the JSON requests. */
   readonly body: string;
   /** Byte length of the body, which is what matters for the binary upload. */
@@ -124,16 +125,16 @@ function mockComputeHttp(routes: ComputeHttpRoutes) {
         ? request.body.body
         : new Uint8Array(0);
       const url = new URL(request.url);
+      const queryEntries = Array.from(
+        request.urlParams,
+        ([key, value]) =>
+          [key, Redacted.isRedacted(value) ? Redacted.value(value) : value] as const,
+      );
       requests.push({
         method: request.method,
         url: request.url,
-        // UrlParams is iterable over [key, value] pairs, not an array.
-        urlParams: Object.fromEntries(
-          Array.from(request.urlParams, ([key, value]) => [
-            key,
-            Redacted.isRedacted(value) ? Redacted.value(value) : value,
-          ]),
-        ),
+        urlParams: Object.fromEntries(queryEntries),
+        queryEntries,
         body: new TextDecoder().decode(bytes),
         byteLength: bytes.length,
       });

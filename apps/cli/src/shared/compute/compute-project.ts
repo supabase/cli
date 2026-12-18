@@ -1,45 +1,20 @@
 import { Effect, FileSystem, Option, Path } from "effect";
-import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
-import {
-  readComputeSection,
-  type ComputeEntry,
-  type ComputeSection,
-} from "../../../shared/compute/compute-config.ts";
-import {
-  computeDir,
-  computeRootDir,
-  computeSourceDir,
-} from "../../../shared/compute/compute-paths.ts";
-import { validateComputeNameMessage } from "../../../shared/compute/compute-runtimes.ts";
-import { InvalidComputeNameError } from "../../../shared/compute/compute.errors.ts";
-
-/**
- * What every `supabase compute` command needs before it does
- * anything: where the project is, what `[compute]` says, and which compute is
- * being acted on.
- *
- * The project directory is `CommandSettings.workdir`, the same resolved
- * workdir every other command acts on, so `compute` answers to the same
- * `--workdir`/`SUPABASE_WORKDIR` flag as its siblings.
- */
+import { CommandSettings } from "../../config/command-settings.service.ts";
+import { CliConfigValues } from "../../config/cli-config-values.service.ts";
+import { readComputeSection, type ComputeEntry, type ComputeSection } from "./compute-config.ts";
+import { computeDir, computeRootDir, computeSourceDir } from "./compute-paths.ts";
+import { validateComputeNameMessage } from "./compute-runtimes.ts";
+import { InvalidComputeNameError } from "./compute.errors.ts";
 
 export interface ComputeProject {
   readonly projectRoot: string;
   readonly supabaseDir: string;
   readonly configPath: string;
   readonly section: ComputeSection;
-  /** `supabase/compute/`, where every compute lives unless it names a `source`. */
+
   readonly computeDir: string;
 }
 
-/**
- * The project as a reader sees it, following the loader's normal JSON-over-TOML selection.
- *
- * A command that only reads `[compute.*]` still has to honour `config.json`, or a JSON project
- * deploys with a guessed runtime and default size/instance counts instead of the ones it
- * configured.
- */
 export const loadComputeProject = Effect.gen(function* () {
   const settings = yield* CommandSettings;
   const path = yield* Path.Path;
@@ -64,15 +39,6 @@ export const loadComputeProject = Effect.gen(function* () {
   } satisfies ComputeProject;
 });
 
-/**
- * As {@link loadComputeProject}, but never failing on the project config.
- *
- * `status` and `delete` act on the remote compute and consult the project only
- * for the optional source detail; making config loading a prerequisite would
- * strand a deployed compute behind an unrelated local parse error. A config
- * that fails to load degrades to "no `[compute.*]` entries", same shape as
- * {@link describeComputeForReporting} for the source path.
- */
 export const loadComputeProjectForReporting = Effect.fnUntraced(function* () {
   const loaded = yield* loadComputeProject.pipe(Effect.option);
   if (Option.isSome(loaded)) {
@@ -95,36 +61,16 @@ export const loadComputeProjectForReporting = Effect.fnUntraced(function* () {
 interface ResolvedCompute {
   readonly name: string;
   readonly entry: ComputeEntry | undefined;
-  /** The compute's default directory, `supabase/compute/<name>/`. */
+
   readonly defaultDir: string;
-  /** Where its code would live, honouring `[compute.<name>] source`. */
+
   readonly sourceDir: string;
-  /**
-   * Whether anything local actually establishes {@link sourceDir}.
-   *
-   * `sourceDir` is always computable — with no entry it falls back to the
-   * default directory — so on its own it can't distinguish local code from a
-   * compute deployed out of another checkout.
-   */
+
   readonly sourceExists: boolean;
-  /**
-   * Whether {@link sourceDir} is the path the project actually names.
-   *
-   * False only when resolution failed and the default directory stood in for a
-   * `source` the entry does name — reporting that fallback as the compute's
-   * source states a path the project never mentioned.
-   */
+
   readonly sourceResolved: boolean;
 }
 
-/**
- * As {@link describeCompute}, but never failing on the source path.
- *
- * `status` and `delete` treat the source as an output detail, not a
- * prerequisite, so a `source` resolving outside the project (e.g. a symlink)
- * degrades instead of blocking them. `push` keeps the strict version since
- * there the source is what gets packaged and uploaded.
- */
 export const describeComputeForReporting = Effect.fnUntraced(function* (
   project: ComputeProject,
   name: string,
@@ -134,8 +80,6 @@ export const describeComputeForReporting = Effect.fnUntraced(function* (
   if (Option.isSome(described)) {
     return described.value;
   }
-  // Unusable path reads the same as no local source. `sourceResolved: false`
-  // stops callers from printing this default-directory stand-in as the entry's source.
   return {
     name,
     entry: project.section.compute[name],
@@ -169,7 +113,6 @@ export const describeCompute = Effect.fnUntraced(function* (project: ComputeProj
   } satisfies ResolvedCompute;
 });
 
-/** Reject a name that could never be a compute, before acting on it. */
 export const validateComputeName = Effect.fnUntraced(function* (name: string) {
   const invalid = validateComputeNameMessage(name);
   if (invalid !== undefined) {
@@ -181,23 +124,11 @@ export const validateComputeName = Effect.fnUntraced(function* (name: string) {
   return name;
 });
 
-/**
- * Every compute in the project, for a command given no names: the directories
- * under the compute root, unioned with the `[compute.<name>]` entries, since a
- * compute with a `source` lives outside that root and would otherwise be missed.
- *
- * Sorted, so a bare `push` deploys in a stable order rather than whatever the
- * filesystem happened to return.
- */
 export const discoverComputeNames = Effect.fn("Compute.discoverNames")(function* (
   project: ComputeProject,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-
-  // Missing compute root reads as "no compute here", since a project can still
-  // name compute elsewhere via `source`. Any other read error propagates rather
-  // than silently reporting an empty `push` as "deployed everything".
   const entries = yield* fs
     .readDirectory(project.computeDir)
     .pipe(
@@ -208,7 +139,6 @@ export const discoverComputeNames = Effect.fn("Compute.discoverNames")(function*
 
   const scaffolded: Array<string> = [];
   for (const entry of entries) {
-    // Only a name that vanished between the listing and this stat is skipped.
     const info = yield* fs.stat(path.join(project.computeDir, entry)).pipe(
       Effect.asSome,
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),

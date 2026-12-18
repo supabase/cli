@@ -21,7 +21,7 @@ import {
 } from "../../../../shared/compute/compute.errors.ts";
 import { describeHostedConsent } from "../../../../../tests/helpers/hosted-consent.ts";
 import { configValuesLayer } from "../../../../../tests/helpers/config-values-layer.ts";
-import { ComputeEnvNotSupportedError } from "../compute.errors.ts";
+import { ComputeEnvNotSupportedError } from "../../../../shared/compute/compute-command.errors.ts";
 import { computeDeleteCommand } from "./delete.command.ts";
 import { computeDelete } from "./delete.handler.ts";
 import { warningsOf } from "../../../../../tests/helpers/remote-selection.ts";
