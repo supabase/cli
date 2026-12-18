@@ -31,6 +31,8 @@ export const issueTemplateContract = {
       "actual-output",
       "expected-behavior",
       "reproduce",
+      "impact",
+      "found-how",
       "ticket-id",
       "docker-services",
       "additional-context",
@@ -43,6 +45,8 @@ export const issueTemplateContract = {
       "actual-output",
       "expected-behavior",
       "reproduce",
+      "impact",
+      "found-how",
     ],
     optionValues: {
       "install-method": issueInstallMethodValues,
