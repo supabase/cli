@@ -19,6 +19,17 @@ describe("command search confidence", () => {
     expect(searchIndex(index, "billing", { limit: 10 }).confident).toBe(true);
   });
 
+  it("returns no matches and no confidence for a limit below one", () => {
+    const index = indexOf(entries);
+
+    const [none, negative] = [0, -1].map((limit) => searchIndex(index, "billing", { limit }));
+
+    expect(none?.matches).toEqual([]);
+    expect(none?.confident).toBe(false);
+    expect(negative?.matches).toEqual([]);
+    expect(negative?.confident).toBe(false);
+  });
+
   it("measures margin against the next command outside the top command's family", () => {
     const afterGroup = [hit("db", 10), hit("db push", 9.9), hit("db pull", 9.8), hit("login", 5)];
     const afterLeaf = [hit("db push", 10), hit("db", 9.9), hit("db pull", 8), hit("login", 5)];
