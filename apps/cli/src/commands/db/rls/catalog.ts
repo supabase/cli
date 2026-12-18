@@ -27,6 +27,7 @@ const Policy = Schema.Struct({
 });
 export type Policy = typeof Policy.Type;
 const Table = Schema.Struct({
+  oid: Schema.Finite,
   schema: Schema.String,
   table: Schema.String,
   role: Schema.String,
@@ -108,7 +109,7 @@ roles AS MATERIALIZED (
   SELECT c.*,n.nspname FROM pg_class c JOIN namespaces n ON n.oid=c.relnamespace
   WHERE relkind IN ('r','p','f','v','m') AND relpersistence <> 't'
 ), checks AS (
-  SELECT c.nspname AS schema,c.relname AS "table",r.rolname AS role,c.relkind AS kind,
+  SELECT c.oid::bigint AS oid,c.nspname AS schema,c.relname AS "table",r.rolname AS role,c.relkind AS kind,
     has_schema_privilege(r.oid,c.relnamespace,'USAGE') AS usage,
     c.relrowsecurity AS enabled,c.relforcerowsecurity AS forced,
     pg_has_role(r.oid,c.relowner,'USAGE') AS owner,r.privileged AS bypass,

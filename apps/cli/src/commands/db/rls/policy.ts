@@ -1,14 +1,14 @@
 import type { Table, Operation } from "./catalog.ts";
 import { constant, negate, evidence, type Predicate } from "./predicate.ts";
 
-interface Node {
+export interface Node {
   tag: string;
   fields: Map<string, Node[]>;
 }
 
 // Decode PostgreSQL's bound node representation, not SQL emitted by a deparser.
 // An unrecognized layout can only produce an unknown result.
-function parseTree(source: string): Node | undefined {
+export function parseTree(source: string): Node | undefined {
   if (source.length > 65536) return undefined;
   const tokens = source.match(/\\[\s\S]|[{}()[\]]|(?:\\[\s\S]|[^\s{}()[\]\\])+/g) ?? [];
   let index = 0;
@@ -49,10 +49,10 @@ function parseTree(source: string): Node | undefined {
   const root = read(0);
   return index === tokens.length ? root : undefined;
 }
-const field = (node: Node | undefined, name: string) => node?.fields.get(":" + name)?.[0];
-const value = (node: Node | undefined, name: string) => field(node, name)?.tag;
+export const field = (node: Node | undefined, name: string) => node?.fields.get(":" + name)?.[0];
+export const value = (node: Node | undefined, name: string) => field(node, name)?.tag;
 
-function identity(node: Node | undefined, uid: number | null) {
+export function identity(node: Node | undefined, uid: number | null) {
   if (node?.tag === "SUBLINK" && value(node, "subLinkType") === "4") {
     const query = field(node, "subselect");
     if (

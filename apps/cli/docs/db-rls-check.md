@@ -70,3 +70,25 @@ supabase db rls check --base /private/approved.json --output-format json
 Use the same profile, Postgres version and filters. Supply a trusted local file. The command never checks out branches or executes migrations. A snapshot contains sensitive names, grant metadata, model truth tables, rules and synthetic example definitions. Store it privately outside the repository. Creation is exclusive, with mode 0600 on POSIX. A missing or unreadable baseline fails the run.
 
 Read `changes` alongside the current results. Grant and row-filter comparisons report expansions, restrictions and changes in both directions. The row comparison uses the same modeled inputs across databases, independent of physical column numbers. UPDATE compares USING and WITH CHECK separately. These describe policy conditions, not changes in executable SQL. Review intent changes even when the new policy matches the new rule. `previous_check` evaluates the previous modeled limit when possible. Scope changes and removed entries require review. Incompatible or opaque gates cannot yield a clean comparison.
+
+## Require organization membership
+
+Declare the relationship independently of the policy. For this example the caller must have an active membership in the team identified by the paper.
+
+```toml
+[[relationship]]
+name = "team"
+table = "public.members"
+key = "team_id"
+subject = "user_id"
+active = "active"
+
+[[rule]]
+table = "public.papers"
+role = "authenticated"
+select = "member_of(team_id, team)"
+```
+
+For reports linked through a project, add `via = { table = "public.projects", id = "id", key = "org_id" }` to the relationship and use `select = "member_of(project_id, team)"` on the report table. Omit `active` only when membership requires no Boolean flag. Use UUID keys. The subject is a UUID for the Supabase profile and a `name` for the Postgres profile.
+
+The checker recognizes a correlated EXISTS with the declared equalities, an optional active flag and at most one intervening table. Write the intervening table first in an inner join. Each permissive alternative must require the relationship unless a restrictive policy requires it for all alternatives. Unsupported joins and dependencies stay unknown. This is a necessary condition at query time. Check `relationship.dependencies` for write privileges separately. Membership changes, revocation timing, comparison of relational filters and a guarantee that every member can read are outside this proof.

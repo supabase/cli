@@ -261,6 +261,108 @@ grant select on feed to authenticated;`);
   );
 
   it.live(
+    "checks direct and joined membership against the declared keys",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { sql, cwd, fs, path } = yield* project();
+          yield* sql(`create role customer;
+create table members(team_id uuid,user_id name, active boolean);
+create table papers(team_id uuid,title text);
+create table projects(id uuid,org_id uuid);
+create table reports(project_id uuid,title text);
+grant select on members,papers,projects,reports to customer;
+grant update(active) on members to customer;
+alter table papers enable row level security;
+alter table reports enable row level security;
+create policy team on papers for select using(exists(select 1 from members m where m.team_id=papers.team_id and m.user_id=current_user and m.active));
+create policy team2 on reports for select using(exists(select 1 from projects p join members m on m.team_id=p.org_id where p.id=reports.project_id and m.user_id=current_user and m.active));
+insert into members values ('00000000-0000-0000-0000-000000000001','customer',true),('00000000-0000-0000-0000-000000000001','customer',true),('00000000-0000-0000-0000-000000000002','customer',false);
+insert into papers values ('00000000-0000-0000-0000-000000000001','draft'),('00000000-0000-0000-0000-000000000002','inactive'),('00000000-0000-0000-0000-000000000003','missing');
+insert into projects select gen_random_uuid(),team_id from papers;
+insert into reports select id,title from projects join papers on org_id=team_id;`);
+          yield* fs.writeFileString(
+            path.join(cwd, "supabase", "rls-check.toml"),
+            `[[relationship]]
+name="team"
+table="public.members"
+key="team_id"
+subject="user_id"
+active="active"
+
+[[relationship]]
+name="project_team"
+table="public.members"
+key="team_id"
+subject="user_id"
+active="active"
+via={table="public.projects", id="id", key="org_id"}
+
+[[rule]]
+table="public.papers"
+role="customer"
+select="member_of(team_id, team)"
+
+[[rule]]
+table="public.reports"
+role="customer"
+select="member_of(project_id, project_team)"`,
+          );
+          const check = Effect.fnUntraced(function* (exit: number) {
+            const run = yield* runSupabaseEffect(
+              [
+                "db",
+                "rls",
+                "check",
+                "--identity",
+                "postgres",
+                "--role",
+                "customer",
+                "--table",
+                "public.papers",
+                "--table",
+                "public.reports",
+                "--operation",
+                "select",
+                "--output-format",
+                "json",
+              ],
+              { cwd },
+            );
+            expect(run.exitCode, run.stderr + run.stdout).toBe(exit);
+            return yield* decode(run.stdout);
+          });
+          const visible = `set role customer;select title from papers union all select title from reports`;
+          expect((yield* sql(visible)).stdout.trim().split("\n").slice(-2)).toEqual([
+            "draft",
+            "draft",
+          ]);
+          expect(yield* check(0)).toMatchObject({
+            results: [
+              {
+                code: "membership_required",
+                relationship: { dependencies: [{ table: "members", writes: ["update"] }] },
+              },
+              {
+                code: "membership_required",
+                relationship: { dependencies: [{ table: "members" }, { table: "projects" }] },
+              },
+            ],
+          });
+          yield* sql(
+            "alter policy team2 on reports using(exists(select 1 from projects p cross join members m where p.id=reports.project_id and m.user_id=current_user and m.active))",
+          );
+          expect(yield* check(2)).toMatchObject({
+            results: [{ status: "pass" }, { status: "unknown", code: "membership_unverified" }],
+          });
+          yield* sql("update members set active=false");
+          expect((yield* sql(visible)).stdout.trim()).toBe("SET");
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
+
+  it.live(
     "compares the CLI with independent Postgres statements and stored rows",
     () =>
       Effect.scoped(

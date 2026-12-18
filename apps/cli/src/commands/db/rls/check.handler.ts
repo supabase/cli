@@ -11,7 +11,7 @@ import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { snapshots } from "./snapshot.ts";
 import { analyze, type CheckResult } from "./analyze.ts";
 import { inspectCatalog } from "./catalog.ts";
-import { readIntent, problem, type Problem } from "./intent.ts";
+import { qualifiedName, readIntent, problem, type Problem } from "./intent.ts";
 import { gatewayAssumptions, gatewayRoles } from "./supabase.ts";
 import type { CheckFlags } from "./check.command.ts";
 
@@ -30,6 +30,15 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
   const settings = yield* CommandSettings;
   const intent = yield* readIntent(settings.workdir, flags.intent);
   const targets = [...intent.rules, ...intent.examples];
+  const related = intent.rules.flatMap((r) => {
+    const rel = r.source.relationship;
+    return rel
+      ? [rel.table, rel.via?.table].flatMap((name) => {
+          const target = name && qualifiedName(name);
+          return target ? [target.schema] : [];
+        })
+      : [];
+  });
   const target = yield* resolveTarget(flags).pipe(
     Effect.mapError(() => problem("invalid_target", "Check your database target flags.")),
   );
@@ -79,7 +88,9 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       return yield* inspectCatalog(
         session,
         roles.length ? [...new Set([...roles, ...targets.map((r) => r.role)])] : [],
-        schemas.length ? [...new Set([...schemas, ...targets.map((r) => r.schema)])] : [],
+        schemas.length
+          ? [...new Set([...schemas, ...related, ...targets.map((r) => r.schema)])]
+          : [],
         targets.map((r) => r.role),
         supabase,
       ).pipe(
@@ -122,6 +133,11 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
 
 const safe = (s: string) => JSON.stringify(s).slice(1, -1);
 const messages: Record<string, string> = {
+  membership_required: "Every admitted row requires the declared membership.",
+  membership_dependency:
+    "A relationship dependency needs privileges or an unsupported inner policy.",
+  membership_unverified: "Cannot establish the declared membership across the applicable policies.",
+  membership_not_required: "The supported row conditions do not require the declared membership.",
   no_grant: "The role lacks a required privilege.",
   policy_closed: "No row can satisfy the applicable policies.",
   unbound_access: "The policy model admits a row without a caller match.",
@@ -164,6 +180,10 @@ function describe(r: CheckResult) {
   ];
   if (r.intent)
     lines.push(`  Expected  ${r.intent.predicate}  (${r.intent.path}:${r.intent.line})`);
+  for (const d of r.relationship?.dependencies ?? [])
+    lines.push(
+      `  Depends on  ${d.schema}.${d.table} · ${d.rls ? "RLS applies" : "no RLS enforcement"} · write privileges  ${d.writes.join(", ") || "none"}`,
+    );
   for (const grant of r.grant_sources)
     lines.push(`  Grant  ${grant.source} · ${grant.grantee} · ${grant.column ?? "table"}`);
   for (const f of r.evidence) {

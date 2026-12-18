@@ -1,3 +1,4 @@
+import { bindRelationship } from "./relationship.ts";
 import { checkExample } from "./examples.ts";
 import { gatewayRoles } from "./supabase.ts";
 import { Effect } from "effect";
@@ -18,6 +19,7 @@ import { classify, type Predicate } from "./predicate.ts";
 export interface CheckResult {
   key: { schema: string; table: string; role: string; operation: Operation };
   grant_sources: Table["grants"];
+  relationship?: Effect.Success<ReturnType<typeof bindRelationship>>;
   readonly property:
     | "grant_limit"
     | "direct_privilege"
@@ -33,7 +35,8 @@ export interface CheckResult {
 }
 interface Bound {
   source: Source;
-  predicate: Predicate;
+  predicate?: Predicate;
+  relationship?: Effect.Success<ReturnType<typeof bindRelationship>>;
 }
 
 function assess(
@@ -57,6 +60,7 @@ function assess(
   ): CheckResult => ({
     key,
     grant_sources: t.grants.filter((g) => g.operation === op),
+    ...(rule?.relationship ? { relationship: rule.relationship } : {}),
     property,
     basis,
     status,
@@ -97,6 +101,20 @@ function assess(
     return result("rls_enforcement", "catalog", "review", "rls_bypassed", "inspect_role");
   if (version < 170000 || version >= 180000)
     return result(bound, "incomplete", "unknown", "unsupported_postgres", "inspect_version");
+  if (rule?.relationship) {
+    const rel = rule.relationship;
+    for (const name of rel.policies)
+      facts.push({ kind: "relationship", name, condition: "membership" });
+    if (!rel.supported)
+      return result(bound, "incomplete", "unknown", "membership_dependency", "inspect_grant");
+    if (rel.required) return result(bound, "policy_model", "pass", "membership_required");
+    const filter = policyGate(t, op, "using", uid);
+    if (!filter)
+      return result(bound, "incomplete", "unknown", "membership_unverified", "inspect_policy");
+    return classify(filter, undefined, anonymous, supabase) === "closed"
+      ? result(bound, "policy_model", "denied", "policy_closed")
+      : result(bound, "policy_model", "review", "membership_not_required", "inspect_policy");
+  }
   const phases =
     op === "update"
       ? (["using", "check"] as const)
@@ -116,7 +134,7 @@ function assess(
     if (outcome === "budget") blocker = "analysis_limit";
     if (typeof outcome === "object") {
       outside = true;
-      if (rule && op === "select") {
+      if (rule?.predicate && op === "select") {
         const review = result(
           bound,
           "policy_model",
@@ -222,9 +240,11 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
         path: rule.source.path,
         line: rule.source.line,
       });
-    const predicate = yield* bindIntent(rule.source, row, supabase);
+    const limit = rule.source.relationship
+      ? { relationship: yield* bindRelationship(rule.source, row, db, supabase) }
+      : { predicate: yield* bindIntent(rule.source, row, supabase) };
     const map = bound.get(row) ?? new Map<Operation, Bound>();
-    map.set(rule.operation, { source: rule.source, predicate });
+    map.set(rule.operation, { source: rule.source, ...limit });
     bound.set(row, map);
   }
   const workflows = [];

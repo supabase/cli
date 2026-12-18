@@ -104,7 +104,13 @@ function entry(
     ]),
     limit,
     columns: r.intent?.columns ?? null,
-    intent: r.intent ? JSON.stringify([r.intent.predicate, r.intent.columns ?? null]) : null,
+    intent: r.intent
+      ? JSON.stringify([
+          r.intent.predicate,
+          r.intent.columns ?? null,
+          r.intent.relationship ?? null,
+        ])
+      : null,
     using: filter("using"),
     check: filter("check"),
   };
@@ -221,9 +227,10 @@ export const snapshots = Effect.fn("DbRls.snapshots")(function* (
     const { schema, table, role } = r.key;
     const t = tables.get(JSON.stringify([schema, table, role]));
     if (!t) return yield* Effect.fail(problem("snapshot_target", "Cannot match a selected table."));
-    const limit = r.intent
-      ? encode(yield* bindIntent(r.intent, t, supabase), supabase && role === "anon")
-      : null;
+    const limit =
+      r.intent && !r.intent.relationship
+        ? encode(yield* bindIntent(r.intent, t, supabase), supabase && role === "anon")
+        : null;
     entries.push(entry(t, r, db, supabase, limit));
   }
   const current: Snapshot = {

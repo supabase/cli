@@ -21,6 +21,7 @@ const mine: Policy = {
 };
 const grants = { select: true, insert: true, update: true };
 const table: Table = {
+  oid: 1,
   schema: "public",
   table: "docs",
   role: "customer",

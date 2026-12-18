@@ -40,7 +40,22 @@ const Example = Schema.Struct({
   set: Schema.optionalKey(values),
 });
 export type ExampleInput = typeof Example.Type & { schema: string; path: string; line: number };
+const Relationship = Schema.Struct({
+  name: Schema.NonEmptyString,
+  table: Schema.NonEmptyString,
+  key: Schema.NonEmptyString,
+  subject: Schema.NonEmptyString,
+  active: expression,
+  via: Schema.optionalKey(
+    Schema.Struct({
+      table: Schema.NonEmptyString,
+      id: Schema.NonEmptyString,
+      key: Schema.NonEmptyString,
+    }),
+  ),
+});
 const Intent = Schema.Struct({
+  relationship: Schema.optionalKey(Schema.NonEmptyArray(Relationship)),
   rule: Schema.optionalKey(Schema.NonEmptyArray(Rule)),
   example: Schema.optionalKey(Schema.NonEmptyArray(Example)),
 });
@@ -48,6 +63,7 @@ export interface Source {
   path: string;
   line: number;
   predicate: string;
+  relationship?: typeof Relationship.Type & { outer: string };
   column?: number;
   columns?: readonly string[];
 }
@@ -106,6 +122,9 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
       invalid("Expected [[rule]] or [[example]]. Check field names and types."),
     ),
   );
+  const relationships = new Map((doc.relationship ?? []).map((r) => [r.name, r]));
+  if (relationships.size !== (doc.relationship?.length ?? 0))
+    return yield* Effect.fail(invalid("Relationship names must be unique."));
   const rules: RuleInput[] = [];
   const lines = body.split(/\r?\n/);
   const blocks = lines.flatMap((l, i) => (/^\s*\[\[\s*rule\s*\]\]/.test(l) ? [i] : []));
@@ -138,6 +157,17 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
       return yield* Effect.fail(
         invalid("Duplicate rule for the same table, role, and operation.", start + 1),
       );
+    const membership = /^member_of\(\s*([a-zA-Z_][\w$]*)\s*,\s*([a-zA-Z_][\w$]*)\s*\)$/.exec(
+      predicate.trim(),
+    );
+    const relationship = membership?.[2] ? relationships.get(membership[2]) : undefined;
+    if (membership && (!relationship || op !== "select"))
+      return yield* Effect.fail(
+        invalid(
+          "Use member_of(column, relationship) with a declared relationship on SELECT.",
+          start + 1,
+        ),
+      );
     const offset = lines[line]?.indexOf(predicate) ?? -1;
     rules.push({
       ...name,
@@ -147,11 +177,17 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
         path: file,
         line: line < 0 ? start + 1 : line + 1,
         predicate,
+        ...(relationship && membership?.[1]
+          ? { relationship: { ...relationship, outer: identifier(membership[1]) } }
+          : {}),
         ...(offset >= 0 ? { column: offset + 1 } : {}),
         ...(rule.columns ? { columns: rule.columns } : {}),
       },
     });
   }
+  for (const name of relationships.keys())
+    if (!rules.some((r) => r.source.relationship?.name === name))
+      return yield* Effect.fail(invalid("Each relationship must be used by a SELECT rule."));
   const examples: ExampleInput[] = [];
   const starts = lines.flatMap((l, i) => (/^\s*\[\[\s*example\s*\]\]/.test(l) ? [i + 1] : []));
   for (const [index, e] of (doc.example ?? []).entries()) {
