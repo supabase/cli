@@ -261,9 +261,13 @@ function describe(r: CheckResult) {
       lines.push(
         `  ${f.name} (${f.mode} ${f.phase === "check" ? "WITH CHECK" : "USING"})  ${condition}`,
       );
+    } else if (f.kind === "proof") {
+      lines.push(
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  The known conditions prove the limit even if the remaining checks allow every row.`,
+      );
     } else if (f.kind === "required_row") {
       lines.push(
-        `  ${f.phase === "check" ? "WITH CHECK" : "USING"} requires a row from ${f.schema}.${f.table}. Caller match remains unverified.`,
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"} requires a row from ${f.schema}.${f.table}. This alone cannot establish a caller match.`,
       );
     } else if (f.kind === "dependency")
       lines.push(

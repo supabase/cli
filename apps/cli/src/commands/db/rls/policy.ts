@@ -109,10 +109,11 @@ function returnsArgument(body: string) {
     value(expr, "paramtype") === "16"
   );
 }
-export function decodePolicy(
+function decodePolicy(
   source: string,
   table: Table,
   uid: number | null,
+  mode: "exact" | "upper",
 ): Predicate | undefined {
   const column = (n: Node | undefined) =>
     n?.tag === "VAR" && value(n, "varlevelsup") === "0" && value(n, "varno") === "1"
@@ -228,7 +229,35 @@ export function decodePolicy(
         return undefined;
     }
   }
-  return decode(parseTree(source));
+  // Only weaken positive positions. In particular NOT, IS NOT TRUE and
+  // COALESCE cannot pass a weakened child through unchanged.
+  function necessary(n: Node | undefined): Predicate {
+    const args = n?.fields.get(":args") ?? [];
+    if (n?.tag === "BOOLEXPR" && args.length) {
+      const kind = value(n, "boolop");
+      if (kind === "and" || kind === "or") return { kind, terms: args.map(necessary) };
+    }
+    if (n?.tag === "BOOLEANTEST" && value(n, "booltesttype") === "0")
+      return necessary(field(n, "arg"));
+    if (
+      n?.tag === "CASEEXPR" &&
+      value(n, "arg") === "<>" &&
+      value(n, "casetype") === "16" &&
+      args.length &&
+      args.every((a) => a.tag === "CASEWHEN")
+    ) {
+      const terms: Predicate[] = args.map((a) => ({
+        kind: "and",
+        terms: [necessary(field(a, "expr")), necessary(field(a, "result"))],
+      }));
+      // Ignoring the fall-through condition admits extra rows, never fewer.
+      terms.push(necessary(field(n, "defresult")));
+      return { kind: "or", terms };
+    }
+    return decode(n) ?? constant(true);
+  }
+  const node = parseTree(source);
+  return mode === "upper" ? necessary(node) : decode(node);
 }
 
 const commands = { select: "r", insert: "a", update: "w", delete: "d" };
@@ -272,6 +301,7 @@ export function policyGate(
   phase: "using" | "check",
   uid: number | null,
   facts: Evidence[] = [],
+  mode: "exact" | "upper" = "exact",
 ): Predicate | undefined {
   const policies = t.policies.filter((p) => p.command === "*" || p.command === commands[op]);
   const permissive: Predicate[] = [];
@@ -281,7 +311,7 @@ export function policyGate(
   let mandatory: Relation | undefined;
   for (const policy of policies) {
     const source = phase === "using" ? policy.using : (policy.check ?? policy.using);
-    const term = source === null ? undefined : decodePolicy(source, t, uid);
+    const term = source === null ? undefined : decodePolicy(source, t, uid, mode);
     facts.push({
       kind: "policy",
       name: policy.name,

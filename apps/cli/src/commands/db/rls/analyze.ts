@@ -135,7 +135,12 @@ function assess(
   for (const phase of phases) {
     const gate = policyGate(t, op, phase, uid, facts);
     if (!gate) {
-      blocker = "unsupported_expression";
+      const boundGate = policyGate(t, op, phase, uid, [], "upper");
+      const proof = boundGate && classify(boundGate, rule?.predicate, anonymous, supabase);
+      if (proof === "within" || proof === "closed") {
+        facts.push({ kind: "proof", phase, condition: "necessary_conditions" });
+        if (proof === "closed") return result(bound, "policy_model", "denied", "policy_closed");
+      } else blocker = proof === "budget" ? "analysis_limit" : "unsupported_expression";
       continue;
     }
     const outcome = classify(gate, rule?.predicate, anonymous, supabase);
