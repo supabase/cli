@@ -23,7 +23,7 @@ export const serviceImagesDockerfile = [
   "",
   "FROM postgrest/postgrest:v16.8 AS postgrest",
   "",
-  "FROM supabase/postgres-meta:v1.1.1 AS pgmeta",
+  "FROM supabase/postgres-meta:v1.1.2 AS pgmeta",
   "",
   "FROM supabase/studio:2026.12.14-sha-342e6e2 AS studio",
   "",
