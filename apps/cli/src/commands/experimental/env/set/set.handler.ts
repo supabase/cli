@@ -6,6 +6,7 @@ import { CommandUX } from "../../../../command-internal/command-executor.ts";
 import { mapHttpError, sanitizeInlineName } from "../../../../command-internal/http-errors.ts";
 import { resolveProjectTarget } from "../../../../command-internal/target/resolve-project-target.ts";
 import { Stdin } from "../../../../shared/runtime/stdin.service.ts";
+import { refineEnvironmentApiError } from "../env-api-errors.ts";
 import {
   EnvSetInputError,
   EnvSetNetworkError,
@@ -140,7 +141,15 @@ export const envSet = Effect.fn("env.set")(function* (flags: EnvSetFlags, ref: s
     action: `Set ${kind} ${sanitizeInlineName(name)} on the ${environment} environment`,
   });
 
-  yield* ux.task(`Setting ${kind}...`, write).pipe(Effect.catch(mapSetError));
+  yield* ux
+    .task(`Setting ${kind}...`, write)
+    .pipe(
+      Effect.catch(mapSetError),
+      Effect.catchTag(
+        "EnvSetUnexpectedStatusError",
+        refineEnvironmentApiError(flags.visible ? "environment:write" : "secrets:write"),
+      ),
+    );
 
   return {
     output: {

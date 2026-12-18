@@ -48,3 +48,34 @@ export class EnvSetInputError extends Data.TaggedError("EnvSetInputError")<{
     return actionability.invalidInput;
   }
 }
+
+/** The environments API is behind a flag that is off for this organization or project. */
+export class EnvNotEnabledError extends Data.TaggedError("EnvNotEnabledError")<{
+  readonly message: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.permission;
+  }
+}
+
+/** The target is a branch; environments belong to its parent project. */
+export class EnvRootProjectRequiredError extends Data.TaggedError("EnvRootProjectRequiredError")<{
+  readonly message: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** The token or role lacks the permission, or the OAuth app the scope, that the request needs. */
+export class EnvPermissionDeniedError extends Data.TaggedError("EnvPermissionDeniedError")<{
+  readonly message: string;
+  readonly suggestion: string;
+  readonly missingPermissions: ReadonlyArray<string>;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.permission;
+  }
+}

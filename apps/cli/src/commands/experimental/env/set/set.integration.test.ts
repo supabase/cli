@@ -255,6 +255,64 @@ describe("env set integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect.each([
+    {
+      case: "the feature flag is off",
+      status: 403,
+      error: {
+        code: "forbidden",
+        message: "Forbidden",
+        description: "Environment variables aren't enabled for this account yet",
+      },
+      expected: ["EnvNotEnabledError", "aren't enabled for this organization yet"],
+    },
+    {
+      case: "the ref is a branch",
+      status: 400,
+      error: {
+        code: "environment_root_project_required",
+        message: "Environments belong to the root project",
+      },
+      expected: ["EnvRootProjectRequiredError", "parent project"],
+    },
+    {
+      case: "a permission is missing",
+      status: 403,
+      error: {
+        code: "forbidden",
+        message: "Forbidden",
+        description: "Missing required permission(s): environment_secrets_write",
+        missing_permissions: ["environment_secrets_write"],
+      },
+      expected: ["EnvPermissionDeniedError", "environment_secrets_write", "`secrets:write`"],
+    },
+  ])("explains the failure when $case", ({ status, error, expected }) => {
+    const { layer } = setup({ status, body: { error }, pipedInput: "sk_test_123" });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(envSet(flagsFor()));
+      const { _tag, message, suggestion } = error as {
+        _tag: string;
+        message: string;
+        suggestion?: string;
+      };
+      const text = [_tag, message, suggestion].join("\n");
+      for (const fragment of expected) expect(text).toContain(fragment);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps any other 403 as an unexpected-status error", () => {
+    const { layer } = setup({
+      status: 403,
+      body: { error: { code: "forbidden", message: "Forbidden", description: "No access" } },
+      pipedInput: "sk_test_123",
+    });
+    return Effect.gen(function* () {
+      const text = yield* failureText(envSet(flagsFor()));
+      expect(text).toContain("EnvSetUnexpectedStatusError");
+      expect(text).toContain("Unexpected status 403");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("fails with a transport error when the network is down", () => {
     const { layer } = setup({ network: "fail", pipedInput: "sk_test_123" });
     return Effect.gen(function* () {

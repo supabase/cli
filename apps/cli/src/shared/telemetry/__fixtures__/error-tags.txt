@@ -235,6 +235,9 @@ EdgeRuntimeLogStreamLostError
 EdgeRuntimeScriptError
 EncryptionNetworkError
 EncryptionUnexpectedStatusError
+EnvNotEnabledError
+EnvPermissionDeniedError
+EnvRootProjectRequiredError
 EnvSetInputError
 EnvSetNetworkError
 EnvSetSecretArgumentError
