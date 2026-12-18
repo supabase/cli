@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { mergeTimings, type VitestResultsCache } from "./refresh-e2e-timings.ts";
+import { mergeTimings, toResultsCache, type VitestResultsCache } from "./refresh-e2e-timings.ts";
 
 const vitestVersion = "5.0.0";
 
@@ -103,5 +103,28 @@ describe("mergeTimings", () => {
     };
 
     expect(mergeTimings([newer], { vitestVersion })).toEqual({ "src/a.e2e.test.ts": 1 });
+  });
+});
+
+describe("toResultsCache", () => {
+  test("reads the per-project cache format and merges it like the entry format", () => {
+    const cache = toResultsCache({
+      version: 1,
+      projects: {
+        "e2e-exclusive": {
+          files: { "src/a.e2e.test.ts": { failed: false, duration: 12.4, lastRun: 1 } },
+        },
+        unit: { files: { "src/b.unit.test.ts": { failed: false, duration: 3 } } },
+      },
+    });
+
+    expect(cache).toBeDefined();
+    expect(mergeTimings([cache!], { vitestVersion })).toEqual({ "src/a.e2e.test.ts": 12 });
+  });
+
+  test("rejects a file that is neither format", () => {
+    expect(
+      toResultsCache({ version: 1, projects: { e2e: { files: { a: { duration: "x" } } } } }),
+    ).toBe(undefined);
   });
 });

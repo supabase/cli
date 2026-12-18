@@ -14,9 +14,13 @@ export interface VitestFileResult {
   readonly failed: boolean;
 }
 
-/** Shape of Vitest's `results.json` cache: `[<project>:<root-relative path>, result]` entries. */
+/**
+ * Timings read from one `results.json`, as `[<project>:<root-relative path>, result]` entries.
+ * `version` is the Vitest version for caches that record it; the per-project format records only
+ * its own format number, so it has none.
+ */
 export interface VitestResultsCache {
-  readonly version: string;
+  readonly version?: string;
   readonly results: ReadonlyArray<readonly [string, VitestFileResult]>;
 }
 
@@ -42,7 +46,7 @@ export function mergeTimings(
 ): Record<string, number> {
   const merged = new Map<string, number>();
   for (const cache of caches) {
-    if (major(cache.version) !== major(vitestVersion)) {
+    if (cache.version !== undefined && major(cache.version) !== major(vitestVersion)) {
       throw new Error(
         `results cache was written by Vitest ${cache.version} but Vitest ${vitestVersion} is installed`,
       );
@@ -94,6 +98,35 @@ function isResultsCache(value: unknown): value is VitestResultsCache {
     Array.isArray(value.results) &&
     value.results.every(isResultsEntry)
   );
+}
+
+/* Vitest 5 cache format: `{ version: 1, projects: { <project>: { files: { <path>: result } } } }`. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function fromProjectsCache(value: unknown): VitestResultsCache | undefined {
+  if (!isRecord(value) || typeof value.version !== "number" || !isRecord(value.projects)) {
+    return undefined;
+  }
+  const results: Array<readonly [string, VitestFileResult]> = [];
+  for (const [project, entry] of Object.entries(value.projects)) {
+    if (!isRecord(entry) || !isRecord(entry.files)) {
+      return undefined;
+    }
+    for (const [file, result] of Object.entries(entry.files)) {
+      if (!isFileResult(result)) {
+        return undefined;
+      }
+      results.push([`${project}:${file}`, result]);
+    }
+  }
+  return { results };
+}
+
+/** Reads either Vitest results cache format, or `undefined` when `value` is neither. */
+export function toResultsCache(value: unknown): VitestResultsCache | undefined {
+  return isResultsCache(value) ? value : fromProjectsCache(value);
 }
 
 class RefreshTimingsError extends Data.TaggedError("RefreshTimingsError")<{
@@ -195,10 +228,11 @@ const readResultsCaches = (dir: string) =>
             cause,
           }),
       });
-      if (!isResultsCache(parsed)) {
+      const cache = toResultsCache(parsed);
+      if (cache === undefined) {
         return yield* new RefreshTimingsError({ message: `${file} is not a Vitest results cache` });
       }
-      caches.push(parsed);
+      caches.push(cache);
     }
     return caches;
   }).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(toRefreshTimingsError(error))));
