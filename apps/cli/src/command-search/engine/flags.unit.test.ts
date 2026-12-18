@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
+import { searchFlags } from "./flags.ts";
 import { searchIndex } from "./engine.ts";
+import { userTerms } from "./query.ts";
 import { entry, indexOf } from "./engine.test-helper.ts";
 
 describe("command search flags", () => {
@@ -57,5 +59,60 @@ describe("command search flags", () => {
 
     expect(flagNames(["zulu", "alpha"])).toEqual(["alpha", "zulu"]);
     expect(flagNames(["alpha", "zulu"])).toEqual(["alpha", "zulu"]);
+  });
+
+  it.each([
+    ["dump native", undefined],
+    ["dump with native strategy", "native"],
+    ["dump native strategies", "native"],
+  ])(
+    "does not attach a common-word value unless the query names the flag's context: %s",
+    (query, value) => {
+      const index = indexOf([
+        entry("db dump", {
+          summary: "Dump the database",
+          flags: [
+            {
+              name: "mode",
+              description: "Strategy used to run the dump",
+              choices: ["auto", "native", "manual"],
+            },
+          ],
+        }),
+      ]);
+
+      const [match] = searchIndex(index, query, { limit: 10 }).matches;
+
+      expect(match?.flags.map(({ flag, value: shownValue }) => [flag.name, shownValue])).toEqual([
+        ["mode", value],
+      ]);
+    },
+  );
+
+  it("prefers the distinctive value when several flags match only by value", () => {
+    const index = indexOf([
+      entry("gen types", {
+        summary: "Generate types from the database",
+        flags: [
+          {
+            name: "access",
+            description: "Visibility of the output",
+            choices: ["public", "private"],
+          },
+          {
+            name: "lang",
+            description: "Language of the output",
+            choices: ["ruby", "python"],
+          },
+        ],
+      }),
+    ]);
+    const query = "python output public types";
+
+    const [first] = searchFlags(index, userTerms(query, index.vocabulary));
+    const [match] = searchIndex(index, query, { limit: 10 }).matches;
+
+    expect(first?.flag.name).toBe("access");
+    expect(match?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([["lang", "python"]]);
   });
 });

@@ -3,7 +3,12 @@ import type { SearchFlag } from "../surface/surface.schema.ts";
 import { itemAt, type SearchIndex } from "./build-index.ts";
 import type { CommandHit } from "./rank.ts";
 import { compareText } from "../surface/surface-order.ts";
-import { FLAGS_PER_MATCH, SCORE_PRECISION } from "./tuning.ts";
+import {
+  COMMON_VALUE_WORDS,
+  FLAGS_PER_MATCH,
+  MIN_DISTINCTIVE_VALUE_LENGTH,
+  SCORE_PRECISION,
+} from "./tuning.ts";
 import { indexTerm, queryTerm, tokenize } from "./text.ts";
 
 export interface MatchedFlag {
@@ -79,9 +84,38 @@ const resolveValue = (
   return candidates.length === 1 ? candidates[0] : undefined;
 };
 
+/** A value that is a word of its own and not an everyday one: attaching it is unlikely to be a misreading. */
+const isDistinctiveValue = (value: string): boolean =>
+  /^[a-z]+$/i.test(value) &&
+  value.length >= MIN_DISTINCTIVE_VALUE_LENGTH &&
+  !COMMON_VALUE_WORDS.has(value.toLowerCase());
+
+/**
+ * Whether the query says what the flag is for: a term the flag's description has, that is not one
+ * the command itself matched and not a word of the value. "language" names the context of
+ * `--lang go`.
+ */
+const namesContext = (
+  match: MatchInfo,
+  value: string,
+  variants: ReadonlySet<string>,
+  own: ReadonlySet<string>,
+): boolean => {
+  const valueWords = new Set(tokenize(value).map(indexTerm));
+  return Object.entries(match).some(
+    ([term, fields]) =>
+      variants.has(term) &&
+      fields.includes("description") &&
+      !own.has(term) &&
+      !valueWords.has(term),
+  );
+};
+
 /**
  * Sorts a command's matching flags into the one the query names by value, the ones it names
- * outright, and the rest. At most one flag is suggested by value.
+ * outright, and the rest. At most one flag is suggested by value: a distinctive value, or any value
+ * when the query names the flag's context, and the best scoring of those when several qualify. The
+ * other flags that matched only by value are then left out.
  */
 const classify = (
   hit: CommandHit,
@@ -95,32 +129,39 @@ const classify = (
       .filter(([, fields]) => fields.some((field) => COMMAND_OWN_FIELDS.has(field)))
       .map(([term]) => term),
   );
-  const classified: Array<ClassifiedFlag> = [];
-  let suggestedSeen = false;
-  for (const { flag, match } of flagHits) {
-    const matches = Object.entries(match);
+  const analysed = flagHits.map((flagHit) => {
+    const matches = Object.entries(flagHit.match);
     const nameMatched = matches.some(([, fields]) =>
       fields.some((field) => FLAG_NAME_FIELDS.has(field)),
     );
     const valueTerms = matches
       .filter(([term, fields]) => variants.has(term) && fields.includes("flagChoices"))
       .map(([term]) => term);
-    if (!nameMatched && valueTerms.length > 0) {
-      if (suggestedSeen) continue;
-      const value = resolveValue(flag.choices ?? [], valueTerms, query);
-      if (value !== undefined) {
-        suggestedSeen = true;
-        classified.push({ flag, role: "suggested", value });
-        continue;
-      }
+    const valueOnly = !nameMatched && valueTerms.length > 0;
+    const value = valueOnly
+      ? resolveValue(flagHit.flag.choices ?? [], valueTerms, query)
+      : undefined;
+    return { flagHit, matches, valueOnly, value };
+  });
+  const candidates = analysed.flatMap(({ flagHit, value }) =>
+    value !== undefined &&
+    (isDistinctiveValue(value) || namesContext(flagHit.match, value, variants, own))
+      ? [{ flagHit, value }]
+      : [],
+  );
+  const suggestion = candidates.find(({ value }) => isDistinctiveValue(value)) ?? candidates[0];
+
+  return analysed.flatMap(({ flagHit, matches, valueOnly }): Array<ClassifiedFlag> => {
+    if (suggestion?.flagHit === flagHit) {
+      return [{ flag: flagHit.flag, role: "suggested", value: suggestion.value }];
     }
+    if (valueOnly && suggestion !== undefined) return [];
     const named = matches.some(
       ([term, fields]) =>
         variants.has(term) && !own.has(term) && fields.some((field) => FLAG_NAME_FIELDS.has(field)),
     );
-    classified.push({ flag, role: named ? "named" : "other" });
-  }
-  return classified;
+    return [{ flag: flagHit.flag, role: named ? "named" : "other" }];
+  });
 };
 
 /** The flags to show under a matched command, suggested first, then named, then the rest. */
