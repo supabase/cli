@@ -30,7 +30,7 @@ catalog:
   "tsrs": "7.1.0-beta.tsrs5"
   "turbo": "2.11.14"
   "vitest": "^5.1.2"
-  "ws": "8.23.1"
+  "ws": "8.23.2"
 
 blockExoticSubdeps: true
 
