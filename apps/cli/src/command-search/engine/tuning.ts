@@ -9,6 +9,9 @@ export const COMMAND_BOOST = {
   category: 0.5,
 } as const;
 
+/** Words of the API operation id behind a generated command, such as `v2-get-warehouse-connection`. */
+export const OPERATION_ID_BOOST = 0.5;
+
 export const FLAG_BOOST = {
   flagText: 3,
   flagChoices: 3,

@@ -78,4 +78,21 @@ describe("command search ranking", () => {
       ["status", "all"],
     ]);
   });
+
+  it("finds a generated API command by the words of its operation id", () => {
+    const withId = entry("data fetch", {
+      summary: "Fetch one record",
+      api: { operationId: "v2-get-warehouse-connection" },
+    });
+    const withoutId = entry("data fetch", { summary: "Fetch one record" });
+    const found = (shown: typeof withId) => {
+      const index = indexOf([shown, entry("login", { summary: "Log in" })]);
+      return rankCommands(index, userTerms("warehouse connection", index.vocabulary)).map(
+        ({ indexed }) => indexed.key,
+      );
+    };
+
+    expect(found(withId)).toEqual(["data fetch"]);
+    expect(found(withoutId)).toEqual([]);
+  });
 });
