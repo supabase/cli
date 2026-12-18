@@ -400,6 +400,9 @@ importers:
       marked:
         specifier: ^18.4.1
         version: 18.4.1
+      minisearch:
+        specifier: 7.2.0
+        version: 7.2.0
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -3613,6 +3616,9 @@ packages:
 
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
+
+  minisearch@7.2.0:
+    resolution: {integrity: sha512-dqT2XBYUOZOiC5t2HRnwADjhNS2cecp9u+TJRiJ1Qp/f5qjkeT5APcGPjHw+bz89Ms8Jp+cG4AlE+QZ/QnDglg==}
 
   ms@2.0.0:
     resolution: {integrity: sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==}
@@ -7596,6 +7602,8 @@ snapshots:
       brace-expansion: 5.1.0
 
   minimist@1.2.8: {}
+
+  minisearch@7.2.0: {}
 
   ms@2.0.0: {}
 
