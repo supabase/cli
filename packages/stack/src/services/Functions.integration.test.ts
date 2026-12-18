@@ -55,7 +55,38 @@ const engineInfo = Effect.scoped(
   }),
 ).pipe(Effect.orElseSucceed(() => `${testEngine} info unavailable`));
 
+// The runtime's own pull bound, plus slack for its daemon probe; keeps a cold pull out of the
+// test's 120s budget so a stalled pull fails with the runtime's diagnostic instead.
+const IMAGE_PREPARE_TIMEOUT_MS = 330_000;
+
 describe("service catalog", () => {
+  beforeAll(
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "catalog-functions-prepare-" });
+          const callerRoot = yield* fs.makeTempDirectoryScoped({
+            prefix: "catalog-functions-prepare-caller-",
+          });
+          const recipe = yield* makeServiceRecipe(
+            {
+              service: "functions",
+              pin: selection.functions,
+              config: { functionsRoot: callerRoot },
+            },
+            { ...dockerOptions(root), stackId: "a".repeat(64), instanceId: "prepare" },
+          );
+          yield* recipe.definition.prepare?.(recipe.creation) ?? Effect.void;
+        }),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+        ),
+      ),
+    IMAGE_PREPARE_TIMEOUT_MS,
+  );
+
   it.live(
     "serves a standalone Functions bootstrap over HTTP",
     () =>
