@@ -19,7 +19,9 @@ export const entry = (path: string, overrides: Partial<SearchEntry> = {}): Searc
 });
 
 /** Entries grouped into one shard per top-level command, in the order given. */
-const shardsOf = (entries: ReadonlyArray<SearchEntry>): ReadonlyArray<SearchSurfaceShard> => {
+export const shardsOf = (
+  entries: ReadonlyArray<SearchEntry>,
+): ReadonlyArray<SearchSurfaceShard> => {
   const nouns = [...new Set(entries.map(({ path }) => path[0] ?? ""))];
   return nouns.map((noun) => ({
     formatVersion: 1,
