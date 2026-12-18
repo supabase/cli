@@ -23,6 +23,7 @@ import {
 import { currentStackBackend } from "./stack-backend.ts";
 import { stackStorageEndpoint } from "./stack-storage.ts";
 import { block } from "./command-permissions/model.ts";
+import { trustCaInit } from "./fetch-tls.ts";
 
 /** `resolveStorageCredentials` for a remote project. */
 export const storageCredentials = block("storage-credentials", [
@@ -40,7 +41,7 @@ export const storageCredentials = block("storage-credentials", [
  *
  * Linked (`projectRef !== ""`): URL is `https://<ref>.<projectHost>`; key from
  * `SUPABASE_AUTH_SERVICE_ROLE_KEY` or the project's api-keys endpoint.
- * Stack backend (`experimental.stack`): endpoint and service-role JWT come from the managed
+ * Stack backend (`experimental.stack.enabled`): endpoint and service-role JWT come from the managed
  * stack (see {@link stackStorageEndpoint}); never a legacy fallback.
  * Legacy local: URL from `api.external_url` or `<scheme>://<host>:<api.port>`, and key from
  * `auth.service_role_key`/`auth.jwt_secret`, both after `SUPABASE_API_*`/`SUPABASE_AUTH_*`
@@ -264,7 +265,7 @@ const validateLocalKongTls = Effect.fnUntraced(function* (
 /**
  * Scopes Storage gateway calls to plain `globalThis.fetch`, trusting
  * `localKongCa` for a local https gateway through a `FetchHttpClient.RequestInit`
- * carrying Bun's `tls.ca` option. Storage calls never use DNS-over-HTTPS, so this
+ * carrying the runtime's CA option. Storage calls never use DNS-over-HTTPS, so this
  * always replaces the shared DoH-wrapped fetch at the gateway scope. `RequestInit`
  * values replace rather than merge, so this one hides an outer one and an inner
  * one drops the CA.
@@ -274,6 +275,5 @@ export const withStorageGatewayFetch =
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
     const plain = effect.pipe(Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch));
     if (localKongCa === undefined) return plain;
-    const caInit: BunFetchRequestInit = { tls: { ca: localKongCa } };
-    return plain.pipe(Effect.provideService(FetchHttpClient.RequestInit, caInit));
+    return plain.pipe(Effect.provideService(FetchHttpClient.RequestInit, trustCaInit(localKongCa)));
   };

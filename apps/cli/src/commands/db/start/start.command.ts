@@ -14,6 +14,7 @@ import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
 } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   fromBackup: Flag.String("from-backup").pipe(
@@ -25,18 +26,18 @@ const config = {
 export type DbStartFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbStartCommand = Command.make("start", config).pipe(
+  withSearchHints({
+    intents: [
+      "start only the local postgres without the other services",
+      "boot a standalone local database",
+    ],
+    keywords: ["standalone"],
+  }),
   withSidebar({ title: "Start only the local database" }),
   Command.withDescription("Starts local Postgres database."),
   Command.withShortDescription("Starts local Postgres database"),
   Command.withHandler((flags) =>
-    dbStart(flags).pipe(
-      withCommandTelemetry({
-        // `--from-backup` is not telemetry-safe, so a set value reaches
-        // telemetry as `<redacted>`.
-        flags: { "from-backup": flags.fromBackup },
-      }),
-      withJsonErrorHandling,
-    ),
+    dbStart(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbStartRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

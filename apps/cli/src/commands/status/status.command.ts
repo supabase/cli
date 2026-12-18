@@ -6,12 +6,12 @@ import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose, withContext } from "../../command-internal/command-permissions/model.ts";
 import { branchTarget } from "../../command-internal/branch-target.ts";
-import { commandCredentialsLayer } from "../../auth/command-credentials.layer.ts";
-import { commandPlatformApiFactoryLayer } from "../../auth/command-platform-api-factory.layer.ts";
+import { lazyPlatformApiFactoryLayer } from "../../auth/lazy-platform-api-factory.layer.ts";
 import { commandSettingsLayer } from "../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../command-internal/output-formats.ts";
 import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
+import { STATUS_FIELDS } from "../../command-internal/status-values.ts";
 import { stringSliceFlag } from "../../command-internal/string-slice-flag.ts";
 import { telemetryStateLayer } from "../../telemetry/telemetry-state.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
@@ -22,12 +22,13 @@ import { status } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 
 // String-slice flags: each occurrence is CSV-split and accumulated across repeats,
 // so `--override-name a=1,b=2` is two overrides, not one. Malformed CSV fails at parse time.
 export const statusOverrideNameFlag = stringSliceFlag(
   "override-name",
-  "Override specific variable names.",
+  `Override specific variable names in machine-readable output, for example api.url=NEXT_PUBLIC_SUPABASE_URL. [${STATUS_FIELDS.map((field) => field.fieldKey).join(",")}]`,
 );
 
 export const statusExcludeFlag = stringSliceFlag(
@@ -52,30 +53,27 @@ export type StatusFlags = CliCommand.Command.Config.Infer<typeof config>;
 // Management API call is the lazy best-effort branch lookup below.
 const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 
-// Lazy Management API handle for `resolveLinkedState`'s best-effort branch-name lookup:
-// `commandPlatformApiFactoryLayer` defers token resolution to the first `factory.make` call, so
-// its layer build never fails without a token, and provides `IdentityStitch` for response stitching.
-const credentials = commandCredentialsLayer.pipe(
-  Layer.provide(cliSettings),
-  Layer.provide(debugLoggerLayer),
-);
-const platformApiFactory = commandPlatformApiFactoryLayer.pipe(
-  Layer.provide(credentials),
-  Layer.provide(cliSettings),
-  Layer.provide(debugLoggerLayer),
-  Layer.provide(identityStitchLayer),
-);
-
 const statusRuntimeLayer = Layer.mergeAll(
   cliSettings,
-  platformApiFactory,
+  lazyPlatformApiFactoryLayer,
   identityStitchLayer,
   telemetryStateLayer,
   machineErrorContextLayer,
   commandRuntimeLayer(["status"]),
 );
 
+/** Shared with the stack backend's top-level `status` alias. */
+export const statusSearchHints = {
+  intents: [
+    "get local api url, anon key and database url",
+    "check whether the local stack is running",
+    "print local connection details and keys",
+  ],
+  keywords: ["urls", "keys", "running", "anon key"],
+} satisfies SearchHintsInput;
+
 export const statusCommand = Command.make("status", config).pipe(
+  withSearchHints(statusSearchHints),
   withSidebar({ category: "general", title: "Retrieve container status" }),
   Command.withDescription("Show status of local Supabase containers."),
   Command.withShortDescription("Show status of local Supabase containers"),
@@ -87,6 +85,10 @@ export const statusCommand = Command.make("status", config).pipe(
     {
       command: "supabase status --output-format json",
       description: "Output status as JSON",
+    },
+    {
+      command: "supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL",
+      description: "Output env vars with custom variable names",
     },
   ]),
   withPermissions(

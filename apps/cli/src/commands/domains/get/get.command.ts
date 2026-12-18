@@ -15,6 +15,7 @@ import { domainsGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -33,6 +34,13 @@ const managementApiLayer = managementApiRuntimeLayer(COMMAND_PATH);
 export type DomainsGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const domainsGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "check the status of my custom domain",
+      "see whether my domain DNS is verified",
+      "show the custom hostname setup and records",
+    ],
+  }),
   withSidebar({ title: "Retrieve custom hostname config" }),
   Command.withDescription(
     "Retrieve the custom hostname config for your project, as stored in the Supabase platform.",

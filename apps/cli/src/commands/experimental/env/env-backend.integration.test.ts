@@ -6,7 +6,7 @@ import { withConfigEnv } from "../../../../tests/helpers/command-mocks.ts";
 import { commandTreeFor } from "../../../../tests/helpers/command-flags.ts";
 import { resolveEnvironmentsEnabled } from "./env-backend.ts";
 
-const ENV_NAME = "SUPABASE_EXPERIMENTAL_ENVIRONMENTS";
+const ENV_NAME = "SUPABASE_EXPERIMENTAL_ENVIRONMENTS_ENABLED";
 
 const resolve = ({
   env,
@@ -36,7 +36,7 @@ describe("resolveEnvironmentsEnabled", () => {
 
   it.effect("reads the project config and lets the shell override it", () =>
     Effect.gen(function* () {
-      const root = yield* project("[experimental]\nenvironments = true\n");
+      const root = yield* project("[experimental.environments]\nenabled = true\n");
       expect(yield* resolve({ args: ["env", "set"], cwd: root, env: {} })).toBe(true);
       expect(yield* resolve({ args: ["env", "set"], cwd: root, env: { [ENV_NAME]: "0" } })).toBe(
         false,

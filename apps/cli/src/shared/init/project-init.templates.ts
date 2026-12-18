@@ -512,6 +512,15 @@ export const INIT_GITIGNORE_TEMPLATE = `# Supabase
 .env.*.local
 `;
 
+export const INIT_README_TEMPLATE = `# Supabase
+
+This directory holds the local configuration for your Supabase project, along with the migrations, functions, and seed data you add over time. Commit it to version control, but leave out local CLI state such as \`.temp/\` and any file with secrets, like \`functions/.env\`.
+
+Run \`supabase --help\` to see what the CLI can do, or read the [local development guide](https://supabase.com/docs/guides/local-development).
+
+[Supabase](https://supabase.com) is an open source Postgres development platform.
+`;
+
 export const VSCODE_EXTENSIONS_TEMPLATE = `{
   "recommendations": ["denoland.vscode-deno"]
 }
@@ -568,8 +577,10 @@ const initOrioledbVersion = (): string =>
     .toSorted(postgresVersionCompare)
     .at(-1) ?? "";
 
-const EXPERIMENTAL_STACK_INIT_FLAG = `    // Use the new local stack backend for start, stop, and status, and for --local targets of db, migration, test db, gen types, inspect, and pull.
-    "stack": true,
+const EXPERIMENTAL_STACK_INIT_FLAG = `    "stack": {
+      // Use the new local stack backend for start, stop, and status, and for --local targets of db, migration, test db, gen types, inspect, and pull.
+      "enabled": true,
+    },
 `;
 
 // Default ports omitted so the stack is not pinned to Docker-era values. Each block is a
@@ -615,15 +626,51 @@ function applyExperimentalStackInitTemplate(source: string): string {
   );
 }
 
+// Inserted as the last member of `db.migrations`, after `schema_paths` (which gains a comma).
+const MIGRATION_CHECKS_INIT_SECTION = `,
+
+      "checks": {
+        // Security checks for migrations, one severity per rule. "error" will block the
+        // migration; until blocking ships it reports like "warn". "warn" reports the
+        // finding, "off" skips the rule. New projects start every rule at "warn".
+        "rls_disabled_in_public": "warn",
+        "rls_enabled_no_policy": "warn",
+        "policy_exists_rls_disabled": "warn",
+        "security_definer_view": "warn",
+        "rls_policy_always_true": "warn",
+        "sensitive_columns_exposed": "warn",
+        "auth_users_exposed": "warn",
+        "function_search_path_mutable": "warn",
+        "rls_references_user_metadata": "warn",
+
+        // Skip specific objects for one rule. Names are "schema.name" (tables, views, functions).
+        // "exclude": { "rls_disabled_in_public": ["public.countries"] },
+      }`;
+
+export interface CliConfigTemplateOptions {
+  /** Persist `experimental.stack` and omit default stack listener ports. */
+  readonly experimentalStack?: boolean;
+  /** Write `db.migrations.checks` with every rule at `warn`. */
+  readonly migrationChecks?: boolean;
+}
+
 /** Renders the `supabase init` config as JSONC. */
 export function renderCliConfigTemplate(
   projectId: string,
   useOrioledb: boolean,
-  experimentalStack = false,
+  options: CliConfigTemplateOptions = {},
 ): string {
-  const rendered = CONFIG_TEMPLATE_RAW.replace("__PROJECT_ID__", projectId).replace(
+  let rendered = CONFIG_TEMPLATE_RAW.replace("__PROJECT_ID__", projectId).replace(
     "__ORIOLEDB_VERSION__",
     useOrioledb ? initOrioledbVersion() : "",
   );
-  return experimentalStack ? applyExperimentalStackInitTemplate(rendered) : rendered;
+  if (options.migrationChecks === true) {
+    rendered = rendered.replace(
+      '      "schema_paths": []',
+      `      "schema_paths": []${MIGRATION_CHECKS_INIT_SECTION}`,
+    );
+  }
+  return options.experimentalStack === true
+    ? applyExperimentalStackInitTemplate(rendered)
+    : rendered;
 }

@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { CliConfigStore } from "@supabase/config/effect/io";
 import {
   Cause,
@@ -9,6 +9,7 @@ import {
   FileSystem,
   Fiber,
   Layer,
+  Option,
   Path,
   PlatformError,
   Predicate,
@@ -18,9 +19,10 @@ import {
   Stdio,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
-import { CliError, CliOutput, Command } from "effect/cli";
+import { CliConfig, CliError, CliOutput, Command } from "effect/cli";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
+import { CLI_BUILT_INS } from "../../command-internal/global-flags.ts";
 import { REMOTE_FLAG_NAME } from "../../command-internal/target/remote-vocabulary.ts";
 import { CLI_VERSION } from "./version.ts";
 import type { CliProjectHome } from "../config/cli-project-home.service.ts";
@@ -32,7 +34,12 @@ import { jsonCliOutputFormatter } from "../output/json-formatter.ts";
 import { textCliOutputLayer } from "../output/text-cli-output.layer.ts";
 import { outputLayerFor } from "../output/output.layer.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../output/errors.ts";
-import { normalizeCause } from "../output/normalize-error.ts";
+import { normalizeCause, withUpgradeSuggestion } from "../output/normalize-error.ts";
+import {
+  emitAgentSignupHint,
+  isMissingLoginError,
+  resolveRelayArmForHint,
+} from "../../command-internal/agent-signup-hint.ts";
 import type { OutputFormat } from "../output/types.ts";
 import { Output } from "../output/output.service.ts";
 import { cliSettingsLayer } from "../config/cli-settings.layer.ts";
@@ -75,6 +82,7 @@ import {
 import { commandInternals } from "../../docs/docs-introspection.ts";
 import { SuccessTrailer, successTrailerLayer } from "./success-trailer.ts";
 import { TerminalResponse } from "./terminal-response.service.ts";
+import type { ConfigFileRef } from "../../command-internal/config-advice.ts";
 import type { CliErrorSuggestionContext, OptInRoot } from "./subcommand-flag-suggestions.ts";
 import {
   findCommand,
@@ -457,12 +465,13 @@ export function shouldUseGlobalSignalInterrupt(args: ReadonlyArray<string>): boo
 function suggestionContextFor(
   rootCommand: Command.Command.Any,
   args: ReadonlyArray<string>,
-  options: Pick<RunCliOptions, "optInRoots">,
+  options: Pick<RunCliOptions, "optInRoots" | "configFile">,
 ): CliErrorSuggestionContext {
   return {
     rootCommand,
     args,
     ...(options.optInRoots ? { optInRoots: options.optInRoots } : {}),
+    ...(options.configFile ? { configFile: options.configFile } : {}),
   };
 }
 
@@ -620,10 +629,28 @@ export function classifyParseErrorConsoleOutput(
 }
 
 /**
+ * The inner error when `cause` is `ShowHelp` carrying only invalid values of global flags. The
+ * library wraps those in `ShowHelp`, but the CLI reports them as the plain `InvalidValue`.
+ */
+function globalFlagValueError(cause: Cause.Cause<unknown>): CliError.InvalidValue | undefined {
+  const error = Cause.squash(cause);
+  if (!CliError.isCliError(error) || !Predicate.isTagged(error, "ShowHelp")) return undefined;
+  const isGlobalFlagValueError = (
+    inner: (typeof error.errors)[number],
+  ): inner is CliError.InvalidValue =>
+    Predicate.isTagged(inner, "InvalidValue") &&
+    inner.kind === "flag" &&
+    globalFlagsWithValues.has(`--${inner.option}`);
+  const globalFlagErrors = error.errors.filter(isGlobalFlagValueError);
+  return globalFlagErrors.length === error.errors.length ? globalFlagErrors[0] : undefined;
+}
+
+/**
  * Wraps `Command.runWith(rootCommand, ...)(args)` so the vendored CLI library's own
  * `Console.log`/`Console.error` writes are captured instead of reaching the real console, then
  * disposed of per `classifyParseErrorConsoleOutput`: dropped for a missing-required-flag failure,
- * replayed to stderr for other parse/validation failures, and replayed unchanged otherwise. Safe
+ * replayed to stderr for other parse/validation failures, and replayed unchanged otherwise. An
+ * invalid global-flag value drops it all and fails with the bare `InvalidValue`. Safe
  * to wrap the whole call since no handler here writes through `Console` directly.
  *
  * TODO: remove once https://github.com/Effect-TS/effect/issues/6313 is fixed upstream.
@@ -631,13 +658,17 @@ export function classifyParseErrorConsoleOutput(
 export function withoutParseErrorHelpDump<A, E, R>(
   effect: Effect.Effect<A, E, R>,
   context: CliErrorSuggestionContext,
-): Effect.Effect<A, E, R> {
+): Effect.Effect<A, E | CliError.InvalidValue, R> {
   return Effect.gen(function* () {
     const sink: Array<BufferedConsoleWrite> = [];
     const exit = yield* effect.pipe(
       Effect.provideService(Console.Console, bufferingConsole(sink)),
       Effect.exit,
     );
+    const globalFlagError = Exit.isFailure(exit) ? globalFlagValueError(exit.cause) : undefined;
+    if (globalFlagError !== undefined) {
+      return yield* globalFlagError;
+    }
     const disposition = Exit.isFailure(exit)
       ? classifyParseErrorConsoleOutput(exit.cause, context)
       : "flush-unchanged";
@@ -660,14 +691,14 @@ export function withoutParseErrorHelpDump<A, E, R>(
 }
 
 function cliProjectContextLayerFor(runtimeLayer: Layer.Layer<never>) {
-  return cliProjectContextLayer.pipe(Layer.provide(runtimeLayer), Layer.provide(BunServices.layer));
+  return cliProjectContextLayer.pipe(Layer.provide(runtimeLayer), Layer.provide(Platform.layer));
 }
 
 function cliSettingsLayerFor(runtimeLayer: Layer.Layer<never>) {
   return cliSettingsLayer.pipe(
     Layer.provide(cliProjectContextLayerFor(runtimeLayer)),
     Layer.provide(runtimeLayer),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
 }
 
@@ -676,7 +707,7 @@ function cliProjectHomeLayerFor(runtimeLayer: Layer.Layer<never>) {
     Layer.provide(cliSettingsLayerFor(runtimeLayer)),
     Layer.provide(cliProjectContextLayerFor(runtimeLayer)),
     Layer.provide(runtimeLayer),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
 }
 
@@ -687,6 +718,8 @@ export interface RunCliOptions<BeforeParseError = never> {
   readonly agentDefaultOutputFormat: OutputFormat;
   /** Roots for each experimental feature that is off, so a rejected command or flag can name its setting. */
   readonly optInRoots?: ReadonlyArray<OptInRoot>;
+  /** The project's config file, so opt-in advice can name it. */
+  readonly configFile?: ConfigFileRef;
   readonly analyticsLayer: Layer.Layer<
     Analytics,
     Config.ConfigError | PlatformError.PlatformError,
@@ -705,7 +738,7 @@ export interface RunCliOptions<BeforeParseError = never> {
       /** Value-taking-token predicate for this argv (global + resolved leaf flags) — see `valueTakingFlagTokenPredicateForArgv`. */
       readonly isValueTakingFlagToken: (token: string) => boolean;
     },
-  ) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | RuntimeInfo>;
+  ) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | RuntimeInfo | Stdio.Stdio>;
 }
 
 export function cliProgramFor<
@@ -756,7 +789,7 @@ export function cliProgramFor<
     Layer.provideMerge(fallbackCommandLayer),
     Layer.provideMerge(cliArgsLayer(cliArgs)),
     Layer.provideMerge(
-      Layer.mergeAll(BunServices.layer, BunCrypto.layerSecureRandom, BunCrypto.layerDigest),
+      Layer.mergeAll(Platform.layer, Platform.secureRandomLayer, Platform.digestLayer),
     ),
   );
   return withoutParseErrorHelpDump(
@@ -764,6 +797,8 @@ export function cliProgramFor<
       Effect.andThen(
         Command.runWith(rootCommand, { version: CLI_VERSION })(
           argsWithoutHelpForUnknownSubcommand(rootCommand, args),
+        ).pipe(
+          Effect.provideService(CliConfig.CliConfig, CliConfig.make({ builtIns: CLI_BUILT_INS })),
         ),
       ),
     ),
@@ -771,7 +806,19 @@ export function cliProgramFor<
       rootCommand,
       args,
     },
-  ).pipe(Effect.provide(commandLayer), withDebugConsole, Effect.provide(cliProgramLayer));
+  ).pipe(
+    // The root reporter prints the sign-up hint after `commandLayer` has closed, so the relay
+    // login arm is read here.
+    Effect.tapCause((cause) => {
+      const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+      return agentMode && isMissingLoginError(error)
+        ? resolveRelayArmForHint({ error })
+        : Effect.void;
+    }),
+    Effect.provide(commandLayer),
+    withDebugConsole,
+    Effect.provide(cliProgramLayer),
+  );
 }
 
 /**
@@ -781,7 +828,10 @@ export function cliProgramFor<
 class CliNonZeroExit {
   readonly _tag = "CliNonZeroExit";
   readonly name = "CliNonZeroExit";
-  constructor(readonly code: number) {}
+  readonly code: number;
+  constructor(code: number) {
+    this.code = code;
+  }
 }
 
 export const runCli = Effect.fnUntraced(function* <
@@ -799,7 +849,7 @@ export const runCli = Effect.fnUntraced(function* <
   const rawArgs = yield* Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio;
     return yield* stdio.args;
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
   const cliArgs = prepareCliArgs(rootCommand, rawArgs);
   const { args } = cliArgs;
 
@@ -823,39 +873,32 @@ export const runCli = Effect.fnUntraced(function* <
   const signalAwareLayer = processControlLayer.pipe(
     Layer.provideMerge(runtimeInfoLayer),
     Layer.provideMerge(ttyLayer),
-    Layer.provideMerge(BunServices.layer),
+    Layer.provideMerge(Platform.layer),
   );
-  const signalAwareProgram = Effect.scoped(
-    Effect.gen(function* () {
-      const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
-      const cliFiber = yield* cliProgram.pipe(Effect.forkScoped);
-      const outcome = yield* Effect.raceFirst(
-        Fiber.await(cliFiber).pipe(Effect.map((exit) => ({ _tag: "cli" as const, exit }))),
-        processControl
-          .awaitSignal()
-          .pipe(Effect.map((signal) => ({ _tag: "signal" as const, signal }))),
-      );
-
-      if (Predicate.isTagged(outcome, "signal")) {
-        // SIGHUP must also stay held once cleanup begins.
-        yield* Effect.scoped(
-          processControl.holdSignals(["SIGHUP"]).pipe(Effect.andThen(Fiber.interrupt(cliFiber))),
+  const signalAwareProgram = (holdUntilExit: Effect.Effect<void>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const processControl = yield* ProcessControl;
+        yield* holdUntilExit;
+        const cliFiber = yield* cliProgram.pipe(Effect.forkScoped);
+        const outcome = yield* Effect.raceFirst(
+          Fiber.await(cliFiber).pipe(Effect.map((exit) => ({ _tag: "cli" as const, exit }))),
+          processControl
+            .awaitSignal()
+            .pipe(Effect.map((signal) => ({ _tag: "signal" as const, signal }))),
         );
-        return yield* Effect.interrupt;
-      }
 
-      return yield* outcome.exit;
-    }),
-  ).pipe(Effect.provide(signalAwareLayer));
+        if (Predicate.isTagged(outcome, "signal")) {
+          // SIGHUP must also stay held once cleanup begins.
+          yield* Effect.scoped(
+            processControl.holdSignals(["SIGHUP"]).pipe(Effect.andThen(Fiber.interrupt(cliFiber))),
+          );
+          return yield* Effect.interrupt;
+        }
 
-  const selfManagedSignalProgram = Effect.scoped(
-    Effect.gen(function* () {
-      const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
-      return yield* cliProgram;
-    }),
-  ).pipe(Effect.provide(processControlLayer));
+        return yield* outcome.exit;
+      }),
+    ).pipe(Effect.provide(signalAwareLayer));
 
   const handledRuntimeLayer = Layer.mergeAll(processControlLayer, runtimeInfoLayer, ttyLayer);
   const runToExitCodeLayer = outputLayerFor(outputFormat).pipe(
@@ -868,8 +911,8 @@ export const runCli = Effect.fnUntraced(function* <
   );
   const handledProgramLayer = processControlLayer.pipe(
     Layer.provideMerge(runtimeInfoLayer),
-    Layer.provideMerge(BunServices.layer),
-    Layer.provideMerge(BunCrypto.layerSecureRandom),
+    Layer.provideMerge(Platform.layer),
+    Layer.provideMerge(Platform.secureRandomLayer),
     Layer.provideMerge(cliConfigProviderLayer),
   );
 
@@ -881,12 +924,28 @@ export const runCli = Effect.fnUntraced(function* <
       const terminalResponse = yield* Ref.make<"pending" | "attempted" | "writer-defect">(
         "pending",
       );
-      const reportFailure = (cause: Cause.Cause<unknown>) =>
-        shouldReportFailure(exitCodeForFailure(cause))
-          ? ignoreStdoutClosed(output.fail(normalizeCause(cause, suggestionContext)))
-          : Effect.void;
+      const failureToReport = (cause: Cause.Cause<unknown>) => {
+        const failure = normalizeCause(cause, suggestionContext);
+        const agentReadsText = agentMode && output.format === "text";
+        return agentReadsText ? withUpgradeSuggestion(failure) : failure;
+      };
+      const reportFailure = (cause: Cause.Cause<unknown>) => {
+        if (!shouldReportFailure(exitCodeForFailure(cause))) return Effect.void;
+        const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+        const hint =
+          agentMode && isMissingLoginError(error) ? emitAgentSignupHint({ error }) : Effect.void;
+        return ignoreStdoutClosed(hint.pipe(Effect.andThen(output.fail(failureToReport(cause)))));
+      };
       const exit = yield* program.pipe(
         Effect.provideService(TerminalResponse, {
+          reportFailure: (cause) => {
+            const remaining = failureBesideClosedStdout(cause);
+            return remaining !== undefined && shouldReportFailure(exitCodeForFailure(remaining))
+              ? Ref.set(terminalResponse, "attempted").pipe(
+                  Effect.andThen(() => reportFailure(remaining)),
+                )
+              : Effect.void;
+          },
           markAttempt: Ref.set(terminalResponse, "attempted"),
           markWriterDefect: Ref.set(terminalResponse, "writer-defect"),
         }),
@@ -899,7 +958,7 @@ export const runCli = Effect.fnUntraced(function* <
               const trailers = yield* successTrailer.takeAll;
               if (afterSuccessHook !== undefined || trailers.length > 0) {
                 yield* Effect.scoped(
-                  processControl.holdSignals(["SIGINT", "SIGTERM", "SIGHUP"]).pipe(
+                  processControl.holdSignals(["SIGHUP"]).pipe(
                     Effect.andThen(
                       Effect.gen(function* () {
                         if (afterSuccessHook !== undefined) {
@@ -950,17 +1009,26 @@ export const runCli = Effect.fnUntraced(function* <
     }).pipe(Effect.provide(runToExitCodeLayer));
 
   // The exit code is resolved inside the traced scope so its flush completes before
-  // `processControl.exit`, which skips finalizers.
-  const handledProgram = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+  // `processControl.exit`, which skips finalizers. The program installs the SIGINT and SIGTERM hold
+  // right before it starts listening for them, and the hold lasts until that exit: a terminal
+  // Ctrl-C reaches the shim's group and is forwarded again, so repeats can land late.
+  const handledProgram = <A, E, R>(
+    program: (holdUntilExit: Effect.Effect<void>) => Effect.Effect<A, E, R>,
+  ) =>
     Effect.gen(function* () {
       const processControl = yield* ProcessControl;
+      const untilExit = yield* Scope.Scope;
+      const heldProgram = program(
+        processControl.holdSignals(["SIGINT", "SIGTERM"]).pipe(Scope.provide(untilExit)),
+      );
       const exitCode = yield* resolveTraceSettings.pipe(
         Effect.flatMap((settings) =>
           withTraceExport(settings, { "process.boot_ms": bootMs })(
-            runToExitCode(program).pipe(
+            runToExitCode(heldProgram).pipe(
               Effect.tap((code) => Effect.annotateCurrentSpan("process.exit_code", code)),
-              Effect.flatMap((code) =>
-                code === 0 ? Effect.succeed(code) : Effect.fail(new CliNonZeroExit(code)),
+              Effect.filterOrFail(
+                (code) => code === 0,
+                (code) => new CliNonZeroExit(code),
               ),
             ),
           ),
@@ -969,6 +1037,7 @@ export const runCli = Effect.fnUntraced(function* <
       );
       return yield* processControl.exit(exitCode);
     }).pipe(
+      Effect.scoped,
       Effect.withTracerEnabled(false),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(handledProgramLayer),
@@ -977,5 +1046,7 @@ export const runCli = Effect.fnUntraced(function* <
   if (useGlobalSignalInterrupt) {
     return yield* handledProgram(signalAwareProgram);
   }
-  return yield* handledProgram(selfManagedSignalProgram);
+  return yield* handledProgram((holdUntilExit) =>
+    holdUntilExit.pipe(Effect.andThen(Effect.scoped(cliProgram))),
+  );
 });

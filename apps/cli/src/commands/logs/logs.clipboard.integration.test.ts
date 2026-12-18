@@ -1,6 +1,6 @@
 import process from "node:process";
 import { connect } from "node:net";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import {
   Deferred,
@@ -56,14 +56,16 @@ const adapter = (
           module: "ChildProcess",
           method: "spawn",
         });
+      const exitCode =
+        code === "pending"
+          ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.succeed(ChildProcessSpawner.ExitCode(code));
       return yield* Effect.acquireRelease(
         Effect.succeed(
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(1),
-            exitCode:
-              code === "pending"
-                ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
-                : Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+            exitCode,
+            exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
             isRunning: Effect.succeed(false),
             stdin: Sink.drain,
             stdout: Stream.empty,
@@ -224,7 +226,7 @@ it.live.skipIf(process.platform === "win32")(
       );
       const response = yield* Deferred.await(received).pipe(Effect.timeout("2 seconds"));
       expect(response).toBe("clipboard owner alive");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
 );
 
 it.effect("bounds a stalled native clipboard helper and releases its scope", () =>

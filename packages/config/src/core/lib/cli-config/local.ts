@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { stringEnum } from "./schema.ts";
 import { type CliConfigTableRuleIssue, tableRuleFilter } from "./table-rule.ts";
 
 const tags = ["local"];
@@ -99,6 +100,42 @@ const defaultEntry = Schema.Struct({
 
 const entry = Schema.optionalKey(serviceEntry);
 
+/**
+ * Libraries the local builds ship in `shared_preload_libraries` (timescaledb on Postgres 15 only)
+ * that can be dropped. supautils, orioledb, pg_stat_statements, pgsodium and supabase_vault back
+ * required features; plpgsql loads on demand, so excluding it saves nothing.
+ */
+const excludablePreloadLibraries = [
+  "auto_explain",
+  "pg_cron",
+  "pg_net",
+  "pg_tle",
+  "pgaudit",
+  "plan_filter",
+  "plpgsql_check",
+  "timescaledb",
+] as const;
+
+const databaseEntry = Schema.Struct({
+  ...serviceEntry.fields,
+  exclude_preload_libraries: Schema.optionalKey(
+    Schema.Array(stringEnum(excludablePreloadLibraries)).annotate({
+      description: `Libraries removed from the local database's \`shared_preload_libraries\`. Defaults to \`[]\` (every library the build ships is preloaded). Allowed values: ${excludablePreloadLibraries.map((library) => `\`${library}\``).join(", ")}. Start fails if an extension that needs an excluded library preloaded is installed; \`plpgsql_check\` is exempt.`,
+      examples: [["pg_cron", "pg_net"], ["plpgsql_check"], []],
+      tags,
+    }),
+  ),
+  plpgsql_check_preload: Schema.optionalKey(
+    stringEnum(["shared", "session"] as const, {
+      default: "shared",
+      description:
+        "How the local database loads `plpgsql_check` when the build ships it in `shared_preload_libraries`. `shared` (default) preloads it for the whole server, so profiles are visible across sessions. `session` loads it per connection through `session_preload_libraries` instead, which saves about 28 MB of idle memory and keeps the checker, profiler and `plpgsql_check.mode` working, but a profile is only visible to the session that recorded it. Excluding `plpgsql_check` in `exclude_preload_libraries` wins over either mode.",
+      examples: ["shared", "session"],
+      tags,
+    }),
+  ),
+});
+
 /** One issue per `[local.services.*]` entry whose version is invalid; paths are relative to the services table. */
 export function cliConfigServiceVersionIssues(value: {
   readonly [key: string]: { readonly version?: string } | undefined;
@@ -112,7 +149,7 @@ export function cliConfigServiceVersionIssues(value: {
 
 const services = Schema.Struct({
   default: Schema.optionalKey(defaultEntry),
-  database: entry,
+  database: Schema.optionalKey(databaseEntry),
   auth: entry,
   rest: entry,
   realtime: entry,
@@ -134,6 +171,14 @@ const services = Schema.Struct({
 
 /** `[local]` — settings for the local stack only; hosted commands never read it. */
 export const local = Schema.Struct({
+  listen_address: Schema.optionalKey(
+    Schema.Literals(["127.0.0.1", "0.0.0.0"]).annotate({
+      description:
+        "Address the native local stack binds to. Defaults to `127.0.0.1` (this machine only). `0.0.0.0` makes the stack's public service ports (the API, Studio, the database and the pooler) reachable by anything that can reach this machine, so use it only on trusted networks. The address applies to the stack while it runs: a stopped stack started without the setting, or restarted, listens on `127.0.0.1` on the native runtime. The Docker and Podman runtimes and the Docker-based `supabase start` and `supabase db start` always listen on every interface and reject `127.0.0.1`.",
+      examples: ["127.0.0.1", "0.0.0.0"],
+      tags,
+    }),
+  ),
   services: Schema.optionalKey(services),
 }).annotate({
   description: "Local-stack-only settings; hosted commands never read this section.",

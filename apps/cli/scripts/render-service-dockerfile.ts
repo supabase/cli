@@ -36,6 +36,20 @@ const REPOSITORY_OVERRIDES: Readonly<Record<string, string>> = {
   imgproxy: "darthsim/imgproxy",
 };
 
+/**
+ * The image the rendered Dockerfile pulls for `service` when its catalog pin is `upstreamImage`:
+ * `upstreamImage` itself, or its tag on the `REPOSITORY_OVERRIDES` repository.
+ */
+export function dockerfileImageFor(service: string, upstreamImage: string): string {
+  for (const [alias, spec] of SLIM_ALIAS_SPECS) {
+    const override = REPOSITORY_OVERRIDES[alias];
+    if (spec.sourceService === service && override !== undefined) {
+      return `${override}:${tagOf(upstreamImage)}`;
+    }
+  }
+  return upstreamImage;
+}
+
 interface SlimAliasSpec {
   readonly sourceService: string;
   /**

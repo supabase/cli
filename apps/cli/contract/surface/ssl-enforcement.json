@@ -1,0 +1,84 @@
+{
+  "formatVersion": 1,
+  "noun": "ssl-enforcement",
+  "category": "SSL Enforcement",
+  "entries": [
+    {
+      "path": [
+        "ssl-enforcement"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage SSL enforcement",
+      "description": "Manage SSL enforcement configuration.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "require encrypted connections to the database",
+          "force TLS for Postgres clients",
+          "reject non-SSL database connections"
+        ],
+        "keywords": [
+          "tls",
+          "require ssl"
+        ]
+      }
+    },
+    {
+      "path": [
+        "ssl-enforcement",
+        "get"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Get SSL enforcement configuration",
+      "description": "Get the current SSL enforcement configuration.",
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check whether SSL is required for database connections",
+          "is TLS enforced on my database"
+        ],
+        "keywords": [
+          "tls"
+        ]
+      }
+    },
+    {
+      "path": [
+        "ssl-enforcement",
+        "update"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Update SSL enforcement configuration",
+      "description": "Update SSL enforcement configuration.",
+      "flags": [
+        {
+          "name": "disable-db-ssl-enforcement",
+          "description": "Whether the DB should disable SSL enforcement for all external connections."
+        },
+        {
+          "name": "enable-db-ssl-enforcement",
+          "description": "Whether the DB should enable SSL enforcement for all external connections."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "turn SSL required on or off for database connections",
+          "force clients to use TLS",
+          "allow unencrypted database connections"
+        ],
+        "keywords": [
+          "tls"
+        ]
+      }
+    }
+  ]
+}

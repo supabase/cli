@@ -1,4 +1,5 @@
-import { BunServices } from "@effect/platform-bun";
+import { generateKeyPairSync } from "node:crypto";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { FileSystem, Path, PlatformError } from "effect";
 import { FetchHttpClient } from "effect/http";
 
@@ -52,6 +53,7 @@ import {
   type CliProcessSignal,
 } from "../../../shared/runtime/process-control.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
+import { RemoteJwksKidCollisionError } from "../../../shared/auth/jwks.ts";
 import { dockerfileServiceImage } from "../../../shared/services/dockerfile-images.ts";
 import { slimImagesEnabled } from "../../../shared/services/slim-images.ts";
 import { getRegistryImageUrl } from "../../../command-internal/docker-registry.ts";
@@ -133,9 +135,9 @@ vi.mock("../../../shared/functions/functions-docker.ts", () =>
       "../../../shared/functions/functions-docker.ts",
     ),
     import("effect"),
-    import("@effect/platform-bun"),
+    import("../../../shared/runtime/platform.ts"),
     import("../../../command-internal/docker-registry.ts"),
-  ]).then(([actual, { Effect, FileSystem }, { BunServices }, { getRegistryImageUrl }]) => ({
+  ]).then(([actual, { Effect, FileSystem }, Platform, { getRegistryImageUrl }]) => ({
     ...actual,
     ensureDockerNetwork: (networkMode: string, projectId: string) =>
       Effect.sync(() => {
@@ -177,7 +179,7 @@ vi.mock("../../../shared/functions/functions-docker.ts", () =>
         if (Effect.isEffect(result)) return yield* result;
         if ("failure" in result) return yield* Effect.fail(result.failure);
         return result;
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   })),
 );
 
@@ -247,7 +249,7 @@ const extractDockerEnvEntries = Effect.fnUntraced(function* (call: {
     return values;
   }
   return values.map((name) => `${name}=${env[name] ?? ""}`);
-}, Effect.provide(BunServices.layer));
+}, Effect.provide(Platform.layer));
 
 function mockQueuedProcessControl() {
   const signals = Effect.runSync(Queue.unbounded<CliProcessSignal>());
@@ -388,12 +390,14 @@ function mockDockerLogSpawner(behaviors: ReadonlyArray<LogProcessBehavior>) {
           index += 1;
           if (behavior.onSpawn !== undefined) yield* behavior.onSpawn();
 
+          const exitCode =
+            behavior.pending === true
+              ? Effect.never
+              : Effect.succeed(ChildProcessSpawner.ExitCode(behavior.exitCode ?? 0));
           return ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(1_000 + spawned.length),
-            exitCode:
-              behavior.pending === true
-                ? Effect.never
-                : Effect.succeed(ChildProcessSpawner.ExitCode(behavior.exitCode ?? 0)),
+            exitCode,
+            exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
             isRunning: Effect.succeed(behavior.pending === true),
             kill: () => Effect.void,
             unref: Effect.succeed(Effect.void),
@@ -550,7 +554,7 @@ const writeCliConfig = Effect.fnUntraced(function* (content: string) {
   const path = yield* Path.Path;
   yield* fs.makeDirectory(path.join(tempRoot.current, "supabase"), { recursive: true });
   yield* fs.writeFileString(path.join(tempRoot.current, "supabase", "config.toml"), content);
-}, Effect.provide(BunServices.layer));
+}, Effect.provide(Platform.layer));
 
 const writeFunctionFile = Effect.fnUntraced(function* (
   slug: string,
@@ -562,7 +566,7 @@ const writeFunctionFile = Effect.fnUntraced(function* (
   const pathname = path.join(tempRoot.current, "supabase", "functions", slug, relativePath);
   yield* fs.makeDirectory(path.dirname(pathname), { recursive: true });
   yield* fs.writeFileString(pathname, contents);
-}, Effect.provide(BunServices.layer));
+}, Effect.provide(Platform.layer));
 
 const writeProjectFile = Effect.fnUntraced(function* (relativePath: string, contents: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -570,7 +574,7 @@ const writeProjectFile = Effect.fnUntraced(function* (relativePath: string, cont
   const pathname = path.join(tempRoot.current, relativePath);
   yield* fs.makeDirectory(path.dirname(pathname), { recursive: true });
   yield* fs.writeFileString(pathname, contents);
-}, Effect.provide(BunServices.layer));
+}, Effect.provide(Platform.layer));
 
 const decodeFunctionsContainerConfig = Schema.decodeEffect(
   Schema.fromJsonString(
@@ -681,7 +685,7 @@ describe("functions serve integration", () => {
       expect(out.stderrText).toContain(
         "Env name cannot start with SUPABASE_, skipping: SUPABASE_SKIP\n",
       );
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("uses an explicit env file instead of automatic Function env files", () => {
@@ -755,7 +759,7 @@ describe("functions serve integration", () => {
           entrypointPath: "supabase/functions/hello/index.ts",
         },
       });
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live.each([
@@ -787,7 +791,7 @@ describe("functions serve integration", () => {
         expect(error.message).toContain("unexpected character");
         expect(error.message).not.toContain("secret-value");
         expect(deployMockState.runCalls.some((call) => call.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("fails before starting the runtime when a Function env file is malformed", () => {
@@ -816,7 +820,7 @@ describe("functions serve integration", () => {
       ).toHaveLength(0);
       expect(deployMockState.networkCalls).toHaveLength(0);
       expect(deployMockState.volumeCalls).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -836,7 +840,7 @@ describe("functions serve integration", () => {
         expect(out.stderrText).toContain("Skipped serving Function: off\n");
         expect(deployMockState.volumeCalls).toHaveLength(1);
         expect(deployMockState.networkCalls).toHaveLength(1);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -861,7 +865,7 @@ describe("functions serve integration", () => {
       expect(error.message).toContain("failed to read file:");
       expect(error.message).not.toContain("missing.env");
       expect(deployMockState.volumeCalls).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -888,7 +892,7 @@ describe("functions serve integration", () => {
         expect(error.message).toContain(
           `failed to parse environment file: ${path.join(tempRoot.current, "supabase", "functions", "a", ".env")}`,
         );
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1070,7 +1074,7 @@ describe("functions serve integration", () => {
             ],
           },
         ]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1177,7 +1181,7 @@ describe("functions serve integration", () => {
           ),
         ),
       ).toBe(false);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -1254,7 +1258,7 @@ describe("functions serve integration", () => {
 
         expect(staleDirExistedAfterBringUp).toBe(false);
         expect(yield* fs.exists(staleMultilineEnvDir)).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1281,7 +1285,7 @@ describe("functions serve integration", () => {
           (call) => call.command === "docker" && call.args[0] === "create",
         ),
       ).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("sanitizes dotenv parse failures from config env files", () => {
@@ -1437,7 +1441,7 @@ describe("functions serve integration", () => {
             value.endsWith("/shared-import-map.json:ro"),
         ),
       ).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("binds git-root workspace imports for serve", () => {
@@ -1521,7 +1525,7 @@ describe("functions serve integration", () => {
             value.endsWith("/packages/shared/src/index.ts:ro"),
         ),
       ).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live(
@@ -1600,7 +1604,7 @@ describe("functions serve integration", () => {
         const resolvedOrmDir = yield* fs.realPath(path.join(tempRoot.current, "packages", "orm"));
         expect(bindValues.some((value) => value.startsWith(`${resolvedOrmDir}:`))).toBe(true);
         expect(bindValues.filter((value) => value.startsWith(`${resolvedOrmDir}/`))).toEqual([]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1684,7 +1688,7 @@ describe("functions serve integration", () => {
       expect(extractFlagValues(dockerCreate.args, "--workdir")).toEqual([
         toDockerPath(projectDir, path),
       ]);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("leaves the existing container alone when create loses a name conflict", () => {
@@ -1877,7 +1881,7 @@ describe("functions serve integration", () => {
         processControl.signal("SIGINT");
         const exit = yield* Fiber.await(fiber);
         expect(Exit.isSuccess(exit)).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -1955,7 +1959,7 @@ describe("functions serve integration", () => {
         // ancestor's deno.json must never be borrowed for it.
         expect(functionsConfig).toHaveProperty("hello");
         expect(functionsConfig.hello).not.toHaveProperty("importMapPath");
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -2047,7 +2051,7 @@ describe("functions serve integration", () => {
             call.args.includes("reload"),
         ),
       ).toHaveLength(2);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   const dockerRestartHandler = (command: string, args: ReadonlyArray<string>) => {
@@ -2116,7 +2120,7 @@ describe("functions serve integration", () => {
       yield* restartOnce(writeProjectFile("supabase/.env", "EDGE_POLICY=oneshot\n"));
 
       expect(restartPolicies()).toEqual(["per_worker", "oneshot"]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("re-reads config.toml on each restart", () =>
@@ -2133,7 +2137,7 @@ describe("functions serve integration", () => {
       );
 
       expect(restartPolicies()).toEqual(["per_worker", "oneshot"]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("stops serving cleanly on a process signal", () => {
@@ -2328,7 +2332,7 @@ describe("functions serve integration", () => {
           ),
         ).toBe(true);
         expect(yield* fs.exists(stagingDir)).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -2836,7 +2840,7 @@ describe("functions serve integration", () => {
         expect(yield* telemetry.recorded).toStrictEqual([
           { serve_end_reason: "container_stopped", edge_runtime_exit_code: 15 },
         ]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.live(
@@ -3249,7 +3253,7 @@ describe("functions serve integration", () => {
     });
   });
 
-  it.live("fetches remote jwks for enabled third-party auth providers", () => {
+  it.live.each(["workos", "custom.idp"])("fetches remote jwks for an enabled %s", (provider) => {
     deployMockState.runHandler = (command, args) => {
       if (command !== "docker") {
         throw new Error(`unexpected process: ${command}`);
@@ -3307,7 +3311,7 @@ describe("functions serve integration", () => {
         [
           'project_id = "test-project"',
           "",
-          "[auth.third_party.workos]",
+          `[auth.third_party.${provider}]`,
           "enabled = true",
           'issuer_url = "https://issuer.example"',
           "",
@@ -3350,6 +3354,146 @@ describe("functions serve integration", () => {
       });
     });
   });
+
+  it.live("fails before starting the runtime when two issuers publish the same kid", () =>
+    Effect.gen(function* () {
+      deployMockState.runHandler = (command, args) => {
+        if (command === "docker" && args[0] === "container") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        throw new Error(`unexpected process: ${command} ${args.join(" ")}`);
+      };
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const issuer = new URL(url).origin;
+        const body = url.endsWith("/.well-known/openid-configuration")
+          ? { jwks_uri: `${issuer}/jwks.json` }
+          : { keys: [{ kty: "RSA", kid: "remote-key", n: issuer, e: "AQAB" }] };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          fetchMock.mockRestore();
+        }),
+      );
+
+      yield* writeCliConfig(
+        [
+          'project_id = "test-project"',
+          "",
+          "[auth.third_party.workos]",
+          "enabled = true",
+          'issuer_url = "https://issuer.example"',
+          "",
+          "[auth.third_party.custom.keycloak]",
+          "enabled = true",
+          'issuer_url = "https://keycloak.example/realms/demo"',
+          "",
+        ].join("\n"),
+      );
+      yield* writeFunctionFile("hello", "index.ts", 'Deno.serve(() => new Response("hello"))\n');
+
+      const { layer } = setupServe({ fetch: fetchMock });
+      const error = yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+
+      expect(error).toBeInstanceOf(RemoteJwksKidCollisionError);
+      expect(error.message).toBe(
+        'Invalid config: auth.third_party.workos and auth.third_party.custom.keycloak both publish a signing key with kid "remote-key". Disable one of them.',
+      );
+      expect(deployMockState.runCalls.some((call) => call.args[0] === "create")).toBe(false);
+      expect(
+        deployMockState.runCalls.some(
+          (call) => call.args[0] === "container" && call.args[1] === "rm",
+        ),
+      ).toBe(false);
+    }),
+  );
+
+  it.live("keeps a named provider's keys and warns when a custom issuer's JWKS fetch fails", () =>
+    Effect.gen(function* () {
+      deployMockState.runHandler = (command, args) => {
+        if (command !== "docker") throw new Error(`unexpected process: ${command}`);
+        if (args[0] === "container") return { exitCode: 0, stdout: "", stderr: "" };
+        if (args[0] === "create" || args[0] === "cp" || args[0] === "start") {
+          return { exitCode: 0, stdout: "edge-runtime-id\n", stderr: "" };
+        }
+        if (args[0] === "exec") return { exitCode: 0, stdout: "", stderr: "" };
+        throw new Error(`unexpected docker args: ${args.join(" ")}`);
+      };
+      const childSpawner = mockDockerLogSpawner([{ exitCode: 1, stderr: "jwks logs failed" }]);
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (!url.startsWith("https://issuer.example/")) {
+          return Promise.reject(new Error("keycloak is down"));
+        }
+        const body = url.endsWith("/.well-known/openid-configuration")
+          ? { jwks_uri: "https://issuer.example/jwks.json" }
+          : { keys: [{ kty: "RSA", kid: "workos-key", n: "abc", e: "AQAB" }] };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          fetchMock.mockRestore();
+        }),
+      );
+
+      yield* writeCliConfig(
+        [
+          'project_id = "test-project"',
+          "",
+          "[auth.third_party.workos]",
+          "enabled = true",
+          'issuer_url = "https://issuer.example"',
+          "",
+          "[auth.third_party.custom.keycloak]",
+          "enabled = true",
+          'issuer_url = "https://keycloak.example/realms/demo"',
+          "",
+        ].join("\n"),
+      );
+      yield* writeFunctionFile("hello", "index.ts", 'Deno.serve(() => new Response("hello"))\n');
+
+      const { layer, out } = setupServe({ childSpawner, fetch: fetchMock });
+      yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+
+      const dockerRun = deployMockState.runCalls.find(
+        (call) => call.command === "docker" && call.args[0] === "create",
+      );
+      if (dockerRun === undefined) throw new Error("expected docker create call");
+      const jwks = (yield* extractDockerEnvEntries(dockerRun)).find((entry) =>
+        entry.startsWith("SUPABASE_JWKS="),
+      );
+      if (jwks === undefined) throw new Error("missing SUPABASE_JWKS");
+      expect((yield* decodeJwks(jwks.slice("SUPABASE_JWKS=".length))).keys).toContainEqual(
+        expect.objectContaining({ kid: "workos-key" }),
+      );
+      expect(
+        out.rawChunks.filter(
+          ({ text }) =>
+            text === "Setting up Edge Functions runtime...\n" ||
+            text.startsWith("Unable to refresh third-party JWKS"),
+        ),
+      ).toEqual([
+        { stream: "stderr", text: "Setting up Edge Functions runtime...\n" },
+        {
+          stream: "stderr",
+          text: "Unable to refresh third-party JWKS: auth.third_party.custom.keycloak: Failed to fetch https://keycloak.example/realms/demo/.well-known/openid-configuration. Skipping that issuer's signing keys.\n",
+        },
+      ]);
+    }),
+  );
 
   it.live(
     "falls back to local jwks when remote jwks resolution fails for enabled third-party auth providers",
@@ -4282,8 +4426,37 @@ describe("functions serve integration", () => {
           false,
         );
         expect(parsed.keys.some((key) => key.kty === "oct")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
+  );
+
+  it.live("fails with a config error when the signing key curve does not match its algorithm", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-384" });
+      const signingKey = { ...privateKey.export({ format: "jwk" }), alg: "ES256" };
+      yield* writeCliConfig(
+        [
+          'project_id = "test-project"',
+          "[auth]",
+          'signing_keys_path = "./signing-keys.json"',
+          "",
+        ].join("\n"),
+      );
+      yield* writeProjectFile(
+        path.join("supabase", "signing-keys.json"),
+        `${JSON.stringify([signingKey])}\n`,
+      );
+      yield* writeFunctionFile("hello", "index.ts", 'Deno.serve(() => new Response("hello"))\n');
+
+      const { layer } = setupServe();
+      const error = yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+
+      expect(error).toBeInstanceOf(Error);
+      if (error instanceof Error) {
+        expect(error.message).toContain("curve P-384 does not match algorithm ES256");
+      }
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("fails when the explicit env file is missing", () => {
@@ -4330,7 +4503,7 @@ describe("functions serve integration", () => {
             "not a directory\n",
           );
           return { exitCode: 0, stdout: "", stderr: "" };
-        }).pipe(Effect.provide(BunServices.layer), Effect.orDie);
+        }).pipe(Effect.provide(Platform.layer), Effect.orDie);
       }
       throw new Error(`unexpected docker args: ${args.join(" ")}`);
     };
@@ -4367,7 +4540,7 @@ describe("functions serve integration", () => {
       ).toHaveLength(0);
       expect(deployMockState.networkCalls).toHaveLength(0);
       expect(deployMockState.volumeCalls).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live("preserves the primary error when artifact cleanup also fails", () => {
@@ -4422,7 +4595,7 @@ describe("functions serve integration", () => {
         message: expect.stringContaining("An error occurred in Effect.tryPromise"),
       });
       expect(deployMockState.runCalls.filter((call) => call.args[0] === "create")).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   describe("Config.Validate / dotenv / env-override parity (CLI-1963)", () => {
@@ -4696,7 +4869,7 @@ describe("functions serve integration", () => {
           (call) => call.command === "docker" && call.args[0] === "create",
         ),
       ).toHaveLength(0);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.live.skipIf(isRoot)(
@@ -4729,7 +4902,7 @@ describe("functions serve integration", () => {
             (call) => call.command === "docker" && call.args[0] === "create",
           ),
         ).toHaveLength(0);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 });

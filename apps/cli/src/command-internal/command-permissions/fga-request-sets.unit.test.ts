@@ -20,6 +20,7 @@ const VARIANTS: ReadonlyArray<PermissionVariant> = [
     stackBackend: "stack",
     computeEnabled: true,
     environmentsEnabled: true,
+    tracesEnabled: true,
     apiFeatures: ["warehouse"],
   } satisfies Required<NonNullable<PermissionVariant>>,
 ];

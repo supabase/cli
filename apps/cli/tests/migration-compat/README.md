@@ -2,6 +2,13 @@
 
 These tests verify current machine output against captures from a pre-migration CLI. The standard
 CLI E2E project only reads baselines. Recording is a separate local command and refuses CI.
+The recorder owns the migration-history capture files byte for byte; the formatter excludes them.
+
+Database-backed migration-history cases are skipped on Windows. On Unix they require `pg_config` on `PATH`, and
+`initdb`, `pg_isready`, `postgres`, and `psql` in its reported `--bindir`. Run as a non-root user.
+The fixture starts a temporary server on its own Unix socket and does not use an installed cluster.
+The two-migration squash case also needs Docker and an available shadow database port (`57439`).
+Only this case exposes the Docker CLI to the test process. Its baseline excludes Docker image pull progress.
 
 ## Add a command
 
@@ -35,3 +42,88 @@ not older repository layouts. The output's parent must exist and support hard li
 Subprocesses get a fresh home and working directory, fake credentials, disabled telemetry and
 update checks, a loopback profile, and no ambient credentials or proxy settings. Fixtures must
 stay local. This is not an OS sandbox for untrusted revisions or binaries.
+
+## Approved login difference (CLI-3401)
+
+The historical `login` capture stays unchanged. For `json-profile-write-failure` and
+`stream-json-profile-write-failure`, the verifier asserts that only the premature success record
+is removed. The exact `ProfileSaveError` record (with the same path and timestamp normalization),
+empty stderr, request sequence, and exit code 1 still match the capture. The credential was saved
+before profile persistence failed and is not rolled back. Every other login case compares
+against its capture without this adjustment.
+
+## Approved inventory failure differences (CLI-3402)
+
+The historical `hosted-inventory` and `inventory-variants` captures stay unchanged. Error output
+is not a compatibility contract, so two failure paths differ on purpose:
+
+- For `branches/env/*`, `functions/env/*`, `secrets/env/*`, and `branches/denied/yaml-stream-json`,
+  the verifier asserts that the JSON
+  error envelope gains only a leading `target` field. Exit code, stderr, request sequence, and the
+  remaining envelope bytes still match the capture.
+- For `logs/alias-before-legacy-output/*`, the verifier asserts empty stderr. The `-o` rejection
+  now runs before the handler prints the `--stack-id` deprecation line. Stdout, request sequence,
+  and exit code still match the capture.
+
+Every other case in both scenarios compares against its capture without adjustment.
+
+## Approved project API key failure differences (CLI-3403)
+
+For `projects-api-keys`, the `json/denied` and `stream-json/denied` cases use `-o yaml`.
+Their 403 errors gain only the leading `target` field. The verifier checks that addition
+against the original captures. The `json/denied-plain` and `stream-json/denied-plain` captures
+omit `-o yaml` and already include `target`, so they need no adjustment.
+
+For `json/unlinked` and `stream-json/unlinked`, the verifier expects the `suggestion` field
+added to `ProjectRefNotLinkedError` in #8116. All other fields match the original captures.
+
+## Approved Branch Selector Failure Difference (CLI-3409)
+
+For `branches update`, `pause`, and `unpause`, a 403 with `--output-format json` or
+`stream-json` and `-o json|yaml|toml|env` gains only a leading `target` field, as approved
+[in the parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-72abec34).
+Without `-o`, or with `-o pretty`, the historical error already includes `target`.
+Both scenarios compare the remaining error bytes, stderr, exit status, and request order
+against captures from the pre-migration revision.
+
+## Approved Network Bans Failure Difference (CLI-3410)
+
+When `-o` is combined with `--output-format json` or `--output-format stream-json`, an error
+raised after project resolution may gain a leading `target` field. The verifier checks this
+addition against the original captures for `network-bans-get` (`mixed-denied`, `raw-env`,
+`env-denied`) and `network-bans-remove` (`mixed-denied`). The remaining stdout bytes, stderr,
+exit status and ordered requests must match. No other case has an allowance in these scenarios.
+
+## Approved Network Restrictions Differences (CLI-3411)
+
+On `network-restrictions get` and `update`, an error after project resolution may gain a leading
+`target` field when `-o` is combined with `--output-format json` or `--output-format stream-json`.
+The `network-restrictions` scenario checks this in `{get,replace,append}/{json,stream-json}/mixed-denied`.
+The remaining stdout bytes, stderr, exit status and ordered requests must match the historical
+capture.
+
+For empty-list PATCH success in JSON and stream-JSON, `status` may move ahead of `updated_at`,
+`applied_at`, or both. The verifier accepts historical bytes or that move alone, preserving the
+order of the timestamps. Legacy YAML still matches the historical bytes exactly. No other
+case in this scenario has an allowance.
+
+## Approved SSL enforcement failure difference (CLI-3412)
+
+The four `ssl-enforcement` cases named `get|update/json|stream-json/mixed-denied` keep their historical captures. The verifier expects only a leading `target` field after project resolution, per the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-0dba8807). Other cases compare without this adjustment.
+
+## Approved backup restore failure difference (CLI-3407)
+
+For `backups-restore`, a resolved target appears in machine errors even when a legacy `-o` flag
+selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the verifier expects
+only the leading `target` field to be added to the historical error. Plain-text errors and errors
+before target resolution remain unchanged.
+
+## Approved `migration new` difference (CLI-3118)
+
+The historical `migration new` capture stays unchanged. For `json/invalid-name` and
+`stream-json/invalid-name`, the verifier asserts that only the diagnostic text differs. The CLI now
+rejects any name containing `/` or `\`, including names such as `foo/bar` that stay inside the
+migrations directory, so the message changed from `must not escape the supabase/migrations
+directory` to `must not contain "/" or "\"; migrations cannot be nested in subdirectories`. The
+error code, empty stderr, empty request sequence, and exit code 1 still match the capture. Every
+other `migration new` case compares against its capture without this adjustment.

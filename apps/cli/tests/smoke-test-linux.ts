@@ -1,4 +1,4 @@
-import { BunPath } from "@effect/platform-bun";
+import * as Platform from "../src/shared/runtime/platform.ts";
 import { $ } from "bun";
 import { Console, Effect, Path } from "effect";
 import process from "node:process";
@@ -73,12 +73,7 @@ const main = Effect.gen(function* () {
   yield* Console.log("Docker-based Linux package tests");
   yield* Console.log("=".repeat(60));
 
-  const hasDocker = yield* releaseStep(() => $`docker --version`.quiet()).pipe(
-    Effect.match({
-      onSuccess: () => true,
-      onFailure: () => false,
-    }),
-  );
+  const hasDocker = yield* releaseStep(() => $`docker --version`.quiet()).pipe(Effect.isSuccess);
 
   if (!hasDocker) {
     yield* Console.log("[docker] SKIP — docker not found");
@@ -210,6 +205,6 @@ const main = Effect.gen(function* () {
 await Effect.runPromise(
   main.pipe(
     Effect.catch((e) => Effect.die(e.cause)),
-    Effect.provide(BunPath.layer),
+    Effect.provide(Platform.pathLayer),
   ),
 );

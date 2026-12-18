@@ -1,5 +1,5 @@
 /**
- * Layer-exposure tests for `dbLintRuntimeLayer` and `dbAdvisorsRuntimeLayer`.
+ * Layer-exposure tests for `dbLintRuntime` and `dbAdvisorsRuntime`.
  *
  * Verifies `IdentityStitch` is exposed at the top level of each runtime layer, not just
  * provided to child layers — `Layer.provide(A, B)` satisfies A's dependency on B but does
@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Effect, Layer, Option } from "effect";
 
 import {
@@ -47,15 +47,15 @@ import { DbConfigResolver } from "../../../command-internal/db-config.service.ts
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
 import { IdentityStitch } from "../../../command-internal/identity-stitch.ts";
 
-import { dbAdvisorsRuntimeLayer } from "../advisors/advisors.layers.ts";
-import { dbLintRuntimeLayer } from "./lint.layers.ts";
+import { dbAdvisorsRuntime } from "../advisors/advisors.layers.ts";
+import { dbLintRuntime } from "./lint.layers.ts";
 import { commandTargetLayer } from "../../../shared/output/command-target.layer.ts";
 
 const tempRoot = useTempWorkdir("supabase-lint-layers-");
 
 /**
  * Builds a stub ambient layer that satisfies every external service required by
- * `dbLintRuntimeLayer` and `dbAdvisorsRuntimeLayer` from the root
+ * `dbLintRuntime.completion` and `dbAdvisorsRuntime.completion` from the root
  * runtime. Services whose logic is not under test are no-op stubs.
  */
 function ambientStubs() {
@@ -97,8 +97,8 @@ function ambientStubs() {
   );
 
   return Layer.mergeAll(
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     // The runtime layer under test builds the real `commandSettingsLayer` against the
     // real filesystem — see `isolatedHomeLayer`'s docs.
     isolatedHomeLayer(tempRoot.current),
@@ -118,26 +118,26 @@ function ambientStubs() {
   );
 }
 
-describe("dbLintRuntimeLayer — IdentityStitch exposure", () => {
+describe("dbLintRuntime.completion: IdentityStitch exposure", () => {
   it.effect(
     "exposes IdentityStitch at top level so withCommandTelemetry can read stitchedDistinctId()",
     () => {
       return Effect.gen(function* () {
         const stitch = yield* Effect.serviceOption(IdentityStitch);
         expect(Option.isSome(stitch)).toBe(true);
-      }).pipe(Effect.provide(dbLintRuntimeLayer.pipe(Layer.provide(ambientStubs()))));
+      }).pipe(Effect.provide(dbLintRuntime.completion.pipe(Layer.provide(ambientStubs()))));
     },
   );
 });
 
-describe("dbAdvisorsRuntimeLayer — IdentityStitch exposure (regression guard)", () => {
+describe("dbAdvisorsRuntime.completion: IdentityStitch exposure", () => {
   it.effect(
     "exposes IdentityStitch at top level so withCommandTelemetry can read stitchedDistinctId()",
     () => {
       return Effect.gen(function* () {
         const stitch = yield* Effect.serviceOption(IdentityStitch);
         expect(Option.isSome(stitch)).toBe(true);
-      }).pipe(Effect.provide(dbAdvisorsRuntimeLayer.pipe(Layer.provide(ambientStubs()))));
+      }).pipe(Effect.provide(dbAdvisorsRuntime.completion.pipe(Layer.provide(ambientStubs()))));
     },
   );
 });

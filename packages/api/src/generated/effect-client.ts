@@ -3204,6 +3204,18 @@ export const versionedEffectOperations = {
           options,
         );
       }),
+    getTrace: (
+      input: typeof operationDefinitions.v2GetTrace.inputSchema.Type,
+      options?: SupabaseApiRequestOptions,
+    ): Effect.Effect<
+      typeof operationDefinitions.v2GetTrace.outputSchema.Type,
+      SupabaseApiError,
+      SupabaseApiClient
+    > =>
+      Effect.gen(function* () {
+        const client = yield* SupabaseApiClient;
+        return yield* client.execute<"v2GetTrace">(operationDefinitions.v2GetTrace, input, options);
+      }),
     getWarehouseCapacity: (
       input: typeof operationDefinitions.v2GetWarehouseCapacity.inputSchema.Type,
       options?: SupabaseApiRequestOptions,

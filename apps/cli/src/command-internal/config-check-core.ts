@@ -33,6 +33,8 @@ export interface CliConfigView {
   readonly workdir: string;
   readonly configPath: string | undefined;
   readonly hasDocument: boolean;
+  /** The `[remotes.<name>]` block merged over the base config, if any. */
+  readonly appliedRemote: string | undefined;
 }
 
 /** The view counting units get: it can also ask whether a value is known without recording a read. */
@@ -95,6 +97,7 @@ export const untrackedCliConfigView = (input: {
   readonly document?: Readonly<Record<string, unknown>>;
   readonly workdir: string;
   readonly configPath?: string;
+  readonly appliedRemote?: string | undefined;
 }): CountingCliConfigView => ({
   get: (path) => getDocumentValue(input.config, path),
   written: (path) => getDocumentValue(input.document, path),
@@ -122,6 +125,7 @@ export const untrackedCliConfigView = (input: {
   workdir: input.workdir,
   configPath: input.configPath,
   hasDocument: input.document !== undefined,
+  appliedRemote: input.appliedRemote,
 });
 
 /** `local` keeps a leading BOM and quotes the underlying fs error; `db` strips it and quotes the platform error. */

@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { makeApiClient } from "@supabase/api/effect";
 import { Effect, FileSystem, Layer, Option, Path, Predicate, Stdio } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -239,15 +239,13 @@ function testProjectRefLayer(linked: boolean) {
   const optional = (flag: Option.Option<string>) =>
     Option.orElse(flag, () => (linked ? Option.some(NOTEBOOKS_PROJECT_REF) : Option.none()));
   const resolve = (flag: Option.Option<string>): Effect.Effect<string, ProjectRefNotLinkedError> =>
-    Option.match(optional(flag), {
-      onSome: Effect.succeed,
-      onNone: () =>
-        Effect.fail(
-          new ProjectRefNotLinkedError({
-            message: "Cannot find project ref. Have you run supabase link?",
-          }),
-        ),
-    });
+    Effect.fromOption(
+      optional(flag),
+      () =>
+        new ProjectRefNotLinkedError({
+          message: "Cannot find project ref. Have you run supabase link?",
+        }),
+    );
   return Layer.succeed(ProjectRefResolver, {
     resolve,
     resolveRef: (flag) =>
@@ -317,7 +315,7 @@ export function setupNotebooks(options: NotebooksSetupOptions) {
           Layer.provide(mockTty({ stdinIsTty: true })),
           Layer.provide(commandTargetLayer.pipe(Layer.provide(out.layer))),
           Layer.provide(out.layer),
-          Layer.provide(BunServices.layer),
+          Layer.provide(Platform.layer),
         )
       : testProjectRefLayer(options.linked !== false);
   const linkedProjectCache =
@@ -344,13 +342,13 @@ export function setupNotebooks(options: NotebooksSetupOptions) {
       analytics.layer,
       process.layer,
       commandRuntimeLayer(["notebooks", command]).pipe(
-        Layer.provide([BunServices.layer, BunCrypto.layer]),
+        Layer.provide([Platform.layer, Platform.cryptoLayer]),
       ),
       Layer.succeed(
         OutputFlag,
         options.outputFlag === undefined ? Option.none() : Option.some(options.outputFlag),
       ),
-      BunServices.layer,
+      Platform.layer,
       Stdio.layerTest({ args: Effect.succeed(options.args ?? ["notebooks", command]) }),
       Layer.succeed(YesFlag, options.yes ?? true),
       Layer.succeed(CliArgs, { args: [] }),

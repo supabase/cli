@@ -15,6 +15,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { SSO_NAME_ID_FORMATS } from "../sso.saml.ts";
 import { ssoUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 // All three domain flags are CSV string-slice flags; malformed CSV reports
 // a diagnostic (see `stringSliceFlag`).
@@ -75,6 +76,14 @@ const config = {
 export type SsoUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const ssoUpdateCommand = Command.make("update", config).pipe(
+  withSearchHints({
+    intents: [
+      "change SAML provider metadata or email domains",
+      "refresh identity provider metadata from a file or URL",
+      "edit attribute mapping for an SSO connection",
+    ],
+    keywords: ["saml", "idp"],
+  }),
   withSidebar({ title: "Update an identity provider" }),
   // The `of a already added` grammar slip is part of the established output
   // string — don't fix it here.

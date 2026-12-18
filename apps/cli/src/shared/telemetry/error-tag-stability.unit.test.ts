@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { beforeAll, describe, expect, it } from "@effect/vitest";
 import { Config, Effect, FileSystem, Option, Path, PlatformError } from "effect";
 import { fileURLToPath } from "node:url";
@@ -24,10 +24,10 @@ const externalConfigSrcDir = fileURLToPath(
 );
 const fixturePath = fileURLToPath(new URL("./__fixtures__/error-tags.txt", import.meta.url));
 
-// Matches `Data.TaggedError("…")` and `Schema.TaggedError<Self>()("…", …)`, inline or
+// Matches `Data.TaggedError("…")` and `Schema.TaggedError<Self, Brand?>()("…", …)`, inline or
 // formatter-wrapped with the string literal on its own line.
 const TAGGED_ERROR_PATTERN =
-  /class\s+(\w+)\s+extends\s+(?:Data\.TaggedError|Schema\.TaggedError<\w+>\(\))\(\s*["']([^"']+)["']/g;
+  /class\s+(\w+)\s+extends\s+(?:Data\.TaggedError|Schema\.TaggedError<\s*\w+(?:,[^>]*)?>\(\))\(\s*["']([^"']+)["']/g;
 
 // Matches a plain `Error` subclass whose first member is `readonly _tag = "…"` (optionally `as const`).
 const PLAIN_TAGGED_ERROR_PATTERN =
@@ -134,7 +134,7 @@ describe("error tag stability", () => {
   let productionDeclarations: Array<TaggedErrorDeclaration>;
 
   beforeAll(() =>
-    Effect.runPromise(collectProductionDeclarations.pipe(Effect.provide(BunServices.layer))).then(
+    Effect.runPromise(collectProductionDeclarations.pipe(Effect.provide(Platform.layer))).then(
       (declarations) => {
         productionDeclarations = declarations;
       },
@@ -168,7 +168,7 @@ describe("error tag stability", () => {
           '`UPDATE_ERROR_TAGS_FIXTURE=1 bun --bun vitest run --project unit -t "error tag stability"` ' +
           "and commit the resulting apps/cli/src/shared/telemetry/__fixtures__/error-tags.txt.",
       ).toEqual({ added: [], removed: [] });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it("never lets two unexpectedly-different error classes share the same tag literal", () => {

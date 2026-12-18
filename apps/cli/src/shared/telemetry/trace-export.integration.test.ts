@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   ConfigProvider,
@@ -27,8 +27,7 @@ import { mockOutput, mockRuntimeInfo } from "../../../tests/helpers/mocks.ts";
 import { DbExecError } from "../../command-internal/db-connection.errors.ts";
 import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../runtime/command-runtime.layer.ts";
-import { resolveProjectsListProject } from "../../commands/projects/list/list.command.ts";
-import { projectsList } from "../../commands/projects/list/list.handler.ts";
+import { projectsListDelivery } from "../../commands/projects/list/list.command.ts";
 import { withTraceExport, type TraceSettings } from "./trace-export.layer.ts";
 
 interface ExportedAttribute {
@@ -77,7 +76,7 @@ const spansOf = (
 
 const traceFilePath = Effect.map(Path.Path, (path) => path.join(tempRoot.current, "trace.jsonl"));
 
-const runtime = Layer.mergeAll(mockRuntimeInfo(), BunServices.layer, BunCrypto.layer);
+const runtime = Layer.mergeAll(mockRuntimeInfo(), Platform.layer, Platform.cryptoLayer);
 
 describe("withTraceExport with a trace file", () => {
   it.live("creates the file with owner-only permissions and writes one line per batch", () =>
@@ -343,11 +342,7 @@ describe("withTraceExport around a command handler", () => {
       });
 
       yield* CommandExecutor.use((executor) =>
-        executor.run(
-          { owner: "handler", resolveProject: resolveProjectsListProject, handler: projectsList },
-          {},
-          Layer.empty,
-        ),
+        executor.run(projectsListDelivery, {}, Layer.empty),
       ).pipe(
         Effect.provide([commandExecutorLayer, commandRuntimeLayer(["projects", "list"])]),
         Effect.provide(layer),

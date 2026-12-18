@@ -1,4 +1,4 @@
-import { BunFileSystem, BunPath } from "@effect/platform-bun";
+import * as Platform from "../src/shared/runtime/platform.ts";
 import { $ } from "bun";
 import { Cause, Console, Data, Effect, Exit, FileSystem, Layer, Path, Predicate } from "effect";
 import process from "node:process";
@@ -145,12 +145,7 @@ const main = Effect.gen(function* () {
   yield* Console.log("Homebrew test");
   yield* Console.log("=".repeat(60));
 
-  const hasBrew = yield* releaseStep(() => $`brew --version`.quiet()).pipe(
-    Effect.match({
-      onSuccess: () => true,
-      onFailure: () => false,
-    }),
-  );
+  const hasBrew = yield* releaseStep(() => $`brew --version`.quiet()).pipe(Effect.isSuccess);
 
   if (!hasBrew) {
     yield* Console.log("[brew] SKIP — brew not found");
@@ -244,5 +239,5 @@ const main = Effect.gen(function* () {
 });
 
 await Effect.runPromise(
-  main.pipe(Effect.provide(Layer.mergeAll(BunFileSystem.layer, BunPath.layer))),
+  main.pipe(Effect.provide(Layer.mergeAll(Platform.fileSystemLayer, Platform.pathLayer))),
 );

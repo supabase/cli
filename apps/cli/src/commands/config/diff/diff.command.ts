@@ -15,6 +15,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { configDiff } from "./diff.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -38,11 +39,20 @@ export const configDiffHandler = (flags: ConfigDiffFlags) =>
       // `--output-format`, so the wrapper must allow the full choice set through — otherwise its
       // own generic enum-check message would fire first and the handler would never run.
       outputFormats: GLOBAL_OUTPUT_FORMATS,
+      exitCodeTwoIsResult: true,
     }),
     withJsonErrorHandling,
   );
 
 export const configDiffCommand = Command.make("diff", config).pipe(
+  withSearchHints({
+    intents: [
+      "see what differs between local config and hosted project",
+      "preview config changes before pushing",
+      "check config drift",
+    ],
+    keywords: ["drift", "compare"],
+  }),
   Command.withDescription(
     "Shows configuration differences between the project config file and a remote project or branch. Read-only: never modifies local or remote configuration.",
   ),

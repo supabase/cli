@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { orioledbVersions } from "@supabase/stack/internal/artifacts";
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { DEFAULT_SIGNING_KEY } from "@supabase/stack/defaults";
@@ -32,8 +32,8 @@ const load = (projectRoot: string) =>
   loadStackConfig(projectRoot).pipe(
     Effect.provide(
       Layer.mergeAll(
-        BunServices.layer,
-        BunCrypto.layer,
+        Platform.layer,
+        Platform.cryptoLayer,
         runtimeInfoLayer,
         mockCommandSettings({ workdir: projectRoot }),
         cliConfigValuesTestLayer,
@@ -45,8 +45,8 @@ const project = (contents: string, options: Parameters<typeof createStackConfigP
   createStackConfigProject(contents, options).pipe(
     Effect.provide(
       Layer.mergeAll(
-        BunServices.layer,
-        BunCrypto.layer,
+        Platform.layer,
+        Platform.cryptoLayer,
         runtimeInfoLayer,
         cliConfigValuesTestLayer,
       ),
@@ -133,7 +133,7 @@ enabled = true
       const storage = recipes.get("storage");
       expect(storage?.service === "storage" && storage.config.fileSizeLimit).toBe("52428800");
       expect(recipes.has("functions")).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("preserves explicit listener ports while translating every enabled service", () =>
@@ -177,7 +177,7 @@ enabled = true
       });
       expect(recipes.has("pgmeta")).toBe(true);
       expect(recipes.has("imgproxy")).toBe(true);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("hands Studio the API settings it mirrors and its snippets folder", () =>
@@ -197,7 +197,7 @@ max_rows = 250
         apiMaxRows: 250,
         cliVersion: CLI_VERSION,
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("hands REST [api] db_pool only when set", () =>
@@ -215,20 +215,50 @@ max_rows = 250
       const unset = yield* restConfig("stack-config-no-pool", "");
       expect(unset).toMatchObject({ maxRows: 1000 });
       expect(unset).not.toHaveProperty("dbPool");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
+  );
+
+  it.effect("hands pg-meta, Storage and Studio their heap_mb only when set", () =>
+    Effect.gen(function* () {
+      const heaps = (name: string, sections: string) =>
+        Effect.gen(function* () {
+          const config = yield* load(yield* project(`project_id = "${name}"\n${sections}`));
+          const services = byService(yield* config.creations(name));
+          return (["pgmeta", "storage", "studio"] as const).map(
+            (service) => services.get(service)?.config,
+          );
+        });
+
+      expect(
+        yield* heaps(
+          "stack-config-heap",
+          [
+            "[experimental.stack]\nenabled = true",
+            "[experimental.stack.pgmeta]\nheap_mb = 1024",
+            "[experimental.stack.storage]\nheap_mb = 512",
+            "[experimental.stack.studio]\nheap_mb = 768\n",
+          ].join("\n"),
+        ),
+      ).toMatchObject([{ heapMb: 1024 }, { heapMb: 512 }, { heapMb: 768 }]);
+      for (const config of yield* heaps("stack-config-no-heap", "")) {
+        expect(config).not.toHaveProperty("heapMb");
+      }
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("leaves stack-opt-in init listeners automatic except disabled pooler", () =>
     Effect.gen(function* () {
       const root = yield* project(
-        convertCliConfigJsoncToToml(renderCliConfigTemplate("stack-config-init", false, true)).text,
+        convertCliConfigJsoncToToml(
+          renderCliConfigTemplate("stack-config-init", false, { experimentalStack: true }),
+        ).text,
       );
       const config = yield* load(root);
       const services = byService(yield* config.creations("stack-config-init"));
       expect(services.get("database")?.endpoints).toEqual({ sql: { port: "auto" } });
       expect(services.get("rest")?.endpoints).toEqual({ http: { port: "auto" } });
       expect(services.get("pooler")).toBeUndefined();
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("keeps the shared API port when REST is disabled", () =>
@@ -243,7 +273,7 @@ port = 55431
       expect(recipes.has("rest")).toBe(false);
       expect(recipes.get("auth")?.endpoints).toEqual({ http: { port: 55431 } });
       expect(recipes.get("storage")?.endpoints).toEqual({ http: { port: 55431 } });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("resolves Auth template and enabled notification files for the stack", () =>
@@ -281,7 +311,7 @@ content_path = "./supabase/templates/disabled.html"
       ]);
       expect(auth.config.settings?.email?.template.invite?.subject).toBe("Join us");
       expect(auth.config.settings?.email?.notification.password_changed?.subject).toBe("Changed");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -330,7 +360,7 @@ content_path = "./supabase/link.html"
         const config = yield* load(escaping);
         const failure = yield* Effect.flip(config.creations("stack-auth-template-escape"));
         expect(failure.message).toContain("resolves outside the project root");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("ignores Auth template files while Auth is disabled", () =>
@@ -343,7 +373,7 @@ content_path = "./supabase/templates/missing.html"
 `);
       const config = yield* load(root);
       expect(byService(yield* config.creations("stack-auth-disabled")).has("auth")).toBe(false);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("serves api.tls with legacy's embedded pair or the configured one, like legacy", () =>
@@ -455,7 +485,7 @@ key_path = "certs/missing.key"
       expect((yield* Effect.flip(missingFiles.apiTls)).message).toContain(
         "failed to read TLS cert",
       );
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("validates enabled Auth third-party providers", () =>
@@ -468,7 +498,7 @@ project_id = ""
       const exit = yield* load(root).pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) expect(String(exit.cause)).toContain("auth.third_party");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("loads an empty signing-key file and skips it when Auth is disabled", () =>
@@ -520,7 +550,7 @@ signing_keys_path = "./missing-keys.json"
       expect(envKeys.publicSigningKeys).toBe(disabledKeys.publicSigningKeys);
       expect(envKeys.anonKey).toBeDefined();
       expect(envKeys.serviceRoleKey).toBeDefined();
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("fetches third-party JWKS while Auth is disabled", () =>
@@ -568,7 +598,70 @@ issuer_url = ""
       const emptyIssuerKeys = yield* (yield* load(emptyIssuer)).keys;
       expect(emptyIssuerKeys.remoteJwks).toBeUndefined();
       expect(paths).toEqual(["/.well-known/openid-configuration", "/jwks"]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
+  );
+
+  it.live("fetches every custom issuer's JWKS, with env overrides per entry", () =>
+    Effect.gen(function* () {
+      const keyFor = (kid: string) => ({ kty: "RSA", kid, n: "Ag", e: "AQAB" });
+      const server = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            port: 0,
+            fetch(request) {
+              const url = new URL(request.url);
+              const [, realm, ...rest] = url.pathname.split("/");
+              if (rest.join("/") === ".well-known/openid-configuration")
+                return Response.json({ jwks_uri: `${url.origin}/${realm}/jwks` });
+              if (rest.join("/") === "jwks")
+                return Response.json({
+                  keys: [
+                    realm === "clash" ? { ...keyFor("workos"), n: "Aw" } : keyFor(realm ?? ""),
+                  ],
+                });
+              return new Response(null, { status: 404 });
+            },
+          }),
+        ),
+        (server) => Effect.promise(() => server.stop(true)),
+      );
+      if (server.port === undefined) return yield* Effect.die("The JWKS server has no TCP port.");
+      const origin = `http://127.0.0.1:${server.port}`;
+      const root = yield* project(
+        `project_id = "stack-config-custom-issuers"
+[auth.third_party.workos]
+enabled = true
+issuer_url = "${origin}/workos"
+[auth.third_party.custom.zitadel]
+enabled = true
+issuer_url = "${origin}/zitadel"
+[auth.third_party.custom.keycloak]
+issuer_url = "${origin}/unused"
+`,
+        {
+          supabaseEnv: `SUPABASE_AUTH_THIRD_PARTY_CUSTOM_KEYCLOAK_ENABLED=true\nSUPABASE_AUTH_THIRD_PARTY_CUSTOM_KEYCLOAK_ISSUER_URL=${origin}/keycloak\n`,
+        },
+      );
+      const keys = yield* (yield* load(root)).keys;
+      const remoteJwks = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Array(remoteJwkSchema)),
+      )(keys.remoteJwks ?? "[]");
+      expect(remoteJwks.map((key) => key.kid)).toEqual(["workos", "keycloak", "zitadel"]);
+
+      const clash = yield* project(
+        `project_id = "stack-config-custom-issuer-clash"
+[auth.third_party.workos]
+enabled = true
+issuer_url = "${origin}/workos"
+[auth.third_party.custom.legacy]
+enabled = true
+issuer_url = "${origin}/clash"
+`,
+      );
+      expect((yield* Effect.flip((yield* load(clash)).keys)).message).toBe(
+        'Invalid config: auth.third_party.workos and auth.third_party.custom.legacy both publish a signing key with kid "workos". Disable one of them.',
+      );
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects an analytics backend the stack cannot represent", () =>
@@ -582,7 +675,7 @@ backend = "bigquery"
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit))
         expect(String(exit.cause)).toContain("analytics.backend must be postgres");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("accepts storage analytics and declared vector buckets", () =>
@@ -596,7 +689,7 @@ enabled = true
       const services = yield* (yield* load(root)).creations("stack-storage-buckets");
       const storage = byService(services).get("storage");
       expect(storage?.service === "storage" && storage.config.vectorEnabled).toBe(true);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects unsupported database versions before creating recipes", () =>
@@ -609,7 +702,7 @@ major_version = 14
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit))
         expect(String(exit.cause)).toContain("db.major_version must be 15 or 17");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("ignores unresolved experimental S3 env placeholders", () => {
@@ -626,7 +719,7 @@ s3_secret_key = "env(S3_SECRET_KEY)"
       const config = yield* load(root);
       const services = yield* config.creations("stack-s3-placeholder");
       expect(services.some((service) => service.service === "database")).toBe(true);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
   });
 
   it.effect(
@@ -664,7 +757,7 @@ s3_host = "s3.example.test"
           expect(String(orioledbS3Exit.cause)).toContain(
             "experimental.s3_host is unsupported by the experimental stack",
           );
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects the removed experimental.orioledb_version key and its env var", () =>
@@ -677,7 +770,7 @@ orioledb_version = "17.0.0.000"
       expect(Exit.isFailure(keyExit)).toBe(true);
       if (Exit.isFailure(keyExit))
         expect(String(keyExit.cause)).toContain(
-          "experimental.orioledb_version in supabase/config.toml is no longer supported. Use db.orioledb_version instead.",
+          `experimental.orioledb_version in ${removedKey}/supabase/config.toml is no longer supported. Use db.orioledb_version instead.`,
         );
 
       const envRoot = yield* project('project_id = "stack-config-orioledb-env"\n');
@@ -691,7 +784,7 @@ orioledb_version = "17.0.0.000"
         expect(String(envExit.cause)).toContain(
           "SUPABASE_EXPERIMENTAL_ORIOLEDB_VERSION (set in the shell environment) is no longer supported. Use SUPABASE_DB_ORIOLEDB_VERSION instead.",
         );
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("records OrioleDB selection on the command event before rejecting it", () =>
@@ -720,6 +813,6 @@ orioledb_version = "15.1.1.14"
       const accepted = yield* loadRecordingOrioleDb(standard);
       expect(Exit.isSuccess(accepted.exit)).toBe(true);
       expect(accepted.orioledb).toBe(false);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });

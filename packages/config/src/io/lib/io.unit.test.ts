@@ -49,6 +49,7 @@ import { JsoncSyntaxError } from "../../shared/jsonc.ts";
 import {
   CliConfigFileConflictError,
   CliConfigParseError,
+  CliConfigRemovedKeyError,
   CliConfigSchemaVersionError,
 } from "../../core/lib/errors.ts";
 import { cliConfigStoreLayer } from "./cli-config.layer.ts";
@@ -128,7 +129,7 @@ describe("config io", () => {
             db: {
               major_version: 16,
             },
-            experimental: { stack: true },
+            experimental: { stack: { enabled: true } },
           }),
         );
 
@@ -136,7 +137,7 @@ describe("config io", () => {
         expect(loaded.format).toBe("json");
         expect(loaded.config.project_id).toBe("abc123");
         expect(loaded.config.db.major_version).toBe(16);
-        expect(loaded.config.experimental.stack).toBe(true);
+        expect(loaded.config.experimental.stack?.enabled).toBe(true);
         expect(loaded.config.api.enabled).toBe(true);
       }),
     ));
@@ -486,8 +487,8 @@ describe("config io", () => {
 [db]
 major_version = 16
 
-[experimental]
-stack = true
+[experimental.stack]
+enabled = true
 `,
         );
 
@@ -553,7 +554,7 @@ stack = true
           if (error.value instanceof CliConfigFileConflictError) {
             expect(error.value.paths).toEqual([jsonPath, jsoncPath]);
             expect(error.value.message).toBe(
-              "Found both supabase/config.json and supabase/config.jsonc. Keep one and delete the other.",
+              `Found both ${jsonPath} and ${jsoncPath}. Keep one and delete the other.`,
             );
           }
         }
@@ -584,7 +585,7 @@ stack = true
           if (error.value instanceof CliConfigFileConflictError) {
             expect(error.value.paths).toEqual([jsonPath, jsoncPath]);
             expect(error.value.message).toBe(
-              "Found both supabase/config.json and supabase/config.jsonc. Keep one and delete the other.",
+              `Found both ${jsonPath} and ${jsoncPath}. Keep one and delete the other.`,
             );
           }
         }
@@ -687,8 +688,8 @@ stack = true
 [db]
 major_version = 16
 
-[experimental]
-stack = true
+[experimental.stack]
+enabled = true
 `,
         );
 
@@ -794,7 +795,8 @@ stack = true
         expect(loaded?.format).toBe("toml");
         expect(loaded?.config.project_id).toBe("toml-ref");
         expect(loaded?.config.db.major_version).toBe(16);
-        expect(loaded?.config.experimental.stack).toBe(true);
+        // The legacy boolean form decodes to the table form.
+        expect(loaded?.config.experimental.stack).toEqual({ enabled: true });
       }),
     ));
 
@@ -2586,9 +2588,10 @@ describe("config io removed keys", () => {
   function loadTomlFailure(contents: string) {
     return Effect.gen(function* () {
       const cwd = yield* makeTempProject();
-      const error = yield* Effect.flip(loadCliConfigFile(yield* writeToml(cwd, contents)));
+      const filePath = yield* writeToml(cwd, contents);
+      const error = yield* Effect.flip(loadCliConfigFile(filePath));
       expect(error._tag).toBe("CliConfigRemovedKeyError");
-      return error;
+      return { error, filePath };
     });
   }
 
@@ -2600,6 +2603,23 @@ project_id = "stagingrefaaaaaaaaaa"
     const decode = Schema.decodeUnknownSync(CliConfigSchema);
     expect(() => decode({ experimental: { orioledb_version: "" } })).not.toThrow();
     expect(() => decode({ experimental: { orioledb_version: "17.0.1.084-orioledb" } })).toThrow();
+  });
+
+  test("the config schema bounds heap_mb and accepts it only for pg-meta, Storage and Studio", () => {
+    const decode = (toml: string) =>
+      Schema.decodeSync(CliConfigSchema)(SmolToml.parse(toml), {
+        onExcessProperty: "error",
+      });
+    expect(
+      decode("[experimental.stack]\nenabled = true\n[experimental.stack.pgmeta]\nheap_mb = 1024\n")
+        .experimental.stack,
+    ).toEqual({ enabled: true, pgmeta: { heap_mb: 1024 } });
+    for (const heap of ["63", "65537", "1.5", '"1GiB"']) {
+      expect(() => decode(`[experimental.stack.studio]\nheap_mb = ${heap}\n`)).toThrow(
+        /\["studio"\]\["heap_mb"\]/u,
+      );
+    }
+    expect(() => decode("[experimental.stack.auth]\nheap_mb = 1024\n")).toThrow(/auth/u);
   });
 
   test.each([
@@ -2654,7 +2674,7 @@ project_id = "stagingrefaaaaaaaaaa"
   ])("rejects $name", ({ toml, key, replacement }) =>
     runConfigEffect(
       Effect.gen(function* () {
-        const error = yield* loadTomlFailure(`project_id = "abc123"\n\n${toml}`);
+        const { error } = yield* loadTomlFailure(`project_id = "abc123"\n\n${toml}`);
 
         expect(error).toMatchObject({ removedKeys: [{ key, replacement }] });
       }),
@@ -2664,15 +2684,15 @@ project_id = "stagingrefaaaaaaaaaa"
   test("names the key, the file and the replacement", () =>
     runConfigEffect(
       Effect.gen(function* () {
-        const error = yield* loadTomlFailure(
+        const { error, filePath } = yield* loadTomlFailure(
           'project_id = "abc123"\n\n[inbucket]\nenabled = true\n',
         );
 
         expect(error.message).toBe(
-          "inbucket in supabase/config.toml is no longer supported. Use local_smtp instead.",
+          `inbucket in ${filePath} is no longer supported. Use local_smtp instead.`,
         );
         expect(error).toMatchObject({
-          suggestion: "Update supabase/config.toml, then rerun the command.",
+          suggestion: `Update ${filePath}, then rerun the command.`,
         });
       }),
     ));
@@ -2680,7 +2700,7 @@ project_id = "stagingrefaaaaaaaaaa"
   test("reports every removed key in one error, the top level before each remote", () =>
     runConfigEffect(
       Effect.gen(function* () {
-        const error = yield* loadTomlFailure(
+        const { error, filePath } = yield* loadTomlFailure(
           `project_id = "abc123"
 
 [inbucket]
@@ -2703,7 +2723,7 @@ enabled = false
 
         expect(error.message).toBe(
           [
-            "supabase/config.toml uses config keys that are no longer supported:",
+            `${filePath} uses config keys that are no longer supported:`,
             "  inbucket: use local_smtp instead.",
             "  experimental.orioledb_version: use db.orioledb_version instead.",
             "  auth.external.slack: use auth.external.slack_oidc instead.",
@@ -2712,7 +2732,7 @@ enabled = false
           ].join("\n"),
         );
         expect(error).toMatchObject({
-          suggestion: "Update supabase/config.toml, then rerun the command.",
+          suggestion: `Update ${filePath}, then rerun the command.`,
         });
       }),
     ));
@@ -3725,7 +3745,7 @@ describe("config io schema version", () => {
             supportedVersion: 1,
           });
           expect(error instanceof CliConfigSchemaVersionError ? error.message : "").toBe(
-            `supabase/${file} declares config schema v${version}, but this version of the Supabase CLI only reads up to v1. Upgrade the Supabase CLI to use this config.`,
+            `${path} declares config schema v${version}, but this version of the Supabase CLI only reads up to v1. Upgrade the Supabase CLI to use this config.`,
           );
         }),
       ),
@@ -3948,4 +3968,31 @@ describe("config io schema version", () => {
         }),
       ),
   );
+});
+
+describe("config error messages", () => {
+  test("escape control characters in the file paths they name", () => {
+    const path = "/work/evil\u001b[31m/supabase/config.toml";
+    const shown = "/work/evil\\u001b[31m/supabase/config.toml";
+    const removed = new CliConfigRemovedKeyError({
+      path,
+      format: "toml",
+      removedKeys: [
+        {
+          key: "inbucket",
+          replacement: "local_smtp",
+          path: ["inbucket"],
+          replacementPath: ["local_smtp"],
+          table: true,
+        },
+      ],
+    });
+    expect(removed.message).toBe(
+      `inbucket in ${shown} is no longer supported. Use local_smtp instead.`,
+    );
+    expect(removed.suggestion).toBe(`Update ${shown}, then rerun the command.`);
+    expect(new CliConfigFileConflictError({ paths: [path, "/work/a.json"] }).message).toContain(
+      `Found both ${shown} and /work/a.json.`,
+    );
+  });
 });

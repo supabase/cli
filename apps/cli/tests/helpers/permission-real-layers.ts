@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { ConfigProvider, Effect, Layer, Option } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -42,7 +42,7 @@ export function realLinkedProjectCache(opts: {
   const identityStitch = identityStitchLayer.pipe(
     Layer.provide(analytics.layer),
     Layer.provide(mockTelemetryRuntime()),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
   return linkedProjectCacheLayer.pipe(
     Layer.provide(opts.httpClient),
@@ -50,7 +50,7 @@ export function realLinkedProjectCache(opts: {
     Layer.provide(mockCommandCredentialsLayer),
     Layer.provide(identityStitch),
     Layer.provide(analytics.layer),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
 }
 
@@ -65,9 +65,9 @@ export function realDbConfigResolver(opts: {
   readonly dbConnection: Layer.Layer<DbConnection>;
   readonly env: Record<string, string | undefined>;
   /** Replaces the platform services the resolver reads files through. */
-  readonly services?: typeof BunServices.layer;
+  readonly services?: typeof Platform.layer;
 }): Layer.Layer<DbConfigResolver> {
-  const services = opts.services ?? BunServices.layer;
+  const services = opts.services ?? Platform.layer;
   const out = mockOutput();
   const deps = Layer.mergeAll(
     mockCommandSettings({
@@ -94,7 +94,7 @@ export function realDbConfigResolver(opts: {
       Layer.provide(services),
     ),
     services,
-    BunCrypto.layer,
+    Platform.cryptoLayer,
     ConfigProvider.layer(ConfigProvider.fromEnvRecord(opts.env, { preserveEmptyStrings: true })),
     configValuesLayer({ env: definedEnv(opts.env) }),
   );
@@ -108,7 +108,7 @@ export function realDbConfigResolver(opts: {
  */
 export const stubManagementApi = (
   requests: Array<{ readonly method: string; readonly path: string }>,
-  respond: (method: string, path: string) => Response | undefined,
+  respond: (method: string, path: string, body?: RequestInit["body"]) => Response | undefined,
 ) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -121,7 +121,7 @@ export const stubManagementApi = (
           const method = init?.method ?? (input instanceof Request ? input.method : "GET");
           requests.push({ method, path: url.pathname });
           return Promise.resolve(
-            respond(method, url.pathname) ??
+            respond(method, url.pathname, init?.body) ??
               Response.json({ message: "unexpected request" }, { status: 404 }),
           );
         },
@@ -163,12 +163,15 @@ export interface StubbedRequest {
 export const asRecordedRequests = (requests: ReadonlyArray<StubbedRequest>) =>
   requests.map(({ method, path }) => ({ method, url: `https://api.supabase.com${path}` }));
 
-/** Serves the pooler config and a login role for `ref`, which is what the resolver asks for on the linked path. */
+/** Serves the pooler config, an empty ban list and a login role for `ref`, which is what the resolver asks for on the linked path. */
 export const serveLinkedDatabase =
   (ref: string) =>
   (method: string, path: string): Response | undefined => {
     if (method === "GET" && path === `/v1/projects/${ref}/config/database/pooler`) {
       return Response.json(primaryPoolerConfigs(ref));
+    }
+    if (method === "POST" && path === `/v1/projects/${ref}/network-bans/retrieve`) {
+      return Response.json({ banned_ipv4_addresses: [] });
     }
     if (method === "POST" && path === `/v1/projects/${ref}/cli/login-role`) {
       return Response.json(

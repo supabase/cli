@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import type { V1ListAllBranchesOutput } from "@supabase/api/effect";
 import { readLock, writeLock } from "@supabase/stack/effect";
@@ -31,7 +31,10 @@ import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-l
 import { projectStateModeLayer } from "../../shared/config/project-state-mode.ts";
 import { ExperimentalFlag } from "../../command-internal/global-flags.ts";
 import { stackUpdate } from "../experimental/stack/update/update.handler.ts";
-import { link } from "./link.handler.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { link as linkHandler } from "./link.handler.ts";
+
+const link = (flags: LinkFlags) => linkHandler(flags).pipe(Effect.provide(commandProjectLayer));
 import type { LinkFlags } from "./link.command.ts";
 
 const BRANCH_REF = "branchprojectrefabcd";
@@ -235,7 +238,7 @@ const runLink = (
   const out = mockOutput({ format });
   return withConfigEnv(env(world), link(linkFlags)).pipe(
     Effect.provide(layerFor(world, out)),
-    Effect.as(out),
+    Effect.map(({ output }) => Object.assign(out, { result: output })),
   );
 };
 
@@ -263,7 +266,7 @@ const lockWriteFails = Layer.effect(
         },
       }),
   ),
-).pipe(Layer.provide(BunServices.layer));
+).pipe(Layer.provide(Platform.layer));
 
 const runLinkWithLockWriteFailing = (world: World, linkFlags: LinkFlags) => {
   const out = mockOutput({ format: "text" });
@@ -336,7 +339,7 @@ describe("link records hosted versions in the stack lock", () => {
       expect(warnings(out)).toEqual([
         expect.stringMatching(/^database: hosted Postgres 15\.1\.0\.117/),
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("links without probing the tenant when the token cannot read secret keys", () =>
@@ -352,7 +355,7 @@ describe("link records hosted versions in the stack lock", () => {
       }
       expect(world.tenant.requests).toEqual([]);
       expect(warnings(out).join("\n")).toContain("no API key to probe with");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("takes the bundled pin as unobserved for a service the platform does not report", () =>
@@ -373,8 +376,7 @@ describe("link records hosted versions in the stack lock", () => {
       expect(services.storage.linked).toBeUndefined();
       expect(services.rest.resolution).toBe("resolved");
       expect(warnings(out).join("\n")).toContain("storage: the platform does not report");
-      const success = out.messages.find(({ type }) => type === "success");
-      expect(success?.data).toMatchObject({
+      expect(out.result).toMatchObject({
         project_ref: VALID_REF,
         lock: {
           file: "supabase/supabase.lock",
@@ -390,7 +392,32 @@ describe("link records hosted versions in the stack lock", () => {
           ]),
         },
       });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.live("takes the bundled pin when the hosted version has no published release", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      world.tenant.rest = {
+        status: 200,
+        body: JSON.stringify({ info: { version: "17.1 (abc123)" } }),
+      };
+
+      const out = yield* runLink(world);
+
+      const services = yield* readServices(world.workdir);
+      expect(services.rest).toMatchObject({
+        resolution: "unpublished",
+        linked: { version: "v17.1" },
+        resolved: {
+          upstreamVersion: selection.rest.upstreamVersion,
+          revision: selection.rest.revision,
+        },
+      });
+      expect(warnings(out).join("\n")).toContain(
+        "rest: hosted 17.1 is not published by slim-services; using the bundled",
+      );
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("does not rewrite the lock when linking again changes nothing", () =>
@@ -405,7 +432,7 @@ describe("link records hosted versions in the stack lock", () => {
       const printed = out.messages.map(({ message }) => message).join("\n");
       expect(printed).toContain("supabase/supabase.lock is already up to date");
       expect(printed).not.toContain("Updated supabase/supabase.lock");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("keeps a fallback entry's pin when linking again changes nothing", () =>
@@ -426,7 +453,7 @@ describe("link records hosted versions in the stack lock", () => {
         resolution: "unobserved",
         resolved: pinned,
       });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("records the same branch identity whether it was linked by ref or by name", () =>
@@ -445,7 +472,7 @@ describe("link records hosted versions in the stack lock", () => {
 
       expect(byName).toEqual({ ref: BRANCH_REF, isDefault: false });
       expect(yield* branchOf()).toEqual(byName);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("fails the link, leaving no lock or link, when an explicit pin is not published", () =>
@@ -459,7 +486,7 @@ describe("link records hosted versions in the stack lock", () => {
       expect(error).toMatchObject({ _tag: "LockResolutionError", reason: "unpublished" });
       expect(yield* fs.exists(`${world.workdir}/supabase/supabase.lock`)).toBe(false);
       expect(yield* fs.exists(`${world.workdir}/supabase/.link.json`)).toBe(false);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("keeps the previous entry when a hosted probe fails and nothing else changed", () =>
@@ -475,7 +502,7 @@ describe("link records hosted versions in the stack lock", () => {
       expect(after.rest).toEqual(before.rest);
       expect(warnings(out).join("\n")).toContain(`rest: the hosted version could not be read`);
       expect(warnings(out).join("\n")).toContain(`kept ${HOSTED}-r0`);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("takes nothing from the old remote when a probe fails after the link moved", () =>
@@ -500,7 +527,7 @@ describe("link records hosted versions in the stack lock", () => {
       });
       expect(lock.services.rest.linked).toBeUndefined();
       expect(lock.services.auth.linked?.version).toBe(HOSTED);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("targets the new remote in .link.json when the lock cannot be written", () =>
@@ -521,7 +548,7 @@ describe("link records hosted versions in the stack lock", () => {
 
       const lock = yield* readLock(world.workdir).pipe(Effect.map(Option.getOrThrow));
       expect(lock.linked?.branch.ref).toBe(BRANCH_REF);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("a frozen link records the target in .link.json and leaves the lock untouched", () =>
@@ -544,7 +571,7 @@ describe("link records hosted versions in the stack lock", () => {
       expect(out.messages.map(({ message }) => message).join("\n")).toContain(
         "supabase/supabase.lock was left untouched",
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
 
@@ -564,7 +591,7 @@ describe("stack update follows the recorded observations", () => {
         resolved: { upstreamVersion: "v99.1.0", revision: 0 },
       });
       expect(services.auth.resolved.upstreamVersion).toBe(HOSTED);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
 
@@ -609,7 +636,7 @@ describe("link warns when a saved stack would refuse the versions it locks", () 
         expect((yield* readServices(world.workdir)).database.resolved.upstreamVersion).toBe(
           HOSTED_DATABASE,
         );
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("stays quiet when the data was built by the version the link locks", () =>
@@ -625,7 +652,7 @@ describe("link warns when a saved stack would refuse the versions it locks", () 
       const out = yield* runLink(world);
 
       expect(stackWarnings(out)).toEqual([]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("leaves a frozen link silent about saved stacks", () =>
@@ -638,7 +665,7 @@ describe("link warns when a saved stack would refuse the versions it locks", () 
       const out = yield* runLink(world, flags({ frozen: true }));
 
       expect(stackWarnings(out)).toEqual([]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("still links when the saved stacks cannot be read", () =>
@@ -652,6 +679,6 @@ describe("link warns when a saved stack would refuse the versions it locks", () 
 
       expect(stackWarnings(out)).toEqual([]);
       expect((yield* readServices(world.workdir)).auth.resolved.upstreamVersion).toBe(HOSTED);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });

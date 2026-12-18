@@ -212,14 +212,14 @@ export const dockerRemoveAll = (
     // the default `"pipe"` stdio would leave an unread OS pipe — once docker/podman writes enough
     // to it, the child blocks on write() and this hangs. The prune calls below instead collect
     // stdout (avoiding the hang the same way) because they need it for the `--debug` report.
-    const stopResults = yield* Effect.all(
-      containerIds.map((id) =>
+    const stopResults = yield* Effect.forEach(
+      containerIds,
+      (id) =>
         containerCliExitCode(spawner, ["stop", id], {
           stdin: "ignore",
           stdout: "ignore",
           stderr: "ignore",
         }).pipe(Effect.result),
-      ),
       { concurrency: CONTAINER_CLI_CONCURRENCY },
     );
     const failedStop = stopResults.find(

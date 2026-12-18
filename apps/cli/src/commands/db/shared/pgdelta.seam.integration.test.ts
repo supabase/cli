@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -155,8 +155,8 @@ function setup(
   });
 
   // Every service `declarativeSeamLayer` needs must be provided directly into `seam`
-  // itself — the "provide doesn't share to siblings inside Layer.mergeAll" rule (legacy
-  // CLAUDE.md item 5) applies here too: `out.layer`/`mockRuntimeInfo()`/the global-flag
+  // itself — the "provide doesn't share to siblings inside Layer.mergeAll" rule
+  // applies here too: `out.layer`/`mockRuntimeInfo()`/the global-flag
   // `Layer.succeed`s below are ALSO listed as `layer`'s own top-level members (so the test
   // body itself can resolve `Output`/etc.), but that doesn't satisfy `seam`'s OWN identical
   // requirements as a sibling entry in the same merge.
@@ -166,13 +166,11 @@ function setup(
       ? mockLocalDockerEngineUnavailableLayer
       : Layer.succeed(LocalDockerEngine, {
           inspectContainer: () =>
-            Effect.succeed(
-              Option.some({
-                exists: true as const,
-                running: dbContainer.running,
-                status: dbContainer.status,
-              }),
-            ),
+            Effect.succeedSome({
+              exists: true as const,
+              running: dbContainer.running,
+              status: dbContainer.status,
+            }),
         });
   const seam = declarativeSeamLayer.pipe(
     Layer.provide(configValuesLayer({ output: out.layer, env: opts.env })),
@@ -186,20 +184,20 @@ function setup(
     Layer.provide(Layer.succeed(ExperimentalFlag, false)),
     Layer.provide(Layer.succeed(DebugFlag, false)),
     Layer.provide(Layer.succeed(CliArgs, { args: [] })),
-    // The fake `ChildProcessSpawner` must be provided before the real `BunServices.layer` and
-    // `BunCrypto.layer` fallback below, so it wins for whatever `ChildProcessSpawner` `seam`
+    // The fake `ChildProcessSpawner` must be provided before the real `Platform.layer` and
+    // `Platform.cryptoLayer` fallback below, so it wins for whatever `ChildProcessSpawner` `seam`
     // resolves — `Layer.provide` resolves each requirement as it's applied, so the fallback only
     // fills the remaining platform services (`FileSystem`, `Path`) and crypto (`Digest`, `SecureRandom`).
     Layer.provide(shadowSpawner.layer),
     Layer.provide(engine),
     Layer.provide(opts.stackApi ?? Layer.empty),
     Layer.provide(unusedStackServices),
-    Layer.provide([BunServices.layer, BunCrypto.layer]),
+    Layer.provide([Platform.layer, Platform.cryptoLayer]),
   );
 
   const layer = Layer.mergeAll(
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     out.layer,
     shadowSpawner.layer,
     dbConnection.layer,
@@ -253,7 +251,7 @@ describe("declarativeSeamLayer.ensureLocalDatabaseStarted under a selected stack
         create: () => Effect.die("a missing selected stack must not be created"),
         open: () => Effect.die("unused"),
         discover: () => Effect.die("unused"),
-        find: () => Effect.succeed(Option.none()),
+        find: () => Effect.succeedNone,
         findDeleted: () => Effect.die("unused"),
       }),
     });

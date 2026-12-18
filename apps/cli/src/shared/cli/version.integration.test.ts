@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { Console, Effect, Layer, Schema, Stream } from "effect";
 import { CliOutput, Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -36,6 +36,21 @@ describe("CLI --help (text)", () => {
         expect(help).toContain("output format of status variables");
         expect(help).not.toContain("(default: pretty)");
       }),
+  );
+
+  it.effect("status help lists the keys --override-name renames", () =>
+    Effect.gen(function* () {
+      const args = ["status", "--help"];
+      const { console, calls } = fakeConsole();
+      yield* Command.runWith(rootCommand, { version: CLI_VERSION })(args).pipe(
+        Effect.provide(builtinLayer(args, console)),
+      );
+      const help = calls.join("\n");
+      expect(help).toContain(
+        "supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL",
+      );
+      expect(help).toContain("auth.publishable_key");
+    }),
   );
 
   it.effect("source runs describe themselves as a development build", () =>
@@ -94,6 +109,6 @@ describe("CLI --version (text)", () => {
 
       expect(exitCode, stderr).toBe(0);
       expect(stdout.trim()).toBe("0.0.0-dev");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });

@@ -70,8 +70,7 @@ const overrideStackPortsIn = (projectDir: string) =>
 
 // See stop.e2e.test.ts for why `describe` (not a Management-API gate) is
 // the right reuse here: `status` never calls the Management API, only the real
-// Docker daemon the cli-e2e-ci runner provides. See AGENTS.md's "e2e tests"
-// section for the full convention.
+// Docker daemon the cli-e2e-ci runner provides.
 describe("supabase status (e2e)", () => {
   it.live(
     "reports a running local stack in pretty and json modes",

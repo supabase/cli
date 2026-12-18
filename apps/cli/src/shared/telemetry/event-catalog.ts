@@ -5,9 +5,11 @@ export const EventProjectLinked = "cli_project_linked";
 export const EventLoginCompleted = "cli_login_completed";
 export const EventStackStarted = "cli_stack_started";
 export const EventUpgradeSuggested = "cli_upgrade_suggested";
+export const EventFeatureFlagCalled = "$feature_flag_called";
 
 export const PropFeatureKey = "feature_key";
 export const PropOrgSlug = "org_slug";
+export const PropFixKind = "fix_kind";
 
 // `link` also accepts a branch name/UUID in addition to a project ref; these two properties
 // distinguish a branch-name link from a plain ref link.
@@ -39,7 +41,7 @@ export const PropErrorFingerprint = "error_fingerprint";
 export const PropHasSuggestion = "has_suggestion";
 export const PropSuggestionType = "suggestion_type";
 export const PropSuggestedCommand = "suggested_command";
-// Set only for commands routed by `experimental.stack`.
+// Set only for commands routed by `experimental.stack.enabled`.
 export const PropStackBackend = "stack_backend";
 // Set only once a command resolves local database config.
 export const PropOrioleDb = "orioledb";
@@ -61,6 +63,13 @@ export const PropServeEndReason = "serve_end_reason";
 export const PropEdgeRuntimeExitCode = "edge_runtime_exit_code";
 // Set only when skill display resolves a known topic.
 export const PropSkillTopic = "skill_topic";
+export const PropLoginMethod = "login_method";
+export const PropRelayLoginArm = "relay_login_arm";
+export const PropLoginSessionId = "login_session_id";
+export const PropFeatureFlag = "$feature_flag";
+export const PropFeatureFlagResponse = "$feature_flag_response";
+export const PropFlagSource = "source";
+export const PropEntryPoint = "entry_point";
 // Reserved for a closed workflow label; nothing emits it until a closed
 // vocabulary is agreed (tests assert its absence on failure events).
 export const PropWorkflow = "workflow";
@@ -127,4 +136,7 @@ export const EnvSignalValueKeys: ReadonlyArray<string> = [
 ];
 
 // Env vars recorded as "true", "false" or "invalid", parsed the way config booleans are.
-export const EnvSignalBooleanKeys: ReadonlyArray<string> = ["SUPABASE_EXPERIMENTAL_STACK"];
+export const EnvSignalBooleanKeys: ReadonlyArray<string> = [
+  "SUPABASE_EXPERIMENTAL_STACK_ENABLED",
+  "SUPABASE_EXPERIMENTAL_STACK",
+];

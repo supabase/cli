@@ -17,6 +17,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { configPush } from "./push.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -33,6 +34,14 @@ const configPushHandler = (flags: ConfigPushFlags) =>
   );
 
 export const configPushCommand = Command.make("push", config).pipe(
+  withSearchHints({
+    intents: [
+      "apply local config.toml to hosted project",
+      "deploy auth, api and storage settings from config file",
+      "update remote project settings from code",
+    ],
+    keywords: ["apply settings", "deploy config"],
+  }),
   withSidebar({ title: "Push config from a local file" }),
   Command.withDescription(
     "Pushes the properties your local config file declares to the linked project or one of its branches. Properties the file does not declare are left unchanged; run `supabase config diff` to preview. Shows the exact diff for every changed resource, then asks once before anything is written (the default answer is no). Piped answers are not read: non-interactive and JSON runs need --yes or a SUPABASE_YES set in the shell. Run `supabase config diff` first to review the changes.",
@@ -71,7 +80,7 @@ export const configPushCommand = Command.make("push", config).pipe(
             context: "the config file's api settings differ from the remote's",
           },
           {
-            operationId: "v1-update-postgres-config",
+            operationId: "v1-patch-postgres-config",
             kind: "required",
             context: "the config file's db.settings differ from the remote's",
           },

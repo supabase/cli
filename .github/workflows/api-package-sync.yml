@@ -33,13 +33,18 @@ jobs:
         continue-on-error: true
         run: pnpm --filter supabase run api-commands:generate
 
+      - name: Regenerate command search surface
+        # Reads the generated API commands; a failure still opens the sync PR, where surface:check fails.
+        continue-on-error: true
+        run: pnpm --filter supabase run surface:generate
+
       - name: Format API package
         run: pnpm run fmt:fix
 
       - name: Check for generated changes
         id: check
         run: |
-          if git diff --ignore-space-at-eol --exit-code --quiet packages/api/src/generated packages/api/scripts/openapi-source.json apps/cli/src/commands/api/generated.ts apps/cli/src/commands/api/generated.md; then
+          if git diff --ignore-space-at-eol --exit-code --quiet packages/api/src/generated packages/api/scripts/openapi-source.json apps/cli/src/commands/api/generated.ts apps/cli/src/commands/api/generated.md apps/cli/contract/surface; then
             echo "No generated changes detected."
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
           else
@@ -50,7 +55,7 @@ jobs:
       - name: Generate token
         if: steps.check.outputs.has_changes == 'true'
         id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
@@ -59,7 +64,7 @@ jobs:
 
       - name: Create Pull Request
         if: steps.check.outputs.has_changes == 'true'
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.app-token.outputs.token }}
           commit-message: "chore(api): sync Management API OpenAPI spec"

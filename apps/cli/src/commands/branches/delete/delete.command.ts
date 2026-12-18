@@ -15,6 +15,7 @@ import { withTargetPolicy } from "../../../command-internal/target/target-policy
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -25,15 +26,30 @@ const config = {
 } as const;
 export type BranchesDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-export const resolveBranchesDeleteProject = (flags: BranchesDeleteFlags) =>
+const resolveBranchesDeleteProject = (flags: BranchesDeleteFlags) =>
   resolveProjectTarget(flags, { parent: true });
 
-export const BranchesDeleteResult = Schema.Struct({
+const BranchesDeleteResult = Schema.Struct({
   project_ref: Schema.String,
   message: Schema.Literal("Deleted preview branch"),
 });
 
+export const branchesDeleteDeclaration = {
+  config,
+  output: BranchesDeleteResult,
+  handler: branchesDelete,
+  resolveProject: resolveBranchesDeleteProject,
+};
+
 export const branchesDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove a preview branch I no longer need",
+      "tear down a preview environment",
+      "clean up old branches",
+    ],
+    keywords: ["remove branch", "destroy"],
+  }),
   Command.withDescription("Delete a preview branch by its name or ID."),
   Command.withShortDescription("Delete a preview branch"),
   withPermissions(
@@ -47,9 +63,7 @@ export const branchesDeleteCommand = Command.make("delete", config).pipe(
     ),
   ),
   withManagedHandler({
-    output: BranchesDeleteResult,
-    handler: branchesDelete,
-    resolveProject: resolveBranchesDeleteProject,
+    ...branchesDeleteDeclaration,
     runtime: managementApiRuntime(["branches", "delete"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),

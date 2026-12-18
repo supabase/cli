@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { StackError } from "@supabase/stack/effect";
 import {
@@ -41,7 +41,7 @@ import { stackDestroy } from "./destroy.handler.ts";
 import { selection } from "../../../../../tests/helpers/pins.ts";
 import { stackUploadsDir } from "../../../../command-internal/stack-config.ts";
 
-const live = Layer.provideMerge(stackApiLayer, Layer.merge(BunServices.layer, BunCrypto.layer));
+const live = Layer.provideMerge(stackApiLayer, Layer.merge(Platform.layer, Platform.cryptoLayer));
 const refuseDestroy = (
   api: StackApi["Service"],
   ids: ReadonlyArray<string>,
@@ -85,7 +85,7 @@ const refuseUploadsRemoval = Layer.effect(
           )
         : fs.remove(target, options),
   })),
-).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]));
+).pipe(Layer.provide([Platform.layer, Platform.cryptoLayer]));
 const runDestroy = <A, E, R>(layer: Layer.Layer<A, E, R>, argv: ReadonlyArray<string>) =>
   Command.runWith(stackDestroyCommand.pipe(Command.provide(layer)), { version: "0.0.0-test" })(
     argv,
@@ -299,14 +299,12 @@ describe("stack destroy", () => {
       const api = Layer.succeed(StackApi, {
         ...f.api,
         findDeleted: () =>
-          Effect.succeed(
-            Option.some({
-              id,
-              destroy: Effect.sync(() => {
-                destroyed += 1;
-              }),
+          Effect.succeedSome({
+            id,
+            destroy: Effect.sync(() => {
+              destroyed += 1;
             }),
-          ),
+          }),
       });
       const missing = mockCommandSettings({
         workdir: f.path.join(f.root, "deleted-worktree"),
@@ -334,14 +332,12 @@ describe("stack destroy", () => {
       const api = Layer.succeed(StackApi, {
         ...f.api,
         findDeleted: () =>
-          Effect.succeed(
-            Option.some({
-              id,
-              destroy: Effect.sync(() => {
-                destroyed += 1;
-              }),
+          Effect.succeedSome({
+            id,
+            destroy: Effect.sync(() => {
+              destroyed += 1;
             }),
-          ),
+          }),
       });
 
       const error = yield* stackDestroy({ ...f.flags, stack: [] }).pipe(

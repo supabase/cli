@@ -15,6 +15,7 @@ import { ttyLayer } from "../../../../shared/runtime/tty.layer.ts";
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { linkedProjectCache } from "../../../../telemetry/linked-project-cache.layer.ts";
 import { envSet } from "./set.handler.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const ENVIRONMENT_NAMES = ["production", "development"] as const;
 
@@ -52,6 +53,14 @@ const envSetRuntime = Layer.mergeAll(
 );
 
 export const envSetCommand = Command.make("set", config).pipe(
+  withSearchHints({
+    intents: [
+      "set a secret for my production environment",
+      "add an environment variable that preview branches pick up",
+      "store a readable variable instead of a write-only secret",
+    ],
+    keywords: ["env var", "branching", "staging"],
+  }),
   Command.withDescription(
     "Set a secret or variable on an environment of the linked project. Values are stored as write-only secrets unless `--visible` is passed. Branches that use the environment receive the value on their next deploy.",
   ),

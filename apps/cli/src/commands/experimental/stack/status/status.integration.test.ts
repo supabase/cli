@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -13,6 +13,7 @@ import {
   Stream,
 } from "effect";
 import {
+  type ListenAddress,
   type Observation,
   type PlannedInstance,
   type ServiceCreation,
@@ -35,12 +36,13 @@ import {
 } from "../../../../command-internal/stack-target.ts";
 import type { StackStatusFlags } from "./status.command.ts";
 import { stackStatus } from "./status.handler.ts";
+import { WIDE_LISTEN_ADDRESS_WARNING } from "../../../../command-internal/stack-listen-address.ts";
 import { selection } from "../../../../../tests/helpers/pins.ts";
 import { seedLock } from "../../../../../tests/helpers/stack-lock.ts";
 import { cliConfigValuesTestLayer } from "../../../../../tests/helpers/config-values-layer.ts";
 
 const stackId = "a".repeat(64);
-const live = Layer.provideMerge(stackApiLayer, Layer.merge(BunServices.layer, BunCrypto.layer));
+const live = Layer.provideMerge(stackApiLayer, Layer.merge(Platform.layer, Platform.cryptoLayer));
 type StatusOutputFormat = "text" | "json" | "stream-json";
 type OpenedStack = Effect.Success<ReturnType<(typeof StackApi.Service)["open"]>>;
 type StackInstance = Effect.Success<OpenedStack["services"]["list"]>[number];
@@ -181,12 +183,19 @@ const makeStack = (
   planned: ReadonlyArray<PlannedInstance> = [],
   credentialsUnavailable = false,
   requested: Array<ServiceCreationInput> = [],
+  listenAddress: ListenAddress | "unreadable" = "127.0.0.1",
 ): OpenedStack => ({
   id: stackId,
   services: {
     create: (_creation) => Effect.die("unused"),
     get: (_id) => Effect.die("unused"),
     list: Effect.succeed([...services]),
+  },
+  listenAddress: {
+    get:
+      listenAddress === "unreadable"
+        ? Effect.fail(new StackError({ operation: "listenAddress", message: "lease unreadable" }))
+        : Effect.succeed(listenAddress),
   },
   apiTls: { get: Effect.undefined },
   credentials: {
@@ -227,6 +236,8 @@ const runStatus = (input: {
   readonly planned?: ReadonlyArray<PlannedInstance>;
   readonly flags?: StackStatusFlags;
   readonly saved?: ReadonlyArray<{ readonly id: string; readonly creation: ServiceCreation }>;
+  readonly listenAddress?: ListenAddress | "unreadable";
+  readonly runtime?: "native" | "docker";
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -262,6 +273,7 @@ const runStatus = (input: {
       input.planned,
       input.credentialsUnavailable ?? false,
       requested,
+      input.listenAddress,
     );
     const definition = {
       id: stackId,
@@ -270,7 +282,7 @@ const runStatus = (input: {
         branchContext: "status-branch",
         stackName: "status-stack",
       },
-      runtime: "native" as const,
+      runtime: input.runtime ?? "native",
       instances:
         input.saved ??
         input.services.map(({ id, service }) => ({
@@ -292,7 +304,7 @@ const runStatus = (input: {
         Effect.succeed({
           projectRoot: target.projectRoot,
           id: stackId,
-          runtime: "native" as const,
+          runtime: definition.runtime,
           definition,
           hostRunning: input.reachable !== false,
         }),
@@ -306,15 +318,15 @@ const runStatus = (input: {
       telemetry.layer,
       mockCommandSettings({ workdir: projectRoot, supabaseHome: root }),
       cliConfigValuesTestLayer,
-      BunServices.layer,
-      BunCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       runtimeInfoLayer,
     );
     if (input.config === "explicit" || input.config === "multiline-functions-env")
       yield* seedLock(root).pipe(Effect.provide(layer));
     const effect = stackStatus(input.flags ?? flags()).pipe(Effect.provide(layer));
     return { effect, out, root, requested };
-  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 it.effect("renders connections and a services summary without internal IDs", () =>
   Effect.gen(function* () {
@@ -372,9 +384,54 @@ it.effect("renders connections and a services summary without internal IDs", () 
     expect(text).toContain("Project configuration matches the saved composition members.");
     expect(text).not.toContain("database-id");
     expect(text).not.toContain(stackId);
+    expect(text).not.toContain(WIDE_LISTEN_ADDRESS_WARNING);
     expect(databaseCalls.value).toBe(1);
     expect(restCalls.value).toBe(1);
     expect(authCalls.value).toBe(1);
+  }),
+);
+
+it.effect("flags a native stack listening on every interface, keeping loopback URLs", () =>
+  Effect.gen(function* () {
+    const services = [
+      makeService({
+        id: "database-id",
+        creation: database,
+        statusCalls: { value: 0 },
+        observation: makeObservation("database-id", database, {
+          lifecycle: "running",
+          endpoints: [{ name: "sql", protocol: "tcp", host: "127.0.0.1", port: 54322 }],
+        }),
+      }),
+    ];
+    const text = (runtime: "native" | "docker") =>
+      Effect.gen(function* () {
+        const status = yield* runStatus({ services, listenAddress: "0.0.0.0", runtime });
+        yield* status.effect;
+        return status.out.stdoutText;
+      });
+    const json = (listenAddress: ListenAddress | "unreadable", reachable?: boolean) =>
+      Effect.gen(function* () {
+        const status = yield* runStatus({
+          services,
+          listenAddress,
+          reachable,
+          outputFormat: "json",
+        });
+        yield* status.effect;
+        return status.out.messages.find((message) => message.type === "success")?.data;
+      });
+    const native = yield* text("native");
+    expect(native).toContain(WIDE_LISTEN_ADDRESS_WARNING);
+    expect(native).toContain("@127.0.0.1:54322/");
+    expect(yield* text("docker")).not.toContain(WIDE_LISTEN_ADDRESS_WARNING);
+    expect(yield* json("0.0.0.0")).toMatchObject({
+      listen_address: "0.0.0.0",
+      endpoints: { "database.sql": { address: "127.0.0.1", port: 54322 } },
+    });
+    expect(yield* json("127.0.0.1")).toMatchObject({ listen_address: "127.0.0.1" });
+    expect(yield* json("0.0.0.0", false)).toMatchObject({ listen_address: null });
+    expect(yield* json("unreadable")).toMatchObject({ owner: "reachable", listen_address: null });
   }),
 );
 

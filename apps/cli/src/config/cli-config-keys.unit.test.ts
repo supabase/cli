@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { CliConfigSchema } from "@supabase/config";
 import { DEFAULT_POSTGRES_ROOT_KEY } from "@supabase/stack/defaults";
 import { describe, expect, it } from "@effect/vitest";
@@ -96,6 +96,15 @@ describe("config key registry", () => {
     );
     expect(CliConfigKeys.db.seed.enabled.env).toEqual(["SUPABASE_DB_SEED_ENABLED"]);
     expect(CliConfigKeys.db.seed.sqlPaths.path).toBe("db.seed.sql_paths");
+    expect(CliConfigKeys.experimental.stack.pgmeta.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
+    ]);
+    expect(CliConfigKeys.experimental.stack.storage.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_STORAGE_HEAP_MB",
+    ]);
+    expect(CliConfigKeys.experimental.stack.studio.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_STUDIO_HEAP_MB",
+    ]);
   });
 
   it("never derives a name the CLI reads for something else", () => {
@@ -159,7 +168,7 @@ describe("config key registry", () => {
     expect(CliConfigKeys.auth.sms.twilioVerify.accountSid.env).toEqual([
       "SUPABASE_AUTH_SMS_TWILIO_VERIFY_ACCOUNT_SID",
     ]);
-    const [external, template, notification] = CLI_CONFIG_FAMILIES;
+    const [external, template, notification, , custom] = CLI_CONFIG_FAMILIES;
     expect(external && cliConfigFamilyKey(external, "custom_oidc", "secret")?.env).toEqual([
       "SUPABASE_AUTH_EXTERNAL_CUSTOM_OIDC_SECRET",
     ]);
@@ -169,6 +178,10 @@ describe("config key registry", () => {
     expect(
       notification && cliConfigFamilyKey(notification, "email_changed", "enabled")?.env,
     ).toEqual(["SUPABASE_AUTH_EMAIL_NOTIFICATION_EMAIL_CHANGED_ENABLED"]);
+    expect(custom && cliConfigFamilyKey(custom, "keycloak", "issuer_url")).toMatchObject({
+      env: ["SUPABASE_AUTH_THIRD_PARTY_CUSTOM_KEYCLOAK_ISSUER_URL"],
+      envRequiresSection: ["auth", "third_party", "custom", "keycloak"],
+    });
   });
 
   it("keeps a dotted family name as one segment in the key path and its section gate", () => {
@@ -272,7 +285,7 @@ describe("config key registry", () => {
 
       expect(mismatched).toEqual([]);
       expect(CliConfigKeys.db.rootKey.defaultValue(context)).toBe(DEFAULT_POSTGRES_ROOT_KEY);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it("keeps every schema leaf in the registry unless it is explicitly excluded", () => {

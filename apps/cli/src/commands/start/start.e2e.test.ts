@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Data, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -16,8 +16,8 @@ const CLEANUP_TIMEOUT_MS = 60_000;
 
 const projectConfig = (siteUrl: string) => `project_id = "start-config-restart-e2e"
 
-[experimental]
-stack = true
+[experimental.stack]
+enabled = true
 
 [auth]
 site_url = "${siteUrl}"
@@ -74,7 +74,7 @@ describe("supabase start", () => {
           "WARNING: The following container names are not valid to exclude: bogus",
         );
         expect(exitCode, `stdout:\n${stdout}\nstderr:\n${stderr}`).not.toBe(0);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -91,12 +91,15 @@ describe("supabase start", () => {
           const configPath = path.join(project.dir, "supabase", "config.toml");
           yield* fs.makeDirectory(path.dirname(configPath), { recursive: true });
           yield* fs.writeFileString(configPath, projectConfig("http://127.0.0.1:3001"));
-          /* Clears an ambient backend switch so `[experimental] stack` in the project routes `start`. */
+          /* Clears an ambient backend switch so `[experimental.stack] enabled` in the project routes `start`. */
           const cli = (args: Array<string>, exitTimeoutMs = CLEANUP_TIMEOUT_MS) =>
             runSupabaseEffect(args, {
               cwd: project.dir,
               home: home.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: undefined },
+              env: {
+                SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined,
+                SUPABASE_EXPERIMENTAL_STACK: undefined,
+              },
               exitTimeoutMs,
             });
           yield* Effect.addFinalizer(() =>
@@ -140,7 +143,7 @@ describe("supabase start", () => {
           requireCliSuccess(yield* cli(["stop"]), "stop");
           expect(yield* startedSiteUrl("after@example.com")).toBe("http://127.0.0.1:4321");
         }).pipe(Effect.scoped),
-      ).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer))),
+      ).pipe(Effect.provide(Layer.mergeAll(Platform.layer, FetchHttpClient.layer))),
     2 * COMMAND_TIMEOUT_MS + 2 * CLEANUP_TIMEOUT_MS,
   );
 });

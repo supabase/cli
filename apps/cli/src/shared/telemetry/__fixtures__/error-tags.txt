@@ -75,7 +75,6 @@ ComputeProjectNotFoundError
 ComputeRouteNotFoundError
 ComputeSourceEscapingLinkError
 ComputeSourceMissingError
-ComputeStacksValidationError
 ComputeUnavailableError
 ComputeUploadFailedError
 ConfigConvertAlreadyJsonError
@@ -353,6 +352,7 @@ LoginCryptoError
 LoginDecryptError
 LoginFailedError
 LoginMissingTokenError
+LoginRelaySessionError
 LoginSaveTokenError
 LoginVerificationError
 LogoutCancelledError
@@ -461,6 +461,7 @@ PullOutputFlagUnsupportedError
 PullUncommittedChangesError
 PullWorkdirError
 RemoteJwksError
+RemoteJwksKidCollisionError
 RemovedSurfaceError
 ResetLocalDbFailedError
 ResetLocalDbNotRunningError
@@ -564,6 +565,7 @@ StopVolumePruneError
 StopWorkdirError
 StorageApiKeysNetworkError
 StorageAuthTokenError
+StorageBucketFileSizeLimitError
 StorageConfigError
 StorageCopyBetweenBucketsError
 StorageFileError
@@ -581,6 +583,7 @@ StorageUnsupportedMoveError
 StorageUnsupportedOperationError
 StorageUrlParseError
 StorageWorkdirError
+SurfaceExtractionError
 TarFieldOutOfRangeError
 TarPathTooLongError
 TargetEmptyValueError
@@ -596,6 +599,12 @@ TestDbRunError
 TestNewFileExistsError
 TestNewInvalidNameError
 TestNewWriteError
+TracesInvalidTraceIdError
+TracesMissingTraceIdError
+TracesNetworkError
+TracesNotFoundError
+TracesOutputFlagUnsupportedError
+TracesUnexpectedStatusError
 UnknownComputeExposureError
 UnknownComputeRuntimeError
 UnknownComputeSecretsScopeError

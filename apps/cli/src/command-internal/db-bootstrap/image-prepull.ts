@@ -7,6 +7,8 @@
 import { Data, Effect, Result } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import { Output } from "../../shared/output/output.service.ts";
+import { imageTag } from "../../shared/services/slim-images.ts";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
@@ -14,7 +16,9 @@ import {
 } from "../../shared/telemetry/error-actionability.ts";
 import { CONTAINER_CLI_CONCURRENCY } from "../container-cli.ts";
 import { makeDockerImageResolver } from "../docker-image-resolve.ts";
+import { DockerRunError } from "../docker-run.errors.ts";
 import { SUGGEST_DOCKER_INSTALL, isDockerDaemonUnreachable } from "../docker-suggest.ts";
+import type { PinnedImageFallback } from "./pinned-image.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
 
@@ -53,21 +57,99 @@ export function ensureImagesCached(
   images: ReadonlyArray<string>,
   projectEnvValues?: Readonly<Record<string, string>>,
 ): Effect.Effect<ReadonlyMap<string, string>, ImagePrepullError> {
+  return prepullImages(spawner, images, [], projectEnvValues).pipe(
+    Effect.map((result) => result.resolved),
+  );
+}
+
+/**
+ * {@link ensureImagesCached} for images that may include `fallbacks`' pinned images: when every
+ * registry confirms a pinned image does not exist, its bundled image is resolved in its place
+ * (still keyed by the pinned reference) and one warning names the service. Returns the services
+ * that fell back so callers can drop their pins for the rest of the run.
+ */
+export const ensurePinnedImagesCached = Effect.fn("ImagePrepull.ensurePinnedImagesCached")(
+  function* (
+    spawner: Spawner,
+    images: ReadonlyArray<string>,
+    fallbacks: ReadonlyArray<PinnedImageFallback>,
+    projectEnvValues?: Readonly<Record<string, string>>,
+  ) {
+    const output = yield* Output;
+    const { resolved, fellBack } = yield* prepullImages(
+      spawner,
+      images,
+      fallbacks,
+      projectEnvValues,
+    );
+    for (const entry of fellBack) {
+      yield* output.warn(
+        `${entry.service}: linked ${entry.pin} has no published image; using the bundled ${imageTag(entry.bundled) ?? entry.bundled}`,
+      );
+    }
+    return { resolved, fellBack: fellBack.map((entry) => entry.service) };
+  },
+);
+
+interface ResolvedImage {
+  readonly url: string;
+  readonly fellBack: PinnedImageFallback | undefined;
+}
+
+function prepullImages(
+  spawner: Spawner,
+  images: ReadonlyArray<string>,
+  fallbacks: ReadonlyArray<PinnedImageFallback>,
+  projectEnvValues?: Readonly<Record<string, string>>,
+): Effect.Effect<
+  {
+    readonly resolved: ReadonlyMap<string, string>;
+    readonly fellBack: ReadonlyArray<PinnedImageFallback>;
+  },
+  ImagePrepullError
+> {
   const uniqueImages = [...new Set(images)];
   const resolveImage = makeDockerImageResolver(spawner, projectEnvValues);
+  const fallbackByImage = new Map(fallbacks.map((entry) => [entry.image, entry]));
+  const resolveWithFallback = (image: string) => {
+    const fallback = fallbackByImage.get(image);
+    const pinned = resolveImage(image).pipe(
+      Effect.map((url): ResolvedImage => ({ url, fellBack: undefined })),
+    );
+    return fallback === undefined
+      ? pinned
+      : pinned.pipe(
+          Effect.catchIf(
+            (error) => error.imageNotFound === true,
+            () =>
+              resolveImage(fallback.bundled).pipe(
+                Effect.map((url): ResolvedImage => ({ url, fellBack: fallback })),
+                Effect.mapError(
+                  (error) =>
+                    new DockerRunError({
+                      message: `${fallback.service}: linked ${fallback.pin} has no published image, and the bundled ${fallback.bundled} failed too: ${error.message}`,
+                      reason: error.reason,
+                      daemonDown: error.daemonDown,
+                    }),
+                ),
+              ),
+          ),
+        );
+  };
 
   return Effect.gen(function* () {
-    const results = yield* Effect.all(
-      uniqueImages.map((image) =>
-        resolveImage(image).pipe(
+    const results = yield* Effect.forEach(
+      uniqueImages,
+      (image) =>
+        resolveWithFallback(image).pipe(
           Effect.result,
           Effect.withSpan("ImagePrepull.resolveImage", { attributes: { "image.name": image } }),
         ),
-      ),
       { concurrency: CONTAINER_CLI_CONCURRENCY },
     );
 
     const resolved = new Map<string, string>();
+    const fellBack: Array<PinnedImageFallback> = [];
     const failures: Array<string> = [];
     let failureReason: ImagePrepullError["reason"] = "image_inspect";
     for (const [index, image] of uniqueImages.entries()) {
@@ -90,10 +172,16 @@ export function ensureImagesCached(
         }
         continue;
       }
-      resolved.set(image, result.success);
+      resolved.set(image, result.success.url);
+      if (result.success.fellBack !== undefined) {
+        fellBack.push(result.success.fellBack);
+      }
     }
 
-    yield* Effect.annotateCurrentSpan("image.failed_count", failures.length);
+    yield* Effect.annotateCurrentSpan({
+      "image.failed_count": failures.length,
+      "image.fallback_count": fellBack.length,
+    });
     if (failures.length > 0) {
       // The install hint is appended once after every resolve finishes, rather than emitted
       // from inside the resolver, to avoid duplicate hints from concurrent failures.
@@ -104,7 +192,7 @@ export function ensureImagesCached(
       });
     }
 
-    return resolved;
+    return { resolved, fellBack };
   }).pipe(
     Effect.withSpan("ImagePrepull.ensureImagesCached", {
       attributes: { "image.count": uniqueImages.length },

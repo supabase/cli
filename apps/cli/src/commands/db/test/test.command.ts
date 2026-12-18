@@ -27,5 +27,7 @@ export const dbTestCommand = Command.make("test", testDbConfig).pipe(
   withCliConfigFlags(testDbConfig),
   withTargetPolicy({ group: "selectable", consent: "no" }),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
-  withPermissions(compose(dbConfig, branchResolution)),
+  withPermissions(
+    compose({ operations: [], noApiEffectFlags: ["jobs"] }, dbConfig, branchResolution),
+  ),
 );

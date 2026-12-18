@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 
 import type { V1ListAllBranchesOutput } from "@supabase/api/effect";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -265,6 +265,10 @@ function mockRoutedContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Deferred.await(exitDeferred),
+          exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+            _tag: "Exited" as const,
+            code,
+          })),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -373,8 +377,8 @@ function setup(opts: SetupOpts = {}) {
   const recorder = recordingFileSystem();
   const layer = Layer.mergeAll(
     cliConfigValuesTestLayer,
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     recorder.layer,
     runtimeInfoLayer,
     out.layer,
@@ -465,8 +469,8 @@ function setupFailureEnvelope(opts: FailureEnvelopeOpts) {
 
   const layer = Layer.mergeAll(
     cliConfigValuesTestLayer,
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     runtimeInfoLayer,
     outputLayer.pipe(Layer.provide(stdio.layer)),
     cliSettings,
@@ -563,6 +567,22 @@ describe("status integration", () => {
       yield* status(flags());
       const missing = ALL_RUNNING_NAMES[0];
       expect(out.stderrText).toContain(`Stopped services: [${missing}]`);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("does not report services the config disables as stopped", () => {
+    const notRunning = ["kong", "imgproxy", "pg_meta", "studio", "pooler"].map(
+      (service) => `supabase_${service}_demo`,
+    );
+    const { layer, out } = setup({
+      route: defaultRoute({
+        runningNames: ALL_RUNNING_NAMES.filter((name) => !notRunning.includes(name)),
+      }),
+    });
+    return Effect.gen(function* () {
+      yield* writeConfig('project_id = "demo"\n[studio]\nenabled = false\n');
+      yield* status(flags());
+      expect(out.stderrText).toContain("Stopped services: [supabase_kong_demo]\n");
     }).pipe(Effect.provide(layer));
   });
 
@@ -682,7 +702,7 @@ project_id = "short"
         );
       }
       expect(child.spawned).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("fails when --workdir/SUPABASE_WORKDIR points at a file, not a directory", () =>
@@ -699,7 +719,7 @@ project_id = "short"
         expect(causeText).toContain(`failed to change workdir: chdir ${filePath}: not a directory`);
       }
       expect(child.spawned).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("fails when auth.jwt_secret is configured but shorter than 16 characters", () => {
@@ -790,7 +810,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
       expect(out.stderrText).toContain("local development setup is running.");
       expect(out.stdoutText).toContain("Project URL");
       expect(out.stdoutText).toContain("Database");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("resolves SUPABASE_PROJECT_ID from supabase/.env over config.toml", () => {
@@ -878,7 +898,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
         );
         expect(inspectCall?.args).toContain(localDbContainerId(projectId));
         expect(inspectCall?.args).not.toContain(localDbContainerId("ancestor-project"));
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(

@@ -1,5 +1,5 @@
 import { inspectInt, inspectText, type InspectQuerySpec } from "../inspect-query.ts";
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../../command-internal/supabase-managed.ts";
 
 const SQL = `
 SELECT
@@ -15,7 +15,7 @@ ORDER BY age(c.relfrozenxid) DESC, name`;
 export const xidAgeSpec: InspectQuerySpec = {
   name: "xid-age",
   sql: SQL,
-  params: () => [likeEscapeSchema(INTERNAL_SCHEMAS)],
+  params: () => [MANAGED_SCHEMA_PATTERNS],
   headers: ["Table", "XID Age", "Transactions Remaining"],
   project: (row) => [
     inspectText(row["name"]),

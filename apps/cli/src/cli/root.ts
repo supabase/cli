@@ -13,9 +13,14 @@ import {
   stackStartRuntimeLayer,
   stackCommand,
 } from "../commands/experimental/stack/stack.command.ts";
-import { stackStartCommand } from "../commands/experimental/stack/start/start.command.ts";
-import { stackStopCommand } from "../commands/experimental/stack/stop/stop.command.ts";
-import { stackStatusCommand } from "../commands/experimental/stack/status/status.command.ts";
+import {
+  stackStartCommand,
+  stackStartSearchHints,
+} from "../commands/experimental/stack/start/start.command.ts";
+import {
+  stackStopCommand,
+  stackStopSearchHints,
+} from "../commands/experimental/stack/stop/stop.command.ts";
 import type { StackBackend } from "../command-internal/stack-backend.ts";
 import { isFunctionsServePath, stackBackendLayer } from "../command-internal/stack-backend.ts";
 import type {
@@ -55,12 +60,15 @@ import { skillCommand } from "../commands/skill/skill.command.ts";
 import { snippetsCommand } from "../commands/snippets/snippets.command.ts";
 import { sslEnforcementCommand } from "../commands/ssl-enforcement/ssl-enforcement.command.ts";
 import { ssoCommand } from "../commands/sso/sso.command.ts";
-import { startCommand } from "../commands/start/start.command.ts";
-import { statusCommand } from "../commands/status/status.command.ts";
-import { stopCommand } from "../commands/stop/stop.command.ts";
+import { startCommand, startSearchHints } from "../commands/start/start.command.ts";
+import { statusCommand, statusSearchHints } from "../commands/status/status.command.ts";
+import { stackModeStatusCommand } from "../commands/experimental/stack/status/stack-mode-status.command.ts";
+import { stopCommand, stopSharedSearchHints } from "../commands/stop/stop.command.ts";
+import { mergeSearchHints, withSearchHints } from "../command-internal/search-hints.ts";
 import { storageCommand } from "../commands/storage/storage.command.ts";
 import { testCommand } from "../commands/test/test.command.ts";
 import { telemetryCommand } from "../commands/telemetry/telemetry.command.ts";
+import { tracesCommand } from "../commands/experimental/traces/traces.command.ts";
 import { unlinkCommand } from "../commands/unlink/unlink.command.ts";
 import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-subdomains.command.ts";
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
@@ -89,6 +97,7 @@ import {
 // start`/`stack status`/`stack stop`, aliased to the top level — their help text
 // is rewritten below so `--help` refers to `supabase start` etc., not `stack start`.
 export const stackStartAliasCommand = stackStartCommand.pipe(
+  withSearchHints(mergeSearchHints(startSearchHints, stackStartSearchHints)),
   Command.provide(commandRuntimeLayer(["start"])),
   Command.provide(stackRuntimeLayer),
   Command.provide(stackStartRuntimeLayer),
@@ -104,7 +113,9 @@ export const stackStartAliasCommand = stackStartCommand.pipe(
     },
   ]),
 );
+const stackStatusAliasCommand = stackModeStatusCommand.pipe(withSearchHints(statusSearchHints));
 export const stackStopAliasCommand = stackStopCommand.pipe(
+  withSearchHints(mergeSearchHints(stopSharedSearchHints, stackStopSearchHints)),
   Command.provide(commandRuntimeLayer(["stop"])),
   Command.provide(stackRuntimeLayer),
   Command.withShortDescription("Stop the local Supabase stack"),
@@ -115,26 +126,6 @@ export const stackStopAliasCommand = stackStopCommand.pipe(
     },
   ]),
 );
-export const stackStatusAliasCommand = stackStatusCommand.pipe(
-  Command.provide(commandRuntimeLayer(["status"])),
-  Command.provide(stackRuntimeLayer),
-  Command.withShortDescription("Show the local Supabase stack status"),
-  Command.withExamples([
-    {
-      command: "supabase status",
-      description: "Show the current project stack",
-    },
-    {
-      command: "supabase status --stack feature-a",
-      description: "Show a named stack",
-    },
-    {
-      command: "supabase status --env --output-format text > .env.local",
-      description: "Export connection variables as dotenv",
-    },
-  ]),
-);
-
 /** Stable builds carry no label; other builds say what they are so help output never claims stability it lacks. */
 export function rootDescription(version: string): string {
   switch (cliBuildChannel(version)) {
@@ -156,6 +147,7 @@ interface RootCommandFeatures {
   readonly stackBackend?: StackBackend;
   readonly computeEnabled?: boolean;
   readonly environmentsEnabled?: boolean;
+  readonly tracesEnabled?: boolean;
   readonly apiFeatures?: ReadonlyArray<ExperimentalFeature>;
 }
 
@@ -222,6 +214,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           storageCommand,
           telemetryCommand,
           testCommand,
+          ...(options.tracesEnabled ? [tracesCommand] : []),
           unlinkCommand,
           vanitySubdomainsCommand,
           whoamiCommand,
@@ -249,8 +242,8 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
             isBuiltInTextRequest: isBuiltInTextRequest(cliArgs.args),
           });
 
-          // Machine formats keep the text layer's error rendering but suppress the progress
-          // spinner, which would otherwise corrupt the stdout payload. `-o pretty`/`-o table`
+          // Machine formats keep the text layer but send info/warn/error to stderr and suppress the
+          // spinner to protect the stdout payload. `-o pretty`/`-o table`
           // (db query's human default) and no `-o` keep the normal text/json layers.
           const outputLayer = isMachineResourceFormat(resourceOutput)
             ? quietProgressTextOutputLayer

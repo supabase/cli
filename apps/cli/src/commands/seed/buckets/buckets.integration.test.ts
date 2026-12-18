@@ -1,5 +1,6 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
+import { join } from "node:path";
 import { loadCliConfig } from "@supabase/config/internal";
 import {
   Cause,
@@ -231,7 +232,7 @@ const setupSeedBuckets = Effect.fnUntraced(function* (
               }),
             )
           : Effect.succeed({ ref: projectRefRef, source: "file" as const, matchesLinkedRef: true }),
-    resolveOptional: () => Effect.succeed(Option.some(projectRefRef)),
+    resolveOptional: () => Effect.succeedSome(projectRefRef),
     // An explicit `--project-ref` flag takes precedence and short-circuits
     // before `linkedFails`, so a test can prove the flag resolves a ref even
     // for an "unlinked" workdir.
@@ -287,8 +288,8 @@ const setupSeedBuckets = Effect.fnUntraced(function* (
       explicitWorkdir: opts.explicitWorkdir ?? false,
       ...(opts.stack === undefined ? {} : { stack: opts.stack }),
     }),
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     recorder.layer,
     cliConfigValuesTestLayer,
     runtimeInfoLayer,
@@ -297,7 +298,7 @@ const setupSeedBuckets = Effect.fnUntraced(function* (
     mockStdin(true, opts.pipedAnswers ? `${opts.pipedAnswers.join("\n")}\n` : undefined),
     Layer.succeed(CliArgs, { args: opts.args ?? ["seed", "buckets"] }),
     commandRuntimeLayer(["seed", "buckets"]).pipe(
-      Layer.provide([BunServices.layer, BunCrypto.layer]),
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
     ),
     Layer.succeed(YesFlag, opts.yes ?? false),
     projectRefLayer,
@@ -358,12 +359,10 @@ describe("seed buckets", () => {
     "DOTENV_PRIVATE_KEY_LOCAL",
   ] as const;
 
-  const seedScenario = <A, E>(
-    body: Effect.Effect<A, E, BunServices.BunServices>,
-  ): Effect.Effect<A, E> =>
+  const seedScenario = <A, E>(body: Effect.Effect<A, E, Platform.Services>): Effect.Effect<A, E> =>
     OVERRIDE_ENV_KEYS.reduce<Effect.Effect<A, E>>(
       (acc, key) => withEnvVar(key, undefined, acc),
-      body.pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      body.pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
   it.effect("short-circuits with no output when nothing is configured", () =>
@@ -2888,7 +2887,7 @@ describe("seed buckets", () => {
       expect(Exit.isSuccess(exit)).toBe(true);
       expect(out.stderrText).toContain("Pruning analytics bucket: stale-analytics");
       expect(out.stderrText).toContain(
-        "Delete analytics buckets not declared in supabase/config.toml: stale-analytics",
+        `Delete analytics buckets not declared in ${join(tmp.current, "supabase", "config.toml")}: stale-analytics`,
       );
       expect(out.promptConfirmCalls.map((call) => call.message)).toEqual(["Seed storage buckets?"]);
       expect(
@@ -3392,7 +3391,7 @@ describe("seed buckets", () => {
         const loaded = yield* loadCliConfig(tmp.current, {
           cliCompat: true,
           search: false,
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
         if (loaded === null) {
           throw new Error("test setup: config.toml failed to load");
         }
@@ -3438,7 +3437,7 @@ describe("stack backend", () => {
         requests.some((r) => r.method === "POST" && r.url.endsWith("/storage/v1/bucket")),
       ).toBe(true);
       expect(requests.some((r) => r.url.includes("/storage/v1/object/"))).toBe(true);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("names a missing --stack even when there is nothing to seed", () =>
@@ -3453,7 +3452,7 @@ describe("stack backend", () => {
         message: 'The local stack "feature" does not exist for this project.',
       });
       expect(requests).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("names a stopped --stack instead of suggesting the default stack", () =>
@@ -3470,7 +3469,7 @@ describe("stack backend", () => {
         suggestion: "Run supabase start --stack feature.",
       });
       expect(requests).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("keeps a failed Storage's restart advice on the --stack it selected", () =>
@@ -3485,7 +3484,7 @@ describe("stack backend", () => {
       expect(error).toMatchObject({
         suggestion: "Run supabase stack restart --stack feature, then retry.",
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("keeps Storage's own advice for a --stack that is still starting", () =>
@@ -3498,7 +3497,7 @@ describe("stack backend", () => {
       });
       const error = yield* seedBuckets(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
       expect(error).toMatchObject({ suggestion: "The stack is still starting; retry shortly." });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("seeds buckets without reading or writing supabase/.temp", () =>
@@ -3521,7 +3520,7 @@ describe("stack backend", () => {
 
       expect(accessed.some((entry) => entry.endsWith("a.txt"))).toBe(true);
       expect(legacyStateAccesses(accessed)).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("a malformed SUPABASE_API_PORT fails the config load under either backend", () =>
@@ -3541,7 +3540,7 @@ describe("stack backend", () => {
         }
         expect(requests).toHaveLength(0);
       }
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -3561,7 +3560,7 @@ describe("stack backend", () => {
         expect(capability).toBeInstanceOf(StackStorageCapabilityError);
         expect(capability?.suggestion).toContain("--exclude storage");
         expect(requests).toHaveLength(0);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -3581,7 +3580,7 @@ describe("stack backend", () => {
         expect(unavailable).toBeInstanceOf(StackStorageUnavailableError);
         expect(unavailable?.suggestion).toContain("supabase start");
         expect(requests).toHaveLength(0);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });
 

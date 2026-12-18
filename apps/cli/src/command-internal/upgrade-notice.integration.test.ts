@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Clock, DateTime, Effect, FileSystem, Layer, Path } from "effect";
 
@@ -76,7 +76,7 @@ describe("upgrade notice user-level cache", () => {
           SUPABASE_NO_UPDATE_NOTIFIER: "0",
           ...(options.stack === "config"
             ? {}
-            : { SUPABASE_EXPERIMENTAL_STACK: options.stack === true ? "1" : "0" }),
+            : { SUPABASE_EXPERIMENTAL_STACK_ENABLED: options.stack === true ? "1" : "0" }),
         },
         upgradeNoticeHook(
           [...(options.args ?? []), "projects", "list"],
@@ -104,7 +104,7 @@ describe("upgrade notice user-level cache", () => {
 
       expect(fetchCalls).toBe(0);
       expect(stderr).toContain("A new version of Supabase CLI is available: v99.99.99");
-    }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, runtimeInfoLayer))),
+    }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, runtimeInfoLayer))),
   );
 
   it.live("refetches a stale SUPABASE_HOME cache and records the new tag", () =>
@@ -116,7 +116,7 @@ describe("upgrade notice user-level cache", () => {
 
       expect(fetchCalls).toBe(1);
       expect(yield* ctx.fs.readFileString(ctx.cacheFile)).toBe("v99.99.100");
-    }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, runtimeInfoLayer))),
+    }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, runtimeInfoLayer))),
   );
 
   describe("inside a project", () => {
@@ -137,7 +137,7 @@ describe("upgrade notice user-level cache", () => {
 
         expect(fetchCalls).toBe(0);
         expect(stderr).toContain("A new version of Supabase CLI is available: v99.99.99");
-      }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, runtimeInfoLayer))),
+      }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, runtimeInfoLayer))),
     );
 
     it.live("keeps the cache in SUPABASE_HOME and leaves supabase/.temp alone in stack mode", () =>
@@ -150,7 +150,7 @@ describe("upgrade notice user-level cache", () => {
         expect(stderr).toContain("A new version of Supabase CLI is available: v99.99.100");
         expect(yield* ctx.fs.readFileString(ctx.cacheFile)).toBe("v99.99.100");
         expect(yield* ctx.fs.readFileString(ctx.legacyCache)).toBe("v99.99.99");
-      }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, runtimeInfoLayer))),
+      }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, runtimeInfoLayer))),
     );
 
     it.live("keeps a stack-mode project out of supabase/.temp when --workdir is relative", () =>
@@ -160,7 +160,7 @@ describe("upgrade notice user-level cache", () => {
         yield* ctx.fs.makeDirectory(ctx.path.join(project, "supabase"), { recursive: true });
         yield* ctx.fs.writeFileString(
           ctx.path.join(project, "supabase", "config.toml"),
-          'project_id = "demo"\n\n[experimental]\nstack = true\n',
+          'project_id = "demo"\n\n[experimental.stack]\nenabled = true\n',
         );
         const runtime = yield* RuntimeInfo;
 
@@ -175,7 +175,7 @@ describe("upgrade notice user-level cache", () => {
         expect(
           yield* ctx.fs.exists(ctx.path.join(project, "supabase", ".temp", "cli-latest")),
         ).toBe(false);
-      }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, runtimeInfoLayer))),
+      }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, runtimeInfoLayer))),
     );
 
     it.live(
@@ -187,7 +187,7 @@ describe("upgrade notice user-level cache", () => {
           yield* ctx.fs.makeDirectory(ctx.path.join(project, "supabase"), { recursive: true });
           yield* ctx.fs.writeFileString(
             ctx.path.join(project, "supabase", "config.toml"),
-            'project_id = "demo"\n\n[experimental]\nstack = true\n',
+            'project_id = "demo"\n\n[experimental.stack]\nenabled = true\n',
           );
           const runtime = yield* RuntimeInfo;
 
@@ -199,7 +199,7 @@ describe("upgrade notice user-level cache", () => {
           expect(fetchCalls).toBe(1);
           expect(yield* ctx.fs.readFileString(ctx.cacheFile)).toBe("v99.99.100");
           expect(yield* ctx.fs.exists(ctx.path.join(project, "supabase", ".temp"))).toBe(false);
-        }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, runtimeInfoLayer))),
+        }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, runtimeInfoLayer))),
     );
   });
 });

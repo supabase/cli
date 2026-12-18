@@ -1,0 +1,31 @@
+{
+  "formatVersion": 1,
+  "noun": "logout",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "logout"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Log out and delete access tokens locally",
+      "description": "Log out and delete access tokens locally.",
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "sign out on this machine",
+          "remove saved credentials from this machine",
+          "switch to a different account"
+        ],
+        "keywords": [
+          "sign out",
+          "credentials",
+          "token"
+        ]
+      }
+    }
+  ]
+}

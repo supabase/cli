@@ -15,6 +15,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { SSO_NAME_ID_FORMATS } from "../sso.saml.ts";
 import { ssoAdd } from "./add.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 // `--domains` is a CSV string-slice flag; malformed CSV reports a diagnostic (see `stringSliceFlag`).
 export const ssoAddDomainsFlag = stringSliceFlag(
@@ -43,6 +44,7 @@ const config = {
     Flag.optional,
   ),
   skipUrlValidation: Flag.Boolean("skip-url-validation").pipe(
+    withFlagSearchHints({ intents: ["allow a metadata URL that fails validation"] }),
     Flag.withDescription(
       "Skip local validation of the SAML 2.0 Metadata URL (HTTPS requirement, live GET probe, and UTF-8 body decode). Use in air-gapped CI where the IDP is not reachable from the build agent.",
     ),
@@ -55,6 +57,7 @@ const config = {
     Flag.optional,
   ),
   dedicatedScope: Flag.Boolean("dedicated-scope").pipe(
+    withFlagSearchHints({ intents: ["use separate SAML entity ID per provider"] }),
     Flag.withDescription(
       "Scope the SAML entity ID, metadata URL and ACS URL to this identity provider instead of the shared project-wide URLs.",
     ),
@@ -70,6 +73,14 @@ const config = {
 export type SsoAddFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const ssoAddCommand = Command.make("add", config).pipe(
+  withSearchHints({
+    intents: [
+      "connect a new SAML identity provider",
+      "register an enterprise SSO connection with metadata XML",
+      "set up SAML login for a company email domain",
+    ],
+    keywords: ["saml", "idp"],
+  }),
   withSidebar({ title: "Add an identity provider" }),
   Command.withDescription(
     "Add and configure a new connection to a SSO identity provider to your Supabase project.",
@@ -107,8 +118,6 @@ export const ssoAddCommand = Command.make("add", config).pipe(
       withCommandTelemetry({
         flags,
         config,
-        // Maps the `-t` alias back to `type` so telemetry records it as changed.
-        aliases: { t: "type" },
       }),
       withJsonErrorHandling,
     ),

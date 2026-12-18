@@ -16,6 +16,7 @@ import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -28,6 +29,14 @@ const config = {
 export type InspectReportFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const inspectReportCommand = Command.make("report", config).pipe(
+  withSearchHints({
+    intents: [
+      "export all database diagnostics to csv files",
+      "export the inspect checks to CSV at once",
+      "save a full database health report",
+    ],
+    keywords: ["csv", "export"],
+  }),
   withSidebar({ title: "Inspect all database statistics and save output" }),
   Command.withDescription(
     "Generate a CSV output for all inspect commands. It reports on the local database by default; pass --remote for the linked project, or --remote=<ref|branch|url> for another database.",
@@ -37,14 +46,7 @@ export const inspectReportCommand = Command.make("report", config).pipe(
     compose({ operations: [], noApiEffectFlags: ["output-dir"] }, dbConfig, branchResolution),
   ),
   Command.withHandler((flags) =>
-    inspectReport(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "output-dir": flags.outputDir,
-        },
-      }),
-      withJsonErrorHandling,
-    ),
+    inspectReport(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(Layer.merge(inspectBaseLayer, commandRuntimeLayer(["inspect", "report"]))),
   Command.provide(cliConfigValuesLayer),

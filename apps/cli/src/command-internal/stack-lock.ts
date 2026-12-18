@@ -48,6 +48,7 @@ import { warnDataConflicts } from "./stack-data-conflicts.ts";
 import type { HostedObservation } from "./tenant-versions.ts";
 import type { CommandSettings } from "../config/command-settings.service.ts";
 import type { Output } from "../shared/output/output.service.ts";
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
@@ -188,22 +189,22 @@ const staleServices = (
   );
 
 /** Why the project lock could not be read, resolved, or written. */
-export class LockResolutionError extends Schema.TaggedError<LockResolutionError>()(
-  "LockResolutionError",
-  {
-    reason: Schema.Literals([
-      "unpublished",
-      "transient",
-      "integrity",
-      "invalid-lock",
-      "frozen-missing",
-      "frozen-stale",
-      "lease-busy",
-      "io",
-    ]),
-    message: Schema.String,
-  },
-) {
+export class LockResolutionError extends Schema.TaggedError<
+  LockResolutionError,
+  { readonly brand: unique symbol }
+>()("LockResolutionError", {
+  reason: Schema.Literals([
+    "unpublished",
+    "transient",
+    "integrity",
+    "invalid-lock",
+    "frozen-missing",
+    "frozen-stale",
+    "lease-busy",
+    "io",
+  ]),
+  message: Schema.String,
+}) {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     switch (this.reason) {
       case "unpublished":
@@ -758,7 +759,7 @@ export const rejectFrozenWithoutConfig = Effect.fn("StackLock.rejectFrozenWithou
     if (Option.isSome(lock))
       return yield* new LockResolutionError({
         reason: "frozen-missing",
-        message: `supabase/config.toml, config.json or config.jsonc not found, so ${LOCK_FILE} cannot be checked; commit your config file next to it`,
+        message: `supabase/config.toml, config.json or config.jsonc not found in ${escapeControlCharacters(projectRoot)}, so ${LOCK_FILE} cannot be checked; commit your config file next to it`,
       });
     if (frozen)
       return yield* new LockResolutionError({

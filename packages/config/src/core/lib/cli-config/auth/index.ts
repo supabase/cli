@@ -82,7 +82,8 @@ export const auth = Schema.Struct({
   ),
   signing_keys_path: Schema.optionalKey(
     Schema.String.annotate({
-      description: "Path to the JWT signing keys file.",
+      description:
+        "Path to the JWT signing keys file. Supported algorithms are RS256, ES256, ES384, and ES512. Local Edge Functions cannot verify ES512 tokens yet, so functions with `verify_jwt` enabled reject them.",
       tags,
       links: [links.auth],
     }),

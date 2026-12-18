@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { Context, Effect, Exit, Option } from "effect";
 import type { Command } from "effect/cli";
 import { describe, expect, it } from "@effect/vitest";
@@ -22,6 +22,7 @@ const VARIANTS: ReadonlyArray<{ readonly name: string; readonly variant: Permiss
       stackBackend: "stack",
       computeEnabled: true,
       environmentsEnabled: true,
+      tracesEnabled: true,
       apiFeatures: ["warehouse"],
     } satisfies Required<NonNullable<PermissionVariant>>,
   },
@@ -96,7 +97,7 @@ describe("permission help section across the command tree", () => {
               if (flag === undefined || param === undefined) continue;
               const exit = yield* param
                 .parse({ flags: {}, arguments: [] })
-                .pipe(Effect.provide(BunServices.layer), Effect.exit);
+                .pipe(Effect.provide(Platform.layer), Effect.exit);
               const parsed = Exit.isSuccess(exit) ? exit.value[1] : undefined;
               expect(
                 known.get(flag)?.default,
@@ -142,7 +143,7 @@ describe("permission help section across the command tree", () => {
               if (param === undefined || catalogFor(path).get(flag)?.hidden !== false) continue;
               const [, value] = yield* param
                 .parse({ flags: {}, arguments: [] })
-                .pipe(Effect.provide(BunServices.layer));
+                .pipe(Effect.provide(Platform.layer));
               expect(value, `"${path}" --${flag} defaults to on`).not.toBe(true);
             }
           }

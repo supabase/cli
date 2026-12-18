@@ -13,6 +13,7 @@ import { withJsonErrorHandling } from "../../../shared/output/json-error-handlin
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { testNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const TEMPLATE_VALUES = ["pgtap"] as const;
 
@@ -40,6 +41,14 @@ const testNewRuntimeLayer = Layer.mergeAll(
 );
 
 export const testNewCommand = Command.make("new", config).pipe(
+  withSearchHints({
+    intents: [
+      "scaffold a new database test file",
+      "write a new pgTAP test",
+      "create a test for my sql",
+    ],
+    keywords: ["pgtap", "test file"],
+  }),
   withSidebar({ title: "Create a new test" }),
   Command.withDescription("Create a new test file."),
   Command.withShortDescription("Create a new test file"),
@@ -49,9 +58,6 @@ export const testNewCommand = Command.make("new", config).pipe(
       withCommandTelemetry({
         flags,
         config,
-        // Without this, `-t pgtap` never resolves to the canonical `template` name in
-        // extractChangedFlagNames, so it wouldn't appear in telemetry at all.
-        aliases: { t: "template" },
       }),
       withJsonErrorHandling,
     ),

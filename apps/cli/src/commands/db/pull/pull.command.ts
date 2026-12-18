@@ -22,6 +22,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("migration name").pipe(
@@ -84,21 +85,15 @@ const EXPERIMENTAL_SUGGESTION =
 // settings eagerly, so building it first could fail before the removal message.
 const removedFlagLayer = Layer.mergeAll(commandRuntimeLayer(["db", "pull"]), telemetryStateLayer);
 
-const telemetryOptions = (flags: DbPullFlags) => ({
-  flags: {
-    declarative: flags.declarative,
-    "use-pg-delta": flags.usePgDelta,
-    "diff-engine": flags.diffEngine,
-    "strict-coverage": flags.strictCoverage,
-    schema: flags.schema,
-    // `password` is a credential — always reaches telemetry as `<redacted>`.
-    password: flags.password,
-  },
-  aliases: { s: "schema", p: "password" },
-  config,
-});
-
 export const dbPullCommand = Command.make("pull", config).pipe(
+  withSearchHints({
+    intents: [
+      "download schema changes from the hosted database into a migration",
+      "sync remote database changes to my local migrations",
+      "capture changes made directly on the remote database as a migration file",
+    ],
+    keywords: ["remote schema"],
+  }),
   Command.withDescription(
     "Migration mode compares supabase/migrations with the selected live database (the local database by default, or the one --remote selects), writes the complete difference as migration files, and records them in that database's migration history; a hosted database asks for confirmation first, or needs --yes in a non-interactive run. --declarative instead replaces the declarative schema tree and does not create migrations or update migration history.",
   ),
@@ -106,7 +101,7 @@ export const dbPullCommand = Command.make("pull", config).pipe(
   Command.withHandler((flags) => {
     const rejectRemoved = <E, R>(rejection: Effect.Effect<never, E, R>) =>
       rejection.pipe(
-        withCommandTelemetry(telemetryOptions(flags)),
+        withCommandTelemetry({ flags, config }),
         withJsonErrorHandling,
         Effect.provide(removedFlagLayer),
       );
@@ -126,7 +121,7 @@ export const dbPullCommand = Command.make("pull", config).pipe(
                 ),
               )
             : dbPull(flags, projectEnv).pipe(
-                withCommandTelemetry(telemetryOptions(flags)),
+                withCommandTelemetry({ flags, config }),
                 withJsonErrorHandling,
                 Effect.provide(dbPullRuntimeLayer),
               ),

@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -213,7 +213,7 @@ const run = (
       kind: attributes?.get("target.kind"),
       selection: attributes?.get("target.selection"),
     };
-  }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 const succeeded = <A>(exit: Exit.Exit<A, unknown>): A => {
   if (!Exit.isSuccess(exit)) throw new Error(`expected success, got ${stringifyJson(exit)}`);
@@ -249,7 +249,7 @@ describe("resolveTarget", () => {
         expect(failureOf(result.exit)).toMatchObject({
           message: "--stack requires the experimental stack backend.",
           suggestion:
-            "Set SUPABASE_EXPERIMENTAL_STACK=1 or set experimental.stack to true in the project config.",
+            "Run `supabase init` and set `experimental.stack.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.",
         });
       }),
     );

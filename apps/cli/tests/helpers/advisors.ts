@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { Effect, Layer, Option, Redacted } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { cliConfigValuesTestLayer } from "./config-values-layer.ts";
@@ -84,7 +84,7 @@ function mockResolver(opts: { ipv6Error?: boolean } = {}) {
           target: input.target,
         } satisfies ResolvedDbConnection;
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   return {
     layer,
@@ -156,7 +156,7 @@ function mockProjectRef() {
           matchesLinkedRef: Option.isNone(flagValue),
         };
       }),
-    resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(VALID_REF),
     promptProjectRef: () => Effect.succeed(VALID_REF),
   });
   return {
@@ -306,7 +306,7 @@ export function setupAdvisors(workdir: string, opts: AdvisorTestOptions = {}) {
     Layer.succeed(DnsResolverFlag, "native"),
     Layer.succeed(OutputFlag, Option.none()),
     Layer.succeed(CliArgs, { args: [] }),
-    BunServices.layer,
+    Platform.layer,
   );
   return {
     layer,

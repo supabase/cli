@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import openApiSpec from "@supabase/api/openapi.json";
 import { Effect, Layer, Predicate, Schema, Stdio } from "effect";
@@ -290,7 +290,7 @@ const send = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>, status: 
       stdin: mockStdin(false),
       cliArgs: args,
     }),
-    BunServices.layer,
+    Platform.layer,
     CliOutput.layer(textCliOutputFormatter()),
     Layer.succeed(ExperimentalFlag, false),
     mockTelemetryRuntime({ configDir: tempRoot.current }),
@@ -300,11 +300,7 @@ const send = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>, status: 
   return withConfigEnv(
     { SUPABASE_ACCESS_TOKEN: VALID_TOKEN, SUPABASE_NO_KEYRING: "1" },
     Command.runWith(warehouseRoot, { version: "0.0.0-test" })(args),
-  ).pipe(
-    withApi(status, sent),
-    Effect.provide(layer),
-    Effect.map(() => sent),
-  );
+  ).pipe(withApi(status, sent), Effect.provide(layer), Effect.as(sent));
 };
 
 describe("generated command bindings", () => {

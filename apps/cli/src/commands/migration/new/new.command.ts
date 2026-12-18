@@ -8,6 +8,7 @@ import { withManagedHandler } from "../../../command-internal/command-executor.t
 import { migrationNewRuntime } from "../migration.layers.ts";
 import { createdMessage, migrationNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   migrationName: Argument.String("migration name").pipe(
@@ -23,17 +24,26 @@ const MigrationNewResult = Schema.Struct({
 });
 
 export const migrationNewCommand = Command.make("new", config).pipe(
+  withSearchHints({
+    intents: [
+      "create a new blank migration file",
+      "save piped SQL as a timestamped migration",
+      "start a migration I will write by hand",
+    ],
+    keywords: ["scaffold", "timestamp", "stdin", "blank", "migrations folder"],
+  }),
   withSidebar({ title: "Create a migration" }),
   Command.withDescription("Create an empty migration script."),
   Command.withShortDescription("Create an empty migration script"),
   withPermissions({ operations: [] }),
   withManagedHandler({
+    config,
     output: MigrationNewResult,
     handler: migrationNew,
     runtime: migrationNewRuntime,
     hooks: {
       onResultReady: ({ hookData }, { ux }) =>
-        ux.writeStdoutLine(createdMessage(hookData.displayPath)),
+        ux.writeStdoutLine(() => createdMessage(hookData.displayPath)),
     },
   }),
   withTargetPolicy({ group: "local-only", consent: "none" }),

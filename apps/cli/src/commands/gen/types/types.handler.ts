@@ -57,6 +57,7 @@ import {
   GEN_TYPES_LANGUAGE_FLAG_NAMES,
   GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES,
   GEN_TYPES_LANGUAGES,
+  isExperimentalLanguage,
   languageOptionValues,
 } from "./types.languages.ts";
 import {
@@ -267,7 +268,7 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
         Effect.catchTags({
           CliConfigParseError: (cause) =>
             new GenTypesParseConfigError({
-              message: describeConfigParseError(cliSettings.workdir, cause),
+              message: describeConfigParseError(cause),
             }),
           DuplicateRemoteProjectIdError: (cause) =>
             new GenTypesParseConfigError({ message: cause.message }),
@@ -409,6 +410,12 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
     for (const name of types.missingSchemas) {
       yield* output.raw(
         `${yellow(`Warning: schema ${yield* quoteJsonString(name)} is missing from the generated types: it does not exist, the connecting role cannot use it, or its name starts with pg_.`)}\n`,
+        "stderr",
+      );
+    }
+    if (isExperimentalLanguage(lang)) {
+      yield* output.raw(
+        `${yellow(`Warning: --lang ${lang} is experimental. Its output format may change in any release.`)}\n`,
         "stderr",
       );
     }
@@ -563,7 +570,7 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
           Effect.catch(mapProjectDatabaseHostError),
           Effect.as(Option.none<Effect.Success<ReturnType<typeof lookupPreviewBranch>>>()),
           Effect.catchIf(isProjectNotFound, () =>
-            lookupPreviewBranch(projectRef).pipe(Effect.map(Option.some)),
+            lookupPreviewBranch(projectRef).pipe(Effect.asSome),
           ),
         );
         if (Option.isSome(branch)) {

@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Path } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -98,9 +98,9 @@ const runCommand = (
           CliOutput.layer(textCliOutputFormatter()),
           Layer.succeed(CliArgs, { args }),
           mockOutput({ format: "text" }).layer,
-          BunServices.layer,
-          BunCrypto.layer,
-          legacyProjectStateLayer.pipe(Layer.provide([BunServices.layer, BunCrypto.layer])),
+          Platform.layer,
+          Platform.cryptoLayer,
+          legacyProjectStateLayer.pipe(Layer.provide([Platform.layer, Platform.cryptoLayer])),
           mockRuntimeInfo(),
           mockAnalytics().layer,
           mockTelemetryRuntime(),
@@ -112,7 +112,7 @@ const runCommand = (
       Effect.exit,
     );
     return Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
-  }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 describe("--password with a direct database target", () => {
   it("is discovered on commands that accept a direct target", () => {
@@ -134,7 +134,7 @@ describe("--password with a direct database target", () => {
               _tag: "TargetPasswordConflictError",
               message:
                 selector === "local"
-                  ? "--password only applies to a linked project. The local database uses [db].password from supabase/config.toml."
+                  ? "--password only applies to a linked project. The local database uses db.password from supabase/config.jsonc."
                   : "--password can't be used with --remote=<db-url>. Put the password in the connection string: postgres://USER:PASSWORD@HOST:PORT/postgres",
             });
           }),
@@ -153,7 +153,7 @@ describe("--password with a direct database target", () => {
       expect(failure).toMatchObject({
         _tag: "TargetPasswordConflictError",
         message:
-          "--password only applies to a linked project. The local database uses [db].password from supabase/config.toml.",
+          "--password only applies to a linked project. The local database uses db.password from supabase/config.jsonc.",
       });
     }),
   );
@@ -169,7 +169,7 @@ describe("--password with a direct database target", () => {
       expect(failure).toMatchObject({
         _tag: "TargetPasswordConflictError",
         message:
-          "--password only applies to a linked project. The local database uses [db].password from supabase/config.toml. To use the linked project instead, pass --remote.",
+          "--password only applies to a linked project. The local database uses db.password from supabase/config.jsonc. To use the linked project instead, pass --remote.",
       });
     }),
   );

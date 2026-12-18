@@ -7,8 +7,7 @@ import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts
 import { dbConnectionLayer } from "../../../command-internal/db-connection.sql-pg.layer.ts";
 import { stackCatalogSetupLayer } from "../../../command-internal/stack-catalog-setup.ts";
 import { httpClientLayer } from "../../../auth/http-debug.layer.ts";
-import { commandCredentialsLayer } from "../../../auth/command-credentials.layer.ts";
-import { commandPlatformApiFactoryLayer } from "../../../auth/command-platform-api-factory.layer.ts";
+import { lazyPlatformApiFactoryLayer } from "../../../auth/lazy-platform-api-factory.layer.ts";
 import { identityStitchLayer } from "../../../command-internal/identity-stitch.ts";
 import { stackStartCommand as stackStartCommandBase } from "./start/start.command.ts";
 import { stackStopCommand as stackStopCommandBase } from "./stop/stop.command.ts";
@@ -23,6 +22,7 @@ import { stackOutdatedCommand as stackOutdatedCommandBase } from "./outdated/out
 import { stackUpdateCommand as stackUpdateCommandBase } from "./update/update.command.ts";
 import { stackApiLayer, stackTargetResolverLayer } from "../../../command-internal/stack-target.ts";
 import { configureLoopbackProxyBypass } from "../../../command-internal/hostname.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const stackCommandSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 const stackTarget = stackTargetResolverLayer.pipe(
@@ -41,21 +41,10 @@ export const stackRuntimeLayer = Layer.mergeAll(
   telemetryStateLayer,
 );
 
-const startCliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 const startHttpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
-const startCredentials = commandCredentialsLayer.pipe(
-  Layer.provide(startCliSettings),
-  Layer.provide(debugLoggerLayer),
-);
-const startPlatformApiFactory = commandPlatformApiFactoryLayer.pipe(
-  Layer.provide(startCredentials),
-  Layer.provide(startCliSettings),
-  Layer.provide(debugLoggerLayer),
-  Layer.provide(identityStitchLayer),
-);
 export const stackStartRuntimeLayer = Layer.mergeAll(
   startHttpClient,
-  startPlatformApiFactory,
+  lazyPlatformApiFactoryLayer,
   identityStitchLayer,
 );
 
@@ -96,6 +85,14 @@ const stackUpdateCommand = stackUpdateCommandBase.pipe(
 );
 
 export const stackCommand = Command.make("stack").pipe(
+  withSearchHints({
+    intents: [
+      "keep several named local environments side by side",
+      "try the experimental local runtime on Docker, Podman or native",
+      "pin which versions of local services a project uses",
+    ],
+    keywords: ["runtime", "podman", "native", "lockfile", "worktree"],
+  }),
   Command.withDescription(
     "Manage an experimental, unstable local Supabase stack with the new backend. This command is excluded from the CLI compatibility promise.",
   ),

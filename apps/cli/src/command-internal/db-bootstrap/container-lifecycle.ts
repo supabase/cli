@@ -25,10 +25,12 @@ import {
   spawnContainerCli,
 } from "../container-cli.ts";
 import { bindMountSpecSource, isBindMountSource } from "../docker-bind-classify.ts";
-import { CLI_PROJECT_LABEL, CLI_WORKDIR_LABEL } from "../docker-ids.ts";
+import { CLI_WORKDIR_LABEL } from "../docker-ids.ts";
 import { isDockerDaemonUnreachable } from "../docker-suggest.ts";
 import {
   containerArchiveBytes,
+  dockerComposeServiceLabels,
+  dockerProjectLabels,
   isUserDefinedDockerNetwork,
 } from "../../shared/functions/functions-docker.ts";
 import {
@@ -44,14 +46,6 @@ type StartSecretFileSpec = NonNullable<StartContainerSpec["secretFiles"]>[number
 type StartPreStartArchiveSpec = NonNullable<StartContainerSpec["preStartArchives"]>[number];
 
 type Spawner = ChildProcessSpawner["Service"];
-
-/**
- * Set unconditionally on every container, even though this CLI doesn't integrate with
- * docker-compose: external tooling that groups/filters containers by this label (Docker
- * Desktop's Compose view, `docker compose ls`, the VS Code Docker extension) would otherwise
- * stop recognizing the local stack's containers.
- */
-export const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
 
 type ContainerOperationReason = "runtime" | "configuration" | "internal" | "port_conflict";
 
@@ -117,10 +111,7 @@ export class ContainerStartError extends Data.TaggedError("ContainerStartError")
 export type ContainerError = VolumeCreateError | ContainerCreateError | ContainerStartError;
 
 export interface ContainerOpts {
-  /**
-   * Merged onto both {@link CLI_PROJECT_LABEL} and {@link COMPOSE_PROJECT_LABEL}, overwriting
-   * any value the caller already set for those keys in `spec.labels`.
-   */
+  /** Rendered into {@link dockerProjectLabels}, overriding those keys in `spec.labels`. */
   readonly projectId: string;
   /** Passed in (rather than read via env here) so this module stays a pure effect orchestrator. */
   readonly isBitbucketPipeline: boolean;
@@ -593,9 +584,9 @@ const secretCopyFailure = (detail: string): ContainerCreateError =>
   });
 
 /**
- * Streams all secret files as one archive after create and before start. `Bun.Archive` exposes
- * no per-entry mode option, so the unit test pins its `0644` default, which keeps the files
- * readable by non-root Kong/Postgres processes. Once copied, the files live in the container
+ * Streams all secret files as one archive after create and before start. The archive's `0644`
+ * entry mode, pinned by the unit test, keeps the files readable by non-root Kong/Postgres
+ * processes. Once copied, the files live in the container
  * filesystem, so normal restarts need no host artifact.
  */
 function copyStartSecretFilesIntoContainer(
@@ -605,21 +596,18 @@ function copyStartSecretFilesIntoContainer(
 ): Effect.Effect<void, ContainerCreateError> {
   if (secretFiles.length === 0) return Effect.void;
 
-  return Effect.tryPromise({
-    try: () =>
-      containerArchiveBytes(
-        Object.fromEntries(
-          secretFiles.map((secretFile) => [secretFile.containerPath, secretFile.content]),
-        ),
-      ),
-    catch: (cause) =>
-      new ContainerCreateError({
-        message: `failed to create docker container: failed to prepare container secret files: ${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
-        reason: "internal",
-      }),
-  }).pipe(
+  return containerArchiveBytes(
+    Object.fromEntries(
+      secretFiles.map((secretFile) => [secretFile.containerPath, secretFile.content]),
+    ),
+  ).pipe(
+    Effect.mapError(
+      (cause) =>
+        new ContainerCreateError({
+          message: `failed to create docker container: failed to prepare container secret files: ${cause.detail}`,
+          reason: "internal",
+        }),
+    ),
     Effect.flatMap((archive) =>
       dockerCopyArchiveIntoContainer(spawner, archive, `${containerId}:/`, secretCopyFailure),
     ),
@@ -669,13 +657,15 @@ export function createContainer<E = never>(
   return Effect.gen(function* () {
     const labels: Record<string, string> = {
       ...spec.labels,
-      [CLI_PROJECT_LABEL]: opts.projectId,
-      [COMPOSE_PROJECT_LABEL]: opts.projectId,
+      ...dockerProjectLabels(opts.projectId),
     };
+    /* Exclude the unaliased shadow database from Compose Stop. */
+    const service = spec.networkAliases?.[0];
     // The workdir label goes on the container only, not its named volumes below: a volume's name
     // already carries the project id, and nothing reads a workdir label back off a volume.
     const containerLabels: Record<string, string> = {
       ...labels,
+      ...(service === undefined ? {} : dockerComposeServiceLabels(service)),
       [CLI_WORKDIR_LABEL]: opts.workdir,
     };
     const labeledSpec: StartContainerSpec = {

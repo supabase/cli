@@ -6,12 +6,12 @@ branch uses `production`, and every other branch uses `development`. The command
 Management API endpoints they call are in beta, may change incompatibly, and may not be enabled
 for every account yet.
 
-The family is opt in. Enable it with `SUPABASE_EXPERIMENTAL_ENVIRONMENTS=1`, or set
-`environments = true` under `[experimental]` in `supabase/config.toml`:
+The family is opt in. Enable it with `SUPABASE_EXPERIMENTAL_ENVIRONMENTS_ENABLED=1`, or set
+`enabled = true` under `[experimental.environments]` in `supabase/config.toml`:
 
 ```toml
-[experimental]
-environments = true
+[experimental.environments]
+enabled = true
 ```
 
 The environment variable accepts the same booleans as other experimental switches. When it is

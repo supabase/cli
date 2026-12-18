@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { vanitySubdomainsCheckAvailability } from "./check-availability.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -38,6 +39,14 @@ export const vanitySubdomainsCheckAvailabilityCommand = Command.make(
   "check-availability",
   config,
 ).pipe(
+  withSearchHints({
+    intents: [
+      "is this project URL name taken",
+      "see if a subdomain name is free before claiming it",
+      "test a vanity name",
+    ],
+    keywords: ["taken"],
+  }),
   Command.withDescription("Checks if a desired subdomain is available for use."),
   Command.withShortDescription("Check subdomain availability"),
   withPermissions(

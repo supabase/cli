@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Effect, FileSystem, Path, PlatformError } from "effect";
 import { fileURLToPath } from "node:url";
@@ -30,10 +30,16 @@ const layout = Effect.gen(function* () {
   };
 });
 
+/* Most tests scan the whole tree, so each listing and file is read once per run, not per test. */
+const listings = new Map<string, Array<string>>();
+const sources = new Map<string, string>();
+
 const walk = (
   dir: string,
 ): Effect.Effect<Array<string>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
+    const listed = listings.get(dir);
+    if (listed !== undefined) return listed;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const entries = yield* fs.readDirectory(dir);
@@ -48,13 +54,23 @@ const walk = (
           ),
         );
     });
-    return nested.flat();
+    const files = nested.flat();
+    listings.set(dir, files);
+    return files;
+  });
+
+const readSource = (filePath: string) =>
+  Effect.gen(function* () {
+    const cached = sources.get(filePath);
+    if (cached !== undefined) return cached;
+    const source = yield* (yield* FileSystem.FileSystem).readFileString(filePath);
+    sources.set(filePath, source);
+    return source;
   });
 
 const extractRelativeImports = (filePath: string) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const source = yield* fs.readFileString(filePath);
+    const source = yield* readSource(filePath);
     const imports = Array.from(source.matchAll(/from\s+["']([^"']+)["']/g), (match) => match[1]!);
     return imports.filter((specifier) => specifier.startsWith("."));
   });
@@ -73,6 +89,13 @@ function isSourceFile(filePath: string): boolean {
 }
 
 const CONFIG_FOUNDATION_FILE = /^(?:config|shared\/config)\/cli-config-[^/]*\.ts$/;
+
+/** Modules emitted by `scripts/generate-embedded-content.ts`: embedded text, not code. */
+const GENERATED_CONTENT_FILES: ReadonlySet<string> = new Set([
+  "shared/compute/compute-stacks.generated.ts",
+  "shared/services/service-images-dockerfile.generated.ts",
+  "commands/skill/content/topic-bodies.generated.ts",
+]);
 
 const registryEnvNames: ReadonlySet<string> = new Set([
   ...cliConfigRegistry.keys.flatMap((key) => key.env),
@@ -277,18 +300,17 @@ const scanSource = (
   rule: (relativePath: string, source: string) => ReadonlyArray<string>,
 ) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const violations: Array<string> = [];
     for (const filePath of files) {
       const relativePath = path.relative(srcDir, filePath).split(path.sep).join("/");
-      const source = yield* fs.readFileString(filePath);
+      const source = yield* readSource(filePath);
       for (const hit of rule(relativePath, source)) violations.push(`${relativePath}: ${hit}`);
     }
     return violations;
   });
 
-layer(BunServices.layer)("code structure", (it) => {
+layer(Platform.layer)("code structure", (it) => {
   it.effect("does not keep barrel index.ts files under src", () =>
     Effect.gen(function* () {
       const { path } = yield* layout;
@@ -345,6 +367,26 @@ layer(BunServices.layer)("code structure", (it) => {
     }),
   );
 
+  it.effect("keeps commands and command-internal independent from command-search", () =>
+    Effect.gen(function* () {
+      const { path, commandsDir } = yield* layout;
+      const commandSearchDir = path.join(srcDir, "command-search");
+      const violations: Array<string> = [];
+
+      for (const dir of [commandsDir, path.join(srcDir, "command-internal")]) {
+        for (const filePath of (yield* walk(dir)).filter(isSourceFile)) {
+          for (const specifier of yield* extractRelativeImports(filePath)) {
+            if (resolveImport(path, filePath, specifier).startsWith(commandSearchDir + path.sep)) {
+              violations.push(`${path.relative(srcDir, filePath)} -> ${specifier}`);
+            }
+          }
+        }
+      }
+
+      expect(violations).toEqual([]);
+    }),
+  );
+
   it.effect("keeps command-internal/db-bootstrap independent from commands", () =>
     Effect.gen(function* () {
       const { path, commandsDir, dbBootstrapDir } = yield* layout;
@@ -367,7 +409,9 @@ layer(BunServices.layer)("code structure", (it) => {
     Effect.gen(function* () {
       const files = (yield* walk(srcDir)).filter(isSourceFile);
       const violations = yield* scanSource(files, (relativePath, source) =>
-        CONFIG_FOUNDATION_FILE.test(relativePath) || relativePath in REGISTRY_NAME_EXEMPT
+        CONFIG_FOUNDATION_FILE.test(relativePath) ||
+        GENERATED_CONTENT_FILES.has(relativePath) ||
+        relativePath in REGISTRY_NAME_EXEMPT
           ? []
           : findRegistryEnvReads(source),
       );
@@ -380,6 +424,7 @@ layer(BunServices.layer)("code structure", (it) => {
       const files = (yield* walk(srcDir)).filter(isSourceFile);
       const violations = yield* scanSource(files, (relativePath, source) =>
         CONFIG_FOUNDATION_FILE.test(relativePath) ||
+        GENERATED_CONTENT_FILES.has(relativePath) ||
         AMBIENT_ENV_EXEMPT.some((exempt) => exempt.test(relativePath))
           ? []
           : findAmbientEnvEscapes(source),

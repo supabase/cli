@@ -145,6 +145,26 @@ jobs:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
           sticky-disks: "true"
           docker-images: "true"
+          native-artifacts: ${{ matrix.package == '@supabase/stack' }}
+
+      # Native stack tests download a missing artifact inside their stall deadlines, where a slow
+      # download fails them; this covers artifacts bumped since the last develop fill saved the disk.
+      - name: Download native stack artifacts missing from the artifact disk
+        if: matrix.package == '@supabase/stack'
+        run: bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- pnpm --filter @supabase/stack prepare:test-artifacts
+
+      # Stack tests pull a missing image inside their stall deadlines, where a busy registry fails
+      # them; this covers images bumped since the last develop fill saved the image disk.
+      - name: Pull stack images missing from the image disk
+        if: matrix.package == '@supabase/stack'
+        run: |
+          images="$(pnpm --silent --filter @supabase/stack prepare:test-artifacts --images)"
+          printf '%s\n' "$images" |
+            while read -r image; do
+              docker image inspect "$image" >/dev/null 2>&1 || echo "$image"
+            done |
+            xargs --no-run-if-empty --max-procs 4 --max-args 1 \
+              bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- docker pull --quiet
 
       - name: Run integration tests
         run: >-
@@ -196,7 +216,8 @@ jobs:
             ^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|mise\.(toml|lock)|\.node-version|\.bun-version|turbo\.json|\.github/workflows/test\.yml|\.github/actions/
             |packages/stack/(package\.json|vitest[^/]*|tests/|src/(host|namespace|identity|storage|internal)/
             |src/(Artifacts|HostProcess|Ports|Network|Sweep|Owner|Proxy|HttpProxy|StackNamespace|effect)[.]|src/whole-stack\.native)
-            |apps/cli/src/commands/(db/reset|experimental/stack/start)/)
+            |apps/cli/src/commands/(db/reset|experimental/stack/start|functions/new)/
+            |apps/cli/tests/migration-compat/(functions\.scenario\.ts|functions-new\.baseline\.json|scenario\.ts|migration-compat\.e2e\.test\.ts))
         run: |
           if [ "$EVENT" != "pull_request" ] || [ "$FULL" = "true" ] || [ "$BASE_REF" = "main" ] || [[ "$BASE_REF" == v*.x ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -279,6 +300,13 @@ jobs:
           src/commands/db/reset/reset.integration.test.ts
           src/commands/experimental/stack/start/start.integration.test.ts
           --passWithNoTests=false
+
+      - name: Run functions new compatibility tests on Windows
+        if: runner.os == 'Windows'
+        working-directory: apps/cli
+        run: >-
+          pnpm test:e2e tests/migration-compat/migration-compat.e2e.test.ts
+          --testNamePattern=functions-new --passWithNoTests=false
 
   test-stack-native-scenarios:
     if: |
@@ -418,12 +446,47 @@ jobs:
       # (apps/cli/scripts/refresh-e2e-timings.ts) merges these into tests/e2e-timings.json.
       - name: Upload e2e timings
         if: always() && matrix.suite == 'cli'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-timings-${{ matrix.shard }}
           path: apps/cli/node_modules/.vite/vitest/**/results.json
           retention-days: 7
           if-no-files-found: warn
+
+      # Releases /var/lib/docker so the image disk unmounts cleanly.
+      - name: Stop Docker
+        if: always()
+        run: sudo systemctl stop docker.socket docker.service
+
+  test-node-source:
+    if: |
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
+      (github.event_name == 'merge_group' ||
+        inputs.force ||
+        github.event.pull_request.draft == false)
+    name: Run Node source smoke test
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
+          tools: node bun pnpm
+          sticky-disks: "true"
+          docker-images: "true"
+
+      # The shipped CLI is the compiled binary; the source has no other CI coverage under `node`,
+      # so this runs it there: startup, the libpg-query wasm parser, and the stack owner process
+      # it re-spawns.
+      - name: Run Node source smoke test
+        run: pnpm --filter supabase test:e2e:node
 
       # Releases /var/lib/docker so the image disk unmounts cleanly.
       - name: Stop Docker
@@ -549,6 +612,7 @@ jobs:
       [
         platform-changes,
         test-e2e,
+        test-node-source,
         test-stack-e2e,
         test-stack-native-scenarios,
         test-stack-podman-integration,
@@ -563,10 +627,11 @@ jobs:
             exit 1
           fi
           if [ "${{ needs.test-e2e.result }}" = "failure" ] || [ "${{ needs.test-e2e.result }}" = "cancelled" ] || \
+            [ "${{ needs.test-node-source.result }}" = "failure" ] || [ "${{ needs.test-node-source.result }}" = "cancelled" ] || \
             [ "${{ needs.test-stack-e2e.result }}" = "failure" ] || [ "${{ needs.test-stack-e2e.result }}" = "cancelled" ] || \
             [ "${{ needs.test-stack-native-scenarios.result }}" = "failure" ] || [ "${{ needs.test-stack-native-scenarios.result }}" = "cancelled" ] || \
             [ "${{ needs.test-stack-podman-integration.result }}" = "failure" ] || [ "${{ needs.test-stack-podman-integration.result }}" = "cancelled" ]; then
-            echo "::error ::One or more e2e jobs failed: cli=${{ needs.test-e2e.result }}, stack=${{ needs.test-stack-e2e.result }}, stack-native-scenarios=${{ needs.test-stack-native-scenarios.result }}, stack-podman-integration=${{ needs.test-stack-podman-integration.result }}"
+            echo "::error ::One or more e2e jobs failed: cli=${{ needs.test-e2e.result }}, node-source=${{ needs.test-node-source.result }}, stack=${{ needs.test-stack-e2e.result }}, stack-native-scenarios=${{ needs.test-stack-native-scenarios.result }}, stack-podman-integration=${{ needs.test-stack-podman-integration.result }}"
             exit 1
           fi
-          echo "All e2e jobs reported: cli=${{ needs.test-e2e.result }}, stack=${{ needs.test-stack-e2e.result }}, stack-native-scenarios=${{ needs.test-stack-native-scenarios.result }}, stack-podman-integration=${{ needs.test-stack-podman-integration.result }}"
+          echo "All e2e jobs reported: cli=${{ needs.test-e2e.result }}, node-source=${{ needs.test-node-source.result }}, stack=${{ needs.test-stack-e2e.result }}, stack-native-scenarios=${{ needs.test-stack-native-scenarios.result }}, stack-podman-integration=${{ needs.test-stack-podman-integration.result }}"

@@ -5,13 +5,18 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose } from "../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { functionsDelete } from "./delete.handler.ts";
+import { Schema } from "effect";
+import { aqua } from "../../../command-internal/colors.ts";
+import {
+  type ResultReadyContext,
+  withManagedHandler,
+} from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { functionsDelete, resolveFunctionsDeleteProject } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   functionName: Argument.String("Function name").pipe(
@@ -22,15 +27,34 @@ const config = {
 
 export type FunctionsDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-const functionsDeleteHandler = (flags: FunctionsDeleteFlags) =>
-  functionsDelete(flags).pipe(
-    withCommandTelemetry({
-      flags,
-    }),
-    withJsonErrorHandling,
-  );
+const resultSchema = Schema.Struct({
+  function_slug: Schema.String,
+  project_ref: Schema.String,
+  message: Schema.Literal("Deleted Edge Function."),
+});
+export const deleteExecution = {
+  config,
+  output: resultSchema,
+  handler: functionsDelete,
+  resolveProject: resolveFunctionsDeleteProject,
+  hooks: {
+    onResultReady: ({ output }: { output: typeof resultSchema.Type }, { ux }: ResultReadyContext) =>
+      ux.writeStdoutLine(
+        () =>
+          `Deleted Function ${aqua(output.function_slug, process.stdout)} from project ${aqua(output.project_ref, process.stdout)}.`,
+      ),
+  },
+};
 
 export const functionsDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove an edge function from the hosted project",
+      "undeploy a function",
+      "take a function offline",
+    ],
+    keywords: ["undeploy", "remove"],
+  }),
   withSidebar({ title: "Delete a function" }),
   Command.withDescription(
     "Delete a Function from the linked Supabase project. This does NOT remove the Function locally.",
@@ -54,7 +78,9 @@ export const functionsDeleteCommand = Command.make("delete", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler(functionsDeleteHandler),
-  Command.provide(managementApiRuntimeLayer(["functions", "delete"])),
+  withManagedHandler({
+    ...deleteExecution,
+    runtime: managementApiRuntime(["functions", "delete"]),
+  }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );

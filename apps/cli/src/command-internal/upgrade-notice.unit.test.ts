@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Clock, DateTime, Effect, Fiber, FileSystem, Layer, Option, Path, Tracer } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -76,7 +76,7 @@ describe("formatUpgradeNotice", () => {
 
 const isRoot = process.getuid?.() === 0;
 
-const hookLayer = Layer.mergeAll(BunServices.layer, runtimeInfoLayer);
+const hookLayer = Layer.mergeAll(Platform.layer, runtimeInfoLayer);
 
 const notice = (deps: UpgradeNoticeDeps) => runUpgradeNotice(deps);
 
@@ -95,7 +95,7 @@ const withMode = <A, E, R>(
     ),
   );
 
-layer(BunServices.layer)("runUpgradeNotice", (it) => {
+layer(Platform.layer)("runUpgradeNotice", (it) => {
   const setup = Effect.fnUntraced(function* (opts: {
     readonly env?: Record<string, string>;
     readonly args?: ReadonlyArray<string>;
@@ -778,10 +778,11 @@ layer(BunServices.layer)("runUpgradeNotice", (it) => {
     }),
   );
 
-  it.effect("a directory at the cache path fails the backoff write", () =>
+  it.effect("a non-empty directory at the cache path fails the backoff write", () =>
     Effect.gen(function* () {
       const ctx = yield* setup({ args: ["db", "start", "--debug"] });
       yield* ctx.fs.makeDirectory(ctx.cachePath, { recursive: true });
+      yield* ctx.fs.writeFileString(`${ctx.cachePath}/occupied`, "");
       /* Older than the TTL against the setup clock, so the write path runs. */
       const stale = DateTime.toDateUtc(DateTime.makeUnsafe("2019-01-01T00:00:00Z"));
       yield* ctx.fs.utimes(ctx.cachePath, stale, stale);

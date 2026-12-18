@@ -1,0 +1,73 @@
+{
+  "formatVersion": 1,
+  "noun": "skill",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "skill"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Agent skill guidance for this CLI",
+      "description": "Agent skill guidance for the installed Supabase CLI version.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "agent instructions for using the Supabase CLI",
+          "guidance for AI coding assistants",
+          "teach my AI agent how to use this CLI"
+        ],
+        "keywords": [
+          "ai agent",
+          "llm"
+        ]
+      }
+    },
+    {
+      "path": [
+        "skill",
+        "display"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Print agent guidance for this CLI version",
+      "description": "Print agent guidance for the installed CLI version. Prints markdown; with --output-format json or stream-json the document is returned in a markdown field.",
+      "examples": [
+        {
+          "command": "supabase skill display",
+          "description": "Print the overview"
+        },
+        {
+          "command": "supabase skill display --output-format json",
+          "description": "Return the overview in a markdown field"
+        },
+        {
+          "command": "supabase skill display migrations",
+          "description": "Print the schema-change workflow"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "topic",
+          "description": "Topic to print; omit for the overview. Topics: overview, db-query, functions, local-dev, migrations, storage, test-db."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "print the CLI usage guide for my AI agent",
+          "show the markdown instructions for AI assistants",
+          "read the agent skill topic for this CLI version"
+        ],
+        "keywords": [
+          "ai agent",
+          "llm"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "formatVersion": 1,
+  "noun": "telemetry",
+  "category": "Telemetry",
+  "entries": [
+    {
+      "path": [
+        "telemetry"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage telemetry",
+      "description": "Manage CLI telemetry settings.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "control what usage data the CLI sends",
+          "opt in or out of analytics"
+        ],
+        "keywords": [
+          "analytics",
+          "tracking",
+          "opt out",
+          "do not track"
+        ]
+      }
+    },
+    {
+      "path": [
+        "telemetry",
+        "disable"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Disable telemetry",
+      "description": "Disable CLI telemetry.",
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "stop the CLI sending usage data",
+          "opt out of analytics",
+          "turn off usage tracking"
+        ],
+        "keywords": [
+          "opt out",
+          "analytics",
+          "tracking"
+        ]
+      }
+    },
+    {
+      "path": [
+        "telemetry",
+        "enable"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Enable telemetry",
+      "description": "Enable CLI telemetry.",
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "allow the CLI to send usage data",
+          "opt in to analytics",
+          "turn tracking back on"
+        ],
+        "keywords": [
+          "opt in",
+          "analytics"
+        ]
+      }
+    },
+    {
+      "path": [
+        "telemetry",
+        "status"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show telemetry status",
+      "description": "Show CLI telemetry status.",
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check whether CLI analytics is on",
+          "am I opted in to usage tracking"
+        ],
+        "keywords": [
+          "opted in"
+        ]
+      }
+    }
+  ]
+}

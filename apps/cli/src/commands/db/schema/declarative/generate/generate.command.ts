@@ -16,7 +16,10 @@ import { Output } from "../../../../../shared/output/output.service.ts";
 import { aqua } from "../../../../../command-internal/colors.ts";
 import { parseSchemaFlags } from "../../../../../command-internal/schema-flags.ts";
 import { withCommandTelemetry } from "../../../../../telemetry/command-telemetry.ts";
-import { dbSchemaDeclarativeSharedBase } from "../declarative.shared.ts";
+import {
+  dbSchemaDeclarativeSharedBase,
+  dbSchemaDeclarativeSharedFlags,
+} from "../declarative.shared.ts";
 import { dbSchemaDeclarativeGenerate } from "./generate.handler.ts";
 import { dbSchemaDeclarativeGenerateRuntimeLayer } from "./generate.layers.ts";
 import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.layer.ts";
@@ -24,6 +27,7 @@ import { branchResolution } from "../../../../../command-internal/target/branch-
 import { targetFlags } from "../../../../../command-internal/target/target-flags.ts";
 import { pgDeltaAccess } from "../declarative.gate.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -71,6 +75,14 @@ export type DbSchemaDeclarativeGenerateFlags = CliCommand.Command.Config.Infer<t
 };
 
 export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", config).pipe(
+  withSearchHints({
+    intents: [
+      "export my existing database into declarative schema files",
+      "start using declarative schemas from a current database",
+      "turn a live database into schema files",
+    ],
+    keywords: ["export schema"],
+  }),
   Command.withDescription(
     "Exports a live database into the complete declarative schema tree. This replaces declarative files only; it does not create migration files or update migration history. Use --output-dir to stage an export without changing the configured declarative path. Generates from the local database unless --remote selects another.",
   ),
@@ -116,20 +128,8 @@ export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", confi
           }),
         ),
         withCommandTelemetry({
-          flags: {
-            "no-cache": merged.noCache,
-            "strict-coverage": merged.strictCoverage,
-            overwrite: merged.overwrite,
-            "output-dir": merged.outputDir,
-            reset: merged.reset,
-            schema: merged.schema,
-            // `password` must never be added to `safeFlags`: it's a credential and must always
-            // reach telemetry as `<redacted>`.
-            password: merged.password,
-          },
-          // Telemetry reports changed flags by canonical name, so map the shorthands: `generate
-          // -s public -p secret` must log `schema`/`password`.
-          aliases: { s: "schema", p: "password" },
+          flags: merged,
+          config: { ...config, ...dbSchemaDeclarativeSharedFlags },
         }),
         withJsonErrorHandling,
       );

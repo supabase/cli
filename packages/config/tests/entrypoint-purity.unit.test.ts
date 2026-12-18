@@ -32,6 +32,7 @@ interface DistConditions {
 }
 
 interface TypesBunDefaultExport {
+  readonly "@supabase/source": string;
   readonly types: string;
   readonly bun: string;
   readonly default: string;
@@ -47,6 +48,7 @@ const packageJson = JSON.parse(
     readonly "./internal": TypesBunDefaultExport;
     readonly "./convert": TypesBunDefaultExport;
     readonly "./io": {
+      readonly "@supabase/source": string;
       readonly bun: string;
       readonly node: DistConditions;
       readonly browser: DistConditions;
@@ -657,6 +659,7 @@ describe("src/internal/index.ts export surface", () => {
         "cliConfigSmsProviderIssues",
         "cliConfigSmtpIssues",
         "cliConfigStandIn",
+        "cliConfigThirdPartyCustomIssues",
         "collectCliConfigEnvReferences",
         "createCliConfigDocumentText",
         "decodeCliConfigDocumentForValidationEffect",
@@ -721,14 +724,21 @@ describe("src/convert/index.ts stays effect-free", () => {
 });
 
 describe("package.json exports map", () => {
-  test("./io exposes exactly the bun/node/browser/default conditions, in that order", () => {
+  test("./io exposes exactly the source/bun/node/browser/default conditions, in that order", () => {
     const ioExports = packageJson.exports["./io"];
-    expect(Object.keys(ioExports)).toEqual(["bun", "node", "browser", "default"]);
+    expect(Object.keys(ioExports)).toEqual([
+      "@supabase/source",
+      "bun",
+      "node",
+      "browser",
+      "default",
+    ]);
   });
 
-  // `.`/`./effect`/`./internal` lead with `bun`: `tsc` under this repo's `customConditions:
-  // ["bun"]` must resolve straight to `src/*.ts` instead of `dist/*.d.ts`, which requires `bun`
-  // to win the exports-map lookup ahead of `types`. `types` only needs to precede `default`, not
+  // `.`/`./effect`/`./internal` lead with `@supabase/source` then `bun`: `tsc` under the CLI's
+  // `customConditions: ["@supabase/source"]` must resolve straight to `src/*.ts` instead of
+  // `dist/*.d.ts`, which requires the source conditions to win the exports-map lookup ahead of
+  // `types`. `types` only needs to precede `default`, not
   // be first outright, so a plain `nodenext` consumer still resolves `types` -> `dist/*.d.ts`.
   test("'types' precedes 'default' in every conditional export object (CLI-2234)", () => {
     const conditionObjects = [
@@ -748,7 +758,7 @@ describe("package.json exports map", () => {
     }
   });
 
-  test("every Effect entry, './internal' and './convert' lead with the 'bun' condition (CLI-2234)", () => {
+  test("every Effect entry, './internal' and './convert' lead with the source conditions (CLI-2234)", () => {
     for (const key of [
       ".",
       "./effect",
@@ -757,7 +767,10 @@ describe("package.json exports map", () => {
       "./internal",
       "./convert",
     ] as const) {
-      expect(Object.keys(packageJson.exports[key])[0]).toBe("bun");
+      expect(Object.keys(packageJson.exports[key]).slice(0, 2)).toEqual([
+        "@supabase/source",
+        "bun",
+      ]);
     }
   });
 
@@ -780,35 +793,40 @@ describe("package.json exports map", () => {
   // The `types`/`default` conditions all point at `dist/` build outputs, which only exist after
   // `pnpm run build` — intentionally not checked here so this test stays build-independent.
   // `scripts/build.ts`'s tree-shake/Node-consumer smoke test owns dist correctness instead.
-  test("the ./io bun condition target exists on disk (its only src target)", () =>
+  test("every source-condition target exists on disk", () =>
     runPlatform(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const read = yield* Effect.exit(
-          fs.readFile(join(packageRoot, packageJson.exports["./io"].bun)),
-        );
-        expect(Exit.isSuccess(read)).toBe(true);
-      }),
-    ));
-
-  test("every single-target bun condition target exists on disk", () =>
-    runPlatform(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        for (const key of [
-          ".",
-          "./effect",
-          "./effect/io",
-          "./effect/convert",
-          "./internal",
-          "./convert",
-        ] as const) {
-          const target = packageJson.exports[key].bun;
+        const targets = [
+          packageJson.exports["./io"].bun,
+          packageJson.exports["./io"]["@supabase/source"],
+          ...(
+            [".", "./effect", "./effect/io", "./effect/convert", "./internal", "./convert"] as const
+          ).flatMap((key) => [
+            packageJson.exports[key].bun,
+            packageJson.exports[key]["@supabase/source"],
+          ]),
+        ];
+        for (const target of targets) {
           const read = yield* Effect.exit(fs.readFile(join(packageRoot, target)));
-          expect(Exit.isSuccess(read)).toBe(true);
+          expect(Exit.isSuccess(read), target).toBe(true);
         }
       }),
     ));
+
+  test("the '@supabase/source' condition maps each entrypoint to its Node-loadable source", () => {
+    expect(packageJson.exports["./io"]["@supabase/source"]).toBe("./src/io/node.ts");
+    for (const key of [
+      ".",
+      "./effect",
+      "./effect/io",
+      "./effect/convert",
+      "./internal",
+      "./convert",
+    ] as const) {
+      expect(packageJson.exports[key]["@supabase/source"]).toBe(packageJson.exports[key].bun);
+    }
+  });
 });
 
 describe("entry purity coverage follows the exports map", () => {

@@ -21,20 +21,33 @@ import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { branchResolution } from "../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withFlagSearchHints, withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
   type: Flag.Literals("type", ["all", "security", "performance", "health"] as const).pipe(
+    withFlagSearchHints({
+      intents: ["only check security or performance"],
+      keywords: ["advisor type"],
+    }),
     Flag.withDescription("Type of issues to check: all, security, performance, health."),
     Flag.annotate(FlagDocumentation, { defaultValue: "all" }),
     Flag.optional,
   ),
   severity: Flag.Literals("severity", ["info", "warning", "critical"] as const).pipe(
+    withFlagSearchHints({ intents: ["hide minor warnings", "only show critical problems"] }),
     Flag.withDescription("Minimum issue severity to display: info, warning, critical."),
     Flag.annotate(FlagDocumentation, { defaultValue: "info" }),
     Flag.optional,
   ),
   failOn: Flag.Literals("fail-on", ["none", "info", "warning", "critical"] as const).pipe(
+    withFlagSearchHints({
+      intents: [
+        "exit with an error in CI when problems are found",
+        "break the build on critical warnings",
+      ],
+      keywords: ["ci", "exit code"],
+    }),
     Flag.withDescription("Minimum displayed issue severity to exit with non-zero status."),
     Flag.annotate(FlagDocumentation, { defaultValue: "none" }),
     Flag.optional,
@@ -44,6 +57,15 @@ const config = {
 export type IssuesFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const issuesCommand = Command.make("issues", config).pipe(
+  withSearchHints({
+    intents: [
+      "check my project for security, performance or health problems",
+      "see security and performance findings for my project",
+      "is my database healthy or misconfigured",
+      "fail CI when there are critical warnings",
+    ],
+    keywords: ["advisors", "audit", "health check"],
+  }),
   withSidebar({ category: "projects", title: "Check project issues" }),
   Command.withDescription(
     "Checks security, performance, and health issues. Remote health checks cover elevated error rates for the Data API, Auth, Storage, and Edge Functions. Remote category failures preserve available findings, report unavailable coverage, and exit with status 1. Authentication and authorization failures are fatal.",
@@ -51,15 +73,7 @@ export const issuesCommand = Command.make("issues", config).pipe(
   Command.withShortDescription("Checks security, performance, and health issues"),
   Command.withHandler((flags) =>
     issues(flags).pipe(
-      withCommandTelemetry({
-        outputFormats: GLOBAL_OUTPUT_FORMATS,
-        flags: {
-          type: flags.type,
-          severity: flags.severity,
-          "fail-on": flags.failOn,
-        },
-        config,
-      }),
+      withCommandTelemetry({ flags, config, outputFormats: GLOBAL_OUTPUT_FORMATS }),
       withJsonErrorHandling,
     ),
   ),

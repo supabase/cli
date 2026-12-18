@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -303,6 +303,10 @@ function composeSpawner(
               stderr: Stream.empty,
               all: Stream.empty,
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitStatus: Effect.succeed({
+                _tag: "Exited" as const,
+                code: ChildProcessSpawner.ExitCode(0),
+              }),
               isRunning: Effect.succeed(false),
               stdin: Sink.drain,
               kill: () => Effect.void,
@@ -322,6 +326,10 @@ function composeSpawner(
               stderr: Stream.empty,
               all: Stream.empty,
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+              exitStatus: Effect.succeed({
+                _tag: "Exited" as const,
+                code: ChildProcessSpawner.ExitCode(1),
+              }),
               isRunning: Effect.succeed(false),
               stdin: Sink.drain,
               kill: () => Effect.void,
@@ -439,7 +447,7 @@ function makeDbConfigLayers(
         ref: Option.some(VALID_REF),
         target,
       } satisfies ResolvedDbConnection),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   return {
@@ -724,7 +732,7 @@ function setupSubstrate(
     configValuesLayer({ output: outputLayer }),
     noStackSelectorFlags,
     machineErrorContextLayer,
-    commandRuntimeLayer(["pull"]).pipe(Layer.provide([BunServices.layer, BunCrypto.layer])),
+    commandRuntimeLayer(["pull"]).pipe(Layer.provide([Platform.layer, Platform.cryptoLayer])),
     stdioLayer,
     opts.realLayers === true
       ? Layer.mergeAll(
@@ -814,7 +822,7 @@ function setupRuntime(
     }),
     Layer.succeed(YesFlag, opts.yes ?? false),
     Layer.succeed(TargetPolicy, { group: "hosted", consent: "no" }),
-    // Listed after `buildTestRuntime` so its spawner overrides the real one `BunServices.layer`
+    // Listed after `buildTestRuntime` so its spawner overrides the real one `Platform.layer`
     // provides (last-wins).
     substrate.layer,
   );
@@ -1662,7 +1670,7 @@ describe("pull integration", () => {
 
         expect(telemetry.flushed).toBe(true);
         expect(linkedProjectCache.cached).toBe(false);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -1778,7 +1786,7 @@ describe("pull integration", () => {
           // step's TOCTOU guard rather than routing the db step onto the unmocked migra path.
           confirmSideEffect: writeConfigFile(
             'project_id = "changed-mid-flight"\n\n[experimental.pgdelta]\nenabled = true\n',
-          ).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+          ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
           api: { functionSlugs: ["hello"] },
           remoteMigrations: [
             { version: "20260101000000", name: "init", statements: ["select 1;"] },
@@ -1814,7 +1822,7 @@ describe("pull integration", () => {
           confirm: [true],
           confirmSideEffect: writeConfigFile(
             'project_id = "changed-mid-flight"\n\n[experimental.pgdelta]\nenabled = true\n',
-          ).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+          ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
           api: { functionSlugs: [] },
           remoteMigrations: [
             { version: "20260101000000", name: "init", statements: ["select 1;"] },
@@ -1848,7 +1856,7 @@ describe("pull integration", () => {
           // --remote-label was never passed) is ever written.
           confirmSideEffect: writeConfigFile(
             'project_id = "changed-mid-flight"\n\n[experimental.pgdelta]\nenabled = true\n',
-          ).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+          ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
           api: { functionSlugs: [] },
           remoteMigrations: [
             { version: "20260101000000", name: "init", statements: ["select 1;"] },
@@ -2293,6 +2301,7 @@ describe("pull permissions through the real layers", () => {
     requests.map(({ method, path }) => `${method} ${path}`);
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const cacheRequest = `GET https://api.supabase.com/v1/projects/${VALID_REF}`;
   const configRequest = `GET https://api.supabase.com/v2/projects/${VALID_REF}/config`;
   const asApiLines = (requests: ReadonlyArray<{ readonly method: string; readonly url: string }>) =>
@@ -2315,8 +2324,10 @@ describe("pull permissions through the real layers", () => {
   // No `.temp/pooler-url` is saved between steps, so each database step resolves it again.
   const FULL_RUN_SEQUENCE: ReadonlyArray<string> = [
     poolerRequest,
+    banListRequest,
     loginRoleRequest,
     poolerRequest,
+    banListRequest,
     loginRoleRequest,
   ];
 
@@ -2505,7 +2516,12 @@ describe("pull permissions through the real layers", () => {
       yield* runPull(pullFlags());
 
       expect(diffs).toBe(2);
-      expect(asLines(stubbed)).toEqual([loginRoleRequest, poolerRequest, loginRoleRequest]);
+      expect(asLines(stubbed)).toEqual([
+        loginRoleRequest,
+        poolerRequest,
+        banListRequest,
+        loginRoleRequest,
+      ]);
       assertPermissionDrift({
         command: "pull",
         activeFlags: STEP_SWITCHES,

@@ -3,17 +3,20 @@ import { lstat, readdir } from "node:fs/promises";
 import { Cause, Effect, FileSystem, Option, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-export class DirectoryCopyError extends Schema.TaggedError<DirectoryCopyError>()(
-  "DirectoryCopyError",
-  {
-    operation: Schema.String,
-    source: Schema.String,
-    destination: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
+export class DirectoryCopyError extends Schema.TaggedError<
+  DirectoryCopyError,
+  { readonly brand: unique symbol }
+>()("DirectoryCopyError", {
+  operation: Schema.String,
+  source: Schema.String,
+  destination: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
-class NativeFileError extends Schema.TaggedError<NativeFileError>()("NativeFileError", {
+class NativeFileError extends Schema.TaggedError<
+  NativeFileError,
+  { readonly brand: unique symbol }
+>()("NativeFileError", {
   cause: Schema.Defect(),
 }) {}
 

@@ -28,10 +28,10 @@ import {
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
 import { branchesCreateCommand, type BranchesCreateFlags } from "./create.command.ts";
-import { branchesCreate } from "./create.handler.ts";
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
+import { runBranchesCreate as branchesCreate } from "./create.test-helper.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 
 type CreatedBranch = typeof V1CreateABranchOutput.Type;
 
@@ -343,9 +343,7 @@ describe("branches create integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* branchesCreate({ ...baseFlags, name: Option.some("feat-x") });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ name: "feat-x" });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({ name: "feat-x" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -405,7 +403,7 @@ describe("branches create integration", () => {
         `POST https://api.supabase.com/v1/projects/${VALID_REF}/branches`,
       ]);
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map((e) => e.event)).toEqual(["cli_command_executed"]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -428,14 +426,18 @@ describe("branches create integration", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "branching_limit",
-          upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/env-org/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(api.requests).toHaveLength(1);
       expect(api.requests[0]?.url).toContain("/branches");
       assertPermissionDrift({ command: "branches create", requests: api.requests, exact: true });
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map((e) => e.event)).toEqual([
+        "cli_upgrade_suggested",
+        "cli_command_executed",
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -454,13 +456,14 @@ describe("branches create integration", () => {
       },
     });
     return Effect.gen(function* () {
-      yield* branchesCreate({ ...baseFlags, name: Option.some("feat-x") }).pipe(
-        withJsonErrorHandling,
-      );
+      yield* Effect.exit(branchesCreate({ ...baseFlags, name: Option.some("feat-x") }));
       expect(out.failures).toHaveLength(1);
       expect(out.failures[0]).toMatchObject({
         code: "BranchesCreateUnexpectedStatusError",
-        entitlement: { feature: "branching_limit", upgrade_url: upgradeUrl },
+        entitlement: {
+          feature: "branching_limit",
+          upgrade_url: `${upgradeUrl}?panel=subscriptionPlan&source=cli`,
+        },
       });
     }).pipe(Effect.provide(layer));
   });
@@ -469,7 +472,7 @@ describe("branches create integration", () => {
     const { layer, analytics } = setup({ status: 500 });
     return Effect.gen(function* () {
       yield* Effect.exit(branchesCreate({ ...baseFlags, name: Option.some("feat-x") }));
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map((e) => e.event)).toEqual(["cli_command_executed"]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -510,6 +513,7 @@ describe("branches create integration", () => {
     const { layer } = setup();
     const commandLayer = Layer.mergeAll(
       layer,
+      commandExecutorLayer,
       CliOutput.layer(textCliOutputFormatter()),
       mockTelemetryRuntime(),
     );

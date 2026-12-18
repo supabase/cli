@@ -1,5 +1,5 @@
 import { type CliConfig, CliConfigSchema } from "@supabase/config/effect";
-import { BunPath } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, FileSystem, Option, Path, Predicate, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
@@ -81,11 +81,7 @@ interface SeedObject extends CollectedFile {
 }
 
 /* Relative config paths resolve under `supabase/`; absolute paths are used as-is. */
-const resolveSupabasePath = (
-  path: Path.Path,
-  workdir: string,
-  configured: string,
-): CollectedFile =>
+const resolveSupabasePath = (path: Path.Path, workdir: string, configured: string): CollectedFile =>
   path.isAbsolute(configured)
     ? { absPath: configured, displayPath: configured }
     : {
@@ -119,6 +115,19 @@ function emptySummary(): SeedSummary {
     analytics_pruned: [],
   };
 }
+
+/** Names present only in the configured or existing bucket lists, without duplicates. */
+const bucketChanges = (
+  configuredNames: ReadonlyArray<string>,
+  existingNames: ReadonlyArray<string>,
+) => {
+  const configured = new Set(configuredNames);
+  const existing = new Set(existingNames);
+  return {
+    toCreate: new Set(configuredNames.filter((name) => !existing.has(name))),
+    toDelete: [...existing].filter((name) => !configured.has(name)),
+  };
+};
 
 // Embedded-default config, decoded from an empty object — the same decoding the loader
 // uses internally. A missing `config.toml` behaves like this default rather than aborting.
@@ -171,7 +180,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   readonly credentials?: StorageCredentials;
   /** Explicit project root for config/env loading and `objects_path` resolution. */
   readonly workdir?: string;
-  /** The project config file named in prune messages; defaults to the loaded config, else `supabase/config.toml`. */
+  /** The project config file named in prune messages; defaults to the loaded config, else the default config file. */
   readonly configFile?: ConfigFileRef;
   /**
    * When true, overwrite/prune decisions resolve from consent alone and no prompt runs, so the
@@ -193,7 +202,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   const workdir = opts.workdir ?? cliSettings.workdir;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
+  const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
   const { projectRef, emitSummary } = opts;
   const interactive = opts.interactive ?? true;
   const promptless = opts.promptless ?? false;
@@ -213,7 +222,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
             "CliConfigParseError",
             (cause) =>
               new SeedConfigLoadError({
-                message: describeConfigParseError(workdir, cause),
+                message: describeConfigParseError(cause),
               }),
           ),
           Effect.mapError((cause) =>
@@ -235,7 +244,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
     opts.configFile?.path ??
     (context === undefined
       ? DEFAULT_CONFIG_FILE.path
-      : configFileRefOf(path, workdir, context.resolvedConfig).path);
+      : configFileRefOf(context.resolvedConfig).path);
   const config = opts.resolvedConfig?.config ?? context?.config ?? decodeDefaultCliConfig({});
   const document = opts.resolvedConfig?.document ?? context?.document;
 
@@ -484,12 +493,10 @@ const upsertVectorBuckets = Effect.fnUntraced(function* (
   configPath: string,
 ) {
   const existing = yield* gateway.listVectorBuckets;
-  const existingSet = new Set(existing);
-  const configuredSet = new Set(configuredNames);
-  const toDelete = existing.filter((name) => !configuredSet.has(name));
+  const { toCreate, toDelete } = bucketChanges(configuredNames, existing);
 
   for (const name of configuredNames) {
-    if (existingSet.has(name)) {
+    if (!toCreate.has(name)) {
       yield* output.raw(`Bucket already exists: ${name}\n`, "stderr");
       continue;
     }
@@ -534,12 +541,10 @@ const upsertAnalyticsBuckets = Effect.fnUntraced(function* (
   configPath: string,
 ) {
   const existing = yield* gateway.listAnalyticsBuckets;
-  const existingSet = new Set(existing);
-  const configuredSet = new Set(configuredNames);
-  const toDelete = existing.filter((name) => !configuredSet.has(name));
+  const { toCreate, toDelete } = bucketChanges(configuredNames, existing);
 
   for (const name of configuredNames) {
-    if (existingSet.has(name)) {
+    if (!toCreate.has(name)) {
       yield* output.raw(`Bucket already exists: ${name}\n`, "stderr");
       continue;
     }
@@ -606,10 +611,9 @@ const planHostedWrites = Effect.fnUntraced(function* (
 
   if (config.storage.analytics.enabled) {
     const declared = Object.keys(config.storage.analytics.buckets);
-    const present = new Set(yield* gateway.listAnalyticsBuckets);
-    const created = declared.filter((name) => !present.has(name));
-    const pruned = [...present].filter((name) => !declared.includes(name));
-    if (created.length > 0) details.push(`Create analytics buckets: ${joinNames(created)}`);
+    const present = yield* gateway.listAnalyticsBuckets;
+    const { toCreate: created, toDelete: pruned } = bucketChanges(declared, present);
+    if (created.size > 0) details.push(`Create analytics buckets: ${joinNames([...created])}`);
     if (pruned.length > 0) {
       details.push(`Delete analytics buckets not declared in ${configPath}: ${joinNames(pruned)}`);
     }
@@ -618,19 +622,17 @@ const planHostedWrites = Effect.fnUntraced(function* (
   const declaredVector = Object.keys(config.storage.vector.buckets);
   if (config.storage.vector.enabled && declaredVector.length > 0) {
     const listed = yield* gateway.listVectorBuckets.pipe(
-      Effect.map(Option.some),
-      Effect.catch((error) =>
-        isVectorBucketsFeatureNotEnabled(error.message) ||
-        isLocalVectorBucketsUnavailable(error.message)
-          ? Effect.succeed(Option.none<ReadonlyArray<string>>())
-          : Effect.fail(error),
+      Effect.asSome,
+      Effect.catchIf(
+        (error) =>
+          isVectorBucketsFeatureNotEnabled(error.message) ||
+          isLocalVectorBucketsUnavailable(error.message),
+        () => Effect.succeed(Option.none<ReadonlyArray<string>>()),
       ),
     );
     if (Option.isSome(listed)) {
-      const present = new Set(listed.value);
-      const created = declaredVector.filter((name) => !present.has(name));
-      const pruned = listed.value.filter((name) => !declaredVector.includes(name));
-      if (created.length > 0) details.push(`Create vector buckets: ${joinNames(created)}`);
+      const { toCreate: created, toDelete: pruned } = bucketChanges(declaredVector, listed.value);
+      if (created.size > 0) details.push(`Create vector buckets: ${joinNames([...created])}`);
       if (pruned.length > 0) {
         details.push(`Delete vector buckets not declared in ${configPath}: ${joinNames(pruned)}`);
       }

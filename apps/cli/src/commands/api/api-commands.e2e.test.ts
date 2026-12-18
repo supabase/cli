@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import { Data, Effect, FileSystem, Path, Schema } from "effect";
 
@@ -159,7 +159,7 @@ it.live("warehouse status prints the consolidated status as text when stdout is 
       ].join("\n"),
     );
     expect(requests).toEqual([`GET /v2/projects/${REF}/warehouse/status`]);
-  }).pipe(Effect.provide(BunServices.layer)),
+  }).pipe(Effect.provide(Platform.layer)),
 );
 
 it.live("warehouse enable --wait --output-format stream-json writes only the final result", () =>
@@ -175,7 +175,7 @@ it.live("warehouse enable --wait --output-format stream-json writes only the fin
     expect(decodeLines(result.stdout)).toEqual([
       { type: "result", data: decodeJson(settled.body), timestamp: expect.any(String) },
     ]);
-  }).pipe(Effect.provide(BunServices.layer)),
+  }).pipe(Effect.provide(Platform.layer)),
 );
 
 it.live("warehouse enable --file - reads the request body piped on stdin", () =>
@@ -192,7 +192,7 @@ it.live("warehouse enable --file - reads the request body piped on stdin", () =>
     expect(result.stdout, result.stderr).toBe(accepted);
     expect(requests).toEqual([`POST ${ENABLE_PATH}`]);
     expect(decodeJson(bodies[0] ?? "")).toEqual(decodeJson(body));
-  }).pipe(Effect.provide(BunServices.layer)),
+  }).pipe(Effect.provide(Platform.layer)),
 );
 
 it.live.each(["json", "stream-json"] as const)(
@@ -210,5 +210,5 @@ it.live.each(["json", "stream-json"] as const)(
       expect(envelope[0]).toMatchObject({
         target: { kind: "linked", project_ref: REF },
       });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
 );

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Cause, Effect, Exit, FileSystem, Path, Predicate } from "effect";
 import { expect } from "vitest";
 
@@ -30,11 +30,10 @@ test("applies a test-written migration to the remote database", ({
         project.dbUrl,
         "select version from supabase_migrations.schema_migrations order by version",
       ).pipe(
-        Effect.catch((error) =>
+        Effect.catchIf(
           // 42P01 = undefined relation, i.e. a fresh project without the migrations table yet.
-          Predicate.hasProperty(error.cause, "code") && error.cause.code === "42P01"
-            ? Effect.succeed<ReadonlyArray<{ version: string }>>([])
-            : Effect.fail(error),
+          (error) => Predicate.hasProperty(error.cause, "code") && error.cause.code === "42P01",
+          () => Effect.succeed<ReadonlyArray<{ version: string }>>([]),
         ),
       );
       for (const row of remoteVersions) {
@@ -113,6 +112,6 @@ test("applies a test-written migration to the remote database", ({
           };
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     { signal },
   ).then(({ targetError, cleanupErrors }) => throwWithCleanup(targetError, cleanupErrors)));

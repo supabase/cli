@@ -39,10 +39,10 @@ const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/u;
 /** Headers the request builder owns; a spec may declare them, and they get no flag. */
 const CLIENT_HEADERS: ReadonlySet<string> = new Set(["authorization", "content-type", "accept"]);
 
-export class ApiCommandGenerationError extends Schema.TaggedError<ApiCommandGenerationError>()(
-  "ApiCommandGenerationError",
-  { problems: Schema.Array(Schema.String) },
-) {
+export class ApiCommandGenerationError extends Schema.TaggedError<
+  ApiCommandGenerationError,
+  { readonly brand: unique symbol }
+>()("ApiCommandGenerationError", { problems: Schema.Array(Schema.String) }) {
   override get message(): string {
     return this.problems.map((problem) => `- ${problem}`).join("\n");
   }

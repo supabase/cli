@@ -15,6 +15,7 @@ import { encryptionUpdateRootKey } from "./update-root-key.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -31,6 +32,14 @@ const updateRuntime = Layer.mergeAll(
 );
 
 export const encryptionUpdateRootKeyCommand = Command.make("update-root-key", config).pipe(
+  withSearchHints({
+    intents: [
+      "rotate the root encryption key",
+      "set a new pgsodium root key",
+      "replace the project's root encryption key",
+    ],
+    keywords: ["rotate key", "pgsodium"],
+  }),
   Command.withDescription("Update root encryption key of a Supabase project"),
   Command.withShortDescription("Update the root encryption key"),
   withPermissions(

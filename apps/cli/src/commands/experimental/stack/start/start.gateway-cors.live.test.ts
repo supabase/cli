@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import {
   Cause,
   Data,
@@ -176,7 +176,7 @@ const requireSuccess = (
         }),
       );
 
-const stackEnv = { SUPABASE_EXPERIMENTAL_STACK: "1" };
+const stackEnv = { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" };
 
 function startStack(cliEffect: LiveFixtures["cliEffect"]) {
   return Effect.acquireRelease(
@@ -341,7 +341,7 @@ describe("stack gateway CORS (live)", () => {
         ).pipe(
           Effect.provide(
             Layer.mergeAll(
-              BunServices.layer,
+              Platform.layer,
               FetchHttpClient.layer,
               Layer.succeed(HttpClient.TracerPropagationEnabled, false),
             ),

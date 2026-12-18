@@ -134,13 +134,14 @@ const isWorkerAlreadyRetired = (error: unknown) => {
   return WorkerAlreadyRetired !== undefined && error instanceof WorkerAlreadyRetired;
 };
 const GENERIC_FUNCTION_SERVE_MESSAGE = `Serving functions on http://127.0.0.1:${HOST_PORT}/functions/v1/<function-name>`;
-export enum RequestErrors {
-  MissingAuthHeader = "UNAUTHORIZED_NO_AUTH_HEADER",
-  InvalidLegacyJWT = "UNAUTHORIZED_JWT",
-  InvalidAsymmetricJWT = "UNAUTHORIZED_ASYMMETRIC_JWT",
-  InvalidTokenFormat = "UNAUTHORIZED_INVALID_JWT_FORMAT",
-  UnsupportedTokenAlgorithm = "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
-}
+export const RequestErrors = {
+  MissingAuthHeader: "UNAUTHORIZED_NO_AUTH_HEADER",
+  InvalidLegacyJWT: "UNAUTHORIZED_JWT",
+  InvalidAsymmetricJWT: "UNAUTHORIZED_ASYMMETRIC_JWT",
+  InvalidTokenFormat: "UNAUTHORIZED_INVALID_JWT_FORMAT",
+  UnsupportedTokenAlgorithm: "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
+} as const;
+export type RequestErrors = (typeof RequestErrors)[keyof typeof RequestErrors];
 
 interface AuthFailure {
   code: RequestErrors;
@@ -326,6 +327,8 @@ const jwks = Effect.runSync(
   }),
 );
 const selectedJwks = Option.getOrElse(jwks, () => jose.createRemoteJWKSet(JWKS_ENDPOINT));
+// edge-runtime's WebCrypto (v1.82.0) rejects P-521 keys, so ES512 is reported as unsupported.
+const ASYMMETRIC_JWT_ALGORITHMS = new Set(["RS256", "ES256", "ES384"]);
 
 function isValidJWT(jwt: string): Effect.Effect<Option.Option<AuthFailure>> {
   return foreign(() => jose.jwtVerify(jwt, selectedJwks)).pipe(
@@ -359,7 +362,7 @@ export function verifyHybridJWT(
       return yield* isValidLegacyJWT(jwtSecret, jwt);
     }
 
-    if (algorithm === "ES256" || algorithm === "RS256") {
+    if (ASYMMETRIC_JWT_ALGORITHMS.has(algorithm)) {
       return yield* isValidJWT(jwt);
     }
 
@@ -369,9 +372,7 @@ export function verifyHybridJWT(
     });
   }).pipe(
     Effect.catchTag("BootstrapOperationError", () =>
-      Effect.succeed(
-        Option.some({ code: RequestErrors.InvalidTokenFormat, message: "Invalid JWT format" }),
-      ),
+      Effect.succeedSome({ code: RequestErrors.InvalidTokenFormat, message: "Invalid JWT format" }),
     ),
   );
 }
@@ -456,7 +457,10 @@ Deno.serve({
         const functionConfig =
           functionName === undefined ? undefined : functionsConfig[functionName];
         if (!functionName || functionConfig === undefined) {
-          return getResponse("Function not found", STATUS_CODE.NotFound);
+          return getResponse(
+            "Function not found. Check that the function has a name and that it is enabled. If you added or enabled it after the Edge Runtime started, restart `supabase functions serve` if it is running, or run `supabase stop`, then `supabase start`.",
+            STATUS_CODE.NotFound,
+          );
         }
 
         if (req.method !== "OPTIONS" && functionConfig.verifyJWT) {

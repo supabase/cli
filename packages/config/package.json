@@ -29,21 +29,25 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "@supabase/source": "./src/core/index.ts",
       "bun": "./src/core/index.ts",
       "types": "./dist/core/index.d.ts",
       "default": "./dist/core/index.js"
     },
     "./internal": {
+      "@supabase/source": "./src/internal/index.ts",
       "bun": "./src/internal/index.ts",
       "types": "./dist/internal/index.d.ts",
       "default": "./dist/internal/index.js"
     },
     "./convert": {
+      "@supabase/source": "./src/convert/index.ts",
       "bun": "./src/convert/index.ts",
       "types": "./dist/convert/index.d.ts",
       "default": "./dist/convert/index.js"
     },
     "./io": {
+      "@supabase/source": "./src/io/node.ts",
       "bun": "./src/io/bun.ts",
       "node": {
         "types": "./dist/io/node.d.ts",
@@ -59,16 +63,19 @@
       }
     },
     "./effect": {
+      "@supabase/source": "./src/core/effect.ts",
       "bun": "./src/core/effect.ts",
       "types": "./dist/core/effect.d.ts",
       "default": "./dist/core/effect.js"
     },
     "./effect/io": {
+      "@supabase/source": "./src/io/effect.ts",
       "bun": "./src/io/effect.ts",
       "types": "./dist/io/effect.d.ts",
       "default": "./dist/io/effect.js"
     },
     "./effect/convert": {
+      "@supabase/source": "./src/convert/effect.ts",
       "bun": "./src/convert/effect.ts",
       "types": "./dist/convert/effect.d.ts",
       "default": "./dist/convert/effect.js"
@@ -81,7 +88,7 @@
   },
   "scripts": {
     "build": "bun run ./scripts/build.ts",
-    "types:check": "tsc --noEmit",
+    "types:check": "tsrs --noEmit",
     "test": "pnpm run test:unit",
     "test:unit": "pnpm exec turbo run @supabase/config#test:unit:run --",
     "test:unit:run": "bun --bun vitest run --project unit --coverage.reportsDirectory=coverage/unit"
@@ -90,7 +97,7 @@
     "@standard-schema/spec": "^1.1.0",
     "dedent": "^1.7.2",
     "jsonc-parser": "^3.3.1",
-    "smol-toml": "^1.8.0"
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@effect/platform-bun": "catalog:",
@@ -103,8 +110,8 @@
     "ajv": "^8.20.0",
     "effect": "catalog:",
     "semantic-release": "catalog:",
-    "typescript": "catalog:",
-    "vite": "^8.2.2",
+    "tsrs": "catalog:",
+    "vite": "^8.4.2",
     "vitest": "catalog:"
   },
   "peerDependencies": {

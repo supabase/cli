@@ -1,7 +1,7 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path } from "effect";
-import { runSupabaseEffect } from "../../../tests/helpers/cli.ts";
+import { Deferred, Effect, Fiber, FileSystem, Path } from "effect";
+import { makeTempHome, runSupabaseEffect, spawnSupabase } from "../../../tests/helpers/cli.ts";
 
 /**
  * Only a genuine subprocess run proves the shipped binary's real OS exit code — the
@@ -90,7 +90,7 @@ describe("CLI upgrade notice (#5853)", () => {
       });
       expect(helped.exitCode).toBe(0);
       expect(helped.stderr).toContain("A new version of Supabase CLI is available: v99.99.99");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("a failing command exits non-zero and prints no notice", () =>
@@ -103,7 +103,7 @@ describe("CLI upgrade notice (#5853)", () => {
       });
       expect(exitCode).toBe(1);
       expect(stderr).not.toContain("A new version of Supabase CLI is available");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("keeps the upgrade notice before a native command suggestion", () =>
@@ -127,7 +127,7 @@ describe("CLI upgrade notice (#5853)", () => {
       expect(suppressed.exitCode).toBe(0);
       expect(suppressed.stderr).not.toContain("A new version of Supabase CLI is available");
       expect(suppressed.stderr).toContain("To enable JWT signing keys in your local project:");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
 
@@ -174,5 +174,54 @@ describe("CLI output to a closed pipe", () => {
       expect(exitCode).toBe(0);
       expect(stdout).toContain('"alg":"ES256"');
     }),
+  );
+});
+
+/** Terminal Ctrl-C reaches the shim's group and is forwarded again, so the binary sees repeats. */
+describe("CLI interrupt", () => {
+  it.live("exits 130 when Ctrl-C keeps arriving until the process ends", () =>
+    Effect.gen(function* () {
+      const home = yield* makeTempHome;
+      const fs = yield* FileSystem.FileSystem;
+      const requested = yield* Deferred.make<void>();
+      const unanswered = Promise.withResolvers<Response>();
+      const server = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: () => {
+              Deferred.doneUnsafe(requested, Effect.void);
+              return unanswered.promise;
+            },
+          }),
+        ),
+        (running) => Effect.promise(() => running.stop(true)),
+      );
+      const profile = `${home.dir}/profile.yaml`;
+      yield* fs.writeFileString(
+        profile,
+        `name: interrupt-e2e\napi_url: ${server.url.origin}\ndashboard_url: ${server.url.origin}\nproject_host: example.invalid\n`,
+      );
+      const child = yield* spawnSupabase(["projects", "list", "--output-format", "json"], {
+        cwd: home.dir,
+        home: home.dir,
+        env: { SUPABASE_ACCESS_TOKEN: `sbp_${"a".repeat(40)}`, SUPABASE_PROFILE: profile },
+      });
+      const exited = yield* Effect.forkScoped(child.waitForExit());
+      const exitedEarly = yield* Effect.raceFirst(
+        Deferred.await(requested).pipe(Effect.as(undefined)),
+        Fiber.join(exited),
+      );
+      expect(exitedEarly, "the CLI exited before calling the API").toBeUndefined();
+
+      const interrupted = yield* Effect.raceFirst(
+        Fiber.join(exited),
+        Effect.forever(child.kill("SIGINT").pipe(Effect.andThen(Effect.yieldNow))),
+      );
+
+      expect(interrupted.exitFailure).toBeUndefined();
+      expect(interrupted.exitCode).toBe(130);
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

@@ -1,14 +1,23 @@
 import type { OrganizationResponseV1_Output, V1CreateAProjectOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema, Stdio } from "effect";
 import { CliError, CliOutput, Command } from "effect/cli";
 
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
-import { mockOutput, mockTelemetryRuntime, mockTty } from "../../../../tests/helpers/mocks.ts";
+import {
+  mockContextualAnalytics,
+  mockOutput,
+  mockTelemetryRuntime,
+  mockTty,
+} from "../../../../tests/helpers/mocks.ts";
 import { ExperimentalRequiredError } from "../../../command-internal/experimental-gate.ts";
-import { GLOBAL_FLAGS, ExperimentalFlag, YesFlag } from "../../../command-internal/global-flags.ts";
+import {
+  AgentFlag,
+  GLOBAL_FLAGS,
+  ExperimentalFlag,
+  YesFlag,
+} from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
 import {
@@ -30,8 +39,25 @@ import {
 } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
 import { organizationPicker } from "../../../command-internal/organization-picker.ts";
-import { projectsCreateCommand, type ProjectsCreateFlags } from "./create.command.ts";
-import { projectsCreate } from "./create.handler.ts";
+import {
+  projectsCreateCommand,
+  projectsCreateDelivery,
+  type ProjectsCreateFlags,
+} from "./create.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+const projectsCreate = (flags: ProjectsCreateFlags) =>
+  CommandExecutor.use((executor) => executor.run(projectsCreateDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["projects", "create"]),
+    ]),
+  );
 
 const CREATED: typeof V1CreateAProjectOutput.Type = {
   id: "abcdefghijklmnopqrst",
@@ -159,6 +185,49 @@ describe("projects create integration", () => {
         exact: true,
       });
     }).pipe(Effect.provide(layer));
+  });
+
+  const CREATE_FLAGS: ProjectsCreateFlags = {
+    ...BASE_FLAGS,
+    name: Option.some("alpha"),
+    orgId: Option.some("acme"),
+    dbPassword: Option.some("s3cret-pass"),
+    region: Option.some("us-east-1"),
+  };
+
+  const agentMode = (mode: "yes" | "no") => Layer.succeed(AgentFlag, mode);
+
+  it.effect("prints next steps on stderr in agent mode", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(out.stderrText).toContain("Next steps:");
+      expect(out.stderrText).toContain("https://abcdefghijklmnopqrst.supabase.co");
+      expect(out.stderrText).toContain("supabase projects api-keys --remote=abcdefghijklmnopqrst");
+      expect(out.stderrText).toContain(
+        "supabase functions deploy <function-name> --remote=abcdefghijklmnopqrst",
+      );
+      expect(out.stdoutText).not.toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
+  });
+
+  it.effect("keeps -o json stdout free of next steps in agent mode", () => {
+    const { layer, out } = setup({ outputFlag: "json" });
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({ id: "abcdefghijklmnopqrst" });
+      expect(out.stderrText).toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
+  });
+
+  it.effect("prints no next steps outside agent mode", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(out.stdoutText).toContain("abcdefghijklmnopqrst");
+      expect(out.stderrText).not.toContain("Next steps:");
+      expect(out.stdoutText).not.toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("no"))));
   });
 
   it.effect("includes desired_instance_size only when --size is set", () => {
@@ -493,9 +562,9 @@ describe("projects create integration", () => {
         dbPassword: Option.some("s3cret-pass"),
         region: Option.some("us-east-1"),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("Created project");
-      expect(success?.data).toMatchObject({ id: "abcdefghijklmnopqrst", name: "alpha" });
+      const success = JSON.parse(out.stdoutText);
+      expect(success.message).toBe("Created project");
+      expect(success).toMatchObject({ id: "abcdefghijklmnopqrst", name: "alpha" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -605,13 +674,18 @@ describe("projects create integration", () => {
   };
   const entitlement = {
     feature: "instances.compute_update_available_sizes",
-    upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+    upgrade_url:
+      "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
   };
   const planGateDenial = {
     status: 402,
     body: {
       message: "This instance size requires a paid plan",
-      error: { code: "entitlement_required", ...entitlement },
+      error: {
+        code: "entitlement_required",
+        ...entitlement,
+        upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      },
     },
   };
 
@@ -623,6 +697,7 @@ describe("projects create integration", () => {
         _tag: "ProjectsCreateUnexpectedStatusError",
         status: 402,
         entitlement,
+        message: expect.stringContaining(entitlement.upgrade_url),
       });
       expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe("plan_limit");
     }).pipe(Effect.provide(layer));
@@ -631,7 +706,7 @@ describe("projects create integration", () => {
   it.effect("carries the envelope's entitlement on the JSON-mode failure", () => {
     const { layer, out } = setup({ format: "json", byMethod: { POST: planGateDenial } });
     return Effect.gen(function* () {
-      yield* projectsCreate(createFlags).pipe(withJsonErrorHandling);
+      yield* Effect.exit(projectsCreate(createFlags));
       expect(out.failures).toHaveLength(1);
       expect(out.failures[0]).toMatchObject({
         code: "ProjectsCreateUnexpectedStatusError",
@@ -791,6 +866,51 @@ describe("projects create integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("records the parsed org-id and redacts the database password", () => {
+    const root = Command.make("supabase").pipe(
+      Command.withSubcommands([
+        Command.make("projects").pipe(Command.withSubcommands([projectsCreateCommand])),
+      ]),
+      Command.withGlobalFlags(GLOBAL_FLAGS),
+    );
+    const args = [
+      "projects",
+      "create",
+      "alpha",
+      "--org-id",
+      "acme",
+      "--db-password",
+      "fixture-password",
+    ];
+    const analytics = mockContextualAnalytics();
+    const { layer } = setup();
+    return Effect.gen(function* () {
+      // Omit the required region so validation stops the command before any hosted request.
+      const error = yield* withConfigEnv(
+        { SUPABASE_ACCESS_TOKEN: `sbp_${"0".repeat(40)}`, SUPABASE_NO_KEYRING: "1" },
+        Effect.flip(Command.runWith(root, { version: "test" })(args)),
+      );
+      expect(error).toMatchObject({ _tag: "ProjectsCreateMissingArgError" });
+      expect(
+        analytics.captured.find(({ event }) => event === "cli_command_executed")?.properties.flags,
+      ).toMatchObject({
+        "org-id": "acme",
+        "db-password": "<redacted>",
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layer,
+          commandExecutorLayer,
+          CliOutput.layer(textCliOutputFormatter()),
+          mockTelemetryRuntime({ configDir: `${tempRoot.current}/.supabase` }),
+          analytics.layer,
+          Stdio.layerTest({ args: Effect.succeed(args) }),
+        ),
+      ),
+    );
+  });
+
   it.effect("rejects --size nano at flag-parse time", () => {
     const root = Command.make("supabase").pipe(
       Command.withSubcommands([projectsCreateCommand]),
@@ -800,6 +920,7 @@ describe("projects create integration", () => {
     // `Command.runWith` keeps the leaf handler's services in the effect type even though the
     // parse error fires before the handler body runs, so the whole pipeline is provided.
     const commandLayer = Layer.mergeAll(
+      commandExecutorLayer,
       layer,
       CliOutput.layer(textCliOutputFormatter()),
       mockTelemetryRuntime({

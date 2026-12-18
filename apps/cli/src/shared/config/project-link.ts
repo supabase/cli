@@ -54,10 +54,10 @@ const encodeProjectLinkJson = Schema.encodeSync(
 const decodeProjectLink = Schema.decodeUnknownEffect(Schema.fromJsonString(ProjectLinkDocument));
 
 /** `supabase/.link.json` exists but does not decode. */
-export class ProjectLinkMalformedError extends Schema.TaggedError<ProjectLinkMalformedError>()(
-  "ProjectLinkMalformedError",
-  { path: Schema.String, message: Schema.String },
-) {
+export class ProjectLinkMalformedError extends Schema.TaggedError<
+  ProjectLinkMalformedError,
+  { readonly brand: unique symbol }
+>()("ProjectLinkMalformedError", { path: Schema.String, message: Schema.String }) {
   get suggestion(): string {
     return "Run `supabase link` to write the project link again.";
   }
@@ -68,13 +68,13 @@ export class ProjectLinkMalformedError extends Schema.TaggedError<ProjectLinkMal
 }
 
 /** Reading, writing, or removing `supabase/.link.json` failed for a reason other than absence. */
-export class ProjectLinkIoError extends Schema.TaggedError<ProjectLinkIoError>()(
-  "ProjectLinkIoError",
-  {
-    path: Schema.String,
-    message: Schema.String,
-  },
-) {
+export class ProjectLinkIoError extends Schema.TaggedError<
+  ProjectLinkIoError,
+  { readonly brand: unique symbol }
+>()("ProjectLinkIoError", {
+  path: Schema.String,
+  message: Schema.String,
+}) {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.permission;
   }
@@ -90,7 +90,7 @@ export const readProjectLinkFile = Effect.fn("ProjectLink.readFile")(function* (
 ) {
   const file = projectLinkPath(path, workdir);
   const content = yield* fs.readFileString(file).pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catchTag("PlatformError", (error) =>
       error.reason._tag === "NotFound"
         ? Effect.succeed(Option.none<string>())

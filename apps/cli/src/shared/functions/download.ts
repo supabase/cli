@@ -1,7 +1,7 @@
 import { scratchDir } from "../../command-internal/scratch-paths.ts";
 import { type ConfigFileRef, configFileRefFromPath } from "../../command-internal/config-advice.ts";
 import { usesStackState } from "../../command-internal/stack-backend.ts";
-import { BunPath } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { operationDefinitions, SupabaseApiInputError, type ApiClient } from "@supabase/api/effect";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -113,10 +113,8 @@ interface EdgeRuntimeImageDependencies {
   readonly edgeRuntimeVersion: string;
 }
 
-export interface DownloadFunctionsDependencies<ResolveError, ResolveRequirements>
-  extends DownloadDockerRuntimeDependencies, EdgeRuntimeImageDependencies {
-  readonly resolveProjectRef: Effect.Effect<string, ResolveError, ResolveRequirements>;
-}
+interface DownloadFunctionsDependencies
+  extends DownloadDockerRuntimeDependencies, EdgeRuntimeImageDependencies {}
 
 interface DownloadMetadata {
   readonly entrypoint_path?: string;
@@ -892,11 +890,7 @@ const resolveEdgeRuntimeImage = Effect.fn("functions.download.resolveEdgeRuntime
     // per-container, right before `ensureDockerNetwork` (see the caller).
     rawImage: edgeRuntimeImage(edgeRuntimeVersion, yield* slimImagesEnabled),
     projectEnvValues: context.projectEnvValues,
-    configFile: configFileRefFromPath(
-      yield* Path.Path,
-      dependencies.projectRoot,
-      context.configPath,
-    ),
+    configFile: configFileRefFromPath(context.configPath),
   };
 });
 
@@ -941,7 +935,7 @@ const downloadWithDockerUnbundle = Effect.fn("functions.download.dockerUnbundle"
 
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
+  const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
   const scratch = yield* scratchDir(dependencies.projectRoot);
   yield* fs.makeDirectory(scratch, { recursive: true }).pipe(
     Effect.mapError(
@@ -1091,7 +1085,7 @@ const downloadSingle = Effect.fn("functions.download.single")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
+  const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
   const output = yield* Output;
 
   if (output.format === "text") {
@@ -1190,23 +1184,23 @@ export const functionsDownload = block("functions-download", [
   },
 ]);
 
-export const downloadFunctions = Effect.fn("functions.download")(function* <
-  ResolveError,
-  ResolveRequirements,
->(
+export const validateDownloadInputs = Effect.fnUntraced(function* (
   flags: DownloadFunctionsOptions,
-  dependencies: DownloadFunctionsDependencies<ResolveError, ResolveRequirements>,
+  rawArgs: ReadonlyArray<string>,
 ) {
-  const output = yield* Output;
-  const path = yield* Path.Path;
-
-  yield* validateDownloadFlags(dependencies.rawArgs);
-
+  yield* validateDownloadFlags(rawArgs);
   if (Option.isSome(flags.functionName)) {
     yield* validateSlug(flags.functionName.value);
   }
+});
 
-  const projectRef = yield* dependencies.resolveProjectRef;
+export const downloadFunctions = Effect.fn("functions.download.sources")(function* (
+  flags: DownloadFunctionsOptions,
+  dependencies: DownloadFunctionsDependencies & { readonly projectRef: string },
+) {
+  const output = yield* Output;
+  const path = yield* Path.Path;
+  const { projectRef } = dependencies;
 
   // Resolved unconditionally here, before checking `useDocker` or whether
   // Docker is running: an invalid `supabase/config.toml` (e.g. a bad
@@ -1233,8 +1227,6 @@ export const downloadFunctions = Effect.fn("functions.download")(function* <
     ? [flags.functionName.value]
     : yield* listRemoteFunctionSlugs(dependencies.api, projectRef);
 
-  // The standalone `functionsDownload` handler emits the final summary;
-  // this only computes and returns the result.
   if (slugs.length === 0) {
     return { projectRef, slugs: [], empty: true };
   }
@@ -1287,7 +1279,5 @@ export const downloadFunctions = Effect.fn("functions.download")(function* <
     );
   }
 
-  // The standalone `functionsDownload` handler emits the final summary;
-  // this only computes and returns the result.
   return { projectRef, slugs: downloaded, empty: false };
 });

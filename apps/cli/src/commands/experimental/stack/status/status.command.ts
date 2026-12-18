@@ -8,8 +8,9 @@ import { stackStatus } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
-const config = {
+export const stackStatusConfig = {
   stack: Flag.String("stack").pipe(
     Flag.withDescription(
       "Inspect a stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack).",
@@ -26,9 +27,17 @@ const config = {
   ),
 } as const;
 
-export type StackStatusFlags = CliCommand.Command.Config.Infer<typeof config>;
+export type StackStatusFlags = CliCommand.Command.Config.Infer<typeof stackStatusConfig>;
 
-export const stackStatusCommand = Command.make("status", config).pipe(
+export const stackStatusCommand = Command.make("status", stackStatusConfig).pipe(
+  withSearchHints({
+    intents: [
+      "check whether a named stack is ready",
+      "export local URLs and keys to a .env file",
+      "see if a stack drifted from its config",
+    ],
+    keywords: ["readiness", "drift", "endpoints", "dotenv", "env", "keys"],
+  }),
   Command.withDescription("Show the state of a managed local Supabase stack."),
   Command.withShortDescription("Show stack status"),
   Command.withExamples([
@@ -50,9 +59,12 @@ export const stackStatusCommand = Command.make("status", config).pipe(
     noApiEffectFlags: ["stack", "env", "override-name"],
   }),
   Command.withHandler((flags) =>
-    stackStatus(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
+    stackStatus(flags).pipe(
+      withCommandTelemetry({ flags, config: stackStatusConfig }),
+      withJsonErrorHandling,
+    ),
   ),
   Command.provide(cliConfigValuesLayer),
-  withCliConfigFlags(config),
+  withCliConfigFlags(stackStatusConfig),
   withTargetPolicy({ group: "local-only", consent: "none" }),
 );

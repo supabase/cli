@@ -259,5 +259,5 @@ the breaking change too.
 ## See Also
 
 - [`packages/config/README.md`](../../packages/config/README.md): entry points and semver contract
-- [`packages/config/AGENTS.md`](../../packages/config/AGENTS.md): entry points, import rules and
+- [Build and release runbook](../../packages/config/docs/build-and-release.md): build pipeline and
   release train

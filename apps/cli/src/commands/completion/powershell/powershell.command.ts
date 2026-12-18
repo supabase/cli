@@ -8,6 +8,7 @@ import { CompletionNoDescriptionsFlagDef } from "../completion.flags.ts";
 import { completionPowershell } from "./powershell.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   noDescriptions: CompletionNoDescriptionsFlagDef,
@@ -15,6 +16,13 @@ const config = {
 export type CompletionPowershellFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const completionPowershellCommand = Command.make("powershell", config).pipe(
+  withSearchHints({
+    intents: [
+      "enable tab completion in PowerShell on Windows",
+      "add autocomplete to a PowerShell profile",
+    ],
+    keywords: ["pwsh"],
+  }),
   withSidebar({ title: "Generate powershell script" }),
   Command.withDescription(
     "Generate the autocompletion script for powershell.\n\n" +

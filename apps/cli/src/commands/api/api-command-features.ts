@@ -1,4 +1,4 @@
-import { Effect, type FileSystem, type Path } from "effect";
+import { Effect, type FileSystem, type Path, type Stdio } from "effect";
 
 import { routingArgsFor } from "../../command-internal/routing-args.ts";
 import {
@@ -28,7 +28,7 @@ export const resolveApiCommandFeatures = Effect.fn("ApiCommands.resolveFeatures"
   }): Effect.fn.Return<
     ReadonlyArray<ExperimentalFeature>,
     ExperimentalFeatureFlagError,
-    FileSystem.FileSystem | Path.Path
+    FileSystem.FileSystem | Path.Path | Stdio.Stdio
   > {
     const routing = routingArgsFor(input.args);
     if (routing === undefined) return [];
