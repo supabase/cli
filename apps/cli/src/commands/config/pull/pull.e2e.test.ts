@@ -100,9 +100,7 @@ describe("config pull CLI surface", () => {
       );
 
       expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
-      expect(stderr).toContain(
-        `Apply 1 change(s) to ${path.join("supabase", "config.toml")}? [Y/n] n\n`,
-      );
+      expect(stderr).toContain(`Apply 1 change(s) to ${configPath}? [Y/n] n\n`);
       expect(stdout).toContain("not written (declined)");
       expect(yield* fs.readFileString(configPath)).toBe(before);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),

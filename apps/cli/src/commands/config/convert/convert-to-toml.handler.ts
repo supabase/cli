@@ -1,6 +1,8 @@
 import { convertCliConfigJsoncToToml } from "@supabase/config/effect/convert";
 import { Effect, FileSystem, Option, Path } from "effect";
 
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { canPrompt } from "../../../command-internal/hosted-consent/hosted-consent.prompt.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
@@ -76,6 +78,7 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
   const output = yield* Output;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const cliSettings = yield* CommandSettings;
   const runtimeInfo = yield* RuntimeInfo;
 
   yield* Effect.annotateCurrentSpan({
@@ -132,11 +135,13 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
     toTomlBackupCheckFailureMessage(parsed.path, cause),
   );
   const backup = `supabase/${path.basename(backupPath)}`;
+  const windows = runtimeInfo.platform === "win32";
+  const root = path.relative(runtimeInfo.cwd, cliSettings.workdir);
   const undo = undoToTomlCommand(
-    backupPath,
-    parsed.path,
-    tomlPath,
-    runtimeInfo.platform === "win32" ? "windows" : "posix",
+    windows ? root.replaceAll("\\", "/") : root,
+    backup,
+    jsonFile,
+    windows ? "windows" : "posix",
   );
 
   if (flags.dryRun) {
@@ -179,7 +184,7 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
     sourceText: parsed.rawText,
     messages: {
       permissions: (cause) =>
-        `Could not read the permissions of ${parsed.path}: ${cause}. Nothing was converted.`,
+        `Could not read the permissions of ${escapeControlCharacters(parsed.path)}: ${cause}. Nothing was converted.`,
       write: (cause) => tomlWriteFailureMessage(parsed.path, cause),
       targetAppeared: tomlAppearedMessage(tomlPath, parsed.path),
       rollback: {

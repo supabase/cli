@@ -375,7 +375,7 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
             "schema_version",
             [
               problem("schema_version", {
-                reason: error.message,
+                reason: `${workdirRelativeFile(workdir, error.path)} declares config schema v${error.declaredVersion}, but this version of the Supabase CLI only reads up to v${error.supportedVersion}. Upgrade the Supabase CLI to use this config.`,
                 location: locateSchemaDeclaration(source, reportFormat(error.path, error.format)),
               }),
             ],
@@ -426,6 +426,10 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
         problem("shadowed_file", {
           subject: workdirRelativeFile(workdir, ignored),
           reason: `is not validated or used: ${file} takes precedence`,
+          textDisplay: {
+            subject: ignored,
+            reason: `is not validated or used: ${parsed.path} takes precedence`,
+          },
           help: "delete the file you don't use",
         }),
       ),

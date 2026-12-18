@@ -8,11 +8,13 @@ import {
 } from "../../../telemetry/command-telemetry-attributes.ts";
 import { PLAIN_REPORT_STYLE, type ReportStyle } from "./convert.format.ts";
 
+const safe = escapeControlCharacters;
+
 export const REASON_WITHOUT_TOML_TARGET_MESSAGE =
   "--reason only applies with --to toml. Add --to toml, or drop --reason.";
 
 export const alreadyTomlMessage = (tomlPath: string) =>
-  `${tomlPath} is already TOML. Nothing to convert.`;
+  `${safe(tomlPath)} is already TOML. Nothing to convert.`;
 
 export const REASON_PROMPT = "What made you switch back to TOML? (optional)";
 
@@ -41,66 +43,66 @@ export function parseReason(value: string): ConvertReason | undefined {
 }
 
 export function tomlExistsMessage(tomlPath: string, jsonPath: string): string {
-  return `${tomlPath} exists, but ${jsonPath} takes precedence, so converting would overwrite it. Move or delete ${tomlPath}, then rerun the command. Nothing was converted.`;
+  return `${safe(tomlPath)} exists, but ${safe(jsonPath)} takes precedence, so converting would overwrite it. Move or delete ${safe(tomlPath)}, then rerun the command. Nothing was converted.`;
 }
 
 export const convertedToTomlMessage = (jsonPath: string, tomlPath: string) =>
-  `Converted ${jsonPath} to ${tomlPath}.`;
+  `Converted ${safe(jsonPath)} to ${safe(tomlPath)}.`;
 
 export function dryRunToTomlMessage(
   jsonPath: string,
   tomlPath: string,
   backupPath: string,
 ): string {
-  return `Dry run: would write ${tomlPath} and move ${jsonPath} to ${backupPath}.`;
+  return `Dry run: would write ${safe(tomlPath)} and move ${safe(jsonPath)} to ${safe(backupPath)}.`;
 }
 
-/** The command that restores the JSON config from the backup; every path is absolute, so it works from any cwd. */
+/** The command that restores the JSON config from `backup`, with paths prefixed by `root`. */
 export function undoToTomlCommand(
-  backupPath: string,
-  jsonPath: string,
-  tomlPath: string,
+  root: string,
+  backup: string,
+  jsonFile: string,
   platform: ShellPlatform,
 ): string {
-  const at = (file: string) => shellQuoteArgument(file, platform);
+  const at = (file: string) => shellQuoteArgument(root === "" ? file : `${root}/${file}`, platform);
   return platform === "windows"
-    ? `Move-Item -LiteralPath ${at(backupPath)} -Destination ${at(jsonPath)}; if ($?) { Remove-Item -LiteralPath ${at(tomlPath)} }`
-    : `mv -- ${at(backupPath)} ${at(jsonPath)} && rm -- ${at(tomlPath)}`;
+    ? `Move-Item -LiteralPath ${at(backup)} -Destination ${at(`supabase/${jsonFile}`)}; if ($?) { Remove-Item -LiteralPath ${at("supabase/config.toml")} }`
+    : `mv -- ${at(backup)} ${at(`supabase/${jsonFile}`)} && rm -- ${at("supabase/config.toml")}`;
 }
 
 export const jsonNotUtf8Message = (jsonPath: string) =>
-  `cannot convert ${jsonPath}: it is not valid UTF-8. Re-save it as UTF-8 and rerun the command. ${jsonPath} was not changed.`;
+  `cannot convert ${safe(jsonPath)}: it is not valid UTF-8. Re-save it as UTF-8 and rerun the command. ${safe(jsonPath)} was not changed.`;
 
 export const jsonSymlinkMessage = (jsonPath: string) =>
-  `cannot convert ${jsonPath}: it is a symbolic link, and converting it would leave the file it points to behind. Replace the link with the file itself, then rerun the command. ${jsonPath} was not changed.`;
+  `cannot convert ${safe(jsonPath)}: it is a symbolic link, and converting it would leave the file it points to behind. Replace the link with the file itself, then rerun the command. ${safe(jsonPath)} was not changed.`;
 
 export const tomlSymlinkMessage = (tomlPath: string, jsonPath: string) =>
-  `${tomlPath} is a symbolic link to a file that does not exist. Remove it, then rerun the command. ${jsonPath} was not changed.`;
+  `${safe(tomlPath)} is a symbolic link to a file that does not exist. Remove it, then rerun the command. ${safe(jsonPath)} was not changed.`;
 
 export const tomlWriteFailureMessage = (jsonPath: string, cause: string) =>
-  `${cause}. ${jsonPath} was not changed.`;
+  `${cause}. ${safe(jsonPath)} was not changed.`;
 
 export const tomlAppearedMessage = (tomlPath: string, jsonPath: string) =>
-  `${tomlPath} appeared while config convert was running, so it was left as is and ${jsonPath} is unchanged. Check which file you want to keep; another conversion may have finished first.`;
+  `${safe(tomlPath)} appeared while config convert was running, so it was left as is and ${safe(jsonPath)} is unchanged. Check which file you want to keep; another conversion may have finished first.`;
 
 export const tomlRemovedNote = (tomlPath: string, jsonPath: string) =>
-  `Removed ${tomlPath} and kept ${jsonPath}; rerun the command to convert the current file.`;
+  `Removed ${safe(tomlPath)} and kept ${safe(jsonPath)}; rerun the command to convert the current file.`;
 
 export const tomlChangedNote = (tomlPath: string, jsonPath: string) =>
-  `${tomlPath} changed after config convert wrote it, so it was left as is alongside ${jsonPath}; ${jsonPath} takes precedence, so check which file you want to keep.`;
+  `${safe(tomlPath)} changed after config convert wrote it, so it was left as is alongside ${safe(jsonPath)}; ${safe(jsonPath)} takes precedence, so check which file you want to keep.`;
 
 export const tomlRemovalFailureNote = (tomlPath: string, jsonPath: string, cause: string) =>
-  `Could not remove the new ${tomlPath} (${cause}); ${jsonPath} takes precedence over it, so delete it before rerunning the command.`;
+  `Could not remove the new ${safe(tomlPath)} (${cause}); ${safe(jsonPath)} takes precedence over it, so delete it before rerunning the command.`;
 
 export const toTomlBackupCheckFailureMessage = (jsonPath: string, cause: string) =>
-  `Could not check for an existing backup of ${jsonPath}: ${cause}. ${jsonPath} was not changed.`;
+  `Could not check for an existing backup of ${safe(jsonPath)}: ${cause}. ${safe(jsonPath)} was not changed.`;
 
 export const toTomlBackupFailureMessage = (
   jsonPath: string,
   backupPath: string,
   cause: string,
   note: string,
-) => `Could not move ${jsonPath} to ${backupPath}: ${cause}. ${note}`;
+) => `Could not move ${safe(jsonPath)} to ${safe(backupPath)}: ${cause}. ${note}`;
 
 export const toTomlBackupUnverifiedMessage = (
   jsonPath: string,
@@ -109,7 +111,7 @@ export const toTomlBackupUnverifiedMessage = (
   cause: string,
   undo: string,
 ) =>
-  `Converted ${jsonPath} to ${tomlPath} and moved it to ${backupPath}, but could not read the backup to confirm ${jsonPath} did not change during the run: ${cause}. Compare ${backupPath} with ${tomlPath}; to undo, run: ${undo}`;
+  `Converted ${safe(jsonPath)} to ${safe(tomlPath)} and moved it to ${safe(backupPath)}, but could not read the backup to confirm ${safe(jsonPath)} did not change during the run: ${cause}. Compare ${safe(backupPath)} with ${safe(tomlPath)}; to undo, run: ${undo}`;
 
 export const jsonChangedMessage = (
   jsonPath: string,
@@ -117,7 +119,7 @@ export const jsonChangedMessage = (
   backupPath: string,
   undo: string,
 ) =>
-  `${jsonPath} changed while config convert was running, so ${tomlPath} holds the earlier version. The latest ${jsonPath} is at ${backupPath}; to restore it, run: ${undo}, then rerun the command.`;
+  `${safe(jsonPath)} changed while config convert was running, so ${safe(tomlPath)} holds the earlier version. The latest ${safe(jsonPath)} is at ${safe(backupPath)}; to restore it, run: ${undo}, then rerun the command.`;
 
 export function toTomlWarnings(input: {
   readonly dryRun: boolean;
@@ -130,7 +132,7 @@ export function toTomlWarnings(input: {
     ...(moved.length === 0
       ? []
       : [
-          `Moved ${moved.length} comment(s) that could not stay in place to a nearby line in ${input.tomlPath}:`,
+          `Moved ${moved.length} comment(s) that could not stay in place to a nearby line in ${safe(input.tomlPath)}:`,
           ...moved.map(
             (comment) => `  line ${comment.line} → ${anchorLabel(comment.anchor)}: ${comment.text}`,
           ),
@@ -160,17 +162,17 @@ export function toTomlReport(
         `${green("✓")} ${bold("Config conversion preview")}`,
         `  ${dim("Dry run. No files were changed.")}`,
       ]
-    : [`${green("✓")} ${bold(`Converted ${input.jsonPath} to ${input.tomlPath}`)}`];
+    : [`${green("✓")} ${bold(`Converted ${safe(input.jsonPath)} to ${safe(input.tomlPath)}`)}`];
 
   lines.push(
     "",
     `  ${bold(verb("Planned changes", "Changes"))}`,
-    change(green("+"), "Create", "Created", code(input.tomlPath)),
+    change(green("+"), "Create", "Created", code(safe(input.tomlPath))),
     change(
       blue(">"),
       "Move",
       "Moved",
-      `${code(input.jsonPath)} ${dim("to")} ${code(input.backupPath)}`,
+      `${code(safe(input.jsonPath))} ${dim("to")} ${code(safe(input.backupPath))}`,
     ),
   );
 

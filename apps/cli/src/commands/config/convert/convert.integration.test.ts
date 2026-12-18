@@ -41,13 +41,8 @@ const tempRoot = useTempWorkdir("supabase-config-convert-");
 
 /** The absolute path the handler reports for a file under the project's `supabase` directory. */
 const supabasePath = (file: string) => `${tempRoot.current}/supabase/${file}`;
-const undo = () =>
-  undoCommand(
-    supabasePath("config.toml.bak"),
-    supabasePath("config.toml"),
-    supabasePath("config.jsonc"),
-    "posix",
-  );
+const BACKUP = "supabase/config.toml.bak";
+const undo = () => undoCommand("", BACKUP, "posix");
 
 interface SetupOpts {
   readonly format?: OutputFormat;
@@ -754,14 +749,18 @@ describe("config convert integration", () => {
     }).pipe(Effect.provide(BunServices.layer));
   });
 
-  it.effect("prints an absolute undo command that works from any directory", () => {
+  it.effect("prints the undo command relative to the directory the command ran from", () => {
     const { layer, out } = setup({ cwd: `${tempRoot.current}/../` });
     return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = path.basename(tempRoot.current);
       yield* writeFile(["supabase", "config.toml"], SIMPLE_TOML);
 
       yield* run().pipe(Effect.provide(layer));
 
-      expect(out.stdoutText).toContain(`    ${undo()}\n`);
+      expect(out.stdoutText).toContain(
+        `    mv -- ${root}/${BACKUP} ${root}/supabase/config.toml && rm -- ${root}/supabase/config.jsonc\n`,
+      );
     }).pipe(Effect.provide(BunServices.layer));
   });
 

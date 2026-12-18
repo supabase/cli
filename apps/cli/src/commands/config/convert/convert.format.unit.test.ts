@@ -21,35 +21,21 @@ describe("convert format", () => {
     );
   });
 
-  it("quotes project paths the shell would split in the undo command", () => {
-    expect(
-      undoCommand(
-        "/my app/supabase/config.toml.bak",
-        "/my app/supabase/config.toml",
-        "/my app/supabase/config.jsonc",
-        "posix",
-      ),
-    ).toBe(
-      "mv -- '/my app/supabase/config.toml.bak' '/my app/supabase/config.toml' && rm -- '/my app/supabase/config.jsonc'",
+  it("quotes project roots the shell would split in the undo command", () => {
+    expect(undoCommand("../my app", "supabase/config.toml.bak", "posix")).toBe(
+      "mv -- '../my app/supabase/config.toml.bak' '../my app/supabase/config.toml' && rm -- '../my app/supabase/config.jsonc'",
     );
   });
 
-  it("ends mv and rm options before a path that starts with a dash", () => {
-    expect(
-      undoCommand("-demo/config.toml.bak", "-demo/config.toml", "-demo/config.jsonc", "posix"),
-    ).toBe("mv -- -demo/config.toml.bak -demo/config.toml && rm -- -demo/config.jsonc");
+  it("ends mv and rm options before a project root that starts with a dash", () => {
+    expect(undoCommand("-demo", "supabase/config.toml.bak", "posix")).toBe(
+      "mv -- -demo/supabase/config.toml.bak -demo/supabase/config.toml && rm -- -demo/supabase/config.jsonc",
+    );
   });
 
   it("renders a PowerShell undo that removes config.jsonc only after the move succeeds", () => {
-    expect(
-      undoCommand(
-        "C:\\repo\\supabase\\config.toml.bak",
-        "C:\\repo\\supabase\\config.toml",
-        "C:\\repo\\supabase\\config.jsonc",
-        "windows",
-      ),
-    ).toBe(
-      "Move-Item -LiteralPath 'C:\\repo\\supabase\\config.toml.bak' -Destination 'C:\\repo\\supabase\\config.toml'; if ($?) { Remove-Item -LiteralPath 'C:\\repo\\supabase\\config.jsonc' }",
+    expect(undoCommand("", "supabase/config.toml.bak", "windows")).toBe(
+      "Move-Item -LiteralPath supabase/config.toml.bak -Destination supabase/config.toml; if ($?) { Remove-Item -LiteralPath supabase/config.jsonc }",
     );
   });
 

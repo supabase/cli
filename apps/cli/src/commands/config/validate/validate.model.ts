@@ -32,6 +32,8 @@ export interface ConfigProblem {
   readonly label?: string;
   /** What is wrong, short and free of configured values. */
   readonly reason: string;
+  /** Replaces `subject` and `reason` in the text report, which names files by absolute path; the JSON payload ignores it. */
+  readonly textDisplay?: { readonly subject: string; readonly reason: string };
   readonly help?: string;
   readonly location?: CliConfigLocation;
 }

@@ -49,6 +49,7 @@ import { JsoncSyntaxError } from "../../shared/jsonc.ts";
 import {
   CliConfigFileConflictError,
   CliConfigParseError,
+  CliConfigRemovedKeyError,
   CliConfigSchemaVersionError,
 } from "../../core/lib/errors.ts";
 import { cliConfigStoreLayer } from "./cli-config.layer.ts";
@@ -3967,4 +3968,31 @@ describe("config io schema version", () => {
         }),
       ),
   );
+});
+
+describe("config error messages", () => {
+  test("escape control characters in the file paths they name", () => {
+    const path = "/work/evil\u001b[31m/supabase/config.toml";
+    const shown = "/work/evil\\u001b[31m/supabase/config.toml";
+    const removed = new CliConfigRemovedKeyError({
+      path,
+      format: "toml",
+      removedKeys: [
+        {
+          key: "inbucket",
+          replacement: "local_smtp",
+          path: ["inbucket"],
+          replacementPath: ["local_smtp"],
+          table: true,
+        },
+      ],
+    });
+    expect(removed.message).toBe(
+      `inbucket in ${shown} is no longer supported. Use local_smtp instead.`,
+    );
+    expect(removed.suggestion).toBe(`Update ${shown}, then rerun the command.`);
+    expect(new CliConfigFileConflictError({ paths: [path, "/work/a.json"] }).message).toContain(
+      `Found both ${shown} and /work/a.json.`,
+    );
+  });
 });

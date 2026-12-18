@@ -37,4 +37,13 @@ describe("describeConfigParseError", () => {
       }),
     ).toBe("failed to parse /repo/supabase/config.toml: unexpected end of input");
   });
+
+  it("escapes control characters in the path", () => {
+    expect(
+      describeConfigParseError({
+        path: "/repo\u001b[31m/supabase/config.toml",
+        cause: new Error("bad"),
+      }),
+    ).toBe("failed to parse /repo\\u001b[31m/supabase/config.toml: bad");
+  });
 });

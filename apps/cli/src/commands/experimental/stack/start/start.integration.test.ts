@@ -849,7 +849,9 @@ describe("experimental stack start", () => {
   it.effect("fails a removed config key with its replacement as the suggestion", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-removed-key-" });
+      const configPath = path.join(root, "supabase", "config.toml");
       yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
       yield* fs.writeFileString(
         `${root}/supabase/config.toml`,
@@ -862,8 +864,8 @@ describe("experimental stack start", () => {
       );
       expect(normalizeCliError(error)).toMatchObject({
         code: "ExperimentalStackStartError",
-        message: `inbucket in ${root}/supabase/config.toml is no longer supported. Use local_smtp instead.`,
-        suggestion: `Update ${root}/supabase/config.toml, then rerun the command.`,
+        message: `inbucket in ${configPath} is no longer supported. Use local_smtp instead.`,
+        suggestion: `Update ${configPath}, then rerun the command.`,
       });
       expect(fixture.composed).toBe(0);
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
@@ -2578,6 +2580,7 @@ describe("experimental stack start", () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-claim-conflict-" });
         yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
         yield* fs.writeFileString(`${root}/supabase/config.toml`, 'project_id = "claim"\n');
@@ -2612,7 +2615,7 @@ describe("experimental stack start", () => {
         expect(error).toMatchObject({
           message: expect.stringContaining("Cannot bind api at 0.0.0.0:54999"),
           suggestion: expect.stringContaining(
-            `\`api.port\` in ${root}/supabase/config.toml (or SUPABASE_API_PORT) to a free port. The stack already saved this port`,
+            `\`api.port\` in ${path.join(root, "supabase", "config.toml")} (or SUPABASE_API_PORT) to a free port. The stack already saved this port (any previous automatic port is released), so the next start uses it once it is free.`,
           ),
         });
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),

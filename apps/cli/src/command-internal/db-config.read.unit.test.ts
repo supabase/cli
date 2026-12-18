@@ -627,20 +627,19 @@ describe("readDbConfig", () => {
   );
 
   it.effect("fails on an unresolved env() reference in a bool field", () => {
-    return withConfig(["[db.seed]", 'enabled = "env(WEAK_FLAG_UNSET)"', ""].join("\n")).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toMatch(
-              /Invalid db\.seed\.enabled in \/\S+\/supabase\/config\.toml/,
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(
+        ["[db.seed]", 'enabled = "env(WEAK_FLAG_UNSET)"', ""].join("\n"),
+      );
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid db.seed.enabled in ${path.join(dir, "supabase", "config.toml")}`,
+        );
+      }
+    }).pipe(Effect.provide(BunServices.layer));
   });
 
   it.effect("decodes a numeric string db.port", () => {

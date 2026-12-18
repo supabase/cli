@@ -3,6 +3,8 @@ import type { CliConfigConvertError, MovedTomlComment } from "@supabase/config/e
 import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 import { shellQuoteArgument, type ShellPlatform } from "../../../command-internal/shell-quote.ts";
 
+const safe = escapeControlCharacters;
+
 export const CONFIG_JSONC_MIN_CLI_VERSION = "3.1.0";
 
 export function dryRunMessage(
@@ -12,33 +14,28 @@ export function dryRunMessage(
   backupPath: string,
 ): string {
   return vscodeWouldUpdate
-    ? `Dry run: would write ${jsoncPath}, move ${tomlPath} to ${backupPath}, and add the schema domain to .vscode/settings.json.`
-    : `Dry run: would write ${jsoncPath} and move ${tomlPath} to ${backupPath}.`;
+    ? `Dry run: would write ${safe(jsoncPath)}, move ${safe(tomlPath)} to ${safe(backupPath)}, and add the schema domain to .vscode/settings.json.`
+    : `Dry run: would write ${safe(jsoncPath)} and move ${safe(tomlPath)} to ${safe(backupPath)}.`;
 }
 
 export function alreadyConvertedMessage(jsonPath: string): string {
-  return `${jsonPath} is already the project config; nothing to convert.`;
+  return `${safe(jsonPath)} is already the project config; nothing to convert.`;
 }
 
 export function jsonPrecedenceMessage(tomlPath: string, jsonPath: string): string {
-  return `${tomlPath} is ignored because ${jsonPath} takes precedence. Delete ${jsonPath} first to convert ${tomlPath} again.`;
+  return `${safe(tomlPath)} is ignored because ${safe(jsonPath)} takes precedence. Delete ${safe(jsonPath)} first to convert ${safe(tomlPath)} again.`;
 }
 
 export function convertedMessage(tomlPath: string, jsoncPath: string): string {
-  return `Converted ${tomlPath} to ${jsoncPath}.`;
+  return `Converted ${safe(tomlPath)} to ${safe(jsoncPath)}.`;
 }
 
-/** The command that restores config.toml from the backup; every path is absolute, so it works from any cwd. */
-export function undoCommand(
-  backupPath: string,
-  tomlPath: string,
-  jsoncPath: string,
-  platform: ShellPlatform,
-): string {
-  const at = (file: string) => shellQuoteArgument(file, platform);
+/** The command that restores config.toml from `backup`, with paths prefixed by `root` (the project root relative to the cwd). */
+export function undoCommand(root: string, backup: string, platform: ShellPlatform): string {
+  const at = (file: string) => shellQuoteArgument(root === "" ? file : `${root}/${file}`, platform);
   return platform === "windows"
-    ? `Move-Item -LiteralPath ${at(backupPath)} -Destination ${at(tomlPath)}; if ($?) { Remove-Item -LiteralPath ${at(jsoncPath)} }`
-    : `mv -- ${at(backupPath)} ${at(tomlPath)} && rm -- ${at(jsoncPath)}`;
+    ? `Move-Item -LiteralPath ${at(backup)} -Destination ${at("supabase/config.toml")}; if ($?) { Remove-Item -LiteralPath ${at("supabase/config.jsonc")} }`
+    : `mv -- ${at(backup)} ${at("supabase/config.toml")} && rm -- ${at("supabase/config.jsonc")}`;
 }
 
 const COMPATIBILITY_LINES = [
@@ -60,35 +57,35 @@ function vscodeFailureWarning(detail: string): string {
 
 export function refusalMessage(error: CliConfigConvertError, filePath: string): string {
   const location = error.sourceLine === undefined ? "" : ` at line ${error.sourceLine}`;
-  return `cannot convert ${filePath}${location}: ${error.detail}. ${filePath} was not changed.`;
+  return `cannot convert ${safe(filePath)}${location}: ${error.detail}. ${safe(filePath)} was not changed.`;
 }
 
 export function notUtf8Message(tomlPath: string): string {
-  return `cannot convert ${tomlPath}: it is not valid UTF-8, which TOML requires. Re-save it as UTF-8 and rerun the command. ${tomlPath} was not changed.`;
+  return `cannot convert ${safe(tomlPath)}: it is not valid UTF-8, which TOML requires. Re-save it as UTF-8 and rerun the command. ${safe(tomlPath)} was not changed.`;
 }
 
 export function tomlSymlinkMessage(tomlPath: string): string {
-  return `cannot convert ${tomlPath}: it is a symbolic link, and converting it would leave the file it points to behind. Replace the link with the file itself, then rerun the command. ${tomlPath} was not changed.`;
+  return `cannot convert ${safe(tomlPath)}: it is a symbolic link, and converting it would leave the file it points to behind. Replace the link with the file itself, then rerun the command. ${safe(tomlPath)} was not changed.`;
 }
 
 export function jsoncSymlinkMessage(jsoncPath: string, tomlPath: string): string {
-  return `${jsoncPath} is a symbolic link to a file that does not exist. Remove it, then rerun the command. ${tomlPath} was not changed.`;
+  return `${safe(jsoncPath)} is a symbolic link to a file that does not exist. Remove it, then rerun the command. ${safe(tomlPath)} was not changed.`;
 }
 
 export function writeFailureMessage(cause: string, tomlPath: string): string {
-  return `${cause}. ${tomlPath} was not changed.`;
+  return `${cause}. ${safe(tomlPath)} was not changed.`;
 }
 
 export function jsoncAppearedMessage(jsoncPath: string, tomlPath: string): string {
-  return `${jsoncPath} appeared while config convert was running, so it was left as is and ${tomlPath} is unchanged. Check which file you want to keep; another conversion may have finished first.`;
+  return `${safe(jsoncPath)} appeared while config convert was running, so it was left as is and ${safe(tomlPath)} is unchanged. Check which file you want to keep; another conversion may have finished first.`;
 }
 
 export function jsoncRemovedNote(jsoncPath: string, tomlPath: string): string {
-  return `Removed ${jsoncPath} and kept ${tomlPath}; rerun the command to convert the current file.`;
+  return `Removed ${safe(jsoncPath)} and kept ${safe(tomlPath)}; rerun the command to convert the current file.`;
 }
 
 export function jsoncChangedNote(jsoncPath: string, tomlPath: string): string {
-  return `${jsoncPath} changed after config convert wrote it, so it was left as is alongside ${tomlPath}; ${jsoncPath} takes precedence, so check which file you want to keep.`;
+  return `${safe(jsoncPath)} changed after config convert wrote it, so it was left as is alongside ${safe(tomlPath)}; ${safe(jsoncPath)} takes precedence, so check which file you want to keep.`;
 }
 
 export function jsoncRemovalFailureNote(
@@ -96,11 +93,11 @@ export function jsoncRemovalFailureNote(
   jsoncPath: string,
   tomlPath: string,
 ): string {
-  return `Could not remove the new ${jsoncPath} (${cause}); it takes precedence over ${tomlPath}, so delete it before rerunning the command.`;
+  return `Could not remove the new ${safe(jsoncPath)} (${cause}); it takes precedence over ${safe(tomlPath)}, so delete it before rerunning the command.`;
 }
 
 export function backupCheckFailureMessage(cause: string, tomlPath: string): string {
-  return `Could not check for an existing backup of ${tomlPath}: ${cause}. ${tomlPath} was not changed.`;
+  return `Could not check for an existing backup of ${safe(tomlPath)}: ${cause}. ${safe(tomlPath)} was not changed.`;
 }
 
 export function backupUnverifiedMessage(
@@ -110,7 +107,7 @@ export function backupUnverifiedMessage(
   cause: string,
   undo: string,
 ): string {
-  return `Converted ${tomlPath} to ${jsoncPath} and moved it to ${backupPath}, but could not read the backup to confirm ${tomlPath} did not change during the run: ${cause}. Compare ${backupPath} with ${jsoncPath}; to undo, run: ${undo}`;
+  return `Converted ${safe(tomlPath)} to ${safe(jsoncPath)} and moved it to ${safe(backupPath)}, but could not read the backup to confirm ${safe(tomlPath)} did not change during the run: ${cause}. Compare ${safe(backupPath)} with ${safe(jsoncPath)}; to undo, run: ${undo}`;
 }
 
 export function backupFailureMessage(
@@ -119,7 +116,7 @@ export function backupFailureMessage(
   cause: string,
   note: string,
 ): string {
-  return `Could not move ${tomlPath} to ${backupPath}: ${cause}. ${note}`;
+  return `Could not move ${safe(tomlPath)} to ${safe(backupPath)}: ${cause}. ${note}`;
 }
 
 export function tomlChangedMessage(
@@ -128,7 +125,7 @@ export function tomlChangedMessage(
   backupPath: string,
   undo: string,
 ): string {
-  return `${tomlPath} changed while config convert was running, so ${jsoncPath} holds the earlier version. The latest ${tomlPath} is at ${backupPath}; to restore it, run: ${undo}, then rerun the command.`;
+  return `${safe(tomlPath)} changed while config convert was running, so ${safe(jsoncPath)} holds the earlier version. The latest ${safe(tomlPath)} is at ${safe(backupPath)}; to restore it, run: ${undo}, then rerun the command.`;
 }
 
 function movedCommentsWarning(moved: ReadonlyArray<MovedTomlComment>): ReadonlyArray<string> {
@@ -200,17 +197,17 @@ export function convertReport(
         `${green("✓")} ${bold("Config conversion preview")}`,
         `  ${dim("Dry run. No files were changed.")}`,
       ]
-    : [`${green("✓")} ${bold(`Converted ${input.tomlPath} to ${input.jsoncPath}`)}`];
+    : [`${green("✓")} ${bold(`Converted ${safe(input.tomlPath)} to ${safe(input.jsoncPath)}`)}`];
 
   lines.push(
     "",
     `  ${bold(verb("Planned changes", "Changes"))}`,
-    change(green("+"), "Create", "Created", code(input.jsoncPath)),
+    change(green("+"), "Create", "Created", code(safe(input.jsoncPath))),
     change(
       blue(">"),
       "Move",
       "Moved",
-      `${code(input.tomlPath)} ${dim("to")} ${code(input.backupPath)}`,
+      `${code(safe(input.tomlPath))} ${dim("to")} ${code(safe(input.backupPath))}`,
     ),
   );
   if (input.vscodeUpdated) {

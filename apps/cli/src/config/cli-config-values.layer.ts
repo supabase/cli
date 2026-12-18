@@ -91,10 +91,10 @@ const deprecatedKeyLine = (deprecatedPath: string): string => {
 };
 
 const unrecognizedSchemaLine = (file: string, ref: string): string =>
-  `WARN: ${file} declares schema ${escapeControlCharacters(ref)}, which is not the Supabase CLI config schema, so it is read as v1. Set it to ${CLI_CONFIG_SCHEMA_URL} to remove this warning.\n`;
+  `WARN: ${escapeControlCharacters(file)} declares schema ${escapeControlCharacters(ref)}, which is not the Supabase CLI config schema, so it is read as v1. Set it to ${CLI_CONFIG_SCHEMA_URL} to remove this warning.\n`;
 
 const unknownKeysLine = (file: string, keys: ReadonlyArray<string>): string =>
-  `WARN: ${file} has keys this version of the Supabase CLI does not recognize and ignores: ${keys.map(escapeControlCharacters).join(", ")}. Check them for typos, remove keys older CLI versions used, or upgrade the CLI if they come from a newer version.\n`;
+  `WARN: ${escapeControlCharacters(file)} has keys this version of the Supabase CLI does not recognize and ignores: ${keys.map(escapeControlCharacters).join(", ")}. Check them for typos, remove keys older CLI versions used, or upgrade the CLI if they come from a newer version.\n`;
 
 const registryEnvNames = cliConfigRegistry.keys.flatMap((key) => key.env);
 
@@ -206,7 +206,7 @@ export const cliConfigValuesLayer = Layer.effect(
         }
         for (const ignoredPath of parsed.ignoredPaths) {
           yield* warnOnce(
-            `Ignoring ${ignoredPath} because ${used} takes precedence. Delete the file you don't use.`,
+            `Ignoring ${escapeControlCharacters(ignoredPath)} because ${escapeControlCharacters(used)} takes precedence. Delete the file you don't use.`,
           );
         }
       }

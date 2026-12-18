@@ -144,7 +144,7 @@ describe("config convert --to toml integration", () => {
         `Converted ${supabasePath("config.jsonc")} to ${supabasePath("config.toml")}`,
       );
       expect(out.stdoutText).toContain(
-        `mv -- ${supabasePath("config.jsonc.bak")} ${supabasePath("config.jsonc")} && rm -- ${supabasePath("config.toml")}`,
+        "mv -- supabase/config.jsonc.bak supabase/config.jsonc && rm -- supabase/config.toml",
       );
       expect(recorded).toContainEqual({ convert_target: "toml" });
       expect(recorded).toContainEqual({ convert_moved_comment_count: 0 });

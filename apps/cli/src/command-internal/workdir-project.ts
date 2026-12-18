@@ -6,6 +6,7 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import { configParseCauseMessage } from "../shared/output/normalize-error.ts";
 import { sanitizeInlineName } from "./http-errors.ts";
 
@@ -14,7 +15,7 @@ export function describeConfigParseError(error: {
   readonly path: string;
   readonly cause: unknown;
 }): string {
-  return `failed to parse ${error.path}: ${configParseCauseMessage(error.cause)}`;
+  return `failed to parse ${escapeControlCharacters(error.path)}: ${configParseCauseMessage(error.cause)}`;
 }
 
 /**

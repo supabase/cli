@@ -1,6 +1,7 @@
 import { convertCliConfigTomlToJsonc } from "@supabase/config/effect/convert";
 import { Effect, FileSystem, Option, Path } from "effect";
 
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
@@ -169,11 +170,12 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
       backupCheckFailureMessage(cause, parsed.path),
     );
     const backup = `supabase/${path.basename(backupPath)}`;
+    const windows = runtimeInfo.platform === "win32";
+    const root = path.relative(runtimeInfo.cwd, cliSettings.workdir);
     const undo = undoCommand(
-      backupPath,
-      parsed.path,
-      jsoncPath,
-      runtimeInfo.platform === "win32" ? "windows" : "posix",
+      windows ? root.replaceAll("\\", "/") : root,
+      backup,
+      windows ? "windows" : "posix",
     );
 
     if (flags.dryRun) {
@@ -227,7 +229,7 @@ export const configConvert = Effect.fn("config.convert")(function* (flags: Confi
       sourceText: parsed.rawText,
       messages: {
         permissions: (cause) =>
-          `Could not read the permissions of ${parsed.path}: ${cause}. Nothing was converted.`,
+          `Could not read the permissions of ${escapeControlCharacters(parsed.path)}: ${cause}. Nothing was converted.`,
         write: (cause) => writeFailureMessage(cause, parsed.path),
         targetAppeared: jsoncAppearedMessage(jsoncPath, parsed.path),
         rollback: {

@@ -95,12 +95,14 @@ function renderProblem(
   const glyph = problem.severity === "error" ? style.red("✗") : style.yellow("⚠");
   const subject = safe(
     problem.path === undefined
-      ? (problem.subject ?? problem.label ?? report.path)
+      ? (problem.textDisplay?.subject ?? problem.subject ?? problem.label ?? report.path)
       : displayPath(problem.path),
   );
   const remote =
     problem.remote === undefined ? "" : `  ${style.dim(`[remote: ${safe(problem.remote)}]`)}`;
-  const out = [`  ${glyph} ${style.bold(subject)}  ${safe(problem.reason)}${remote}`];
+  const out = [
+    `  ${glyph} ${style.bold(subject)}  ${safe(problem.textDisplay?.reason ?? problem.reason)}${remote}`,
+  ];
   const label = locationLabel(report, problem);
   if (label !== undefined) {
     out.push(`    ${style.dim(label)}`);

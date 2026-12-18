@@ -66,9 +66,25 @@ const validate = Effect.fnUntraced(function* (
     Effect.provide(layer),
     Effect.result,
   );
-  // The text report names the config file by its absolute path; the temp dir is masked so the
-  // expectations stay stable across runs.
-  const masked = (text: string) => text.replaceAll(tempRoot.current, "<workdir>");
+  // The text report names the config file by its absolute path; the temp dir is masked, and the
+  // separators after it normalized, so the expectations stay stable across runs and platforms.
+  const workdirPath = new RegExp(
+    `${tempRoot.current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^\\s"'\`]*`,
+    "g",
+  );
+  const masked = (text: string) =>
+    text.replaceAll(
+      workdirPath,
+      (match) => `<workdir>${match.slice(tempRoot.current.length).replaceAll("\\", "/")}`,
+    );
+  const maskedValue = (value: unknown): unknown =>
+    typeof value === "string"
+      ? masked(value)
+      : Array.isArray(value)
+        ? value.map(maskedValue)
+        : typeof value === "object" && value !== null
+          ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskedValue(item)]))
+          : value;
   return {
     stdout: masked(out.stdoutText),
     stderr: masked(out.stderrText),
@@ -80,7 +96,7 @@ const validate = Effect.fnUntraced(function* (
     exitCode: processControl.exitCode,
     successes: out.messages
       .filter((message) => message.type === "success")
-      .map((message) => JSON.parse(masked(JSON.stringify(message)))),
+      .map((message) => JSON.parse(JSON.stringify(maskedValue(message)))),
     flushed: telemetry.flushed,
   };
 });
@@ -565,6 +581,19 @@ describe("config validate integration", () => {
 
       expect(result.stdout).toContain("supabase/config.toml:1:10");
       expect(result.stdout).toContain("Stopped after the schema version check.");
+
+      const json = yield* validate(
+        tomlFile('#:schema https://supabase.com/schemas/config/v99.json\nproject_id = "demo"\n'),
+        { format: "json" },
+      );
+      expect(Reflect.get(payloadOf(json) ?? {}, "errors")).toMatchObject([
+        {
+          code: "schema_version",
+          reason: expect.stringMatching(
+            /^supabase[/\\]config\.toml declares config schema v99, but /,
+          ),
+        },
+      ]);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -587,6 +616,11 @@ describe("config validate integration", () => {
           help: "delete the file you don't use",
         },
       ]);
+
+      const text = yield* validate({});
+      expect(text.stdout).toContain(
+        "<workdir>/supabase/config.toml  is not validated or used: <workdir>/supabase/config.json takes precedence",
+      );
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
