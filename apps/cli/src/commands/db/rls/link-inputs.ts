@@ -5,12 +5,19 @@ import type { Helper, HelperLookup, LookupRelation, Table } from "./catalog.ts";
 import { isPlainSelect } from "./cte.ts";
 import { parseReturn } from "./plpgsql.ts";
 import { requiredRow } from "./required-row.ts";
+import {
+  resolveSubjects,
+  subjectBranches,
+  subjectExpressions,
+  type SubjectMap,
+} from "./subject-map.ts";
 import { readsSubject } from "./supabase.ts";
 
 export interface LinkInputs {
   relations: readonly LookupRelation[];
   lookups: ReadonlySet<number>;
   subjects: ReadonlySet<number>;
+  mappings: ReadonlyMap<number, readonly SubjectMap[]>;
 }
 
 function relation(stmt: SelectStmt) {
@@ -183,6 +190,10 @@ export const prepareLinks = Effect.fn("DbRls.prepareLinks")(function* (
       if ("FuncCall" in plan.expr)
         for (const arg of plan.expr.FuncCall.args ?? []) add(subquery(arg));
     }
+  const ids = new Map<number, SubjectMap[]>();
+  const expressions = yield* Effect.try(() => subjectExpressions(parser)).pipe(
+    Effect.orElseSucceed(() => new Map<string, number>()),
+  );
   const sources = new Map<number, { stmt: SelectStmt; helper: Helper }>();
   const verified = new Map<number, boolean>();
   for (const h of helpers) {
@@ -197,13 +208,19 @@ export const prepareLinks = Effect.fn("DbRls.prepareLinks")(function* (
       );
     }
     const source = h.lookupSource;
-    if (!source || sources.has(h.oid)) continue;
+    if (!source || sources.has(h.oid) || ids.has(h.oid)) continue;
     const stmt = yield* Effect.try(() => {
       const { stmts } = parser.parseSync(source);
       const n = stmts?.[0]?.stmt;
       return stmts?.length === 1 && n && "SelectStmt" in n ? n.SelectStmt : undefined;
     }).pipe(Effect.orElseSucceed(() => undefined));
-    if (stmt) {
+    if (stmt && !h.arguments.length) {
+      const branches = subjectBranches(stmt, expressions);
+      if (!branches) continue;
+      ids.set(h.oid, branches);
+      for (const { schema, table } of branches)
+        requested.set(JSON.stringify([schema, table]), { schema, relation: table });
+    } else if (stmt) {
       add(stmt);
       sources.set(h.oid, { stmt, helper: h });
     }
@@ -216,5 +233,10 @@ export const prepareLinks = Effect.fn("DbRls.prepareLinks")(function* (
     if (link?.index === 0 && link.type === 20) lookups.add(id);
   }
   const subjects = new Set([...verified].filter(([, ok]) => ok).map(([id]) => id));
-  return { relations, lookups, subjects };
+  const mappings = new Map<number, readonly SubjectMap[]>();
+  for (const [oid, branches] of ids) {
+    const resolved = resolveSubjects(branches, relations);
+    if (resolved) mappings.set(oid, resolved);
+  }
+  return { relations, lookups, subjects, mappings };
 });

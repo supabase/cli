@@ -11,6 +11,7 @@ interface Link {
   subject: string;
   via_lookup: boolean;
   default_subject: boolean;
+  mapping_branch?: boolean;
 }
 
 function call(node: Node, table: Table, uid: number | null): Link | undefined {
@@ -78,6 +79,35 @@ export function callerLinks(
 ): Link[] | undefined {
   if (!table.links) return undefined;
   function prove(n: Node | undefined): Link[] | undefined {
+    if (n?.tag === "OPEXPR" && value(n, "opno") === "410") {
+      const args = n.fields.get(":args") ?? [];
+      if (args.length !== 2) return undefined;
+      for (const [candidate, other] of [
+        [args[0], args[1]],
+        [args[1], args[0]],
+      ]) {
+        if (candidate?.tag !== "FUNCEXPR" || value(candidate, "args") !== "<>") continue;
+        const id = Number(value(candidate, "funcid"));
+        const maps = table.links?.mappings.get(id);
+        if (
+          !maps ||
+          !table.policies.some((p) => p.helpers.some((h) => h.oid === id && h.lookupSource))
+        )
+          continue;
+        const column = keyOrigin(other, table, table.links?.lookups ?? new Set());
+        if (column)
+          return maps.map((m) => ({
+            schema: m.schema,
+            table: m.table,
+            key: m.key,
+            subject: m.subject,
+            column: column.name,
+            mapping_branch: maps.length > 1,
+            via_lookup: other?.tag !== "VAR",
+            default_subject: false,
+          }));
+      }
+    }
     if (n?.tag === "FUNCEXPR") {
       const link = call(n, table, uid);
       return link ? [link] : undefined;

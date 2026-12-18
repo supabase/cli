@@ -876,6 +876,92 @@ delete="member_of(team_id, team)"`,
   );
 
   it.live(
+    "requires the gateway subject on every branch of an account lookup",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { addr, cwd, sql } = yield* project();
+          const account = "00000000-0000-0000-0000-000000000022";
+          const other = "00000000-0000-0000-0000-000000000033";
+          const sub = `coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')`;
+          const lookup = `create or replace function public.account_id() returns bigint language sql stable as $$
+ select case when ${sub} = '${other}'
+ then (select account from account_map where subject_text=${sub})
+ else (select account from public.account_map where subject_id=(${sub})::uuid) end
+$$;`;
+          yield* sql(`create role authenticated;
+create table account_map(account bigint, subject_text text, subject_id uuid);
+insert into account_map values (10,'${other}',null), (20,'second','${account}');
+create table docs(account bigint, title text);
+insert into docs values (10,'first'), (20,'second');
+grant select on docs,account_map to authenticated;
+alter table docs enable row level security;
+${lookup}
+create policy account_docs on docs for select using(account=public.account_id());`);
+          const read = yield* connectReference(Number(addr.split(":")[1]));
+          yield* read("set role authenticated");
+          const visible = "select title from docs order by title";
+          const check = Effect.fnUntraced(function* (code: number) {
+            const run = yield* runSupabaseEffect(
+              [
+                "db",
+                "rls",
+                "check",
+                "--identity",
+                "supabase",
+                "--table",
+                "public.docs",
+                "--role",
+                "authenticated",
+                "--operation",
+                "select",
+                "--output-format",
+                "json",
+              ],
+              { cwd },
+            );
+            expect(run.exitCode, run.stderr + run.stdout).toBe(code);
+            return yield* decode(run.stdout);
+          });
+          yield* read(`set request.jwt.claims='{"sub":"${other}"}'`);
+          expect((yield* read(visible)).rows).toEqual([{ title: "first" }]);
+          yield* read(`set request.jwt.claims='{"sub":"${account}"}'`);
+          expect((yield* read(visible)).rows).toEqual([{ title: "second" }]);
+          expect(yield* check(0)).toMatchObject({
+            results: [
+              {
+                status: "pass",
+                code: "related_caller_bound",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({
+                    kind: "caller_link",
+                    subject: "subject_id",
+                    key: "account",
+                  }),
+                  expect.objectContaining({
+                    kind: "caller_link",
+                    subject: "subject_text",
+                    key: "account",
+                  }),
+                ]),
+              },
+            ],
+          });
+          yield* sql(
+            "create schema alternate; create table alternate.account_map(account bigint,subject_text text)",
+          );
+          expect(yield* check(2)).toMatchObject({ results: [{ status: "unknown" }] });
+          yield* sql(
+            `drop table alternate.account_map; ${lookup.replace("subject_id=(" + sub + ")::uuid", "account=10")}`,
+          );
+          expect((yield* read(visible)).rows).toEqual([{ title: "first" }]);
+          expect(yield* check(2)).toMatchObject({ results: [{ status: "unknown" }] });
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
+
+  it.live(
     "binds relational RLS helpers through a volatile key to the JWT subject",
     () =>
       Effect.scoped(

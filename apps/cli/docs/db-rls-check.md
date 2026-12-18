@@ -17,6 +17,8 @@ This is a necessary condition. A view can compute its output columns, multiple p
 
 Postgres stores each default argument as a bound expression. For an omitted subject, the checker verifies the referenced function by its database identifier and checks its body. An explicitly supplied value takes precedence. The checker verifies the types of both equalities and rejects a named argument hidden by a relation column. The Supabase profile assumes that the request subject stays fixed and that built-in operators resolve through `pg_catalog` first. The checker follows a single read-only key projection even if a SQL function is marked volatile. It makes no assumption that two calls return the same value.
 
+A stable SQL function can map the JWT subject to a numeric account ID. The checker verifies each possible result of a `CASE` separately. Every result must select a `bigint` key using a text or UUID equality to the gateway subject. An unqualified mapping table requires a unique catalog match. This assumes a trusted authentication search path with no temporary objects shadowing that table. Qualify the table in the function when possible. A different claim, ambiguous relation or branch returning an unrelated ID leaves the proof incomplete.
+
 ## Specify a maximum and a required workflow
 
 By default the command looks for `supabase/rls-check.toml`. Use `--intent` to make a missing file an error. Each rule limits one operation. An optional column list limits grants. An example checks the privileges and policy conditions for one hypothetical statement on one candidate row. It does not execute SQL or promise that a write will commit.

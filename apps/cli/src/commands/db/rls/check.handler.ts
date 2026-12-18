@@ -269,7 +269,7 @@ function describe(r: CheckResult) {
       );
     } else if (f.kind === "caller_link") {
       lines.push(
-        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : ""}.`,
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.mapping_branch ? "In this lookup branch, " : ""}${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : ""}.`,
       );
     } else if (f.kind === "required_row") {
       lines.push(

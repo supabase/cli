@@ -288,6 +288,7 @@ export interface Evidence {
   key?: string;
   via_lookup?: boolean;
   default_subject?: boolean;
+  mapping_branch?: boolean;
 }
 type Relation = { schema: string; table: string };
 

@@ -53,11 +53,7 @@ const Policy = Schema.Struct({
 export type Policy = typeof Policy.Type;
 export type Helper = Policy["helpers"][number];
 export type Projection = { schema: string; relation: string; attribute: string };
-export type LookupRelation = {
-  schema: string;
-  relation: string;
-  columns: readonly { name: string; type: number }[];
-};
+export type LookupRelation = (typeof Bindings.Type)["relations"][number];
 
 export type HelperLookup = (
   requests: readonly { role: string; schema: string; routine: string }[],
@@ -156,7 +152,7 @@ const helperProjection = (
             AND l.lanname='sql' AND f.prosqlbody IS NULL AND (f.proconfig IS NULL OR f.proconfig=ARRAY['search_path=pg_catalog'])
             AND has_schema_privilege(r.oid,n.oid,'USAGE') AND has_function_privilege(r.oid,f.oid,'EXECUTE')
             AND NOT f.proretset AND f.proargmodes IS NULL AND octet_length(f.prosrc)<=16384
-            AND f.prorettype=20 AND f.pronargs=1 AND f.proargtypes[0]=20 AND f.provolatile IN ('s','v') THEN f.prosrc END,
+            AND f.prorettype=20 AND ((f.pronargs=1 AND f.proargtypes[0]=20 AND f.provolatile IN ('s','v')) OR (f.pronargs=0 AND f.provolatile='s')) THEN f.prosrc END,
           'defaultSubjects',CASE WHEN eligibility.reason IS NULL AND f.pronargdefaults>0 THEN ARRAY(SELECT json_build_object('oid',df.oid::bigint,'source',df.prosrc)
             FROM pg_depend dd JOIN pg_proc df ON df.oid=dd.refobjid JOIN pg_namespace dn ON dn.oid=df.pronamespace JOIN pg_language dl ON dl.oid=df.prolang
             WHERE dd.classid='pg_proc'::regclass AND dd.objid=f.oid AND dd.refclassid='pg_proc'::regclass
@@ -195,11 +191,12 @@ JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=q.relation AND c.relkind='
 JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname=q.attribute AND a.attnum>0 AND NOT a.attisdropped
 ),
 'relations',ARRAY(
-SELECT json_build_object('schema',n.nspname,'relation',c.relname,'columns',coalesce((SELECT json_agg(json_build_object('name',a.attname,'type',a.atttypid::bigint) ORDER BY a.attnum)
+SELECT json_build_object('schema',n.nspname,'requestedSchema',q.schema,'relation',c.relname,'columns',coalesce((SELECT json_agg(json_build_object('name',a.attname,'type',a.atttypid::bigint,'deterministic',a.attcollation=0 OR EXISTS (SELECT FROM pg_collation k WHERE k.oid=a.attcollation AND k.collisdeterministic)) ORDER BY a.attnum)
   FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped),'[]'))
 FROM json_to_recordset($3::json) AS q(schema text,relation text)
-JOIN pg_namespace n ON n.nspname=q.schema AND NOT pg_is_other_temp_schema(n.oid) AND n.oid<>pg_my_temp_schema()
-JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=q.relation AND c.relkind IN ('r','v')
+JOIN pg_class c ON c.relname=q.relation AND c.relkind IN ('r','v') AND c.relpersistence<>'t'
+JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname=q.schema OR (q.schema='' AND NOT EXISTS (SELECT FROM pg_class other WHERE other.relname=c.relname AND other.oid<>c.oid))
 ))::text AS bindings`;
 
 const Bindings = Schema.fromJsonString(
@@ -224,7 +221,14 @@ const Bindings = Schema.fromJsonString(
       Schema.Struct({
         schema: Schema.String,
         relation: Schema.String,
-        columns: Schema.Array(Schema.Struct({ name: Schema.String, type: Schema.Finite })),
+        requestedSchema: Schema.String,
+        columns: Schema.Array(
+          Schema.Struct({
+            name: Schema.String,
+            type: Schema.Finite,
+            deterministic: Schema.Boolean,
+          }),
+        ),
       }),
     ),
   }),

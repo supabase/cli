@@ -29,7 +29,12 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
   load: HelperLookup,
 ) {
   if (db.version < 170000 || db.version >= 180000) return db;
-  if (!db.tables.some((t) => t.policies.some((p) => p.helpers.some((h) => h.source)))) return db;
+  if (
+    !db.tables.some((t) =>
+      t.policies.some((p) => p.helpers.some((h) => h.source || h.lookupSource)),
+    )
+  )
+    return db;
   const parser = yield* Effect.tryPromise(() => import("@libpg-query/parser")).pipe(
     Effect.orElseSucceed(() => undefined),
   );
