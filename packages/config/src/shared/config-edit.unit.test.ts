@@ -1213,6 +1213,24 @@ port = 54322
 `);
   });
 
+  test("does not keep a `#:schema` line in the middle of the file, where it would become the declaration", () => {
+    const source = `[functions.a]
+x = 1
+
+#:schema https://supabase.com/schemas/config/v2.json
+[functions.b]
+x = 2
+[db]
+port = 54322
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions"], remove: true }]),
+    );
+    expect(text).toBe(`[db]
+port = 54322
+`);
+  });
+
   test("removes a key written as a dotted key or an inline table", () => {
     const source = `[functions]
 hello.verify_jwt = true
@@ -1536,7 +1554,7 @@ verify_jwt = true
     const withRemove = { path: ["db", "port"], value: 5432, remove: false };
     // @ts-expect-error `remove` must not be set on a set edit
     const edit: ConfigEdit = withRemove;
-    void edit
+    void edit;
   });
 
   test.each(["toml", "json"] as const)("refuses an empty removal path (%s)", (format) => {

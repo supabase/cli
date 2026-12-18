@@ -1223,7 +1223,9 @@ function removeTomlPaths(
       for (let at = above + 1; at < index; at++) {
         const token = tokens[at];
         const line = token === undefined ? "" : source.slice(token.start, token.end);
-        if (!SCHEMA_DIRECTIVE_LINE.test(line)) {
+        // The `#:schema` directive only counts in the file's preamble: anywhere else, keeping it
+        // would move it to the top and make it the declaration.
+        if (above >= 0 || !SCHEMA_DIRECTIVE_LINE.test(line)) {
           doomed.add(at);
         }
       }
