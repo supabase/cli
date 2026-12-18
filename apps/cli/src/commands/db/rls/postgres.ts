@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { readFile } from "node:fs/promises";
 import { parseTree, value, type Node } from "./policy.ts";
 
 declare const SUPABASE_CLI_VERSION: string | undefined;
@@ -16,16 +17,11 @@ export const openPostgres = Effect.fn("DbRls.openPostgres")(function* () {
       try: async () => {
         const { PGlite } = await import("@electric-sql/pglite");
         if (typeof SUPABASE_CLI_VERSION !== "string") return await PGlite.create();
-        const [wasm, data] = await Promise.all([
-          import("../../../../node_modules/@electric-sql/pglite/dist/pglite.wasm", {
-            with: { type: "file" },
-          }),
-          import("../../../../node_modules/@electric-sql/pglite/dist/pglite.data", {
-            with: { type: "file" },
-          }),
-        ]);
-        const wasmModule = await WebAssembly.compile(await Bun.file(wasm.default).arrayBuffer());
-        return await PGlite.create({ fsBundle: Bun.file(data.default), wasmModule });
+        const { wasmPath, dataPath } = await import("../../../../scripts/pglite-assets.ts");
+        const [wasmBytes, dataBytes] = await Promise.all([readFile(wasmPath), readFile(dataPath)]);
+        const wasmModule = await WebAssembly.compile(wasmBytes);
+        const fsBundle = new Blob([dataBytes]);
+        return await PGlite.create({ fsBundle, wasmModule });
       },
       catch: () => undefined,
     }),

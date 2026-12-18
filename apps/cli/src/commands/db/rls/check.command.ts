@@ -1,6 +1,7 @@
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -63,6 +64,14 @@ const config = {
 };
 export type CheckFlags = CliCommand.Command.Config.Infer<typeof config>;
 const leaf = Command.make("check", config).pipe(
+  withSearchHints({
+    intents: [
+      "check row level security policies",
+      "understand who can access my database tables",
+      "review table access before deploying",
+    ],
+    keywords: ["rls", "policies", "access"],
+  }),
   withSidebar({ title: "Check row level security" }),
   Command.withDescription(
     "Preview direct table access checks using read-only Postgres metadata. On Postgres 17, check whether policies require a caller match or meet the limits in `supabase/rls-check.toml`. By default local checks use `anon` and `authenticated`, and direct URLs use database roles. Override with `--identity`. Exit codes are 0 for pass or denied, 1 for review or violation, 2 for incomplete, and 3 for input or connection errors.",
@@ -129,6 +138,10 @@ const leaf = Command.make("check", config).pipe(
   }),
 );
 export const dbRlsCommand = Command.make("rls").pipe(
+  withSearchHints({
+    intents: ["inspect row level security policies", "review database access policies"],
+    keywords: ["policies", "permissions"],
+  }),
   Command.withDescription("Inspect row level security (RLS) policies."),
   Command.withSubcommands([leaf]),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),

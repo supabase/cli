@@ -253,7 +253,6 @@
     "apps/cli/src/commands/db/dump/dump.layers.ts": 1,
     "apps/cli/src/commands/db/lint/lint.errors.ts": 1,
     "apps/cli/src/commands/db/lint/lint.format.ts": 1,
-    "apps/cli/src/commands/db/lint/lint.layers.ts": 1,
     "apps/cli/src/commands/db/pull/pull.sync.ts": 1,
     "apps/cli/src/commands/db/query/query.errors.ts": 1,
     "apps/cli/src/commands/db/query/query.format.ts": 1,

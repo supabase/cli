@@ -592,6 +592,129 @@
     {
       "path": [
         "db",
+        "rls"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Inspect row level security (RLS) policies.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "inspect row level security policies",
+          "review database access policies"
+        ],
+        "keywords": [
+          "policies",
+          "permissions"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "rls",
+        "check"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Check direct table access",
+      "description": "Preview direct table access checks using read-only Postgres metadata. On Postgres 17, check whether policies require a caller match or meet the limits in supabase/rls-check.toml. By default local checks use anon and authenticated, and direct URLs use database roles. Override with --identity. Exit codes are 0 for pass or denied, 1 for review or violation, 2 for incomplete, and 3 for input or connection errors.",
+      "examples": [
+        {
+          "command": "supabase db rls check",
+          "description": "Check the local database without a rules file"
+        },
+        {
+          "command": "supabase db rls check --table public.posts --role authenticated --operation select",
+          "description": "Explain read access to posts"
+        },
+        {
+          "command": "supabase db rls check --intent supabase/rls-check.toml --output-format json",
+          "description": "Require an intent file and return a JSON report"
+        },
+        {
+          "command": "supabase db rls check --snapshot @HEAD",
+          "description": "Save a private baseline after preparing the database for the current commit"
+        },
+        {
+          "command": "supabase db rls check --base main --output-format json",
+          "description": "Compare the candidate with a saved baseline for the local main branch"
+        },
+        {
+          "command": "supabase db rls check --surface database --operation select",
+          "description": "Include views and routines in read checks"
+        }
+      ],
+      "flags": [
+        {
+          "name": "base",
+          "description": "Compare with a trusted .json snapshot or a saved local revision such as main."
+        },
+        {
+          "name": "identity",
+          "description": "Choose the identity model. Use postgres for database roles or supabase for gateway-bound request subjects.",
+          "choices": [
+            "postgres",
+            "supabase"
+          ]
+        },
+        {
+          "name": "intent",
+          "description": "Require rules or examples from this TOML file. The default lookup is supabase/rls-check.toml."
+        },
+        {
+          "name": "operation",
+          "description": "Check select, insert, update, or delete. Repeat to include more operations."
+        },
+        {
+          "name": "reproduce",
+          "description": "Illustrate a SELECT review using synthetic rows and a reconstructed policy. The example cannot confirm actual access. Requires local Docker and a cached postgres:17-alpine image matching the server."
+        },
+        {
+          "name": "role",
+          "description": "Check access as this database role. Repeat to include more roles."
+        },
+        {
+          "name": "schema",
+          "description": "Check tables in this schema. Repeat to include more schemas."
+        },
+        {
+          "name": "snapshot",
+          "description": "Save sensitive metadata to a new local JSON file. Use @HEAD to store it by commit in Git metadata."
+        },
+        {
+          "name": "surface",
+          "description": "Use database to require checks for accessible views and routines in the selected schemas. Unsupported routes block a clean result.",
+          "choices": [
+            "direct",
+            "database"
+          ]
+        },
+        {
+          "name": "table",
+          "description": "Check a schema-qualified table. Repeat to include more tables."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check row level security policies",
+          "understand who can access my database tables",
+          "review table access before deploying"
+        ],
+        "keywords": [
+          "rls",
+          "policies",
+          "access"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
         "schema"
       ],
       "runnable": false,

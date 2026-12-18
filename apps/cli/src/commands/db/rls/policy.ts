@@ -233,8 +233,7 @@ function decodePolicy(
         return undefined;
     }
   }
-  // Only weaken positive positions. In particular NOT, IS NOT TRUE and
-  // COALESCE cannot pass a weakened child through unchanged.
+  // Negation, null tests and coalescing can invert a weakened condition.
   function necessary(n: Node | undefined): Predicate {
     const args = n?.fields.get(":args") ?? [];
     if (n?.tag === "BOOLEXPR" && args.length) {
