@@ -34,6 +34,7 @@ import {
   InvalidComputeExcludeError,
   MissingComputeExposureError,
   UnknownComputeSecretsScopeError,
+  InvalidComputeMainError,
 } from "../../../../shared/compute/compute.errors.ts";
 import { computePush } from "./push.handler.ts";
 import { computePushCommand } from "./push.command.ts";
@@ -61,6 +62,7 @@ const deployRequest = Schema.Struct({
     attributes: Schema.Struct({
       spec: Schema.Struct({
         runtime: Schema.optionalKey(Schema.String),
+        main: Schema.optionalKey(Schema.String),
         size: Schema.String,
         exposure: Schema.String,
         secrets_scope: Schema.Union([
@@ -2205,6 +2207,234 @@ describe("compute push", () => {
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
+
+  describe("[compute.api] main", () => {
+    const withMain = (main: string, extra = "") =>
+      `project_id = "demo"\n\n[compute.api]\nruntime = "node"\nmain = "${main}"\n${extra}`;
+
+    it.effect("sends main relative to the source directory and reports it", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": withMain("./src/server.js"),
+          "supabase/compute/api/src/server.js": "export default { fetch: () => new Response() };\n",
+        });
+        const { layer, out, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push();
+
+          const deploy = http.requests.find((request) => request.url.endsWith("/deploy"));
+          expect((yield* decodeDeploy(deploy?.body ?? "{}")).data.attributes.spec.main).toBe(
+            "src/server.js",
+          );
+          expect(out.stderrText).toContain(", main src/server.js).");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    /** Routes whose settled compute echoes `main` back, as the platform does once it is set. */
+    const routesWithMain = (main: string) =>
+      routes({
+        [`GET ${computeRoute("/api")}`]: {
+          status: 200,
+          body: {
+            data: computeResource({
+              name: "api",
+              runtime: "node",
+              main,
+              buildState: "active",
+              imageVersion: "v1",
+            }),
+          },
+        },
+      });
+
+    it.effect("reports the settled main in the details and in json", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": withMain("src/server.js"),
+          "supabase/compute/api/src/server.js": "export default { fetch: () => new Response() };\n",
+        });
+        const text = setupPush({ workdir: repo.dir, routes: routesWithMain("src/server.js") });
+        yield* push().pipe(Effect.provide(text.layer));
+        expect(text.out.stdoutText).toMatch(/Main\s+src\/server\.js/u);
+
+        const json = setupPush({
+          workdir: repo.dir,
+          format: "json",
+          routes: routesWithMain("src/server.js"),
+        });
+        yield* push().pipe(Effect.provide(json.layer));
+        const success = json.out.messages.findLast(
+          (message) => message.type === "success" && message.data !== undefined,
+        );
+        expect(success?.data?.["compute"]).toEqual([
+          expect.objectContaining({ main: "src/server.js" }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("keeps whitespace in main rather than trimming it to another file", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": withMain(" server.js"),
+          "supabase/compute/api/server.js": "export default {};\n",
+        });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push().pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeMainError);
+          expect(error).toMatchObject({ detail: expect.stringContaining("does not exist") });
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("accepts a main reached through a symlinked directory", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* project({
+          "supabase/config.toml": withMain("current/server.js", 'exclude = ["current/"]\n'),
+          "supabase/compute/api/v2/server.js": "export default {};\n",
+        });
+        yield* fs.symlink("v2", path.join(repo.dir, "supabase", "compute", "api", "current"));
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push();
+
+          const deploy = http.requests.find((request) => request.url.endsWith("/deploy"));
+          expect((yield* decodeDeploy(deploy?.body ?? "{}")).data.attributes.spec.main).toBe(
+            "current/server.js",
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses a main whose link target exclude leaves out, before minting a slot", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* project({
+          "supabase/config.toml": withMain("server.js", 'exclude = ["dist/"]\n'),
+          "supabase/compute/api/dist/server.js": "export default {};\n",
+        });
+        yield* fs.symlink(
+          "dist/server.js",
+          path.join(repo.dir, "supabase", "compute", "api", "server.js"),
+        );
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push().pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeMainError);
+          expect(error).toMatchObject({
+            detail: expect.stringContaining("not a file in the packaged upload"),
+          });
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("sends no main when none is recorded", () =>
+      Effect.gen(function* () {
+        const repo = yield* project();
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push();
+
+          const deploy = http.requests.find((request) => request.url.endsWith("/deploy"));
+          expect(
+            (yield* decodeDeploy(deploy?.body ?? "{}")).data.attributes.spec,
+          ).not.toHaveProperty("main");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses main on a compute built from its own Dockerfile", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": `project_id = "demo"\n\n[compute.api]\nruntime = "dockerfile"\nmain = "index.js"\n`,
+          "supabase/compute/api/Dockerfile": "FROM node:24-alpine\n",
+        });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push().pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeMainError);
+          expect(error).toMatchObject({ suggestion: expect.stringContaining("ENTRYPOINT or CMD") });
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect.each([
+      "../shared/index.js",
+      "/index.js",
+      "src\\\\index.js",
+      "src//index.js",
+      "",
+      "src\\u0000index.js",
+    ])("refuses main = %j, which is not a path inside the source directory", (main) =>
+      Effect.gen(function* () {
+        const repo = yield* project({ "supabase/config.toml": withMain(main) });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push().pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeMainError);
+          expect(error).toMatchObject({
+            detail: expect.stringContaining("is not a path inside supabase/compute/api"),
+          });
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses a main that does not exist", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({ "supabase/config.toml": withMain("server.js") });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push().pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeMainError);
+          expect(error).toMatchObject({
+            detail: expect.stringContaining("supabase/compute/api/server.js, which does not exist"),
+          });
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses a main that exclude leaves out of the upload", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": withMain("dist/server.js", 'exclude = ["dist/"]\n'),
+          "supabase/compute/api/dist/server.js": "export default {};\n",
+        });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* push().pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(InvalidComputeMainError);
+          expect(error).toMatchObject({
+            detail: expect.stringContaining("not a file in the packaged upload"),
+          });
+          expect(http.requests).toHaveLength(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+  });
 
   describe("[compute.api] exclude", () => {
     /** A project whose compute holds a secret and a dependency tree beside its entrypoint. */

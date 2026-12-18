@@ -81,6 +81,17 @@ const computeEntry = Schema.Struct({
       tags,
     }),
   ),
+  main: Schema.optionalKey(
+    Schema.String.annotate({
+      description: dedent`
+        File a catalog runtime starts from, as a path relative to \`source\` written
+        with forward slashes. Only for a layout the runtime's own search does not find,
+        such as an entry that is not \`index.ts\` or one below a widened \`source\`.
+      `,
+      examples: ["hello/index.ts"],
+      tags,
+    }),
+  ),
   exclude: Schema.optionalKey(
     // Patterns are left unvalidated here so that `push` can refuse a specific one by name
     // instead of failing the whole config load: unlike `instances`, a pattern the CLI cannot
