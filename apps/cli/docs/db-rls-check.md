@@ -103,6 +103,20 @@ The default `direct` surface inventories other routes without requiring an answe
 
 A simple invoker view or a statically bound, zero-argument SQL function returning a projection can inherit a checked base SELECT limit. A Boolean column filter can narrow that projection. The checker records the role used for base privileges and policies. A different owner or definer role, an unselected source, an opaque routine, a materialized copy or an unsupported write path blocks a complete result. A policy helper defined in SQL as `RETURN flag` for one Boolean parameter is supported when the bound body simply returns that input. On PostgreSQL 17 the CLI also parses single-expression SQL bodies locally with PostgreSQL’s parser. It recognizes Boolean parameters, constants, `AND`, `OR`, `NOT`, truth and null tests, and `name` arguments compared to `current_user` with `SET search_path = pg_catalog`. The same rules apply to a PL/pgSQL block with one `RETURN` and no declarations or exception handlers. The checker reads eligible invoker functions from the catalog without calling them. Under `--identity supabase` it also recognizes a PL/pgSQL helper that stores the legacy subject setting or its JSON fallback in a text variable and returns it as a nullable UUID. This assumes trusted built-in resolution and consistent gateway-controlled subject settings. It checks the parsed expressions and the role’s privileges, regardless of the function name. Unsupported statements, ambiguous bindings and unavailable parser support leave the helper unresolved.
 
+A policy can delegate to another SQL or PL/pgSQL helper. On PostgreSQL 17, the checker follows schema-qualified calls with positional arguments, checks schema usage and function execution privileges for each role, and matches argument types against catalog signatures in the same read-only snapshot. For example, this wrapper preserves the caller check.
+
+```sql
+create function public.is_owner(who name) returns boolean
+  language sql stable set search_path = pg_catalog
+  as $$ select who = current_user $$;
+
+create function public.can_read(who name, published boolean) returns boolean
+  language sql stable
+  as $$ select public.is_owner(who) and published $$;
+```
+
+A stable invoker wrapper may also pass a declared project lookup into a membership helper. A successful lookup of a function signature alone cannot establish what its body allows. Omitted defaults, unresolved overloads, unqualified routine names, cycles and unsupported bodies stay unknown. The checker follows at most eight call edges and considers up to 256 role-specific routine names and 256 overload candidates per run. It never uses a truncated set of candidates to choose an overload.
+
 `api_exposure` reports the local schema configuration when available. REST publication, GraphQL operations and gateway configuration remain unverified. A function's EXECUTE grant alone cannot establish that an HTTP endpoint exists.
 
 ## Preserve ownership across updates

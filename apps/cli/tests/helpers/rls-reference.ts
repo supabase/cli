@@ -194,6 +194,107 @@ const examples = [
   example("pl_null", "select", ["using(pl_flag(published))"], null, "one", open, {
     published: null,
   }),
+  example(
+    "nested_chain_own",
+    "select",
+    ["using(nested_gate(owner_role, published))"],
+    "alice",
+    "one",
+    bound,
+    { published: true },
+  ),
+  example(
+    "nested_chain_peer",
+    "select",
+    ["using(nested_gate(owner_role, published))"],
+    "bob",
+    "filtered",
+    bound,
+    { published: true },
+  ),
+  example(
+    "nested_chain_null",
+    "select",
+    ["using(nested_gate(owner_role, published))"],
+    null,
+    "filtered",
+    bound,
+    { published: true },
+  ),
+  example(
+    "nested_chain_not",
+    "select",
+    ["using(not (nested_gate(owner_role, published)))"],
+    "bob",
+    "one",
+    open,
+    { published: true },
+  ),
+  example(
+    "nested_chain_insert",
+    "insert",
+    ["for insert with check(nested_gate(owner_role, published))"],
+    "alice",
+    "one",
+    bound,
+    { published: true },
+  ),
+  example(
+    "nested_chain_literal_true",
+    "select",
+    ["using(nested_literal(true))"],
+    "bob",
+    "one",
+    open,
+  ),
+  example(
+    "nested_chain_literal_false",
+    "select",
+    ["using(nested_literal(false))"],
+    "alice",
+    "filtered",
+    closed,
+  ),
+  example(
+    "nested_unqualified",
+    "select",
+    ["using(nested_unqualified(owner_role))"],
+    "alice",
+    "one",
+    opaque,
+  ),
+  example(
+    "nested_definer",
+    "select",
+    ["using(nested_definer(owner_role))"],
+    "alice",
+    "filtered",
+    opaque,
+  ),
+  example(
+    "nested_volatile",
+    "select",
+    ["using(nested_volatile(owner_role))"],
+    "alice",
+    "one",
+    opaque,
+  ),
+  example(
+    "nested_default",
+    "select",
+    ["using(nested_default(owner_role))"],
+    "alice",
+    "one",
+    opaque,
+  ),
+  example(
+    "nested_ambiguous",
+    "select",
+    ["using(nested_ambiguous(owner_role))"],
+    "alice",
+    "filtered",
+    opaque,
+  ),
   example("pl_multi", "select", ["using(pl_multi_step(published))"], "bob", "one", opaque),
   example("pl_exception", "select", ["using(pl_catch(published))"], "alice", "filtered", opaque),
   example("helper_no_path", "select", ["using(dynamic_path(owner_role))"], "alice", "one", opaque),
@@ -287,6 +388,25 @@ export const observeReference = Effect.fn("Test.observeRlsReference")(function* 
     create function pl_catch(boolean) returns boolean language plpgsql stable as $$ begin return $1; exception when others then return true; end; $$;
     create function dynamic_path(name) returns boolean language sql stable as $$ select $1=current_user $$;
     create function visibility(boolean) returns boolean language sql stable as $$ select $1 $$;
+    create schema nested;
+    grant usage on schema nested to alice;
+    create function nested.leaf(flag boolean, who name) returns boolean language sql stable set search_path=pg_catalog as $$ select flag and who=current_user $$;
+    create function nested.middle(flag boolean, who name) returns boolean language plpgsql stable set search_path=pg_catalog as $$ begin return nested.leaf(flag, who); end; $$;
+    create function nested.literal(flag boolean) returns boolean language sql stable as $$ select flag $$;
+    create function nested_literal(flag boolean) returns boolean language sql stable as $$ select nested.literal(flag) $$;
+    create function nested_gate(who name, flag boolean) returns boolean language sql stable as $$ select nested.middle(flag, who) and nested.literal(true) $$;
+    create function nested.leaf(flag boolean, who text) returns boolean language sql stable as $$ select true $$;
+    create function nested.unqualified(who name) returns boolean language sql stable as $$ select owns(who) $$;
+    create function nested_unqualified(who name) returns boolean language sql stable as $$ select nested.unqualified(who) $$;
+    create function nested.definer(who name) returns boolean language sql stable security definer as $$ select nested.leaf(true, who) $$;
+    create function nested_definer(who name) returns boolean language sql stable as $$ select nested.definer(who) $$;
+    create function nested.volatile(who name) returns boolean language sql volatile as $$ select nested.leaf(true, who) $$;
+    create function nested_volatile(who name) returns boolean language sql stable as $$ select nested.volatile(who) $$;
+    create function nested.defaulted(who name, flag boolean default true) returns boolean language sql stable as $$ select nested.leaf(flag, who) $$;
+    create function nested_default(who name) returns boolean language sql stable as $$ select nested.defaulted(who) $$;
+    create function nested.ambiguous(who name, flag text) returns boolean language sql stable as $$ select false $$;
+    create function nested.ambiguous(who name, flag boolean) returns boolean language sql stable as $$ select true $$;
+    create function nested_ambiguous(who name) returns boolean language sql stable as $$ select nested.ambiguous(who, null) $$;
     ${examples.map((e) => e.setup).join(";\n")}`);
   for (const test of examples) {
     const { role, table, operation, request, observation, owner, options } = test;

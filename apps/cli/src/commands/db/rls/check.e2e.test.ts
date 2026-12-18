@@ -353,6 +353,70 @@ create policy shared on posts for select to authenticated using(internal.visible
             errors: [{ code: "intent_read_error" }],
           });
           expect((yield* sql("select count(*) from posts")).stdout.trim()).toBe("0");
+          yield* fs.remove(file);
+          yield* sql(`create role reader_a; create role reader_b; create table helper_docs(owner_role name);
+grant select on helper_docs to reader_a,reader_b; alter table helper_docs enable row level security;
+create function public.leaf_ok(who name) returns boolean language sql stable security invoker set search_path=pg_catalog as $$ select who=current_user $$;
+create function public.shared_policy(who name) returns boolean language sql stable security invoker as $$ select public.leaf_ok(who) $$;
+create policy nested on helper_docs for select to reader_a,reader_b using(public.shared_policy(owner_role));
+revoke execute on function public.leaf_ok(name) from public; grant execute on function public.leaf_ok(name) to reader_a;
+grant execute on function public.shared_policy(name) to reader_a,reader_b;`);
+          expect(
+            yield* check(
+              2,
+              "--identity",
+              "postgres",
+              "--operation",
+              "select",
+              "--role",
+              "reader_a",
+              "--role",
+              "reader_b",
+              "--table",
+              "public.helper_docs",
+            ),
+          ).toMatchObject({
+            results: expect.arrayContaining([
+              expect.objectContaining({
+                key: expect.objectContaining({ role: "reader_a" }),
+                code: "caller_bound",
+              }),
+              expect.objectContaining({
+                key: expect.objectContaining({ role: "reader_b" }),
+                status: "unknown",
+                next_action: "inspect_helper",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({ condition: "helper_permission" }),
+                ]),
+              }),
+            ]),
+          });
+          yield* sql(`create function public.cycle_a() returns boolean language sql stable security invoker as $$ select false $$;
+create function public.cycle_b() returns boolean language plpgsql stable security invoker as $$ begin return public.cycle_a(); end $$;
+create or replace function public.cycle_a() returns boolean language sql stable security invoker as $$ select public.cycle_b() $$;
+create policy recursion on helper_docs for select to reader_a using(public.cycle_a());`);
+          expect(
+            yield* check(
+              2,
+              "--identity",
+              "postgres",
+              "--operation",
+              "select",
+              "--table",
+              "public.helper_docs",
+              "--role",
+              "reader_a",
+            ),
+          ).toMatchObject({
+            results: expect.arrayContaining([
+              expect.objectContaining({
+                status: "unknown",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({ condition: "helper_cycle" }),
+                ]),
+              }),
+            ]),
+          });
         }).pipe(Effect.provide(BunServices.layer)),
       ),
     { timeout: 120_000 },
@@ -475,6 +539,27 @@ alter policy team2 on reports using(project_member(project_id));`);
             dependency_limits: [{ status: "pass", table: "members", writes: [] }],
             results: [{ code: "membership_required" }, { code: "membership_required" }],
           });
+          const qualified = `create or replace function public.project_member(uuid) returns boolean language plpgsql stable security invoker set search_path=pg_catalog as $$
+ begin return public.team_member((select p.org_id from public.projects p where p.id=$1)); end; $$;`;
+          yield* sql(
+            `${qualified}\nalter policy team2 on reports using(public.project_member(project_id));`,
+          );
+          expect((yield* sql(visible)).stdout.trim().split("\n").slice(-2)).toEqual([
+            "draft",
+            "draft",
+          ]);
+          expect(yield* check(0)).toMatchObject({
+            results: [{ code: "membership_required" }, { code: "membership_required" }],
+          });
+          yield* sql(
+            qualified.replace("p.id=$1", "p.id='00000000-0000-0000-0000-000000000003'::uuid"),
+          );
+          expect(yield* check(2)).toMatchObject({
+            results: expect.arrayContaining([
+              expect.objectContaining({ code: "membership_unverified" }),
+            ]),
+          });
+          yield* sql(`${linked}\nalter policy team2 on reports using(project_member(project_id));`);
           expect(yield* check(1, "update")).toMatchObject({
             results: [{ code: "membership_required" }, { code: "no_grant" }],
             transitions: [{ status: "review", code: "membership_not_immutable" }],

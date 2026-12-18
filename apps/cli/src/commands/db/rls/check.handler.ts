@@ -11,7 +11,6 @@ import { ProcessControl } from "../../../shared/runtime/process-control.service.
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { resolveSnapshot } from "./baseline.ts";
 import { snapshots } from "./snapshot.ts";
-import { prepareHelpers } from "./helpers.ts";
 import { analyze, type CheckResult } from "./analyze.ts";
 import { inspectCatalog } from "./catalog.ts";
 import { qualifiedName, readIntent, problem, type Problem } from "./intent.ts";
@@ -113,7 +112,7 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       );
     }),
   );
-  const db = yield* prepareHelpers(inventory);
+  const db = inventory;
   const report = yield* analyze(db, flags, intent.rules, supabase, defaults, intent.examples);
   const revisions = { base: base?.revision ?? null, snapshot: snapshot?.revision ?? null };
   const changes = yield* snapshots(

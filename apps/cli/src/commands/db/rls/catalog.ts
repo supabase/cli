@@ -1,6 +1,8 @@
-import type { HelperPlan } from "./helpers.ts";
+import type { HelperPlan } from "./binding.ts";
+import { prepareHelpers } from "./helpers.ts";
 import { subjectHelperSql } from "./supabase.ts";
 import { Effect, Schema } from "effect";
+import type { DbExecError } from "../../../command-internal/db-connection.errors.ts";
 import type { DbSession } from "../../../command-internal/db-connection.service.ts";
 
 export const operations = ["select", "insert", "update", "delete"] as const;
@@ -18,31 +20,44 @@ const Column = Schema.Struct({
   ...rights.fields,
 });
 export type Column = typeof Column.Type;
+const HelperSchema = Schema.Struct({
+  name: Schema.String,
+  definer: Schema.Boolean,
+  oid: Schema.Finite,
+  body: Schema.NullOr(Schema.String),
+  language: Schema.String,
+  returns: Schema.Finite,
+  strict: Schema.Boolean,
+  stable: Schema.Boolean,
+  fixed: Schema.Boolean,
+  arguments: Schema.Array(Schema.Finite),
+  defaults: Schema.Finite,
+  variadic: Schema.Boolean,
+  names: Schema.Array(Schema.String),
+  source: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+});
 const Policy = Schema.Struct({
   name: Schema.String,
   command: Schema.String,
   permissive: Schema.Boolean,
-  helpers: Schema.Array(
-    Schema.Struct({
-      name: Schema.String,
-      definer: Schema.Boolean,
-      oid: Schema.Finite,
-      body: Schema.NullOr(Schema.String),
-      language: Schema.String,
-      returns: Schema.Finite,
-      strict: Schema.Boolean,
-      stable: Schema.Boolean,
-      fixed: Schema.Boolean,
-      arguments: Schema.Array(Schema.Finite),
-      names: Schema.Array(Schema.String),
-      source: Schema.NullOr(Schema.String),
-      reason: Schema.NullOr(Schema.String),
-    }),
-  ),
+  helpers: Schema.Array(HelperSchema),
   using: Schema.NullOr(Schema.String),
   check: Schema.NullOr(Schema.String),
 });
 export type Policy = typeof Policy.Type;
+export type Helper = Policy["helpers"][number];
+export type HelperLookup = (
+  requests: readonly { role: string; schema: string; routine: string }[],
+) => Effect.Effect<
+  readonly {
+    readonly role: string;
+    readonly schema: string;
+    readonly routine: string;
+    readonly helper: Helper;
+  }[],
+  DbExecError | Schema.SchemaError
+>;
 const Table = Schema.Struct({
   oid: Schema.Finite,
   schema: Schema.String,
@@ -118,6 +133,43 @@ export type Inventory = Omit<typeof Inventory.Type, "tables"> & {
   readonly tables: readonly Table[];
 };
 
+const helperProjection = `json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef,'oid',f.oid::bigint,
+          'language',l.lanname,'defaults',f.pronargdefaults,'variadic',f.provariadic<>0,'returns',f.prorettype::bigint,'strict',f.proisstrict,'stable',f.provolatile='s','fixed',coalesce(f.proconfig=ARRAY['search_path=pg_catalog'],false),
+          'arguments',ARRAY(SELECT arg::bigint FROM unnest(f.proargtypes) arg),
+          'names',coalesce(f.proargnames,ARRAY[]::text[]),
+          'reason',eligibility.reason,
+          'body',CASE WHEN eligibility.reason IS NULL AND f.pronargs=1 AND f.proargtypes[0]=16 AND l.lanname='sql' THEN f.prosqlbody::text END,
+          'source',CASE WHEN eligibility.reason IS NULL AND f.prosqlbody IS NULL THEN f.prosrc END)`;
+const helperEligibility = (supabase: boolean, nested: boolean) => `CROSS JOIN LATERAL (SELECT CASE
+            WHEN f.prosecdef THEN 'security_definer'
+            WHEN f.provolatile='v' THEN 'volatile_helper'
+            WHEN l.lanname NOT IN ('sql','plpgsql') THEN 'helper_language'
+            WHEN f.proconfig IS NOT NULL AND f.proconfig<>ARRAY['search_path=pg_catalog'] THEN 'helper_settings'
+            WHEN ${nested ? "NOT has_schema_privilege(r.oid,n.oid,'USAGE') OR " : ""}NOT has_function_privilege(r.oid,f.oid,'EXECUTE') THEN 'helper_permission'
+            WHEN f.prokind<>'f' OR f.proretset OR (f.prorettype<>16 AND NOT (${supabase ? "l.lanname='plpgsql' AND f.prorettype=2950 AND f.pronargs=0 AND f.provolatile='s' AND f.proconfig IS NULL AND has_schema_privilege(r.oid,n.oid,'USAGE')" : "false"})) OR f.proargmodes IS NOT NULL OR f.pronargs>16 THEN 'helper_signature'
+            WHEN octet_length(f.prosrc)>16384 THEN 'helper_limit'
+          END AS reason) eligibility`;
+
+const helperLookupSql = `
+SELECT json_build_object('role',q.role,'schema',q.schema,'routine',q.routine,
+  'helper',${helperProjection})::text AS candidate
+FROM json_to_recordset($1::json) AS q(role text,schema text,routine text)
+JOIN pg_roles r ON r.rolname=q.role
+JOIN pg_namespace n ON n.nspname=q.schema
+JOIN pg_proc f ON f.pronamespace=n.oid AND f.proname=q.routine
+JOIN pg_language l ON l.oid=f.prolang
+${helperEligibility(false, true)}
+LIMIT 257`;
+
+const Candidate = Schema.fromJsonString(
+  Schema.Struct({
+    role: Schema.String,
+    schema: Schema.String,
+    routine: Schema.String,
+    helper: HelperSchema,
+  }),
+);
+
 // Deparsing constants can invoke type output functions. Read bound trees and only the eligible helper sources.
 const sql = (supabase: boolean, surface: boolean) => `
 WITH identity_helper AS MATERIALIZED (${supabase ? subjectHelperSql : "SELECT NULL::bigint AS oid,NULL::oid AS namespace WHERE false"}),
@@ -172,24 +224,10 @@ roles AS MATERIALIZED (
     COALESCE((SELECT json_agg(json_build_object(
         'name',p.polname,'command',p.polcmd,'permissive',p.polpermissive,
         'using',p.polqual::text,'check',p.polwithcheck::text,
-        'helpers',ARRAY(SELECT json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef,'oid',f.oid::bigint,
-          'language',l.lanname,'returns',f.prorettype::bigint,'strict',f.proisstrict,'stable',f.provolatile='s','fixed',coalesce(f.proconfig=ARRAY['search_path=pg_catalog'],false),
-          'arguments',ARRAY(SELECT arg::bigint FROM unnest(f.proargtypes) arg),
-          'names',coalesce(f.proargnames,ARRAY[]::text[]),
-          'reason',eligibility.reason,
-          'body',CASE WHEN eligibility.reason IS NULL AND f.pronargs=1 AND f.proargtypes[0]=16 AND l.lanname='sql' THEN f.prosqlbody::text END,
-          'source',CASE WHEN eligibility.reason IS NULL AND f.prosqlbody IS NULL THEN f.prosrc END)
+        'helpers',ARRAY(SELECT ${helperProjection}
           FROM pg_depend d JOIN pg_proc f ON f.oid=d.refobjid JOIN pg_namespace n ON n.oid=f.pronamespace
           JOIN pg_language l ON l.oid=f.prolang
-          CROSS JOIN LATERAL (SELECT CASE
-            WHEN f.prosecdef THEN 'security_definer'
-            WHEN f.provolatile='v' THEN 'volatile_helper'
-            WHEN l.lanname NOT IN ('sql','plpgsql') THEN 'helper_language'
-            WHEN f.proconfig IS NOT NULL AND f.proconfig<>ARRAY['search_path=pg_catalog'] THEN 'helper_settings'
-            WHEN NOT has_function_privilege(r.oid,f.oid,'EXECUTE') THEN 'helper_permission'
-            WHEN f.prokind<>'f' OR f.proretset OR (f.prorettype<>16 AND NOT (${supabase ? "l.lanname='plpgsql' AND f.prorettype=2950 AND f.pronargs=0 AND f.provolatile='s' AND f.proconfig IS NULL AND has_schema_privilege(r.oid,n.oid,'USAGE')" : "false"})) OR f.proargmodes IS NOT NULL OR f.pronargs>16 THEN 'helper_signature'
-            WHEN octet_length(f.prosrc)>16384 THEN 'helper_limit'
-          END AS reason) eligibility
+          ${helperEligibility(supabase, false)}
           WHERE d.classid='pg_policy'::regclass AND d.objid=p.oid AND d.refclassid='pg_proc'::regclass
           ORDER BY n.nspname,f.proname,f.oid)) ORDER BY p.polname)
       FROM pg_policy p WHERE p.polrelid=c.oid AND
@@ -246,13 +284,24 @@ export const inspectCatalog = Effect.fn("DbRls.inspectCatalog")(function* (
   surface: boolean,
 ) {
   yield* session.exec("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  yield* session.exec("SET LOCAL search_path = pg_catalog");
-  yield* session.exec("SET LOCAL statement_timeout = '15s'");
-  yield* session.exec("SET LOCAL lock_timeout = '2s'");
-  const rows = yield* session
-    .query(sql(supabase, surface), [roles, schemas, intentRoles])
-    .pipe(Effect.ensuring(session.exec("ROLLBACK").pipe(Effect.ignore)));
-  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Inventory))(
-    rows[0]?.["inventory"],
-  );
+  return yield* Effect.gen(function* () {
+    yield* session.exec("SET LOCAL search_path = pg_catalog");
+    yield* session.exec("SET LOCAL statement_timeout = '15s'");
+    yield* session.exec("SET LOCAL lock_timeout = '2s'");
+    const rows = yield* session.query(sql(supabase, surface), [roles, schemas, intentRoles]);
+    const inventory = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Inventory))(
+      rows[0]?.["inventory"],
+    );
+    const load: HelperLookup = Effect.fn("DbRls.loadHelpers")(function* (requests) {
+      const found = yield* session.query(helperLookupSql, [JSON.stringify(requests)]);
+      yield* Effect.annotateCurrentSpan({
+        "rls.lookup_requests": requests.length,
+        "rls.lookup_candidates": found.length,
+      });
+      return yield* Effect.forEach(found, (row) =>
+        Schema.decodeUnknownEffect(Candidate)(row["candidate"]),
+      );
+    });
+    return yield* prepareHelpers(inventory, load);
+  }).pipe(Effect.ensuring(session.exec("ROLLBACK").pipe(Effect.ignore)));
 });
