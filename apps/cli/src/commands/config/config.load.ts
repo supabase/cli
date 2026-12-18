@@ -9,23 +9,15 @@ import type { ResolvedCliConfig } from "../../config/cli-config-values.service.t
 import {
   describeConfigParseError,
   missingProjectConfigMessageEffect,
-  relativeConfigPath,
 } from "../../command-internal/workdir-project.ts";
-
-export { relativeConfigPath };
 
 interface ConfigWorkdir {
   readonly workdir: string;
   readonly explicitWorkdir: boolean;
 }
 
-const describeLoadFailure = (
-  cliSettings: ConfigWorkdir,
-  cause: { readonly message: string },
-): string =>
-  cause instanceof CliConfigParseError
-    ? describeConfigParseError(cliSettings.workdir, cause)
-    : cause.message;
+const describeLoadFailure = (cause: { readonly message: string }): string =>
+  cause instanceof CliConfigParseError ? describeConfigParseError(cause) : cause.message;
 
 /**
  * Maps a config load failure onto the command's own load error. A parse failure names the file
@@ -33,7 +25,7 @@ const describeLoadFailure = (
  * its `CliConfigValueError`, which already names the source that supplied it.
  */
 export const mapConfigLoadError =
-  <E>(cliSettings: ConfigWorkdir, makeError: (message: string) => E) =>
+  <E>(makeError: (message: string) => E) =>
   <A, F extends { readonly _tag: string; readonly message: string }, R>(
     effect: Effect.Effect<A, F, R>,
   ) =>
@@ -41,7 +33,7 @@ export const mapConfigLoadError =
       effect,
       (cause): cause is Exclude<F, { readonly _tag: "CliConfigValueError" }> =>
         cause._tag !== "CliConfigValueError",
-      (cause) => Effect.fail(makeError(describeLoadFailure(cliSettings, cause))),
+      (cause) => Effect.fail(makeError(describeLoadFailure(cause))),
     );
 
 /**
@@ -57,7 +49,7 @@ export const loadResolvedConfig = Effect.fnUntraced(function* <E>(
   const values = yield* CliConfigValues;
   const resolvedConfig = yield* values
     .load({ workdir: cliSettings.workdir, projectRef, tolerateUnreadableLinkedRef: true })
-    .pipe(mapConfigLoadError(cliSettings, makeError));
+    .pipe(mapConfigLoadError(makeError));
   if (!resolvedConfig.hasConfigFile) {
     return yield* Effect.fail(makeError(yield* missingProjectConfigMessageEffect(cliSettings)));
   }
@@ -95,8 +87,6 @@ export const loadDeclaredFileConfig = Effect.fnUntraced(function* <E>(
   makeError: (message: string) => E,
 ) {
   const resolvedConfig = yield* loadResolvedConfig(cliSettings, projectRef, makeError);
-  const loaded = yield* resolvedConfig.fileDeclared.pipe(
-    mapConfigLoadError(cliSettings, makeError),
-  );
+  const loaded = yield* resolvedConfig.fileDeclared.pipe(mapConfigLoadError(makeError));
   return { resolvedConfig, loaded };
 });

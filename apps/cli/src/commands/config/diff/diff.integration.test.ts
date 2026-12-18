@@ -709,9 +709,10 @@ describe("config diff integration", () => {
       if (Exit.isFailure(exit)) {
         const causeText = Cause.pretty(exit.cause);
         expect(causeText).toContain("ConfigDiffLoadConfigError");
-        // The config load probes both config.toml and config.json, so the message names both.
+        // The config load probes both config.toml and config.json, so the message names both and
+        // the directory it searched.
         expect(causeText).toContain(
-          "supabase/config.toml, config.json or config.jsonc: file not found",
+          `supabase/config.toml, config.json or config.jsonc in ${tempRoot.current} or any parent directory: file not found`,
         );
         expect(causeText).toContain("supabase init");
       }
@@ -816,11 +817,10 @@ describe("config diff integration", () => {
       const path = yield* Path.Path;
       const exit = yield* configDiff(remoteBranch("staging")).pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
-      // The message names the actual file that failed to parse, workdir-relative regardless of
-      // invocation cwd.
+      // The message names the actual file that failed to parse by its absolute path.
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain(
-          `failed to parse ${path.join("supabase", "config.toml")}`,
+          `failed to parse ${path.join(tempRoot.current, "supabase", "config.toml")}`,
         );
       }
       expect(api.requests).toHaveLength(0);
@@ -836,7 +836,7 @@ describe("config diff integration", () => {
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain(
-          `failed to parse ${path.join("supabase", "config.toml")}`,
+          `failed to parse ${path.join(tempRoot.current, "supabase", "config.toml")}`,
         );
       }
     }).pipe(Effect.provide(layer));

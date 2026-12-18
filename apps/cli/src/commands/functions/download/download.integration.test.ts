@@ -1591,7 +1591,7 @@ describe("functions download", () => {
           expect(error).toMatchObject({
             message: "error running container: exit 1",
             suggestion:
-              "Please use deno v2 in supabase/config.toml to download this Function:\n\n[edge_runtime]\ndeno_version = 2\n" +
+              `Please use deno v2 in ${tempRoot.current}/supabase/config.toml to download this Function:\n\n[edge_runtime]\ndeno_version = 2\n` +
               "\nRetry with supabase functions download --use-api hello-world to unbundle server-side. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.",
           });
         }).pipe(Effect.provide(layer));

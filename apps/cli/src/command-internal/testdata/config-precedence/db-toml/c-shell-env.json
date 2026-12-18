@@ -14,7 +14,7 @@
     },
     "configFile": {
       "format": "toml",
-      "path": "supabase/config.toml"
+      "path": "<WORKDIR>/supabase/config.toml"
     },
     "denoVersion": 2,
     "exposedSchemas": [

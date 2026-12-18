@@ -412,7 +412,7 @@ const golden: ReadonlyArray<GoldenScenario> = [
     toml: ["[auth.passkey]", 'enabled = "maybe"'],
     overrides: { auth: MESSAGE_AUTH },
     document: { auth: { passkey: { enabled: "maybe" } } },
-    D: 'Invalid auth.passkey.enabled in supabase/config.toml: "maybe" is not true or false.',
+    D: 'Invalid auth.passkey.enabled in <workdir>/supabase/config.toml: "maybe" is not true or false.',
     L: 'Invalid config for auth.passkey.enabled: "maybe" is not a valid boolean',
   },
   {
@@ -496,14 +496,14 @@ const golden: ReadonlyArray<GoldenScenario> = [
     toml: ["[db]", "root_key = 5"],
     overrides: {},
     document: { db: { root_key: 5 } },
-    D: 'Invalid db.root_key in supabase/config.toml: "<redacted>" is not a string.',
+    D: 'Invalid db.root_key in <workdir>/supabase/config.toml: "<redacted>" is not a string.',
     L: "failed to parse config:\ndb.root_key: expected a table",
   },
   {
     name: "analytics.backend outside the enum",
     toml: ["[analytics]", 'backend = "nope"'],
     overrides: {},
-    D: 'Invalid analytics.backend in supabase/config.toml: "nope" is not one of "postgres", "bigquery".',
+    D: 'Invalid analytics.backend in <workdir>/supabase/config.toml: "nope" is not one of "postgres", "bigquery".',
     L: undefined,
   },
   {
@@ -569,7 +569,7 @@ const firstErrors = (scenario: GoldenScenario) =>
       yield* fs.writeFileString(path.join(dir, file), content);
     }
     const d = yield* Effect.flip(readD(dir)).pipe(
-      Effect.map((error) => error.message),
+      Effect.map((error) => error.message.replaceAll(dir, "<workdir>")),
       Effect.orElseSucceed(() => undefined),
     );
     const config = yield* Effect.try({
