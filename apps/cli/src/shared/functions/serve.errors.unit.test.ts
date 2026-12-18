@@ -202,7 +202,7 @@ describe("EdgeRuntimeLogStreamLostError actionability", () => {
 
 describe("ServeLocalDbNotRunningError actionability", () => {
   it("classifies a missing local DB container as user-actionable with the start-stack remediation", () => {
-    const error = new ServeLocalDbNotRunningError({ message: "supabase start is not running." });
+    const error = new ServeLocalDbNotRunningError({ message: "The local stack is not running." });
 
     const result = classifyCliErrorActionability(error);
     expect(result.error_kind).toBe(actionability.startStack.error_kind);

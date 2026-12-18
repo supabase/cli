@@ -95,6 +95,8 @@ describe("CLI agent output", () => {
           error: expect.objectContaining({
             code: "FunctionsServeStackError",
             message: "The local stack is not running.",
+            // No fixture project: the root is wherever the run resolves it, so only its shape is fixed.
+            suggestion: expect.stringMatching(/^Run `supabase start` in .+\.$/),
           }),
         }),
       ]);

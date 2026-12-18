@@ -1,5 +1,6 @@
 import { legacyProjectStatePaths } from "../config/legacy-project-state.paths.ts";
 import { bitbucketCloneDir } from "../../command-internal/bitbucket-pipeline.ts";
+import { startLocalStackSuggestion } from "../../command-internal/connect-errors.ts";
 import {
   inferFunctionsManifest,
   type CliConfig,
@@ -1294,7 +1295,10 @@ const streamContainerLogs = Effect.fn("functions.serve.streamContainerLogs")(fun
 
 /* Fails when the db container is missing or can't be inspected; returns its user-defined network, if
    any, so serve keeps the edge runtime on the stack's network. */
-const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (projectId: string) {
+const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (
+  projectId: string,
+  projectRoot: string,
+) {
   const dbId = localDockerId("db", projectId);
   // A spawn failure (neither `docker` nor `podman` on PATH) must keep its
   // cause: blanking stderr here would demote it to a bare "failed to inspect
@@ -1313,7 +1317,10 @@ const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (pr
   }
 
   if (result.stderr.includes("No such container") || result.stderr.includes("No such object")) {
-    return yield* new ServeLocalDbNotRunningError({ message: "supabase start is not running." });
+    return yield* new ServeLocalDbNotRunningError({
+      message: "The local stack is not running.",
+      suggestion: startLocalStackSuggestion(projectRoot),
+    });
   }
 
   const message =
@@ -1829,7 +1836,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    const existingDbNetworkId = yield* inspectLocalDb(projectId);
+    const existingDbNetworkId = yield* inspectLocalDb(projectId, input.dependencies.projectRoot);
     const networkMode = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(input.networkId),
       envNetworkId: yield* supabaseEnvStringWithProjectFallback(

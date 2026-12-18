@@ -18,6 +18,7 @@ import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { ProcessControl } from "../../../shared/runtime/process-control.service.ts";
 import { loadConfigFileRef } from "../../../command-internal/config-file-ref.ts";
+import { startLocalStackSuggestion } from "../../../command-internal/connect-errors.ts";
 import { loadStackConfig, StackConfigError } from "../../../command-internal/stack-config.ts";
 import { FUNCTION_SLUG_PATTERN } from "../../../command-internal/config-validate.ts";
 import {
@@ -188,7 +189,7 @@ const session = Effect.fn("functions.serve.session")(function* (flags: Functions
     return yield* new FunctionsServeStackError({
       reason: "lifecycle",
       message: "The local stack is not running.",
-      suggestion: "Run supabase start first.",
+      suggestion: startLocalStackSuggestion(settings.workdir),
     });
   const { stack, database } = opened.value;
   /* The stack saved its paths under the real project root, so a symlinked workdir must resolve

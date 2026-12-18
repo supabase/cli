@@ -16,6 +16,7 @@ import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
 import { aqua, yellow } from "../../../command-internal/colors.ts";
+import { startLocalStackSuggestion } from "../../../command-internal/connect-errors.ts";
 import {
   readDbConfig,
   resolveDeclarativeDir,
@@ -334,6 +335,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
               if (Option.isNone(stackApi)) {
                 return yield* new DbDiffDbNotRunningError({
                   message: "The local stack is not running.",
+                  suggestion: startLocalStackSuggestion(cliSettings.workdir),
                 });
               }
               const connection = yield* stackLocalDatabaseConn.pipe(
@@ -603,7 +605,8 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         );
         if (!running) {
           return yield* new DbDiffDbNotRunningError({
-            message: `${aqua("supabase start")} is not running.`,
+            message: "The local stack is not running.",
+            suggestion: startLocalStackSuggestion(cliSettings.workdir),
           });
         }
         yield* emitStatus("Creating shadow database...");

@@ -4007,7 +4007,8 @@ describe("functions serve integration", () => {
 
       expect(error).toBeInstanceOf(ServeLocalDbNotRunningError);
       if (error instanceof ServeLocalDbNotRunningError) {
-        expect(error.message).toContain("supabase start is not running.");
+        expect(error.message).toBe("The local stack is not running.");
+        expect(error.suggestion).toBe(`Run \`supabase start\` in ${tempRoot.current}.`);
         expect(error[ErrorActionabilityId]).toEqual(actionability.startStack);
       }
     });

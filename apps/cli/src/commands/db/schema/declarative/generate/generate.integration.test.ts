@@ -695,7 +695,8 @@ describe("db schema declarative generate integration", () => {
     return Effect.gen(function* () {
       const error = yield* Effect.flip(dbSchemaDeclarativeGenerate(flags({ reset: true })));
       expect(error).toMatchObject({
-        message: "database reset failed: supabase start is not running.",
+        message: "database reset failed: The local stack is not running.",
+        suggestion: `Run \`supabase start\` in ${tmp.current}.`,
       });
       expect(localResetRemovedContainers(s.child.spawned)).toEqual([]);
       expect(s.engineExportCalls).toEqual([]);
