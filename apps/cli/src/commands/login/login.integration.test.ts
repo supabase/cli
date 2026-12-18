@@ -28,6 +28,7 @@ import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { TerminalResponse } from "../../shared/cli/terminal-response.service.ts";
 import { normalizeCliError } from "../../shared/output/normalize-error.ts";
 import { AgentFlag, ProfileFlag } from "../../command-internal/global-flags.ts";
+import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { loginApiLayer } from "../../command-internal/login-api.layer.ts";
 import { loginCryptoLayer } from "../../command-internal/login-crypto.layer.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
@@ -493,6 +494,39 @@ describe("login integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("saves production without announcing it", () => {
+    const { layer, out } = setupLogin({ profileEnvValue: Option.some("SUPABASE") });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+      expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
+        "SUPABASE",
+      );
+      expect(out.messages).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("saves a relative profile file path as an absolute path", () => {
+    const { layer, out } = setupLogin({ profileFlag: "profiles/dev.yaml" });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { cwd } = yield* RuntimeInfo;
+      const saved = path.resolve(cwd, "profiles/dev.yaml");
+      yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+      expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
+        saved,
+      );
+      expect(out.messages).toEqual([
+        {
+          type: "info",
+          message: `Saved profile ${JSON.stringify(saved)} as the default for future commands.`,
+        },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
   for (const format of ["json", "stream-json", "text"] as const) {
     for (const browser of [false, true]) {
       if (browser && format !== "text") continue;
@@ -525,7 +559,12 @@ describe("login integration", () => {
               1,
             );
             expect(telemetry.flushCount).toBe(1);
-            expect(out.messages).toEqual([]);
+            expect(out.messages).toEqual([
+              {
+                type: "info",
+                message: 'Saved profile "supabase-staging" as the default for future commands.',
+              },
+            ]);
 
             const payload = browser
               ? '{"token_name":"my-machine","message":"You are now logged in."}'

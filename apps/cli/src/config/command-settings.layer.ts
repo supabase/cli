@@ -17,7 +17,7 @@ import { ProfileFlag, WorkdirFlag } from "../command-internal/global-flags.ts";
 import {
   loadProfile,
   type LoadedProfile,
-  type ProfileLoadError,
+  ProfileLoadError,
 } from "../command-internal/profile-load.ts";
 import { DebugLogger, type DebugLoggerShape } from "../shared/output/debug-logger.service.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
@@ -58,15 +58,18 @@ function resolveProfile(
 ): Effect.Effect<LoadedProfile, ProfileLoadError> {
   return Effect.gen(function* () {
     let token: string;
+    let source: string;
     if (explicitFlagValue !== undefined || flagValue !== "supabase") {
       const flag = explicitFlagValue ?? flagValue;
       yield* debugLogger.debug(`Loading profile from flag: ${flag}`);
       token = flag;
+      source = "Check the --profile value.";
     } else if (Option.isSome(envValue) && envValue.value.length > 0) {
       // Debug output can't distinguish an env value from an explicitly set flag; both log
       // the same message.
       yield* debugLogger.debug(`Loading profile from flag: ${envValue.value}`);
       token = envValue.value;
+      source = "Check the SUPABASE_PROFILE value.";
     } else {
       const filePath = profilePath;
       const content = yield* fs.readFileString(filePath).pipe(
@@ -89,9 +92,21 @@ function resolveProfile(
           return trimmed.length === 0 ? "supabase" : trimmed;
         },
       });
+      source =
+        `This profile was saved in ${filePath} by \`supabase login\`. Fix or delete that file, ` +
+        "or run `supabase login --profile <name>` to replace it.";
     }
 
-    return yield* loadProfile(token, fs);
+    // Says where the bad value came from, after any fix the loader already suggested.
+    return yield* loadProfile(token, fs).pipe(
+      Effect.mapError(
+        (error) =>
+          new ProfileLoadError({
+            message: error.message,
+            suggestion: error.suggestion === undefined ? source : `${error.suggestion} ${source}`,
+          }),
+      ),
+    );
   }).pipe(Effect.withSpan("CommandSettings.resolveProfile"));
 }
 

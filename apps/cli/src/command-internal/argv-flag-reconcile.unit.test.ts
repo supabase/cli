@@ -415,7 +415,7 @@ describe("resolveArgvProfile", () => {
         ),
         Effect.flip,
       );
-      expect(error.message).toBe(`failed to read profile: unsupported config file type ""`);
+      expect(error.message).toBe(`unknown profile "snap\\n"`);
     }).pipe(Effect.provide(Platform.layer)),
   );
 });

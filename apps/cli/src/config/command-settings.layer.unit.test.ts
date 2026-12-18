@@ -77,6 +77,13 @@ function expectProfileLoadFailure(exit: Exit.Exit<unknown, unknown>, ...fragment
   }
 }
 
+/** The failing profile's `Suggestion:` text. */
+function profileLoadSuggestion(exit: Exit.Exit<unknown, unknown>): string | undefined {
+  if (!Exit.isFailure(exit)) return undefined;
+  const error = exit.cause.reasons.find(Cause.isFailReason)?.error;
+  return error instanceof ProfileLoadError ? error.suggestion : undefined;
+}
+
 const tempRoot = useTempWorkdir("supabase-cli-settings-");
 
 describe("commandSettingsLayer", () => {
@@ -323,14 +330,16 @@ describe("commandSettingsLayer", () => {
         env: { SUPABASE_PROFILE: "rogue-profile" },
         cwd: tempRoot.current,
       });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "rogue-profile"`);
+      expect(profileLoadSuggestion(exit)).toContain("Check the SUPABASE_PROFILE value.");
     }),
   );
 
   it.effect("fails when --profile names a non-existent profile instead of falling back", () =>
     Effect.gen(function* () {
       const exit = yield* configExit({ profileFlag: "resms", cwd: tempRoot.current });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
+      expect(profileLoadSuggestion(exit)).toContain("Check the --profile value.");
     }),
   );
 
@@ -381,7 +390,7 @@ describe("commandSettingsLayer", () => {
         profileFlag: "supabase",
         cwd: tempRoot.current,
       });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
     }),
   );
 
@@ -509,7 +518,11 @@ describe("commandSettingsLayer", () => {
       yield* fs.makeDirectory(path.join(home, ".supabase"), { recursive: true });
       yield* fs.writeFileString(path.join(home, ".supabase", "profile"), "resms\n");
       const exit = yield* configExit({ home, cwd: tempRoot.current });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
+      expect(profileLoadSuggestion(exit)).toContain(
+        `This profile was saved in ${path.join(home, ".supabase", "profile")} by \`supabase login\`.`,
+      );
+      expect(profileLoadSuggestion(exit)).toContain("supabase login --profile <name>");
     }).pipe(Effect.provide(Platform.layer));
   });
 

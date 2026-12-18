@@ -33,8 +33,12 @@ The first match wins:
 | 4     | `supabase`                                                    | Production                   |
 
 - A value that matches a built-in name (any case) uses that built-in.
+- A value with no file extension and no `/` is an unknown profile. The error lists the built-ins and
+  suggests the closest one, such as `supabase-staging` for `staging`.
 - Any other value is treated as a path to a profile file.
 - If the profile fails to load, the command fails. It never falls back to production.
+- Every profile error says where the value came from. For a saved value, it also says how to reset
+  it.
 
 ## Built-in Profiles
 
@@ -81,8 +85,10 @@ Rules:
 If you pass `--profile` or `SUPABASE_PROFILE` to `login`, a successful login saves that value to
 `$SUPABASE_HOME/profile`. Later commands use it until you change it.
 
-- The value is saved exactly as given. Use an absolute path for profile files.
-- `login --profile supabase` saves production again.
+- Built-in names are saved as given. Profile file paths are saved as absolute paths.
+- For any profile other than `supabase`, `login` prints `Saved profile "<value>" as the default
+  for future commands.`
+- `login --profile supabase` saves production again, without that message.
 - With no profile given, `login` leaves the saved value alone.
 - If the file can't be written, `login` fails.
 

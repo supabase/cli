@@ -18,6 +18,8 @@ import { currentShellPlatform, shellQuoteArgument } from "../../command-internal
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { lastExplicitLongFlagValue } from "../../shared/cli/flag-groups.ts";
 import { ProfileFlag } from "../../command-internal/global-flags.ts";
+import { isBuiltinProfileName } from "../../command-internal/profile.ts";
+import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
@@ -40,6 +42,7 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
   const path = yield* Path.Path;
   const profileFlag = yield* ProfileFlag;
   const commandSettings = yield* CommandSettings;
+  const runtimeInfo = yield* RuntimeInfo;
 
   const claudeHint = suggestClaudePlugin({ stdoutIsTty: tty.stdoutIsTty });
 
@@ -61,10 +64,28 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
             commandSettings.profileEnvValue.value.length > 0
           ? commandSettings.profileEnvValue.value
           : undefined;
+  // A profile file path is saved absolute, so later commands find it from any folder.
+  const savedProfile =
+    profileToken === undefined || isBuiltinProfileName(profileToken.toLowerCase())
+      ? profileToken
+      : path.resolve(runtimeInfo.cwd, profileToken);
   const persistProfileName =
-    profileToken === undefined
+    savedProfile === undefined
       ? Effect.void
-      : saveProfileName(fs, path, path.join(commandSettings.supabaseHome, "profile"), profileToken);
+      : Effect.gen(function* () {
+          yield* saveProfileName(
+            fs,
+            path,
+            path.join(commandSettings.supabaseHome, "profile"),
+            savedProfile,
+          );
+          // Production is the expected state, so only a non-default profile is announced.
+          if (savedProfile.toLowerCase() !== "supabase") {
+            yield* output.info(
+              `Saved profile ${JSON.stringify(savedProfile)} as the default for future commands.`,
+            );
+          }
+        });
 
   let tokenName: string | undefined;
   if (Option.isSome(flags.session) || Option.isSome(flags.code)) {

@@ -16,6 +16,12 @@ const loadError = (token: string) =>
     Effect.map((error: ProfileLoadError) => error.message),
   );
 
+const loadSuggestion = (token: string) =>
+  load(token).pipe(
+    Effect.flip,
+    Effect.map((error: ProfileLoadError) => error.suggestion),
+  );
+
 /** A path named `name` in a fresh temp directory, removed when the test ends. */
 const tempPath = (name: string) =>
   Effect.gen(function* () {
@@ -48,12 +54,41 @@ describe("loadProfile", () => {
     }),
   );
 
-  it.effect("fails on a token without a supported extension (flag-shaped tokens)", () =>
+  it.effect("fails a value with no extension as an unknown profile name", () =>
     Effect.gen(function* () {
       // --profile --metadata-url …
-      expect(yield* loadError("--metadata-url")).toBe(
+      expect(yield* loadError("--metadata-url")).toBe(`unknown profile "--metadata-url"`);
+      expect(yield* loadError("./profile")).toBe(
         `failed to read profile: unsupported config file type ""`,
       );
+    }),
+  );
+
+  it.effect("suggests the nearest built-in for an unknown profile name", () =>
+    Effect.gen(function* () {
+      const builtins =
+        "Use a built-in profile (supabase, supabase-staging, supabase-local, snap) or a path to a " +
+        ".yaml or .json profile file.";
+      expect(yield* loadSuggestion("supabse-staging")).toBe(
+        `Did you mean "supabase-staging"? ${builtins}`,
+      );
+      expect(yield* loadSuggestion("staging")).toBe(`Did you mean "supabase-staging"? ${builtins}`);
+      expect(yield* loadSuggestion("LOCAL")).toBe(`Did you mean "supabase-local"? ${builtins}`);
+      expect(yield* loadSuggestion("production")).toBe(builtins);
+    }),
+  );
+
+  it.effect("suggests YAML when a profile file does not parse", () =>
+    Effect.gen(function* () {
+      const file = yield* writeProfile("profile.toml", 'name = "x"\n[a');
+      expect(yield* loadSuggestion(file)).toBe(
+        "Profile files are read as YAML, whatever their file extension.",
+      );
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect("fails on a path without a supported extension", () =>
+    Effect.gen(function* () {
       expect(yield* loadError("profile.txt")).toBe(
         `failed to read profile: unsupported config file type "txt"`,
       );
