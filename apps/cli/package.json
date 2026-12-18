@@ -76,6 +76,7 @@
     "esbuild": "^0.28.2",
     "jose": "^6.3.1",
     "jsonc-parser": "^3.3.1",
+    "minisearch": "7.2.0",
     "pg": "^8.23.1",
     "pg-copy-streams": "^7.0.0",
     "posthog-node": "^6.8.4",

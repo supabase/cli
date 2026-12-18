@@ -59,6 +59,8 @@ export const SearchSelection = Schema.Literals(["all", "legacy", "stack"]);
 
 export type SearchSelection = typeof SearchSelection.Type;
 
+export type ActiveSelection = Exclude<SearchSelection, "all">;
+
 /** Every optional list and object below is left out when empty, to keep the committed data small. */
 export const SearchEntry = Schema.Struct({
   path: Schema.Array(Schema.String),

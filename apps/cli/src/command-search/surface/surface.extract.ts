@@ -25,6 +25,7 @@ import type {
   SearchSelection,
   SearchSurfaceShard,
 } from "./surface.schema.ts";
+import { compareText, comparePath } from "./surface-order.ts";
 
 export class SurfaceExtractionError extends Schema.TaggedError<
   SurfaceExtractionError,
@@ -55,17 +56,6 @@ export interface SurfaceInput {
 }
 
 const pathKey = (path: ReadonlyArray<string>): string => path.join(" ");
-
-/** Orders by UTF-16 code unit, so the output does not depend on the machine's locale. */
-const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-const comparePath = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): number => {
-  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
-    const order = compareText(a[index] ?? "", b[index] ?? "");
-    if (order !== 0) return order;
-  }
-  return a.length - b.length;
-};
 
 /** Descriptions are markdown; search ranks and shows plain words. */
 const plainText = (text: string): string => renderDescriptionMarkdown(text, false).trim();
