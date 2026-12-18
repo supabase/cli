@@ -39,11 +39,14 @@ export const coverage = (
   return distinctive.filter((term) => covers(words, term)).length / distinctive.length;
 };
 
-/** How far the top match leads the next one outside its family, as a share of the top score. */
-export const margin = (hits: ReadonlyArray<CommandHit>): number => {
-  const [top] = hits;
+/**
+ * How far the top shown match leads the best match outside its family, as a share of the top
+ * score. `matches` is every match best first, groups left out of the list included: a group that
+ * outscores the top match is a rival even when it is not shown, and the lead is then negative.
+ */
+export const margin = (top: CommandHit | undefined, matches: ReadonlyArray<CommandHit>): number => {
   if (top === undefined) return 0;
-  const next = hits.find((hit) => !isFamily(hit.indexed.key, top.indexed.key));
+  const next = matches.find((hit) => !isFamily(hit.indexed.key, top.indexed.key));
   return next === undefined ? 1 : (top.score - next.score) / top.score;
 };
 

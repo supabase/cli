@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { entry, indexOf } from "./engine.test-helper.ts";
 import { userTerms } from "./query.ts";
-import { rankCommands } from "./rank.ts";
+import { matchCommands, shownCommands } from "./rank.ts";
 
 describe("command search query terms", () => {
   it("joins log in into login when login is a command word", () => {
@@ -18,7 +18,7 @@ describe("command search query terms", () => {
       entry("tools rewind", { summary: "Undo the last change" }),
     ]);
     const keys = (query: string) =>
-      rankCommands(index, userTerms(query, index.vocabulary))
+      shownCommands(matchCommands(index, userTerms(query, index.vocabulary)))
         .map(({ indexed }) => indexed.key)
         .toSorted();
 

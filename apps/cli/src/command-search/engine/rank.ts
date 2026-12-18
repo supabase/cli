@@ -15,7 +15,11 @@ const byScoreThenPath = (a: CommandHit, b: CommandHit): number =>
   Math.round(b.score / SCORE_PRECISION) - Math.round(a.score / SCORE_PRECISION) ||
   comparePath(a.indexed.entry.path, b.indexed.entry.path);
 
-const commandHits = (index: SearchIndex, terms: ReadonlyArray<string>): ReadonlyArray<CommandHit> =>
+/** Every matching entry, groups included, best first. */
+export const matchCommands = (
+  index: SearchIndex,
+  terms: ReadonlyArray<string>,
+): ReadonlyArray<CommandHit> =>
   terms.length === 0
     ? []
     : index.commands
@@ -33,37 +37,18 @@ const ancestorKeys = (path: ReadonlyArray<string>): ReadonlyArray<string> =>
   path.slice(0, -1).map((_segment, at) => path.slice(0, at + 1).join(" "));
 
 /**
- * Matching entries best first. A group is held back when a command below it matches and comes out
- * right after the first such command, so it trails its commands and leads only when none of them
- * match. A group that scores below every command under it is left out.
+ * The matches to show, best first. A group is left out when a command below it matches, since that
+ * command is the more specific answer and its path already names the group; a group shows only
+ * when none of its commands match. The rule does not depend on which of the two scores higher, so a group never
+ * appears for one query and vanishes for a near-identical one.
  */
-export const rankCommands = (
-  index: SearchIndex,
-  terms: ReadonlyArray<string>,
-): ReadonlyArray<CommandHit> => {
-  const raw = commandHits(index, terms);
+export const shownCommands = (matches: ReadonlyArray<CommandHit>): ReadonlyArray<CommandHit> => {
   const groupsWithCommand = new Set(
-    raw.flatMap(({ indexed }) =>
+    matches.flatMap(({ indexed }) =>
       indexed.kind === "command" ? ancestorKeys(indexed.entry.path) : [],
     ),
   );
-  const ranked: Array<CommandHit> = [];
-  const deferred = new Map<string, CommandHit>();
-  for (const hit of raw) {
-    if (hit.indexed.kind === "group" && groupsWithCommand.has(hit.indexed.key)) {
-      deferred.set(hit.indexed.key, hit);
-      continue;
-    }
-    ranked.push(hit);
-    if (hit.indexed.kind === "command") {
-      for (const key of ancestorKeys(hit.indexed.entry.path)) {
-        const group = deferred.get(key);
-        if (group !== undefined) {
-          ranked.push(group);
-          deferred.delete(key);
-        }
-      }
-    }
-  }
-  return ranked;
+  return matches.filter(
+    ({ indexed }) => indexed.kind !== "group" || !groupsWithCommand.has(indexed.key),
+  );
 };

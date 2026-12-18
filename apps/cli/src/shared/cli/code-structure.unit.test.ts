@@ -820,7 +820,7 @@ describe("search engine load guard rules", () => {
     expect(
       findSearchEngineLoads(
         "command-search/engine/engine.ts",
-        'import { rankCommands } from "./rank.ts"; import MiniSearch from "minisearch";',
+        'import { shownCommands } from "./rank.ts"; import MiniSearch from "minisearch";',
       ),
     ).toEqual([]);
     expect(
