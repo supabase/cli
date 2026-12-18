@@ -31,8 +31,9 @@ export const searchIndex = (
   const hits = rankCommands(index, terms);
   const flagHits = searchFlags(index, terms);
   const [top] = hits;
+  const shown = hits.slice(0, Math.max(0, limit));
   return {
-    matches: hits.slice(0, limit).map((hit) => ({
+    matches: shown.map((hit) => ({
       entry: hit.indexed.entry,
       flags: attachFlags(
         hit,
@@ -40,7 +41,7 @@ export const searchIndex = (
         terms,
       ),
     })),
-    confident: isConfident(coverage(index, top, terms), margin(hits)),
+    confident: shown.length > 0 && isConfident(coverage(index, top, terms), margin(hits)),
     termCount: terms.length,
     flagHitCount: flagHits.length,
   };
