@@ -1,6 +1,6 @@
 import type { Operation, Table } from "./catalog.ts";
 import { boundSubject } from "./bound-subject.ts";
-import { keyOrigin } from "./key-origin.ts";
+import { correlatedOuterColumn, keyOrigin, singleRelation } from "./key-origin.ts";
 import { linkParameters } from "./link-inputs.ts";
 import { field, identity, parseTree, policyTerms, value, type Node } from "./policy.ts";
 
@@ -96,7 +96,46 @@ function definerCall(node: Node | undefined, table: Table): Link | undefined {
     : undefined;
 }
 
+function existsDefinerCall(node: Node | undefined, table: Table): Link | undefined {
+  if (node?.tag !== "SUBLINK" || value(node, "subLinkType") !== "0") return undefined;
+  const query = field(node, "subselect");
+  if (!singleRelation(query) || (query?.fields.get(":targetList")?.length ?? 0) !== 1)
+    return undefined;
+  const jointree = field(query, "jointree");
+  const outer = correlatedOuterColumn(field(jointree, "quals"), table);
+  if (!outer) return undefined;
+  const quals = field(jointree, "quals");
+  if (quals?.tag !== "BOOLEXPR" || value(quals, "boolop") !== "and") return undefined;
+  const conjuncts = quals.fields.get(":args") ?? [];
+  for (const expression of conjuncts) {
+    if (expression.tag !== "FUNCEXPR") continue;
+    const proof = table.definerProofs?.get(Number(value(expression, "funcid")));
+    const args = expression.fields.get(":args") ?? [];
+    if (!proof || args.some((arg) => arg.tag === "NAMEDARGEXPR")) continue;
+    const key = args[proof.index];
+    if (
+      key?.tag !== "VAR" ||
+      value(key, "varno") !== "1" ||
+      value(key, "varlevelsup") !== "0" ||
+      Number(value(key, "vartype")) !== proof.type
+    )
+      continue;
+    return {
+      schema: proof.schema,
+      table: proof.table,
+      column: outer.name,
+      key: proof.key,
+      subject: proof.subject,
+      via_lookup: true,
+      default_subject: false,
+      security_definer: true,
+    };
+  }
+  return undefined;
+}
+
 function definerSubjectRequired(node: Node | undefined, table: Table): boolean {
+  if (node?.tag === "SUBLINK") return existsDefinerCall(node, table) !== undefined;
   if (node?.tag === "FUNCEXPR")
     return table.definerProofs?.has(Number(value(node, "funcid"))) ?? false;
   if (node?.tag === "BOOLEANTEST" && value(node, "booltesttype") === "0")
@@ -135,6 +174,8 @@ export function callerLinks(
 ): Link[] | undefined {
   const inputs = table.links;
   function prove(n: Node | undefined): Link[] | undefined {
+    const exists = existsDefinerCall(n, table);
+    if (exists) return [exists];
     if (n?.tag === "OPEXPR" && value(n, "opno") === "2972") {
       const args = n.fields.get(":args") ?? [];
       if (args.length !== 2) return undefined;

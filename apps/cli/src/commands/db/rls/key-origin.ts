@@ -4,6 +4,88 @@ import { field, value, type Node } from "./policy.ts";
 const empty = (node: Node | undefined, name: string) => value(node, name) === "<>";
 const list = (node: Node | undefined, name: string) => node?.fields.get(`:${name}`) ?? [];
 
+export function singleRelation(query: Node | undefined): Node | undefined {
+  if (
+    query?.tag !== "QUERY" ||
+    value(query, "commandType") !== "1" ||
+    value(query, "hasAggs") !== "false" ||
+    value(query, "hasTargetSRFs") !== "false" ||
+    [
+      "cteList",
+      "setOperations",
+      "groupClause",
+      "havingQual",
+      "groupingSets",
+      "limitOffset",
+      "limitCount",
+      "rowMarks",
+      "windowClause",
+      "distinctClause",
+      "sortClause",
+    ].some((key) => !empty(query, key))
+  )
+    return undefined;
+  const rtable = list(query, "rtable");
+  const jointree = field(query, "jointree");
+  const from = list(jointree, "fromlist");
+  const relation = rtable[0];
+  if (
+    rtable.length !== 1 ||
+    value(relation, "rtekind") !== "0" ||
+    !empty(relation, "tablesample") ||
+    from.length !== 1 ||
+    from[0]?.tag !== "RANGETBLREF" ||
+    value(from[0], "rtindex") !== "1"
+  )
+    return undefined;
+  return relation;
+}
+
+export function correlatedOuterColumn(quals: Node | undefined, table: Table): Column | undefined {
+  const branches =
+    quals?.tag === "BOOLEXPR" && value(quals, "boolop") === "and"
+      ? list(quals, "args")
+      : [quals].filter((node): node is Node => node !== undefined);
+  for (const expression of branches) {
+    const column = correlationMatch(expression, table);
+    if (column) return column;
+  }
+  return undefined;
+}
+
+function correlationMatch(expression: Node | undefined, table: Table): Column | undefined {
+  if (
+    expression?.tag !== "OPEXPR" ||
+    !["96", "98", "410", "2972"].includes(value(expression, "opno") ?? "")
+  )
+    return undefined;
+  const args = list(expression, "args");
+  if (args.length !== 2) return undefined;
+  for (const [inner, outer] of [
+    [args[0], args[1]],
+    [args[1], args[0]],
+  ]) {
+    if (
+      inner?.tag === "VAR" &&
+      value(inner, "varlevelsup") === "0" &&
+      value(inner, "varno") === "1" &&
+      Number(value(inner, "varattno")) > 0 &&
+      outer?.tag === "VAR" &&
+      value(outer, "varlevelsup") === "1" &&
+      value(outer, "varno") === "1" &&
+      value(inner, "vartype") === value(outer, "vartype")
+    ) {
+      const column = table.columns.find(
+        (item) =>
+          String(item.num) === value(outer, "varattno") &&
+          item.type === Number(value(outer, "vartype")),
+      );
+      if (column) return column;
+    }
+  }
+  return undefined;
+}
+
 export function keyOrigin(
   node: Node | undefined,
   table: Table,
@@ -18,62 +100,12 @@ export function keyOrigin(
   };
   const correlated = (n: Node | undefined): Column | undefined => {
     const query = field(n, "subselect");
-    if (
-      n?.tag !== "SUBLINK" ||
-      value(n, "subLinkType") !== "4" ||
-      query?.tag !== "QUERY" ||
-      value(query, "commandType") !== "1" ||
-      value(query, "hasAggs") !== "false" ||
-      value(query, "hasTargetSRFs") !== "false" ||
-      [
-        "cteList",
-        "setOperations",
-        "groupClause",
-        "havingQual",
-        "groupingSets",
-        "limitOffset",
-        "limitCount",
-        "rowMarks",
-        "windowClause",
-        "distinctClause",
-        "sortClause",
-      ].some((k) => !empty(query, k))
-    )
+    if (n?.tag !== "SUBLINK" || value(n, "subLinkType") !== "4" || !singleRelation(query))
       return undefined;
-    const rtable = list(query, "rtable");
-    const rte = rtable[0];
-    const from = field(field(query, "jointree"), "fromlist");
-    if (
-      rtable.length !== 1 ||
-      value(rte, "rtekind") !== "0" ||
-      !empty(rte, "tablesample") ||
-      from?.tag !== "RANGETBLREF" ||
-      value(from, "rtindex") !== "1" ||
-      list(field(query, "jointree"), "fromlist").length !== 1 ||
-      list(query, "targetList").length !== 1
-    )
-      return undefined;
+    if (list(query, "targetList").length !== 1) return undefined;
     const quals = field(field(query, "jointree"), "quals");
-    const args = list(quals, "args");
-    if (
-      quals?.tag !== "OPEXPR" ||
-      !["410", "96", "98", "2972"].includes(value(quals, "opno") ?? "") ||
-      args.length !== 2
-    )
-      return undefined;
-    const match = (inner: Node | undefined, outer: Node | undefined) =>
-      inner?.tag === "VAR" &&
-      value(inner, "varlevelsup") === "0" &&
-      value(inner, "varno") === "1" &&
-      outer?.tag === "VAR" &&
-      value(outer, "varlevelsup") === "1" &&
-      value(outer, "varno") === "1" &&
-      value(inner, "vartype") === value(outer, "vartype") &&
-      ["20", "23", "25", "2950"].includes(value(inner, "vartype") ?? "");
-    const inner = match(args[0], args[1]) ? args[0] : match(args[1], args[0]) ? args[1] : undefined;
-    const outer = inner === args[0] ? args[1] : args[0];
-    const origin = column(outer, 1);
-    if (!inner || !origin) return undefined;
+    const origin = correlationMatch(quals, table);
+    if (!origin || ![20, 23, 25, 2950].includes(origin.type)) return undefined;
     const expr = field(list(query, "targetList")[0], "expr");
     if (
       expr?.tag === "VAR" &&

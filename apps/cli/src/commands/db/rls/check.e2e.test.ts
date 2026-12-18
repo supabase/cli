@@ -992,6 +992,53 @@ create policy member_docs on public.docs for select using (public.can_access(pro
           expect(anonymous.report).toMatchObject({
             results: [{ status: "denied", code: "policy_closed" }],
           });
+          yield* sql(`create table public.link_table(ref uuid not null, team_id uuid not null);
+insert into public.link_table values ('${own}', '00000000-0000-0000-0000-000000000044'), ('${other}', '00000000-0000-0000-0000-000000000055');
+insert into public.memberships values ('00000000-0000-0000-0000-000000000044', '${own}', 'editor');
+grant select on public.link_table to authenticated, anon;
+alter policy member_docs on public.docs using (exists (select 1 from public.link_table l where l.ref = docs.project_id and public.can_access(l.team_id)));`);
+          yield* reader("set role authenticated");
+          yield* reader(`set request.jwt.claim.sub = '${own}'`);
+          expect((yield* reader("select title from public.docs order by title")).rows).toEqual([
+            { title: "owned" },
+          ]);
+          const correlated = yield* check("authenticated");
+          expect(correlated.run.exitCode, correlated.run.stderr + correlated.run.stdout).toBe(0);
+          expect(correlated.report).toMatchObject({
+            results: [
+              {
+                status: "pass",
+                code: "related_caller_bound",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({
+                    kind: "caller_link",
+                    via_lookup: true,
+                    column: "project_id",
+                  }),
+                ]),
+              },
+            ],
+          });
+          yield* sql(
+            `alter policy member_docs on public.docs using (exists (select count(*) from public.link_table l where l.ref = docs.project_id and public.can_access(l.team_id)));`,
+          );
+          yield* reader(`set request.jwt.claim.sub = '${other}'`);
+          expect((yield* reader("select title from public.docs order by title")).rows).toEqual([
+            { title: "other" },
+            { title: "owned" },
+          ]);
+          const aggregate = yield* check("authenticated");
+          expect(aggregate.run.exitCode, aggregate.run.stderr + aggregate.run.stdout).toBe(2);
+          expect(aggregate.report).toMatchObject({ results: [{ status: "unknown" }] });
+          yield* reader("reset role");
+          yield* reader("reset request.jwt.claim.sub");
+          yield* reader("set role anon");
+          expect((yield* reader("select count(*)::int as count from public.docs")).rows).toEqual([
+            { count: 2 },
+          ]);
+          const anonymousAggregate = yield* check("anon");
+          expect(anonymousAggregate.run.exitCode).toBe(2);
+          expect(anonymousAggregate.report).toMatchObject({ results: [{ status: "unknown" }] });
           yield* sql(
             `alter policy member_docs on public.docs using (public.can_access(project_id) or title = 'other')`,
           );

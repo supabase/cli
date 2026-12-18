@@ -29,9 +29,22 @@ A stable SQL function can map the JWT subject to a numeric account ID. The check
 
 For a mixed `OR`, the checker verifies each alternative independently. For example, a direct author match or a team membership can both require the caller. The report marks the paths with `alternative`. An explicit `IS NULL` alternative on a nullable column can instead be sufficient on its own. The checker reports `nullable_alternative` for review only when that same condition is sufficient in every applicable phase and no restrictive condition can block it. This describes the policy expression. It cannot establish that a matching row exists or the statement will succeed.
 
-For default Supabase checks without an intent rule, a narrow SQL `SECURITY DEFINER` membership helper can establish a caller match when its verified body requires both a lookup subject equal to `auth.uid()` and a key equal to a direct column on the protected row. The key must be passed directly to the helper. PostgreSQL runs the function as its owner, so the proof does not use `current_user` to identify the request role and does not assume the owner can see any particular lookup row. For anonymous requests the same required subject comparison proves that the helper cannot match. A permissive policy must have this requirement in every alternative, or one restrictive policy must require it.
+### Owner-run membership checks
 
-This proof relies on the Supabase identity assumptions above, including a fixed request subject, trusted `auth.uid()` resolution, `pg_catalog` first for built-in operators and no temporary object shadowing the helper's lookup. Unsupported helper bodies and policy branches remain unknown.
+The default Supabase check can follow a `STABLE` SQL `SECURITY DEFINER` function whose sole statement requires a matching membership row. For example, a policy might call `is_member(team_id)` with this function body.
+
+```sql
+select exists (
+  select 1 from public.memberships m
+  where m.user_id = auth.uid() and m.team_id = $1
+)
+```
+
+PostgreSQL runs the function as its owner. Inside the function, `current_user` identifies that owner. The request subject comes from the verified `auth.uid()` helper. A successful match requires both the subject and the supplied team key. The owner might see fewer rows, for example when the membership table forces RLS. The checker never infers that a row exists or that the owner can read it.
+
+The checker follows a direct column argument or a key reached through a single correlated `EXISTS` lookup. The lookup must join the protected row to the same row that supplies the key. Check that the mapping is the one you intend. An aggregate such as `EXISTS (SELECT count(*) FROM ...)` can be true even when there are no matches, so it remains unknown.
+
+The helper must read one ordinary table. An unqualified table requires `SET search_path = public`. The proof assumes a fixed subject, trusted identity resolution, `pg_catalog` first for built-in operators, `standard_conforming_strings = on` and no temporary objects shadowing the lookup. If every permissive alternative or a restrictive policy requires a subject, anonymous requests cannot match. These deductions apply to default checks without an explicit rule. Unsupported bodies and unverified alternatives can still produce `unknown`.
 
 ## Specify a maximum and a required workflow
 
