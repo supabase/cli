@@ -874,4 +874,154 @@ delete="member_of(team_id, team)"`,
       ),
     { timeout: 120_000 },
   );
+
+  it.live(
+    "binds relational RLS helpers through a volatile key to the JWT subject",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { addr, cwd, sql } = yield* project();
+          const port = Number(addr.split(":")[1]);
+          const admin = yield* connectReference(port);
+          const reader = yield* connectReference(port);
+          const own = "00000000-0000-0000-0000-000000000011";
+          const other = "00000000-0000-0000-0000-000000000022";
+          const subject = `create or replace function auth.subject() returns uuid language plpgsql stable as $$
+declare claim text := coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''), nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub');
+begin return nullif(claim,'')::uuid; end $$;`;
+          yield* sql(`create role authenticated;
+create schema auth;
+grant usage on schema auth to authenticated;
+${subject}
+create table public.projects(id bigint primary key, team_id bigint not null,meta jsonb not null);
+create table public.memberships(team_id bigint not null, user_id uuid not null);
+create view public.access_view as select team_id, user_id from public.memberships;
+create table public.docs(project_id bigint not null, author_id uuid not null, title text not null);
+grant select on public.projects, public.memberships, public.access_view, public.docs to authenticated;
+create function public.admits(team_arg bigint, who uuid) returns boolean language sql stable as $$
+  with allowed as (select m.team_id from public.access_view m where m.user_id=who and m.team_id=team_arg)
+  select exists(select 1 from allowed)
+$$;
+create function public.can_use(project_arg bigint, who uuid default auth.subject()) returns boolean language sql stable as $$
+  select public.admits((select team_id from public.projects where id=project_arg), who)
+$$;
+create function public.key_of(x bigint) returns bigint language sql volatile as $$
+  select coalesce((p.meta->>'alias')::bigint,p.id) from public.projects p where p.id=x
+$$;
+alter table public.docs enable row level security;
+create policy caller_bound on public.docs for select to authenticated using(public.can_use(public.key_of(project_id)));
+insert into public.projects values (10,1,'{"alias":20}'), (20,1,'{}'), (30,2,'{}');
+insert into public.memberships values (1,'${own}'), (2,'${other}');
+insert into public.docs values (10,'${own}','own'),(30,'${other}','other');`);
+          yield* reader("set role authenticated");
+          yield* reader(`set request.jwt.claims='{"sub":"${own}"}'`);
+          const visible = yield* reader("select title from public.docs order by title");
+          expect(visible.rows).toEqual([{ title: "own" }]);
+
+          const args = [
+            "db",
+            "rls",
+            "check",
+            "--output-format",
+            "json",
+            "--role",
+            "authenticated",
+            "--operation",
+            "select",
+            "--table",
+            "public.docs",
+            `--remote=postgresql://postgres:postgres@${addr}/postgres?sslmode=disable`,
+          ];
+          const runCheck = Effect.fnUntraced(function* () {
+            const run = yield* runSupabaseEffect([...args, "--identity", "supabase"], { cwd });
+            const report = yield* decode(run.stdout);
+            return { run, report };
+          });
+          const proved = yield* runCheck();
+          expect(proved.run.exitCode, proved.run.stderr + proved.run.stdout).toBe(0);
+          expect(proved.report).toMatchObject({
+            intent_file: null,
+            target: { profile: "supabase" },
+            results: [
+              {
+                status: "pass",
+                code: "related_caller_bound",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({
+                    kind: "caller_link",
+                    schema: "public",
+                    table: "access_view",
+                    column: "project_id",
+                    subject: "user_id",
+                    key: "team_id",
+                    default_subject: true,
+                    via_lookup: true,
+                  }),
+                ]),
+              },
+            ],
+          });
+
+          yield* admin(
+            "alter policy caller_bound on public.docs using(public.can_use(project_id))",
+          );
+          const direct = yield* runCheck();
+          expect(direct.run.exitCode, direct.run.stderr + direct.run.stdout).toBe(0);
+          expect(direct.report).toMatchObject({
+            results: [{ status: "pass", code: "related_caller_bound" }],
+          });
+          yield* admin(
+            `alter policy caller_bound on public.docs using(public.can_use((select p.id from public.projects p where p.id=docs.project_id)))`,
+          );
+          const scalar = yield* runCheck();
+          expect(scalar.run.exitCode, scalar.run.stderr + scalar.run.stdout).toBe(0);
+          expect(scalar.report).toMatchObject({
+            results: [{ status: "pass", code: "related_caller_bound" }],
+          });
+          yield* admin(
+            "alter policy caller_bound on public.docs using(public.can_use(public.key_of(project_id)))",
+          );
+          const generic = yield* runSupabaseEffect(args, { cwd });
+          expect(generic.exitCode, generic.stderr).toBe(2);
+          expect(yield* decode(generic.stdout)).toMatchObject({
+            target: { profile: "postgres" },
+            results: [{ status: "unknown" }],
+          });
+
+          yield* admin(
+            "alter policy caller_bound on public.docs using(public.can_use(public.key_of(project_id)) or title='other')",
+          );
+          const read = "select title from public.docs order by title";
+          const both = [{ title: "other" }, { title: "own" }];
+          expect((yield* reader(read)).rows).toEqual(both);
+          const alternative = yield* runCheck();
+          expect(alternative.run.exitCode, alternative.run.stderr + alternative.run.stdout).toBe(2);
+          expect(alternative.report).toMatchObject({ results: [{ status: "unknown" }] });
+
+          yield* admin(
+            "alter policy caller_bound on public.docs using(public.can_use(public.key_of(project_id)))",
+          );
+          yield* admin(
+            `create or replace function auth.subject() returns uuid language plpgsql stable as $$ begin return '${other}'; end $$`,
+          );
+          expect((yield* reader("select title from public.docs order by title")).rows).toEqual([
+            { title: "other" },
+          ]);
+          const wrongSubject = yield* runCheck();
+          expect(wrongSubject.run.exitCode, wrongSubject.run.stderr + wrongSubject.run.stdout).toBe(
+            2,
+          );
+          expect(wrongSubject.report).toMatchObject({ results: [{ status: "unknown" }] });
+
+          yield* admin(`${subject}
+create or replace view public.access_view as select team_id, user_id, user_id as who from public.memberships;
+grant select on public.access_view to authenticated;`);
+          expect((yield* reader(read)).rows).toEqual(both);
+          const shadowed = yield* runCheck();
+          expect(shadowed.run.exitCode, shadowed.run.stderr + shadowed.run.stdout).toBe(2);
+          expect(shadowed.report).toMatchObject({ results: [{ status: "unknown" }] });
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
 });

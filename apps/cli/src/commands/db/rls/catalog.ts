@@ -35,6 +35,11 @@ const HelperSchema = Schema.Struct({
   variadic: Schema.Boolean,
   names: Schema.Array(Schema.String),
   source: Schema.NullOr(Schema.String),
+  defaultTree: Schema.optional(Schema.NullOr(Schema.String)),
+  defaultSubjects: Schema.optional(
+    Schema.Array(Schema.Struct({ oid: Schema.Finite, source: Schema.String })),
+  ),
+  lookupSource: Schema.optional(Schema.NullOr(Schema.String)),
   reason: Schema.NullOr(Schema.String),
 });
 const Policy = Schema.Struct({
@@ -48,9 +53,16 @@ const Policy = Schema.Struct({
 export type Policy = typeof Policy.Type;
 export type Helper = Policy["helpers"][number];
 export type Projection = { schema: string; relation: string; attribute: string };
+export type LookupRelation = {
+  schema: string;
+  relation: string;
+  columns: readonly { name: string; type: number }[];
+};
+
 export type HelperLookup = (
   requests: readonly { role: string; schema: string; routine: string }[],
   columns: readonly Projection[],
+  relations?: readonly { schema: string; relation: string }[],
 ) => Effect.Effect<typeof Bindings.Type, DbExecError | Schema.SchemaError>;
 const Table = Schema.Struct({
   oid: Schema.Finite,
@@ -85,6 +97,7 @@ const Table = Schema.Struct({
 export type Table = typeof Table.Type & {
   readonly helpers?: ReadonlyMap<number, HelperPlan>;
   readonly subjects?: ReadonlySet<number>;
+  readonly links?: import("./link-inputs.ts").LinkInputs;
 };
 const Route = Schema.Struct({
   owner: Schema.String,
@@ -127,13 +140,32 @@ export type Inventory = Omit<typeof Inventory.Type, "tables"> & {
   readonly tables: readonly Table[];
 };
 
-const helperProjection = `json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef,'oid',f.oid::bigint,
+const helperProjection = (
+  supabase = false,
+) => `json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef,'oid',f.oid::bigint,
           'language',l.lanname,'defaults',f.pronargdefaults,'variadic',f.provariadic<>0,'returns',f.prorettype::bigint,'strict',f.proisstrict,'stable',f.provolatile='s','fixed',coalesce(f.proconfig=ARRAY['search_path=pg_catalog'],false),
           'arguments',ARRAY(SELECT arg::bigint FROM unnest(f.proargtypes) arg),
           'names',coalesce(f.proargnames,ARRAY[]::text[]),
           'reason',eligibility.reason,
           'body',CASE WHEN eligibility.reason IS NULL AND f.pronargs=1 AND f.proargtypes[0]=16 AND l.lanname='sql' THEN f.prosqlbody::text END,
-          'source',CASE WHEN eligibility.reason IS NULL AND f.prosqlbody IS NULL THEN f.prosrc END)`;
+          'source',CASE WHEN eligibility.reason IS NULL AND f.prosqlbody IS NULL THEN f.prosrc END${
+            supabase
+              ? `,
+          'defaultTree',CASE WHEN eligibility.reason IS NULL AND f.pronargdefaults>0 AND octet_length(f.proargdefaults::text)<=65536 THEN f.proargdefaults::text END,
+          'lookupSource',CASE WHEN f.prokind='f' AND NOT f.prosecdef AND f.provariadic=0
+            AND l.lanname='sql' AND f.prosqlbody IS NULL AND (f.proconfig IS NULL OR f.proconfig=ARRAY['search_path=pg_catalog'])
+            AND has_schema_privilege(r.oid,n.oid,'USAGE') AND has_function_privilege(r.oid,f.oid,'EXECUTE')
+            AND NOT f.proretset AND f.proargmodes IS NULL AND octet_length(f.prosrc)<=16384
+            AND f.prorettype=20 AND f.pronargs=1 AND f.proargtypes[0]=20 AND f.provolatile IN ('s','v') THEN f.prosrc END,
+          'defaultSubjects',CASE WHEN eligibility.reason IS NULL AND f.pronargdefaults>0 THEN ARRAY(SELECT json_build_object('oid',df.oid::bigint,'source',df.prosrc)
+            FROM pg_depend dd JOIN pg_proc df ON df.oid=dd.refobjid JOIN pg_namespace dn ON dn.oid=df.pronamespace JOIN pg_language dl ON dl.oid=df.prolang
+            WHERE dd.classid='pg_proc'::regclass AND dd.objid=f.oid AND dd.refclassid='pg_proc'::regclass
+              AND df.prokind='f' AND NOT df.prosecdef AND df.prorettype=2950 AND df.pronargs=0 AND df.provolatile='s'
+              AND dl.lanname='plpgsql' AND df.proconfig IS NULL AND NOT df.proretset AND df.proargmodes IS NULL
+              AND has_schema_privilege(r.oid,dn.oid,'USAGE') AND has_function_privilege(r.oid,df.oid,'EXECUTE')
+              AND octet_length(df.prosrc)<=16384 GROUP BY df.oid,df.prosrc) ELSE '{}'::json[] END`
+              : ""
+          })`;
 const helperEligibility = (supabase: boolean, nested: boolean) => `CROSS JOIN LATERAL (SELECT CASE
             WHEN f.prosecdef THEN 'security_definer'
             WHEN f.provolatile='v' THEN 'volatile_helper'
@@ -147,7 +179,7 @@ const helperEligibility = (supabase: boolean, nested: boolean) => `CROSS JOIN LA
 const helperLookupSql = `
 SELECT json_build_object('candidates',ARRAY(
 SELECT json_build_object('role',q.role,'schema',q.schema,'routine',q.routine,
-  'helper',${helperProjection})
+  'helper',${helperProjection(false)})
 FROM json_to_recordset($1::json) AS q(role text,schema text,routine text)
 JOIN pg_roles r ON r.rolname=q.role
 JOIN pg_namespace n ON n.nspname=q.schema
@@ -161,6 +193,13 @@ FROM json_to_recordset($2::json) AS q(schema text,relation text,attribute text)
 JOIN pg_namespace n ON n.nspname=q.schema
 JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=q.relation AND c.relkind='r'
 JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname=q.attribute AND a.attnum>0 AND NOT a.attisdropped
+),
+'relations',ARRAY(
+SELECT json_build_object('schema',n.nspname,'relation',c.relname,'columns',coalesce((SELECT json_agg(json_build_object('name',a.attname,'type',a.atttypid::bigint) ORDER BY a.attnum)
+  FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped),'[]'))
+FROM json_to_recordset($3::json) AS q(schema text,relation text)
+JOIN pg_namespace n ON n.nspname=q.schema AND NOT pg_is_other_temp_schema(n.oid) AND n.oid<>pg_my_temp_schema()
+JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=q.relation AND c.relkind IN ('r','v')
 ))::text AS bindings`;
 
 const Bindings = Schema.fromJsonString(
@@ -179,6 +218,13 @@ const Bindings = Schema.fromJsonString(
         relation: Schema.String,
         attribute: Schema.String,
         type: Schema.Finite,
+      }),
+    ),
+    relations: Schema.Array(
+      Schema.Struct({
+        schema: Schema.String,
+        relation: Schema.String,
+        columns: Schema.Array(Schema.Struct({ name: Schema.String, type: Schema.Finite })),
       }),
     ),
   }),
@@ -238,7 +284,7 @@ roles AS MATERIALIZED (
     COALESCE((SELECT json_agg(json_build_object(
         'name',p.polname,'command',p.polcmd,'permissive',p.polpermissive,
         'using',p.polqual::text,'check',p.polwithcheck::text,
-        'helpers',ARRAY(SELECT ${helperProjection}
+        'helpers',ARRAY(SELECT ${helperProjection(supabase)}
           FROM pg_depend d JOIN pg_proc f ON f.oid=d.refobjid JOIN pg_namespace n ON n.oid=f.pronamespace
           JOIN pg_language l ON l.oid=f.prolang
           ${helperEligibility(supabase, false)}
@@ -306,16 +352,22 @@ export const inspectCatalog = Effect.fn("DbRls.inspectCatalog")(function* (
     const inventory = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Inventory))(
       rows[0]?.["inventory"],
     );
-    const load: HelperLookup = Effect.fn("DbRls.loadHelpers")(function* (requests, columns) {
+    const load: HelperLookup = Effect.fn("DbRls.loadHelpers")(function* (
+      requests,
+      columns,
+      relations = [],
+    ) {
       const rows = yield* session.query(helperLookupSql, [
         JSON.stringify(requests),
         JSON.stringify(columns),
+        JSON.stringify(relations),
       ]);
       const result = yield* Schema.decodeUnknownEffect(Bindings)(rows[0]?.["bindings"]);
       yield* Effect.annotateCurrentSpan({
         "rls.lookup_requests": requests.length,
         "rls.lookup_candidates": result.candidates.length,
         "rls.lookup_columns": result.columns.length,
+        "rls.lookup_relations": result.relations.length,
       });
       return result;
     });

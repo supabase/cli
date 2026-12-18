@@ -284,6 +284,10 @@ export interface Evidence {
   column?: string;
   phase?: string;
   mode?: string;
+  subject?: string;
+  key?: string;
+  via_lookup?: boolean;
+  default_subject?: boolean;
 }
 type Relation = { schema: string; table: string };
 

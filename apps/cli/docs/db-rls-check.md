@@ -9,6 +9,14 @@ supabase db rls check --intent supabase/rls-check.toml --output-format json
 
 Without rules, the checker distinguishes missing privileges, policy closure, disabled or bypassed RLS, and whether admitted rows require a caller match. Confirm that the matching column is the right one. Use the JSON grant sources to find inherited privileges, and check `outside_rls` separately. Defaults affect future objects. Other routes are listed separately. A direct pass says nothing about access through those routes.
 
+### When the caller match goes through another relation
+
+With the Supabase profile and no rule, `related_caller_bound` means that each admitted row requires a related row whose subject matches the request and whose key is linked to a column on the protected row. For example, a document’s project may identify a team, and the policy may require a row matching that team and the signed-in user. `caller_link` evidence identifies the relation, the subject and key columns, the originating document column, and whether an argument default or a lookup was involved.
+
+This is a necessary condition. A view can compute its output columns, multiple projects can map to the same team, and a user may be able to change a mapping. Verify those sources and use an explicit `member_of` rule to require a particular relationship. A default caller match never satisfies an explicit rule by itself.
+
+Postgres stores each default argument as a bound expression. For an omitted subject, the checker verifies the referenced function by its database identifier and checks its body. An explicitly supplied value takes precedence. The checker verifies the types of both equalities and rejects a named argument hidden by a relation column. The Supabase profile assumes that the request subject stays fixed and that built-in operators resolve through `pg_catalog` first. The checker follows a single read-only key projection even if a SQL function is marked volatile. It makes no assumption that two calls return the same value.
+
 ## Specify a maximum and a required workflow
 
 By default the command looks for `supabase/rls-check.toml`. Use `--intent` to make a missing file an error. Each rule limits one operation. An optional column list limits grants. An example checks the privileges and policy conditions for one hypothetical statement on one candidate row. It does not execute SQL or promise that a write will commit.

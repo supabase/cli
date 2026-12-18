@@ -1,3 +1,4 @@
+import { callerLinks } from "./caller-link.ts";
 import { checkTransition } from "./transitions.ts";
 import { inspectRoute } from "./routes.ts";
 import { bindRelationship } from "./relationship.ts";
@@ -129,7 +130,13 @@ function assess(
       if (proof === "within" || proof === "closed") {
         facts.push({ kind: "proof", phase, condition: "necessary_conditions" });
         if (proof === "closed") return result(bound, "policy_model", "denied", "policy_closed");
-      } else blocker = proof === "budget" ? "analysis_limit" : "unsupported_expression";
+      } else {
+        const links = supabase && !anonymous && !rule && callerLinks(t, op, phase, uid);
+        if (links)
+          for (const link of links)
+            facts.push({ kind: "caller_link", phase, condition: "related_caller_bound", ...link });
+        else blocker = proof === "budget" ? "analysis_limit" : "unsupported_expression";
+      }
       continue;
     }
     const outcome = classify(gate, rule?.predicate, anonymous, supabase);
@@ -172,7 +179,16 @@ function assess(
       rule ? "policy_outside_intent" : "unbound_access",
       "inspect_policy",
     );
-  return result(bound, "policy_model", "pass", rule ? "intent_proved" : "caller_bound");
+  return result(
+    bound,
+    "policy_model",
+    "pass",
+    rule
+      ? "intent_proved"
+      : facts.some((f) => f.kind === "caller_link")
+        ? "related_caller_bound"
+        : "caller_bound",
+  );
 }
 
 function frequencies(codes: readonly string[]) {

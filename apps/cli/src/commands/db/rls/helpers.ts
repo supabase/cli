@@ -4,6 +4,7 @@ import { bindHelpers, sqlName, parameter } from "./binding.ts";
 import { requiredRow } from "./required-row.ts";
 import { inlineCte, isPlainSelect } from "./cte.ts";
 import { parseReturn } from "./plpgsql.ts";
+import { prepareLinks } from "./link-inputs.ts";
 import { readsSubject } from "./supabase.ts";
 import { Effect } from "effect";
 import type { Source } from "./intent.ts";
@@ -62,10 +63,12 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
     return singleTarget(root.SelectStmt);
   });
   const roles = yield* bindHelpers(db.tables, load, parse);
+  const links = yield* prepareLinks(db.tables, roles, load, parser);
   return {
     ...db,
     tables: db.tables.map((t) => ({
       ...t,
+      ...(links ? { links } : {}),
       helpers: roles.get(t.role) ?? new Map<number, HelperPlan>(),
       subjects: new Set(
         t.policies.flatMap((p) =>

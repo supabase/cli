@@ -15,6 +15,8 @@ export const gatewayAssumptions = [
   "gateway_binds_subject",
   "anon_has_no_subject",
   "trusted_auth_search_path",
+  "pg_catalog_first_for_helper_operators",
+  "fixed_request_subject",
 ];
 
 type Parser = typeof import("@libpg-query/parser");

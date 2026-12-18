@@ -201,6 +201,8 @@ const messages: Record<string, string> = {
   no_grant: "The role lacks a required privilege.",
   policy_closed: "No row can satisfy the applicable policies.",
   unbound_access: "The policy model admits a row without a caller match.",
+  related_caller_bound:
+    "The policy requires a caller match through a related row. Confirm the relationship and its source.",
   caller_bound:
     "The policy requires a caller match. Confirm that the matching column identifies the intended owner.",
   intent_proved: "Every row admitted by the policies satisfies the rule.",
@@ -264,6 +266,10 @@ function describe(r: CheckResult) {
     } else if (f.kind === "proof") {
       lines.push(
         `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  The known conditions prove the limit even if the remaining checks allow every row.`,
+      );
+    } else if (f.kind === "caller_link") {
+      lines.push(
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : ""}.`,
       );
     } else if (f.kind === "required_row") {
       lines.push(
