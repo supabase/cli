@@ -175,6 +175,12 @@ function assess(
   return result(bound, "policy_model", "pass", rule ? "intent_proved" : "caller_bound");
 }
 
+function frequencies(codes: readonly string[]) {
+  const counts = new Map<string, number>();
+  for (const code of codes) counts.set(code, (counts.get(code) ?? 0) + 1);
+  return Object.fromEntries([...counts].sort(([a], [b]) => a.localeCompare(b)));
+}
+
 const matches = (row: Table, key: { schema: string; table: string }) =>
   key.schema === row.schema && key.table === row.table;
 
@@ -306,11 +312,15 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
     reviews: results.filter((r) => r.status === "review").length,
     violations: results.filter((r) => r.status === "violation").length,
     unknown: unknown.length,
-    unknown_reasons: Object.fromEntries(
-      [...new Set(unknown.map((r) => r.code))]
-        .sort()
-        .map((code) => [code, unknown.filter((r) => r.code === code).length]),
+    unknown_reasons: frequencies(unknown.map((r) => r.code)),
+    unknown_dependencies: frequencies(
+      unknown.flatMap((r) => [
+        ...new Set(r.evidence.filter((f) => f.kind === "dependency").map((f) => f.condition)),
+      ]),
     ),
+    unknown_with_required_row: unknown.filter((r) =>
+      r.evidence.some((f) => f.kind === "required_row"),
+    ).length,
   };
   yield* Effect.annotateCurrentSpan({
     "rls.checks": results.length,

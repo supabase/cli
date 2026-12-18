@@ -424,6 +424,11 @@ create policy lookup on helper_docs for select to reader_a using(public.lookup_g
           const unresolved = yield* check(2, ...lookupFocus);
           expect(JSON.stringify(unresolved)).not.toContain("private_body_marker");
           expect(unresolved).toMatchObject({
+            coverage: {
+              unknown: 1,
+              unknown_dependencies: { helper_cycle: 1, helper_cte: 1 },
+              unknown_with_required_row: 0,
+            },
             results: expect.arrayContaining([
               expect.objectContaining({
                 status: "unknown",
@@ -458,6 +463,7 @@ insert into helper_docs values ('reader_b'); ${needsRef}`);
             phase: "using",
           });
           expect(yield* check(2, ...lookupFocus)).toMatchObject({
+            coverage: { unknown: 1, unknown_with_required_row: 1 },
             results: [{ status: "unknown", evidence: expect.arrayContaining([required]) }],
           });
           yield* admin("insert into internal.refs values ('reader_a')");
@@ -467,6 +473,7 @@ insert into helper_docs values ('reader_b'); ${needsRef}`);
           );
           expect((yield* reader(visible)).rows).toEqual([{ owner_role: "reader_b" }]);
           expect(yield* check(2, ...lookupFocus)).toMatchObject({
+            coverage: { unknown: 1, unknown_with_required_row: 0 },
             results: [{ status: "unknown", evidence: expect.not.arrayContaining([required]) }],
           });
           yield* admin(`drop policy alternative on helper_docs;

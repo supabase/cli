@@ -326,6 +326,9 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
       const { scope, results } = report;
       const details = results.filter((r) => scope.filtered || r.status !== "denied");
       const c = report.coverage;
+      const dependencies = Object.entries(c.unknown_dependencies)
+        .sort(([, a], [, b]) => b - a)
+        .map(([code, n]) => `${code.replaceAll("_", " ")} (${n})`);
       const counts = [
         `${c.passed} pass`,
         `${c.missing_privilege + c.policy_closed} denied (${c.missing_privilege} missing privilege, ${c.policy_closed} closed by policy)`,
@@ -392,6 +395,12 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
             `${r.status === "unchecked" ? "Unchecked" : r.status.toUpperCase()} ${r.kind} ${r.name} · ${r.role} · policy role ${r.policy_role} · current_user ${r.current_user} · ${label(r.code)}`,
           ),
         ),
+        ...(dependencies.length
+          ? [`Dependencies in unknown checks  ${dependencies.join(" · ")}`]
+          : []),
+        ...(c.unknown_with_required_row
+          ? [`Unknown checks requiring a related row  ${c.unknown_with_required_row}`]
+          : []),
         results.length
           ? "Direct operations  " + counts.join(" · ")
           : "No eligible tables. Check the role and schema selection.",

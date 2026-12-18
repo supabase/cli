@@ -59,6 +59,8 @@ Policy analysis targets Postgres 17. The bounded evaluator checks all modeled co
 
 For automation check `schema_version`, `scope`, `assumptions` and each expected key as well as `exit_code`. Exit 0 means the selected checks passed or an upper bound was satisfied by denial. Exit 1 signals review or violation, including unmet examples. Exit 2 signals incomplete coverage without a higher-priority finding. Exit 3 means invalid input or acquisition failure. A filter narrows the claim. Avoid treating dropped checks or newly missing privileges as fixes.
 
+To prioritize unresolved checks, read `coverage.unknown_dependencies`. Each dependency category counts an operation once, even when both UPDATE phases reference it. Categories can overlap. `coverage.unknown_with_required_row` counts unresolved operations where at least one phase requires a row from a specific relation. These operations remain in `coverage.unknown`.
+
 ## Compare two independently prepared databases
 
 ```sh
