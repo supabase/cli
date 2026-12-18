@@ -457,9 +457,23 @@ select="member_of(project_id, project_team)"`,
               },
             ],
           });
-          yield* sql("revoke update(active) on members from customer");
+          const direct = `create or replace function team_member(uuid) returns boolean language sql stable set search_path=pg_catalog as $$
+ select exists(select 1 from public.members m where m.team_id=$1 and m.user_id=current_user and m.active) $$;`;
+          const linked = `create or replace function project_member(uuid) returns boolean language plpgsql stable set search_path=pg_catalog as $$
+ begin return exists(select 1 from public.members m where m.team_id=(select p.org_id from public.projects p where p.id=$1) and m.user_id=current_user and m.active); end; $$;`;
+          yield* sql(`revoke update(active) on members from customer;
+${direct}
+${linked}
+alter policy team on papers using(team_member(team_id));
+alter policy edit on papers using(team_member(team_id));
+alter policy team2 on reports using(project_member(project_id));`);
+          expect((yield* sql(visible)).stdout.trim().split("\n").slice(-2)).toEqual([
+            "draft",
+            "draft",
+          ]);
           expect(yield* check(0)).toMatchObject({
             dependency_limits: [{ status: "pass", table: "members", writes: [] }],
+            results: [{ code: "membership_required" }, { code: "membership_required" }],
           });
           expect(yield* check(1, "update")).toMatchObject({
             results: [{ code: "membership_required" }, { code: "no_grant" }],
@@ -494,6 +508,13 @@ select="member_of(project_id, project_team)"`,
             results: [{ status: "pass" }, { status: "unknown", code: "membership_unverified" }],
           });
           expect((yield* sql(visible)).stdout.trim()).toBe("SET");
+          yield* sql(`${direct.replace(" and m.active", "")}
+alter policy team2 on reports using(project_member(project_id));
+${linked.replace("p.id=$1", "p.id='00000000-0000-0000-0000-000000000003'::uuid")}`);
+          expect(yield* check(2)).toMatchObject({
+            results: [{ code: "membership_unverified" }, { code: "membership_unverified" }],
+          });
+          expect((yield* reader(drafts)).rows).toEqual([{ title: "draft" }]);
         }).pipe(Effect.provide(BunServices.layer)),
       ),
     { timeout: 120_000 },

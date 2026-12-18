@@ -2,7 +2,8 @@ import type { Node as SqlNode, SelectStmt } from "@libpg-query/parser";
 import { parseReturn } from "./plpgsql.ts";
 import { readsSubject } from "./supabase.ts";
 import { Effect } from "effect";
-import type { Column, Inventory, Policy } from "./catalog.ts";
+import type { Source } from "./intent.ts";
+import type { Column, Inventory, Policy, Table } from "./catalog.ts";
 import { constant, negate, type Predicate } from "./predicate.ts";
 
 type Helper = Policy["helpers"][number];
@@ -104,6 +105,113 @@ export function helperCondition(helper: Helper, plan?: HelperPlan) {
   return "helper";
 }
 
+function sqlName(n: SqlNode | undefined) {
+  return n && "String" in n ? n.String.sval : undefined;
+}
+
+function reference(n: SqlNode | undefined, alias: string, column: string) {
+  const fields = n && "ColumnRef" in n ? n.ColumnRef.fields : undefined;
+  return fields?.length === 2 && sqlName(fields[0]) === alias && sqlName(fields[1]) === column;
+}
+
+function equality(
+  n: SqlNode | undefined,
+  alias: string,
+  column: string,
+  match: (v: SqlNode | undefined) => boolean,
+) {
+  if (!n || !("A_Expr" in n)) return false;
+  const { kind, name, lexpr, rexpr } = n.A_Expr;
+  return (
+    kind === "AEXPR_OP" &&
+    name?.length === 1 &&
+    sqlName(name[0]) === "=" &&
+    ((reference(lexpr, alias, column) && match(rexpr)) ||
+      (reference(rexpr, alias, column) && match(lexpr)))
+  );
+}
+
+function lookup(
+  n: SqlNode | undefined,
+  table: Table,
+  helper: Helper,
+  kind: "EXISTS_SUBLINK" | "EXPR_SUBLINK",
+) {
+  if (!n || !("SubLink" in n) || n.SubLink.subLinkType !== kind) return undefined;
+  const stmt = n.SubLink.subselect;
+  if (!stmt || !("SelectStmt" in stmt)) return undefined;
+  const { fromClause, whereClause, ...rest } = stmt.SelectStmt;
+  const target = singleTarget(rest);
+  const item = fromClause?.[0];
+  if (!target || !whereClause || fromClause?.length !== 1 || !item || !("RangeVar" in item))
+    return undefined;
+  const rel = item.RangeVar;
+  const alias = rel.alias?.aliasname;
+  if (
+    !alias ||
+    helper.names.includes(alias) ||
+    rel.alias?.colnames ||
+    rel.catalogname ||
+    !rel.inh ||
+    rel.schemaname !== table.schema ||
+    rel.relname !== table.table
+  )
+    return undefined;
+  return { alias, target, where: whereClause };
+}
+
+export function helperMembership(
+  plan: HelperPlan,
+  inner: Table,
+  spec: NonNullable<Source["relationship"]>,
+  via: Table | undefined,
+) {
+  const { helper, expr } = plan;
+  if (
+    !helper.fixed ||
+    helper.strict ||
+    !helper.stable ||
+    helper.arguments.length !== 1 ||
+    helper.arguments[0] !== 2950
+  )
+    return false;
+  const members = lookup(expr, inner, helper, "EXISTS_SUBLINK");
+  if (
+    !members ||
+    !("A_Const" in members.target) ||
+    members.target.A_Const.ival?.ival !== 1 ||
+    !("BoolExpr" in members.where) ||
+    members.where.BoolExpr.boolop !== "AND_EXPR"
+  )
+    return false;
+  const { alias } = members;
+  const terms = members.where.BoolExpr.args;
+  const parameter = (v: SqlNode | undefined) => !!v && "ParamRef" in v && v.ParamRef.number === 1;
+  const matchesKey = (v: SqlNode | undefined) => {
+    if (!spec.via || !via) return !spec.via && !via && parameter(v);
+    const link = lookup(v, via, helper, "EXPR_SUBLINK");
+    return (
+      !!link &&
+      reference(link.target, link.alias, spec.via.key) &&
+      equality(link.where, link.alias, spec.via.id, parameter)
+    );
+  };
+  const active = spec.active;
+  return (
+    terms?.length === 2 + Number(!!active) &&
+    terms.some((n) => equality(n, alias, spec.key, matchesKey)) &&
+    terms.some((n) =>
+      equality(
+        n,
+        alias,
+        spec.subject,
+        (v) => !!v && "SQLValueFunction" in v && v.SQLValueFunction.op === "SVFOP_CURRENT_USER",
+      ),
+    ) &&
+    (!active || terms.some((n) => reference(n, alias, active)))
+  );
+}
+
 function parameter(n: SqlNode | undefined, h: Helper) {
   if (!n) return -1;
   if ("ParamRef" in n) return (n.ParamRef.number ?? 0) - 1;
@@ -167,7 +275,7 @@ export function scalar(
         }
       }
     }
-    if ("A_Expr" in n && h.fixed) {
+    if ("A_Expr" in n && h.fixed && h.stable) {
       const { lexpr, rexpr, kind, name } = n.A_Expr;
       const op = name?.[0];
       if (kind !== "AEXPR_OP" || name?.length !== 1 || !op || !("String" in op)) return undefined;

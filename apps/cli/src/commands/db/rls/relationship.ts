@@ -1,4 +1,5 @@
 import type { Table, Inventory } from "./catalog.ts";
+import { helperMembership } from "./helpers.ts";
 import { Effect } from "effect";
 import { problem, qualifiedName, type Source } from "./intent.ts";
 import { parseTree, field, value, identity, policyGate, type Node } from "./policy.ts";
@@ -77,6 +78,23 @@ export const bindRelationship = Effect.fnUntraced(function* (
     );
   const matches = (text: string) => {
     const node = parseTree(text);
+    if (node?.tag === "FUNCEXPR" && !supabase) {
+      const oid = Number(value(node, "funcid"));
+      const plan = outer.helpers?.get(oid);
+      const args = node.fields.get(":args");
+      const arg = args?.[0];
+      return (
+        !!plan &&
+        outer.policies.some((p) => p.helpers.some((h) => h.oid === oid && h.source)) &&
+        args?.length === 1 &&
+        arg?.tag === "VAR" &&
+        value(arg, "varno") === "1" &&
+        value(arg, "varlevelsup") === "0" &&
+        value(arg, "vartype") === "2950" &&
+        value(arg, "varattno") === String(outerKey.num) &&
+        helperMembership(plan, inner, spec, via)
+      );
+    }
     const query = field(node, "subselect");
     if (
       node?.tag !== "SUBLINK" ||

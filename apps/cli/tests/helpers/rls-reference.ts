@@ -188,6 +188,7 @@ const examples = [
     opaque,
     { published: true },
   ),
+  example("cached_caller", "select", ["using(cached_owner(owner_role))"], "alice", "one", opaque),
   example("pl_owner", "select", ["using(pl_owns(owner_role))"], "alice", "one", bound),
   example("pl_peer", "select", ["using(pl_owns(owner_role))"], "bob", "filtered", bound),
   example("pl_null", "select", ["using(pl_flag(published))"], null, "one", open, {
@@ -279,6 +280,7 @@ export const observeReference = Effect.fn("Test.observeRlsReference")(function* 
     create function privileged(boolean) returns boolean language sql stable security definer as $$ select $1 $$;
     create function several(boolean) returns boolean language sql stable as $$ select $1; select true $$;
     create function with_filter(boolean) returns boolean language sql stable as $$ select $1 where false $$;
+    create function cached_owner(name) returns boolean language sql immutable set search_path=pg_catalog as $$ select $1=current_user $$;
     create function pl_owns(who name) returns boolean language plpgsql stable set search_path=pg_catalog as $$ begin return who=current_user; end; $$;
     create function pl_flag(boolean) returns boolean language plpgsql stable as $$ begin return $1 is not false; end; $$;
     create function pl_multi_step(boolean) returns boolean language plpgsql stable as $$ begin perform 1; return not $1; end; $$;
