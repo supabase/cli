@@ -79,7 +79,7 @@
         },
         "signing_keys_path": {
           "type": "string",
-          "description": "Path to the JWT signing keys file."
+          "description": "Path to the JWT signing keys file. Supported algorithms are RS256, ES256, ES384, and ES512. Local Edge Functions cannot verify ES512 tokens yet, so functions with `verify_jwt` enabled reject them."
         },
         "enable_refresh_token_rotation": {
           "type": "boolean",
