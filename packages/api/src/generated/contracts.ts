@@ -11656,7 +11656,12 @@ export const V2AddWarehouseReplicationOutput = Schema.Struct({
       action: Schema.Union([Schema.Literals(["add", "remove"]), OpenString]),
       changed: Schema.Boolean,
       application_status: Schema.Union([
-        Schema.Literals(["unchanged", "restart_requested", "configured"]).annotate({
+        Schema.Literals([
+          "unchanged",
+          "restart_requested",
+          "configured",
+          "cleanup_scheduled",
+        ]).annotate({
           description:
             "Immediate orchestration result. Restart acceptance does not establish runtime application or copy completion.",
         }),
@@ -11746,8 +11751,31 @@ export const V2AddWarehouseReplicationOutput = Schema.Struct({
         ),
       warehouse_enabled: Schema.Literal(true),
       source_data_preserved: Schema.Literal(true),
-      warehouse_data_retained: Schema.Literal(true),
+      warehouse_data_retained: Schema.Boolean.annotate({
+        description:
+          "Whether the request retains existing copies. See cleanup for deletion progress.",
+      }),
       includes_future_tables: Schema.Literal(false),
+      cleanup: Schema.optionalKey(
+        Schema.Struct({
+          file_reclamation: Schema.Literal("deferred"),
+          operation_id: Schema.String.annotate({ format: "uuid" }).check(
+            Schema.isPattern(
+              new RegExp(
+                "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "u",
+              ),
+            ).annotate({
+              expected:
+                "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            }),
+          ),
+          status: Schema.Union([
+            Schema.Literals(["completed", "pending", "superseded"]),
+            OpenString,
+          ]),
+        }),
+      ),
     }),
   }),
 });
@@ -21247,6 +21275,29 @@ export const V2RemoveWarehouseReplicationInput = Schema.Struct({
           Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
         ),
       ),
+      delete_data: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Drop only the selected managed Warehouse copies after detaching. Source rows are preserved. Historical files follow snapshot retention.",
+        }),
+      ),
+      operation_id: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Idempotency key for delete_data. Repeat with the same selector and ID to read cleanup progress without selecting new copies.",
+          format: "uuid",
+        }).check(
+          Schema.isPattern(
+            new RegExp(
+              "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "u",
+            ),
+          ).annotate({
+            expected:
+              "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          }),
+        ),
+      ),
     }),
   }),
 });
@@ -21261,7 +21312,12 @@ export const V2RemoveWarehouseReplicationOutput = Schema.Struct({
       action: Schema.Union([Schema.Literals(["add", "remove"]), OpenString]),
       changed: Schema.Boolean,
       application_status: Schema.Union([
-        Schema.Literals(["unchanged", "restart_requested", "configured"]).annotate({
+        Schema.Literals([
+          "unchanged",
+          "restart_requested",
+          "configured",
+          "cleanup_scheduled",
+        ]).annotate({
           description:
             "Immediate orchestration result. Restart acceptance does not establish runtime application or copy completion.",
         }),
@@ -21351,8 +21407,31 @@ export const V2RemoveWarehouseReplicationOutput = Schema.Struct({
         ),
       warehouse_enabled: Schema.Literal(true),
       source_data_preserved: Schema.Literal(true),
-      warehouse_data_retained: Schema.Literal(true),
+      warehouse_data_retained: Schema.Boolean.annotate({
+        description:
+          "Whether the request retains existing copies. See cleanup for deletion progress.",
+      }),
       includes_future_tables: Schema.Literal(false),
+      cleanup: Schema.optionalKey(
+        Schema.Struct({
+          file_reclamation: Schema.Literal("deferred"),
+          operation_id: Schema.String.annotate({ format: "uuid" }).check(
+            Schema.isPattern(
+              new RegExp(
+                "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "u",
+              ),
+            ).annotate({
+              expected:
+                "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            }),
+          ),
+          status: Schema.Union([
+            Schema.Literals(["completed", "pending", "superseded"]),
+            OpenString,
+          ]),
+        }),
+      ),
     }),
   }),
 });
@@ -26961,7 +27040,7 @@ export const operationDefinitions = {
   v2RemoveWarehouseReplication: {
     id: "v2RemoveWarehouseReplication",
     description:
-      "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows and existing Warehouse data are retained. The retained copy stops receiving updates. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows are preserved. Existing Warehouse copies are retained by default. Each retained copy stops receiving updates. With delete_data, cleanup is asynchronous. A worker stops the writer, detaches the selected source tables, drops their matching copies and clears their replication state. It resumes a previously running pipeline. Cleanup can finish while a stopped pipeline stays stopped. Repeat with the returned operation_id and the same selector to check completion before re-adding. Historical snapshots and files follow existing retention. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "POST",
     path: "/v2/projects/{ref}/warehouse/replication/remove",
     pathParams: ["ref"],

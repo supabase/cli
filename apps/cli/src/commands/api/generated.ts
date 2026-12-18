@@ -681,7 +681,7 @@ export const apiCommands = [
     definition: "v2RemoveWarehouseReplication",
     summary: "Remove source tables from Warehouse replication",
     description:
-      "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows and existing Warehouse data are retained. The retained copy stops receiving updates. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.",
+      "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows are preserved. Existing Warehouse copies are retained by default. Each retained copy stops receiving updates. With delete_data, cleanup is asynchronous. A worker stops the writer, detaches the selected source tables, drops their matching copies and clears their replication state. It resumes a previously running pipeline. Cleanup can finish while a stopped pipeline stays stopped. Repeat with the returned operation_id and the same selector to check completion before re-adding. Historical snapshots and files follow existing retention. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.",
     readOnly: false,
     confirmDescription: true,
     searchHints: {
@@ -711,6 +711,22 @@ export const apiCommands = [
         required: false,
         description: "Literal source table name. Omit to select the schema.",
       },
+      {
+        name: "delete-data",
+        type: "boolean",
+        repeatable: false,
+        required: false,
+        description:
+          "Drop only the selected managed Warehouse copies after detaching. Source rows are preserved. Historical files follow snapshot retention.",
+      },
+      {
+        name: "operation-id",
+        type: "string",
+        repeatable: false,
+        required: false,
+        description:
+          "Idempotency key for delete_data. Repeat with the same selector and ID to read cleanup progress without selecting new copies.",
+      },
     ],
     bindings: [
       {
@@ -731,6 +747,20 @@ export const apiCommands = [
         pointer: "/data/attributes/table",
         source: "flag",
         flag: "table",
+      },
+      {
+        location: "body",
+        name: "delete_data",
+        pointer: "/data/attributes/delete_data",
+        source: "flag",
+        flag: "delete-data",
+      },
+      {
+        location: "body",
+        name: "operation_id",
+        pointer: "/data/attributes/operation_id",
+        source: "flag",
+        flag: "operation-id",
       },
     ],
   },
