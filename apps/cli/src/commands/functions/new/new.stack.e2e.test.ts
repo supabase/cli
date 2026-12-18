@@ -18,6 +18,8 @@ const CLEANUP_TIMEOUT_MS = 120_000;
 // The template's first request resolves `jsr:@supabase/functions-js` and `npm:@supabase/server`
 // over the network, on top of waking the lazily-started Functions member.
 const INVOKE_TIMEOUT_MS = 5 * 60_000;
+// Bounds the diagnostic log read on a failed invoke so it can't hide the HTTP failure.
+const LOGS_TIMEOUT_MS = 30_000;
 const SETUP_MARGIN_MS = 60_000;
 
 const minimalConfig = `project_id = "functions-new-stack-e2e"
@@ -150,6 +152,7 @@ describe("functions new (stack e2e)", () => {
           const response = yield* http.execute(request).pipe(Effect.timeout(INVOKE_TIMEOUT_MS));
           const text = yield* response.text;
           // A 503 BOOT_ERROR only says the worker failed; the reason is in the Functions logs.
+          // The log read has its own deadline, and its failure still leaves the status and body.
           const functionsLogs =
             response.status === 200
               ? ""
@@ -159,9 +162,10 @@ describe("functions new (stack e2e)", () => {
                     cwd: projectDir,
                     home: home.dir,
                     env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
-                    exitTimeoutMs: CLEANUP_TIMEOUT_MS,
+                    exitTimeoutMs: LOGS_TIMEOUT_MS,
                   },
                 ).pipe(
+                  Effect.timeout(LOGS_TIMEOUT_MS),
                   Effect.map(
                     (logs) =>
                       `\nfunctions logs (stack logs exited ${logs.exitCode}):\n${logs.stdout}\n${logs.stderr}`,
@@ -182,6 +186,7 @@ describe("functions new (stack e2e)", () => {
           START_TIMEOUT_MS +
           CLEANUP_TIMEOUT_MS +
           INVOKE_TIMEOUT_MS +
+          LOGS_TIMEOUT_MS +
           CLEANUP_TIMEOUT_MS +
           SETUP_MARGIN_MS,
       },
