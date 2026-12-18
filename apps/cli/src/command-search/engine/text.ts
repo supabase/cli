@@ -47,7 +47,7 @@ export const stem = (term: string): string => {
   let word = term;
   if (word.length > 6 && word.endsWith("ing")) {
     word = word.slice(0, -3);
-    if (/([^aeiou])\1$/.test(word)) word = word.slice(0, -1);
+    if (/([^aeiouslz])\1$/.test(word)) word = word.slice(0, -1);
   }
   if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
