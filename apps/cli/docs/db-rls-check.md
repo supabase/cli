@@ -104,9 +104,24 @@ $$;
 
 Without a relationship rule, `required_row` in the evidence means the indicated policy phase can succeed only if the named relation contributes a row. It does not say which row, whether the caller is a member, or whether the caller can change that relation. A permissive alternative without the same requirement prevents that conclusion unless a restrictive policy requires it. Aggregates such as `count(*)` can produce a row on empty input, so an `EXISTS` over an aggregate alone is insufficient.
 
-For reports linked through a project, add `via = { table = "public.projects", id = "id", key = "org_id" }` to the relationship and use `select = "member_of(project_id, team)"` on the report table. Omit `active` only when membership requires no Boolean flag. Use UUID keys. The subject is a UUID for the Supabase profile and a `name` for the Postgres profile.
+For reports linked through a project, add `via = { table = "public.projects", id = "id", key = "org_id" }` to the relationship and use `select = "member_of(project_id, team)"` on the report table. Omit `active` only when membership requires no Boolean flag. Use `uuid`, `integer` or `bigint` keys. Both sides of each equality must have the same type. The subject is a UUID for the Supabase profile and a `name` for the Postgres profile.
 
-The checker recognizes a correlated EXISTS with the declared equalities, an optional active flag and at most one intervening table. Write the intervening table first in an inner join. On PostgreSQL 17 with `--identity postgres`, the policy can also call a stable SQL or PL/pgSQL invoker helper with one UUID argument, `SET search_path = pg_catalog` and an expression such as `EXISTS (SELECT 1 FROM public.members m WHERE m.team_id = $1 AND m.user_id = current_user AND m.active)`. A declared `via` can replace `$1` with a lookup such as `(SELECT p.org_id FROM public.projects p WHERE p.id = $1)`. Each permissive alternative must require the relationship unless a restrictive policy requires it for all alternatives. Unsupported joins and dependencies stay unknown. This is a necessary condition at query time. Check `relationship.dependencies` for write privileges separately. Membership changes, revocation timing, comparison of relational filters and a guarantee that every member can read are outside this proof.
+The checker recognizes a correlated EXISTS with the declared equalities, an optional active flag and at most one intervening table. Write the intervening table first in an inner join. On PostgreSQL 17 with `--identity postgres`, the policy can also call a stable SQL or PL/pgSQL invoker helper with one key argument, `SET search_path = pg_catalog` and an expression such as `EXISTS (SELECT 1 FROM public.members m WHERE m.team_id = $1 AND m.user_id = current_user AND m.active)`. A declared `via` can replace `$1` with a lookup such as `(SELECT p.org_id FROM public.projects p WHERE p.id = $1)`. With `--identity supabase`, pass the caller as the second argument. For example, a policy on a table with a `bigint` team key can use this helper.
+
+```sql
+create function public.team_member(bigint, uuid) returns boolean
+language sql stable set search_path = pg_catalog as $$
+  select exists (
+    select 1 from public.members m
+    where m.team_id = $1 and m.user_id = $2 and m.active
+  )
+$$;
+
+create policy team_read on public.papers for select to authenticated
+  using (public.team_member(team_id, (select auth.uid())) and title is not null);
+```
+
+The checker verifies where the second argument comes from. Passing the paper’s author ID instead of the caller’s ID leaves the membership rule unverified. An additional `AND` filter can narrow access. With `OR`, every branch must require membership. Each permissive alternative must require the relationship unless a restrictive policy requires it for all alternatives. Unsupported joins and dependencies stay unknown. This is a necessary condition at query time. Check `relationship.dependencies` for write privileges separately. Membership changes, revocation timing, comparison of relational filters and a guarantee that every member can read are outside this proof.
 
 ## Include database routes
 

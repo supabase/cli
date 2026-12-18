@@ -15,7 +15,7 @@ export const bindRelationship = Effect.fnUntraced(function* (
   const invalid = () => ({
     ...problem(
       "invalid_relationship",
-      "Check the relationship tables, UUID keys, caller column and optional Boolean flag.",
+      "Check the relationship tables, matching uuid, integer or bigint keys, caller column and optional Boolean flag.",
     ),
     path: source.path,
     line: source.line,
@@ -27,20 +27,23 @@ export const bindRelationship = Effect.fnUntraced(function* (
       (t) => t.role === outer.role && t.schema === target?.schema && t.table === target.table,
     );
   };
-  const col = (table: Table | undefined, name: string, type = 2950) =>
+  const col = (table: Table | undefined, name: string, type: number | undefined) =>
     table?.columns.find((c) => c.name === name && c.type === type);
+  const keyColumn = (table: Table | undefined, name: string) =>
+    table?.columns.find((c) => c.name === name && [23, 20, 2950].includes(c.type));
   const inner = lookup(spec.table);
   const via = spec.via ? lookup(spec.via.table) : undefined;
-  const outerKey = col(outer, spec.outer);
-  const key = col(inner, spec.key);
+  const outerKey = keyColumn(outer, spec.outer);
+  const key = keyColumn(inner, spec.key);
   const subject = col(inner, spec.subject, supabase ? 2950 : 19);
   const active = spec.active ? col(inner, spec.active, 16) : undefined;
-  const id = spec.via ? col(via, spec.via.id) : undefined;
-  const target = spec.via ? col(via, spec.via.key) : undefined;
+  const id = spec.via ? col(via, spec.via.id, outerKey?.type) : undefined;
+  const target = spec.via ? col(via, spec.via.key, key?.type) : undefined;
   if (
     !inner ||
     !outerKey ||
     !key ||
+    (!spec.via && outerKey.type !== key.type) ||
     !subject ||
     (spec.active && !active) ||
     (spec.via && (!via || !id || !target)) ||
@@ -76,9 +79,16 @@ export const bindRelationship = Effect.fnUntraced(function* (
           (t.owner && !t.forced) ||
           !!policyGate(t, "select", "using", uid)),
     );
-  const matches = (text: string) => {
-    const node = parseTree(text);
-    if (node?.tag === "FUNCEXPR" && !supabase) {
+  const keyOperator = (type: number) => (type === 23 ? "96" : type === 20 ? "410" : "2972");
+  const matches = (node: Node | undefined): boolean => {
+    if (node?.tag === "BOOLEANTEST" && value(node, "booltesttype") === "0")
+      node = field(node, "arg");
+    if (node?.tag === "BOOLEXPR") {
+      const args = node.fields.get(":args") ?? [];
+      if (value(node, "boolop") === "and") return args.some(matches);
+      if (value(node, "boolop") === "or") return args.length > 0 && args.every(matches);
+    }
+    if (node?.tag === "FUNCEXPR") {
       const oid = Number(value(node, "funcid"));
       const plan = outer.helpers?.get(oid);
       const args = node.fields.get(":args");
@@ -86,13 +96,14 @@ export const bindRelationship = Effect.fnUntraced(function* (
       return (
         !!plan &&
         outer.policies.some((p) => p.helpers.some((h) => h.oid === oid && h.source)) &&
-        args?.length === 1 &&
+        args?.length === (supabase ? 2 : 1) &&
         arg?.tag === "VAR" &&
         value(arg, "varno") === "1" &&
         value(arg, "varlevelsup") === "0" &&
-        value(arg, "vartype") === "2950" &&
+        value(arg, "vartype") === String(outerKey.type) &&
         value(arg, "varattno") === String(outerKey.num) &&
-        helperMembership(plan, inner, spec, via)
+        (!supabase || identity(args?.[1], uid, outer) === "subject") &&
+        helperMembership(plan, inner, spec, via, outerKey.type, key.type, supabase)
       );
     }
     const query = field(node, "subselect");
@@ -174,10 +185,14 @@ export const bindRelationship = Effect.fnUntraced(function* (
     return (
       conditions.length === 2 + Number(!!via) + Number(!!active) &&
       pair(
-        "2972",
+        keyOperator(outerKey.type),
         (a, b) => variable(a, 1, id?.num ?? key.num) && variable(b, 1, outerKey.num, 1),
       ) &&
-      (!target || pair("2972", (a, b) => variable(a, 1, target.num) && variable(b, 2, key.num))) &&
+      (!target ||
+        pair(
+          keyOperator(key.type),
+          (a, b) => variable(a, 1, target.num) && variable(b, 2, key.num),
+        )) &&
       pair(
         supabase ? "2972" : "93",
         (a, b) =>
@@ -203,7 +218,7 @@ export const bindRelationship = Effect.fnUntraced(function* (
       term: phase === "using" ? p.using : (p.check ?? p.using),
     }));
     const permissive = terms.filter(({ p, term }) => p.permissive && term !== null);
-    const matched = terms.filter(({ term }) => term !== null && matches(term));
+    const matched = terms.filter(({ term }) => term !== null && matches(parseTree(term)));
     return {
       phase,
       closed: permissive.length === 0,

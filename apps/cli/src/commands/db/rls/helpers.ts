@@ -155,18 +155,27 @@ export function helperMembership(
   inner: Table,
   spec: NonNullable<Source["relationship"]>,
   via: Table | undefined,
+  outerType: number,
+  memberType: number,
+  actor: boolean,
 ) {
-  const positional = (v: SqlNode | undefined) => !!v && "ParamRef" in v && v.ParamRef.number === 1;
+  const positional = (v: SqlNode | undefined, number: number) =>
+    !!v && "ParamRef" in v && v.ParamRef.number === number;
   const matchesLink = (v: SqlNode | undefined, h: Helper) => {
     if (!spec.via || !via) return false;
     const link = lookup(v, via, h, "EXPR_SUBLINK");
     return (
       !!link &&
       reference(link.target, link.alias, spec.via.key) &&
-      equality(link.where, link.alias, spec.via.id, positional)
+      equality(link.where, link.alias, spec.via.id, (v) => positional(v, 1))
     );
   };
   let linked = false;
+  const count = actor ? 2 : 1;
+  const signature = (h: Helper) =>
+    h.arguments.length === count &&
+    h.arguments[0] === (linked ? memberType : outerType) &&
+    (!actor || h.arguments[1] === 2950);
   let current = plan;
   while ("FuncCall" in current.expr) {
     const wrapper = current.helper;
@@ -177,9 +186,9 @@ export function helperMembership(
       !callee ||
       !wrapper.stable ||
       wrapper.strict ||
-      wrapper.arguments.length !== 1 ||
-      wrapper.arguments[0] !== 2950 ||
-      args?.length !== 1
+      !signature(wrapper) ||
+      args?.length !== count ||
+      (actor && !positional(args[1], 2))
     )
       return false;
     if (parameter(args[0], wrapper) !== 0) {
@@ -194,8 +203,7 @@ export function helperMembership(
     !helper.fixed ||
     helper.strict ||
     !helper.stable ||
-    helper.arguments.length !== 1 ||
-    helper.arguments[0] !== 2950
+    !signature(helper)
   )
     return false;
   const row = helperRow(current);
@@ -223,18 +231,17 @@ export function helperMembership(
   const { alias } = members;
   const terms = members.where.BoolExpr.args;
   const matchesKey = (v: SqlNode | undefined) =>
-    spec.via && !linked ? matchesLink(v, helper) : positional(v);
+    spec.via && !linked ? matchesLink(v, helper) : positional(v, 1);
   const active = spec.active;
   return (
     !!terms &&
     terms.length >= 2 + Number(!!active) &&
     terms.some((n) => equality(n, alias, spec.key, matchesKey)) &&
     terms.some((n) =>
-      equality(
-        n,
-        alias,
-        spec.subject,
-        (v) => !!v && "SQLValueFunction" in v && v.SQLValueFunction.op === "SVFOP_CURRENT_USER",
+      equality(n, alias, spec.subject, (v) =>
+        actor
+          ? positional(v, 2)
+          : !!v && "SQLValueFunction" in v && v.SQLValueFunction.op === "SVFOP_CURRENT_USER",
       ),
     ) &&
     (!active || terms.some((n) => reference(n, alias, active)))

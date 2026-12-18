@@ -490,8 +490,8 @@ create or replace function internal.decision(who name) returns boolean language 
           yield* sql(`create role customer;
 create table members(team_id uuid,user_id name, active boolean);
 create table papers(team_id uuid,title text);
-create table projects(id uuid,org_id uuid);
-create table reports(project_id uuid,title text);
+create table projects(id integer,org_id uuid);
+create table reports(project_id integer,title text);
 grant select on members,papers,projects,reports to customer;
 grant update(active) on members to customer;
 grant update(team_id,title) on papers to customer;
@@ -502,7 +502,7 @@ create policy edit on papers for update using(exists(select 1 from members m whe
 create policy team2 on reports for select using(exists(select 1 from projects p join members m on m.team_id=p.org_id where p.id=reports.project_id and m.user_id=current_user and m.active));
 insert into members values ('00000000-0000-0000-0000-000000000001','customer',true),('00000000-0000-0000-0000-000000000001','customer',true),('00000000-0000-0000-0000-000000000002','customer',false);
 insert into papers values ('00000000-0000-0000-0000-000000000001','draft'),('00000000-0000-0000-0000-000000000002','inactive'),('00000000-0000-0000-0000-000000000003','missing');
-insert into projects select gen_random_uuid(),team_id from papers;
+insert into projects select row_number() over (order by title),team_id from papers;
 insert into reports select id,title from projects join papers on org_id=team_id;`);
           yield* fs.writeFileString(
             path.join(cwd, "supabase", "rls-check.toml"),
@@ -582,7 +582,7 @@ select="member_of(project_id, project_team)"`,
           });
           const direct = `create or replace function team_member(uuid) returns boolean language sql stable set search_path=pg_catalog as $$
  select exists(select 1 from public.members m where m.team_id=$1 and m.user_id=current_user and m.active) $$;`;
-          const linked = `create or replace function project_member(uuid) returns boolean language plpgsql stable set search_path=pg_catalog as $$
+          const linked = `create or replace function project_member(integer) returns boolean language plpgsql stable set search_path=pg_catalog as $$
  begin return exists(select 1 from public.members m where m.team_id=(select p.org_id from public.projects p where p.id=$1) and m.user_id=current_user and m.active); end; $$;`;
           yield* sql(`revoke update(active) on members from customer;
 ${direct}
@@ -614,7 +614,7 @@ alter policy team2 on reports using(project_member(project_id));`);
             results: [{ code: "membership_unverified" }, { code: "membership_required" }],
           });
           yield* sql(cteMember);
-          const qualified = `create or replace function public.project_member(uuid) returns boolean language plpgsql stable security invoker set search_path=pg_catalog as $$
+          const qualified = `create or replace function public.project_member(integer) returns boolean language plpgsql stable security invoker set search_path=pg_catalog as $$
  begin return public.team_member((select p.org_id from public.projects p where p.id=$1)); end; $$;`;
           yield* sql(
             `${qualified}\nalter policy team2 on reports using(public.project_member(project_id));`,
@@ -626,9 +626,7 @@ alter policy team2 on reports using(project_member(project_id));`);
           expect(yield* check(0)).toMatchObject({
             results: [{ code: "membership_required" }, { code: "membership_required" }],
           });
-          yield* sql(
-            qualified.replace("p.id=$1", "p.id='00000000-0000-0000-0000-000000000003'::uuid"),
-          );
+          yield* sql(qualified.replace("p.id=$1", "p.id=3"));
           expect(yield* check(2)).toMatchObject({
             results: expect.arrayContaining([
               expect.objectContaining({ code: "membership_unverified" }),
@@ -670,11 +668,97 @@ alter policy team2 on reports using(project_member(project_id));`);
           expect((yield* sql(visible)).stdout.trim()).toBe("SET");
           yield* sql(`${direct.replace(" and m.active", "")}
 alter policy team2 on reports using(project_member(project_id));
-${linked.replace("p.id=$1", "p.id='00000000-0000-0000-0000-000000000003'::uuid")}`);
+${linked.replace("p.id=$1", "p.id=3")}`);
           expect(yield* check(2)).toMatchObject({
             results: [{ code: "membership_unverified" }, { code: "membership_unverified" }],
           });
           expect((yield* reader(drafts)).rows).toEqual([{ title: "draft" }]);
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
+
+  it.live(
+    "binds a membership helper to the signed-in subject and the numeric team key",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { fs, path, cwd, addr, sql } = yield* project();
+          const alice = "00000000-0000-0000-0000-000000000001";
+          const bob = "00000000-0000-0000-0000-000000000002";
+          const member = "public.can_read(team_id, (select auth.uid()))";
+          yield* sql(`create role authenticated;
+create schema auth;
+grant usage on schema auth to authenticated;
+create function auth.uid() returns uuid language sql stable as $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+create table members(team_id bigint, user_id uuid, active boolean);
+create table docs(team_id bigint, author_id uuid, title text);
+insert into members values (1,'${alice}',true),(2,'${bob}',true);
+insert into docs values (1,'${alice}','first'),(2,'${bob}','second');
+grant select on members, docs to authenticated;
+alter table docs enable row level security;
+create function public.team_member(bigint,uuid) returns boolean language sql stable set search_path=pg_catalog as $$
+  with allowed as (select m.team_id from public.members m where m.team_id=$1 and m.user_id=$2 and m.active)
+  select exists(select 1 from allowed)
+$$;
+create function public.can_read(bigint,uuid) returns boolean language sql stable as $$select public.team_member($1,$2)$$;
+create policy team on docs for select using (${member} and title is not null);`);
+          yield* fs.writeFileString(
+            path.join(cwd, "supabase", "rls-check.toml"),
+            `[[relationship]]
+name="team"
+table="public.members"
+key="team_id"
+subject="user_id"
+active="active"
+
+[[rule]]
+table="public.docs"
+role="authenticated"
+select="member_of(team_id, team)"`,
+          );
+          const reader = yield* connectReference(Number(addr.split(":")[1]));
+          yield* reader("set role authenticated");
+          yield* reader(`set request.jwt.claim.sub='${alice}'`);
+          const visible = "select title from docs order by title";
+          const check = Effect.fnUntraced(function* (exit: number) {
+            const run = yield* runSupabaseEffect(
+              [
+                "db",
+                "rls",
+                "check",
+                "--identity",
+                "supabase",
+                "--table",
+                "public.docs",
+                "--role",
+                "authenticated",
+                "--operation",
+                "select",
+                "--output-format",
+                "json",
+              ],
+              { cwd },
+            );
+            expect(run.exitCode, run.stderr + run.stdout).toBe(exit);
+            return yield* decode(run.stdout);
+          });
+          const required = { results: [{ status: "pass", code: "membership_required" }] };
+          const unverified = { results: [{ status: "unknown", code: "membership_unverified" }] };
+          expect((yield* reader(visible)).rows).toEqual([{ title: "first" }]);
+          expect(yield* check(0)).toMatchObject(required);
+          yield* sql(
+            "alter policy team on docs using (exists(select 1 from members m where m.team_id=docs.team_id and m.user_id=auth.uid() and m.active))",
+          );
+          expect((yield* reader(visible)).rows).toEqual([{ title: "first" }]);
+          expect(yield* check(0)).toMatchObject(required);
+          yield* sql("alter policy team on docs using (public.can_read(team_id, author_id))");
+          const both = [{ title: "first" }, { title: "second" }];
+          expect((yield* reader(visible)).rows).toEqual(both);
+          expect(yield* check(2)).toMatchObject(unverified);
+          yield* sql(`alter policy team on docs using (${member} or title='second')`);
+          expect((yield* reader(visible)).rows).toEqual(both);
+          expect(yield* check(2)).toMatchObject(unverified);
         }).pipe(Effect.provide(BunServices.layer)),
       ),
     { timeout: 120_000 },
