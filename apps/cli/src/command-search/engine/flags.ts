@@ -2,7 +2,8 @@ import type { MatchInfo } from "minisearch";
 import type { SearchFlag } from "../surface/surface.schema.ts";
 import { itemAt, type SearchIndex } from "./build-index.ts";
 import type { CommandHit } from "./rank.ts";
-import { FLAGS_PER_MATCH } from "./tuning.ts";
+import { compareText } from "../surface/surface-order.ts";
+import { FLAGS_PER_MATCH, SCORE_PRECISION } from "./tuning.ts";
 import { indexTerm, queryTerm, tokenize } from "./text.ts";
 
 export interface MatchedFlag {
@@ -37,18 +38,26 @@ interface ClassifiedFlag {
   readonly value?: string;
 }
 
+/** Best score first; equal scores by flag name, whatever order the flags came in. */
+const byScoreThenName = (a: FlagHit, b: FlagHit): number =>
+  Math.round(b.score / SCORE_PRECISION) - Math.round(a.score / SCORE_PRECISION) ||
+  compareText(a.flag.name, b.flag.name);
+
 export const searchFlags = (
   index: SearchIndex,
   terms: ReadonlyArray<string>,
 ): ReadonlyArray<FlagHit> =>
   terms.length === 0
     ? []
-    : index.flags.search(terms.join(" ")).flatMap(({ id, score, match }): Array<FlagHit> => {
-        const indexed = itemAt(index.flagEntries, id);
-        return indexed === undefined
-          ? []
-          : [{ entryIndex: indexed.entryIndex, flag: indexed.flag, score, match }];
-      });
+    : index.flags
+        .search(terms.join(" "))
+        .flatMap(({ id, score, match }): Array<FlagHit> => {
+          const indexed = itemAt(index.flagEntries, id);
+          return indexed === undefined
+            ? []
+            : [{ entryIndex: indexed.entryIndex, flag: indexed.flag, score, match }];
+        })
+        .toSorted(byScoreThenName);
 
 /** The choice a query asks for: the one sharing the most terms with it, the one it spells out on a tie. */
 const resolveValue = (
