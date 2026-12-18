@@ -16,7 +16,7 @@ import {
 import { Digest, SecureRandom } from "effect/crypto";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { prepareNativeArtifact } from "../Artifacts.ts";
+import { prepareNativeArtifact, resolveArtifact } from "../Artifacts.ts";
 import type { FunctionsBootstrapOwner } from "../functions/FunctionsBootstrap.ts";
 import { ContainerError, type ContainerRuntime } from "../runtime/Container.ts";
 import { makeFakeNpmRegistry } from "../../tests/fake-npm-registry.ts";
@@ -55,8 +55,10 @@ const engineInfo = Effect.scoped(
   }),
 ).pipe(Effect.orElseSucceed(() => `${testEngine} info unavailable`));
 
-// The runtime's own pull bound, plus slack for its daemon probe; keeps a cold pull out of the
-// test's 120s budget so a stalled pull fails with the runtime's diagnostic instead.
+// Keeps a cold pull out of the test's 120s budget. The preparation has its own deadline, shorter
+// than the hook's, so a stalled pull (the primary registry's 5 minute pull bound can run out before
+// the mirror is tried) interrupts and names the image rather than ending as a bare hook timeout.
+const IMAGE_PREPARE_DEADLINE = "300 seconds";
 const IMAGE_PREPARE_TIMEOUT_MS = 330_000;
 
 describe("service catalog", () => {
@@ -80,7 +82,16 @@ describe("service catalog", () => {
               },
               { ...dockerOptions(root), stackId: "a".repeat(64), instanceId: "prepare" },
             );
-            yield* recipe.definition.prepare?.(recipe.creation) ?? Effect.void;
+            const { image } = yield* resolveArtifact({
+              service: "functions",
+              pin: selection.functions,
+            });
+            yield* (recipe.definition.prepare?.(recipe.creation) ?? Effect.void).pipe(
+              Effect.timeoutOrElse({
+                duration: IMAGE_PREPARE_DEADLINE,
+                orElse: () => Effect.die(`Preparing ${image} exceeded ${IMAGE_PREPARE_DEADLINE}`),
+              }),
+            );
           }),
         ).pipe(
           Effect.provide(
