@@ -1,15 +1,24 @@
-import type { Table, Inventory } from "./catalog.ts";
+import type { Table, Inventory, Operation } from "./catalog.ts";
 import { helperMembership } from "./helpers.ts";
 import { Effect } from "effect";
 import { problem, qualifiedName, type Source } from "./intent.ts";
-import { parseTree, field, value, identity, policyGate, type Node } from "./policy.ts";
+import {
+  parseTree,
+  field,
+  value,
+  identity,
+  policyGate,
+  policyPhases,
+  policyTerms,
+  type Node,
+} from "./policy.ts";
 
 export const bindRelationship = Effect.fnUntraced(function* (
   source: Source,
   outer: Table,
   db: Inventory,
   supabase: boolean,
-  update: boolean,
+  operation: Operation,
 ) {
   const spec = source.relationship;
   const invalid = () => ({
@@ -209,23 +218,17 @@ export const bindRelationship = Effect.fnUntraced(function* (
         ))
     );
   };
-  const policies = outer.policies.filter(
-    (p) => p.command === "*" || p.command === (update ? "w" : "r"),
-  );
-  const phases = (update ? ["using", "check"] : ["using"]).map((phase) => {
-    const terms = policies.map((p) => ({
-      p,
-      term: phase === "using" ? p.using : (p.check ?? p.using),
-    }));
-    const permissive = terms.filter(({ p, term }) => p.permissive && term !== null);
-    const matched = terms.filter(({ term }) => term !== null && matches(parseTree(term)));
+  const phases = policyPhases(operation).map((phase) => {
+    const terms = policyTerms(outer, operation, phase);
+    const permissive = terms.filter(({ policy, source }) => policy.permissive && source !== null);
+    const matched = terms.filter(({ source }) => source !== null && matches(parseTree(source)));
     return {
       phase,
       closed: permissive.length === 0,
       required:
-        matched.some(({ p }) => !p.permissive) ||
+        matched.some(({ policy }) => !policy.permissive) ||
         (permissive.length > 0 && permissive.every((p) => matched.includes(p))),
-      policies: matched.map(({ p }) => p.name),
+      policies: matched.map(({ policy }) => policy.name),
     };
   });
   return {

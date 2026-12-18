@@ -4,7 +4,7 @@ import { operations, type Inventory, type Table } from "./catalog.ts";
 import type { analyze, CheckResult } from "./analyze.ts";
 import type { CheckFlags } from "./check.command.ts";
 import { bindIntent, problem, type ExampleInput } from "./intent.ts";
-import { policyGate } from "./policy.ts";
+import { policyGate, policyPhases } from "./policy.ts";
 import { atoms, evaluate, type Predicate, type Truth } from "./predicate.ts";
 
 const strings = Schema.Array(Schema.String);
@@ -81,8 +81,7 @@ function entry(
   const skipped = !grants.length;
   const bypass = !t.enabled || t.bypass || (t.owner && !t.forced);
   const filter = (phase: "using" | "check") => {
-    if (skipped || (phase === "using" ? op === "insert" : op === "select" || op === "delete"))
-      return { inputs: [], bits: "0" };
+    if (skipped || !policyPhases(op).includes(phase)) return { inputs: [], bits: "0" };
     if (t.rewrite || t.kind === "f" || db.version < 170000 || db.version >= 180000) return null;
     if (bypass) return { inputs: [], bits: "1" };
     return encode(policyGate(t, op, phase, supabase ? db.uid : null), supabase && role === "anon");

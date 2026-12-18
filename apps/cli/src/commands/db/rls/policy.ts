@@ -261,6 +261,19 @@ function decodePolicy(
 }
 
 const commands = { select: "r", insert: "a", update: "w", delete: "d" };
+export function policyPhases(op: Operation): readonly ("using" | "check")[] {
+  return op === "update" ? ["using", "check"] : op === "insert" ? ["check"] : ["using"];
+}
+
+export function policyTerms(t: Table, op: Operation, phase: "using" | "check") {
+  return t.policies
+    .filter((p) => p.command === "*" || p.command === commands[op])
+    .map((policy) => ({
+      policy,
+      source: phase === "using" ? policy.using : (policy.check ?? policy.using),
+    }));
+}
+
 export interface Evidence {
   kind: string;
   condition: string;
@@ -303,14 +316,12 @@ export function policyGate(
   facts: Evidence[] = [],
   mode: "exact" | "upper" = "exact",
 ): Predicate | undefined {
-  const policies = t.policies.filter((p) => p.command === "*" || p.command === commands[op]);
   const permissive: Predicate[] = [];
   const restrictive: Predicate[] = [];
   let unsupported = false;
   const alternatives: (Relation | undefined)[] = [];
   let mandatory: Relation | undefined;
-  for (const policy of policies) {
-    const source = phase === "using" ? policy.using : (policy.check ?? policy.using);
+  for (const { policy, source } of policyTerms(t, op, phase)) {
     const term = source === null ? undefined : decodePolicy(source, t, uid, mode);
     facts.push({
       kind: "policy",

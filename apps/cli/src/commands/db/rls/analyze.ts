@@ -14,7 +14,7 @@ import {
   type ExampleInput,
   type Source,
 } from "./intent.ts";
-import { policyGate, type Evidence } from "./policy.ts";
+import { policyGate, policyPhases, type Evidence } from "./policy.ts";
 import { reproduceReads, type ReadCase } from "./reproduce.ts";
 import { classify, type Predicate } from "./predicate.ts";
 
@@ -112,27 +112,16 @@ function assess(
     if (!rel.supported)
       return result(bound, "incomplete", "unknown", "membership_dependency", "inspect_grant");
     if (rel.required) return result(bound, "policy_model", "pass", "membership_required");
-    const filter = policyGate(
-      t,
-      op,
-      rel.phases.find((p) => !p.required)?.phase === "check" ? "check" : "using",
-      uid,
-    );
+    const filter = policyGate(t, op, rel.phases.find((p) => !p.required)?.phase ?? "using", uid);
     if (!filter)
       return result(bound, "incomplete", "unknown", "membership_unverified", "inspect_policy");
     return classify(filter, undefined, anonymous, supabase) === "closed"
       ? result(bound, "policy_model", "denied", "policy_closed")
       : result(bound, "policy_model", "review", "membership_not_required", "inspect_policy");
   }
-  const phases =
-    op === "update"
-      ? (["using", "check"] as const)
-      : op === "insert"
-        ? (["check"] as const)
-        : (["using"] as const);
   let outside = false;
   let blocker: string | undefined;
-  for (const phase of phases) {
+  for (const phase of policyPhases(op)) {
     const gate = policyGate(t, op, phase, uid, facts);
     if (!gate) {
       const boundGate = policyGate(t, op, phase, uid, [], "upper");
@@ -257,13 +246,7 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
       });
     const limit = rule.source.relationship
       ? {
-          relationship: yield* bindRelationship(
-            rule.source,
-            row,
-            db,
-            supabase,
-            rule.operation === "update",
-          ),
+          relationship: yield* bindRelationship(rule.source, row, db, supabase, rule.operation),
         }
       : { predicate: yield* bindIntent(rule.source, row, supabase) };
     for (const name of rule.source.immutable ?? []) {

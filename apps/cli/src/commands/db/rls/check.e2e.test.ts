@@ -702,7 +702,10 @@ create function public.team_member(bigint,uuid) returns boolean language sql sta
   select exists(select 1 from allowed)
 $$;
 create function public.can_read(bigint,uuid) returns boolean language sql stable as $$select public.team_member($1,$2)$$;
-create policy team on docs for select using (${member} and title is not null);`);
+grant insert,delete on docs to authenticated;
+create policy team on docs for select using (${member} and title is not null);
+create policy add_doc on docs for insert with check (${member});
+create policy remove_doc on docs for delete using (${member});`);
           yield* fs.writeFileString(
             path.join(cwd, "supabase", "rls-check.toml"),
             `[[relationship]]
@@ -715,13 +718,23 @@ active="active"
 [[rule]]
 table="public.docs"
 role="authenticated"
-select="member_of(team_id, team)"`,
+select="member_of(team_id, team)"
+
+[[rule]]
+table="public.docs"
+role="authenticated"
+insert="member_of(team_id, team)"
+
+[[rule]]
+table="public.docs"
+role="authenticated"
+delete="member_of(team_id, team)"`,
           );
           const reader = yield* connectReference(Number(addr.split(":")[1]));
           yield* reader("set role authenticated");
           yield* reader(`set request.jwt.claim.sub='${alice}'`);
           const visible = "select title from docs order by title";
-          const check = Effect.fnUntraced(function* (exit: number) {
+          const check = Effect.fnUntraced(function* (exit: number, operation = "select") {
             const run = yield* runSupabaseEffect(
               [
                 "db",
@@ -734,7 +747,7 @@ select="member_of(team_id, team)"`,
                 "--role",
                 "authenticated",
                 "--operation",
-                "select",
+                operation,
                 "--output-format",
                 "json",
               ],
@@ -759,6 +772,40 @@ select="member_of(team_id, team)"`,
           yield* sql(`alter policy team on docs using (${member} or title='second')`);
           expect((yield* reader(visible)).rows).toEqual(both);
           expect(yield* check(2)).toMatchObject(unverified);
+
+          expect(yield* check(0, "insert")).toMatchObject({
+            results: [
+              {
+                code: "membership_required",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({ phase: "check", name: "add_doc" }),
+                ]),
+              },
+            ],
+          });
+          expect(
+            (yield* reader("insert into docs(team_id,title) values (1,'third')")).rowCount,
+          ).toBe(1);
+          const otherTeam = `insert into docs values (2,'${bob}','fourth')`;
+          expect(yield* Effect.flip(reader(otherTeam))).toMatchObject({ cause: { code: "42501" } });
+          yield* sql(
+            "alter policy add_doc on docs with check (public.can_read(team_id, author_id))",
+          );
+          expect((yield* reader(otherTeam)).rowCount).toBe(1);
+          expect(yield* check(2, "insert")).toMatchObject(unverified);
+
+          expect(yield* check(0, "delete")).toMatchObject({
+            results: [
+              {
+                code: "membership_required",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({ phase: "using", name: "remove_doc" }),
+                ]),
+              },
+            ],
+          });
+          expect((yield* reader("delete from docs")).rowCount).toBe(2);
+          expect((yield* sql(visible)).stdout.trim().split("\n")).toEqual(["fourth", "second"]);
         }).pipe(Effect.provide(BunServices.layer)),
       ),
     { timeout: 120_000 },
