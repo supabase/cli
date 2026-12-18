@@ -287,7 +287,7 @@ const SEARCH_LOAD_RUNTIME_IMPORTERS: ReadonlyArray<RegExp> = [
 const SEARCH_LOAD_DYNAMIC_IMPORTER = "command-search/command-search.layer.ts";
 
 const STATIC_IMPORT = /\b(?:import|export)\s+(type\s+)?(?:[^"'`;()]*?\bfrom\s*)?["']([^"']+)["']/g;
-const DYNAMIC_IMPORT = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
+const DYNAMIC_IMPORT = /\bimport\(\s*(?:["']([^"']+)["']|`([^`$]+)`)\s*\)/g;
 
 const isSearchLoadTarget = (relativePath: string, specifier: string): boolean => {
   if (specifier === "minisearch" || specifier.startsWith("minisearch/")) return true;
@@ -316,7 +316,8 @@ export function findSearchEngineLoads(relativePath: string, source: string): Arr
     }
   }
   if (relativePath !== SEARCH_LOAD_DYNAMIC_IMPORTER) {
-    for (const [, specifier] of code.matchAll(DYNAMIC_IMPORT)) {
+    for (const [, quoted, templated] of code.matchAll(DYNAMIC_IMPORT)) {
+      const specifier = quoted ?? templated;
       if (specifier !== undefined && isSearchLoadTarget(relativePath, specifier)) {
         hits.push(`imports ${specifier} dynamically`);
       }
@@ -786,6 +787,8 @@ describe("search engine load guard rules", () => {
     ).toHaveLength(1);
     expect(findSearchEngineLoads(from, 'import MiniSearch from "minisearch";')).toHaveLength(1);
     expect(findSearchEngineLoads(from, `const m = await import("${engine}");`)).toHaveLength(1);
+    expect(findSearchEngineLoads(from, `const m = await import(\`${engine}\`);`)).toHaveLength(1);
+    expect(findSearchEngineLoads(from, "const m = await import(`minisearch`);")).toHaveLength(1);
 
     expect(findSearchEngineLoads(from, `import type { SearchOutcome } from "${engine}";`)).toEqual(
       [],
