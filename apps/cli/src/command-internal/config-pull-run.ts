@@ -194,6 +194,8 @@ function configPullRefusalPhrase(reason: ConfigEditRefusalReason): string {
       return "an inline table on this path";
     case "env_reference_target":
       return "an existing env() reference at this path";
+    case "empty_removal_path":
+      return "a removal with an empty path";
     case "verification_mismatch":
       return "a verification mismatch after editing";
     case "parse_error":
@@ -218,6 +220,7 @@ function configPullRefusalRemediation(reason: ConfigEditRefusalReason): string {
       return "config pull does not support writing through an array of tables ([[...]]); restructure it by hand, then rerun.";
     case "env_reference_target":
       return "Replace the env(...) reference with a literal value, then rerun.";
+    case "empty_removal_path":
     case "verification_mismatch":
     case "parse_error":
       return "This is a CLI bug; nothing was written. Please report it.";
