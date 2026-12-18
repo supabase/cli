@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { BunServices } from "@effect/platform-bun";
 import { FileSystem, Path, PlatformError } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -4525,6 +4526,35 @@ describe("functions serve integration", () => {
         expect(parsed.keys.some((key) => key.kty === "oct")).toBe(false);
       }).pipe(Effect.provide(BunServices.layer));
     },
+  );
+
+  it.live("fails with a config error when the signing key curve does not match its algorithm", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-384" });
+      const signingKey = { ...privateKey.export({ format: "jwk" }), alg: "ES256" };
+      yield* writeCliConfig(
+        [
+          'project_id = "test-project"',
+          "[auth]",
+          'signing_keys_path = "./signing-keys.json"',
+          "",
+        ].join("\n"),
+      );
+      yield* writeProjectFile(
+        path.join("supabase", "signing-keys.json"),
+        `${JSON.stringify([signingKey])}\n`,
+      );
+      yield* writeFunctionFile("hello", "index.ts", 'Deno.serve(() => new Response("hello"))\n');
+
+      const { layer } = setupServe();
+      const error = yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+
+      expect(error).toBeInstanceOf(Error);
+      if (error instanceof Error) {
+        expect(error.message).toContain("curve P-384 does not match algorithm ES256");
+      }
+    }).pipe(Effect.provide(BunServices.layer)),
   );
 
   it.live("fails when the explicit env file is missing", () => {
