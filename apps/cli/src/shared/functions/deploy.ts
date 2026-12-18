@@ -1153,8 +1153,24 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
     }
   });
 
+  // The server bundler discovers `deno.lock` only beside the config named by `import_map_path`.
+  const uploadImportMapWithLock = Effect.fnUntraced(function* (
+    pathname: string,
+    contents: Uint8Array,
+  ) {
+    yield* uploadImportMapAsset(pathname, contents);
+    if (!isDenoConfigFile(path, pathname)) {
+      return;
+    }
+    const lockPath = path.join(path.dirname(pathname), "deno.lock");
+    if (!(yield* isFile(lockPath))) {
+      return;
+    }
+    yield* uploadImportMapAsset(lockPath, yield* hostReadFile(lockPath));
+  });
+
   if (metadata.import_map_path !== undefined && metadata.import_map_path.length > 0) {
-    yield* loadImportMapFile(config.importMap, uploadImportMapAsset);
+    yield* loadImportMapFile(config.importMap, uploadImportMapWithLock);
   }
 
   for (const pattern of config.staticFiles) {

@@ -1099,6 +1099,126 @@ describe("functions deploy", () => {
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
+    const harnessRecordingUploads = () => {
+      const uploads: Array<{ importMapPath: string; fileNames: Array<string> }> = [];
+      const harness = apiDeployHarness((request, recorded) => {
+        if (Predicate.isTagged(request.body, "FormData")) {
+          const metadata = request.body.formData.get("metadata");
+          if (typeof metadata === "string") {
+            uploads.push({
+              importMapPath: JSON.parse(metadata).import_map_path,
+              fileNames: request.body.formData
+                .getAll("file")
+                .flatMap((part) => (part instanceof File ? [part.name] : [])),
+            });
+          }
+        }
+        return deployedHelloWorld(request, recorded);
+      });
+      return { ...harness, uploads };
+    };
+
+    it.effect.each(["deno.json", "deno.jsonc"])(
+      "uploads the deno.lock beside a %s import map",
+      (configName) => {
+        const { out, uploads, layer } = harnessRecordingUploads();
+
+        return Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          yield* writeCliConfig(tempRoot.current);
+          yield* writeLocalFunction(tempRoot.current, "hello-world");
+          if (configName !== "deno.json") {
+            yield* fs.rename(
+              `${functionDir("hello-world")}/deno.json`,
+              `${functionDir("hello-world")}/${configName}`,
+            );
+          }
+          yield* fs.writeFileString(`${functionDir("hello-world")}/deno.lock`, '{"version":"5"}\n');
+
+          yield* functionsDeploy(baseFlags);
+
+          expect(uploads).toHaveLength(1);
+          expect(uploads[0]?.importMapPath).toBe(`supabase/functions/hello-world/${configName}`);
+          expect(uploads[0]?.fileNames).toContain("supabase/functions/hello-world/deno.lock");
+          expect(out.stderrText).toContain(
+            "Uploading asset (hello-world): supabase/functions/hello-world/deno.lock\n",
+          );
+        }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+      },
+    );
+
+    it.effect("uploads a deno.lock listed in static_files only once", () => {
+      const { uploads, layer } = harnessRecordingUploads();
+
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        yield* writeCliConfig(
+          tempRoot.current,
+          [
+            'project_id = "test-project"',
+            '[functions."hello-world"]',
+            'static_files = ["./functions/hello-world/deno.lock"]',
+            "",
+          ].join("\n"),
+        );
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        yield* fs.writeFileString(`${functionDir("hello-world")}/deno.lock`, '{"version":"5"}\n');
+
+        yield* functionsDeploy(baseFlags);
+
+        expect(
+          uploads[0]?.fileNames.filter(
+            (name) => name === "supabase/functions/hello-world/deno.lock",
+          ),
+        ).toHaveLength(1);
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    it.effect("deploys without a lockfile when deno.json has no deno.lock beside it", () => {
+      const { out, uploads, layer } = harnessRecordingUploads();
+
+      return Effect.gen(function* () {
+        yield* writeCliConfig(tempRoot.current);
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+        yield* functionsDeploy(baseFlags);
+
+        expect(uploads).toHaveLength(1);
+        expect(uploads[0]?.fileNames.some((name) => name.endsWith("deno.lock"))).toBe(false);
+        expect(out.stderrText).not.toContain("WARN:");
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    it.effect("does not upload a deno.lock beside a plain import_map.json", () => {
+      const { uploads, layer } = harnessRecordingUploads();
+
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        yield* writeCliConfig(
+          tempRoot.current,
+          [
+            'project_id = "test-project"',
+            '[functions."hello-world"]',
+            'import_map = "./functions/hello-world/import_map.json"',
+            "",
+          ].join("\n"),
+        );
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        yield* fs.remove(`${functionDir("hello-world")}/deno.json`);
+        yield* fs.writeFileString(
+          `${functionDir("hello-world")}/import_map.json`,
+          '{"imports":{}}\n',
+        );
+        yield* fs.writeFileString(`${functionDir("hello-world")}/deno.lock`, '{"version":"5"}\n');
+
+        yield* functionsDeploy(baseFlags);
+
+        expect(uploads).toHaveLength(1);
+        expect(uploads[0]?.importMapPath).toBe("supabase/functions/hello-world/import_map.json");
+        expect(uploads[0]?.fileNames).not.toContain("supabase/functions/hello-world/deno.lock");
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
     it.effect(
       "uses the shared fallback import map for an entrypoint directly under functions/",
       () => {
