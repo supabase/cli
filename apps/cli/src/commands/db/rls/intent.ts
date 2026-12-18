@@ -56,11 +56,22 @@ const Relationship = Schema.Struct({
     }),
   ),
 });
+const Identity = Schema.Struct({
+  role: Schema.NonEmptyString,
+  function: Schema.NonEmptyString,
+  assume: Schema.Literal("null"),
+});
 const Intent = Schema.Struct({
+  identity: Schema.optionalKey(Schema.NonEmptyArray(Identity)),
   relationship: Schema.optionalKey(Schema.NonEmptyArray(Relationship)),
   rule: Schema.optionalKey(Schema.NonEmptyArray(Rule)),
   example: Schema.optionalKey(Schema.NonEmptyArray(Example)),
 });
+export interface IdentityContract {
+  role: string;
+  schema: string;
+  routine: string;
+}
 export interface Source {
   path: string;
   line: number;
@@ -110,7 +121,7 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
           : Effect.fail(readError()),
       ),
     );
-  if (body === undefined) return { file: null, rules: [], examples: [] };
+  if (body === undefined) return { file: null, rules: [], examples: [], identities: [] };
   const invalid = (message: string, line?: number) => ({
     ...problem("invalid_intent", message),
     path: file,
@@ -122,14 +133,48 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
   });
   const doc = yield* Schema.decodeEffect(Intent)(parsed, { onExcessProperty: "error" }).pipe(
     Effect.mapError(() =>
-      invalid("Expected [[rule]] or [[example]]. Check field names and types."),
+      invalid(
+        "Expected [[rule]], [[example]], [[relationship]] or [[identity]]. Check field names and types.",
+      ),
     ),
   );
   const relationships = new Map((doc.relationship ?? []).map((r) => [r.name, r]));
+  const lines = body.split(/\r?\n/);
+  const identityLines = lines.flatMap((l, i) =>
+    /^\s*\[\[\s*identity\s*\]\]/.test(l) ? [i + 1] : [],
+  );
+  const identities: IdentityContract[] = [];
+  for (const [index, identity] of (doc.identity ?? []).entries()) {
+    const target = identity.function.endsWith("()")
+      ? qualifiedName(identity.function.slice(0, -2))
+      : undefined;
+    if (!target || target.schema !== "public")
+      return yield* Effect.fail(
+        invalid(
+          "Identity functions must use a public schema-qualified name.",
+          identityLines[index],
+        ),
+      );
+    if (
+      identities.some(
+        (item) =>
+          item.role === identity.role &&
+          item.schema === target.schema &&
+          item.routine === target.table,
+      )
+    )
+      return yield* Effect.fail(
+        invalid(
+          "Identity contracts must be unique for each role and function.",
+          identityLines[index],
+        ),
+      );
+    identities.push({ role: identity.role, schema: target.schema, routine: target.table });
+  }
   if (relationships.size !== (doc.relationship?.length ?? 0))
     return yield* Effect.fail(invalid("Relationship names must be unique."));
   const rules: RuleInput[] = [];
-  const lines = body.split(/\r?\n/);
+
   const blocks = lines.flatMap((l, i) => (/^\s*\[\[\s*rule\s*\]\]/.test(l) ? [i] : []));
   for (const [index, rule] of (doc.rule ?? []).entries()) {
     const start = blocks[index] ?? 0;
@@ -219,9 +264,11 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
       );
     examples.push({ ...e, ...name, path: file, line });
   }
-  if (!examples.length && !rules.length)
-    return yield* Effect.fail(invalid("Provide at least one [[rule]] or [[example]]."));
-  return { file, rules, examples };
+  if (!examples.length && !rules.length && !identities.length)
+    return yield* Effect.fail(
+      invalid("Provide at least one [[rule]], [[example]], or [[identity]]."),
+    );
+  return { file, rules, examples, identities };
 });
 
 // Only parse the intent language. Expressions never enter a source database query.

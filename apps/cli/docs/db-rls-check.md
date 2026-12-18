@@ -46,6 +46,45 @@ The checker follows a direct column argument or a key reached through a single c
 
 The helper must read one ordinary table. An unqualified table requires `SET search_path = public`. The proof assumes a fixed subject, trusted identity resolution, `pg_catalog` first for built-in operators, `standard_conforming_strings = on` and no temporary objects shadowing the lookup. If every permissive alternative or a restrictive policy requires a subject, anonymous requests cannot match. These deductions apply to default checks without an explicit rule. Unsupported bodies and unverified alternatives can still produce `unknown`.
 
+### Arrays returned by PL/pgSQL helpers
+
+On PostgreSQL 17 the Supabase profile can follow a policy such as `team_id = ANY(public.visible_teams())`. No intent file is needed when every reachable return draws its elements from a caller-bound set. For example, a `STABLE SECURITY DEFINER` helper returning `text[]` with `SET search_path = public` could use this body.
+
+```sql
+DECLARE
+  ids text[];
+BEGIN
+  SELECT array_agg(team::text) INTO ids
+  FROM public.membership
+  WHERE member = auth.uid()::text;
+  RETURN ids;
+END
+```
+
+The checker follows local assignments, `SELECT INTO`, `IF`, `ELSIF` and `ELSE`. It can track text and UUID keys converted to text, including intersections that filter the returned elements with `= ANY(ids)`. PostgreSQL parses the body. An embedded PostgreSQL instance checks types and operators on generated queries with the same supported types. The checker never runs the helper or reads application rows. An unverified return, dynamic SQL, an exception handler or a negated membership test can leave the result unknown.
+
+Suppose the function also declares `alt text` and starts with this early return.
+
+```sql
+alt := public.optional_identity();
+IF alt IS NOT NULL THEN
+  RETURN ARRAY[alt];
+END IF;
+```
+
+The checker cannot establish where that value comes from. **Leave this result unknown unless your deployment guarantees the function always returns SQL NULL for the role**, including inside owner-run functions. If that guarantee holds, record it in `supabase/rls-check.toml`.
+
+```toml
+[[identity]]
+role = "authenticated"
+function = "public.optional_identity()"
+assume = "null"
+```
+
+Run `supabase db rls check --identity supabase` again. The report lists the assumption and the dependent evidence identifies the function in `identity_assumptions`. The contract leaves other roles unchanged. The checker verifies that the role exists and that the function is an unambiguous, no-argument SQL or PL/pgSQL function in `public` returning `text`. It cannot verify the deployment guarantee.
+
+This reasoning establishes a necessary caller match for default checks. It does not establish that the caller can access a row, that the membership data is correct, or that an explicit rule or example holds. Identity contracts are unavailable with `--base`, `--snapshot` or the Postgres profile.
+
 ## Specify a maximum and a required workflow
 
 By default the command looks for `supabase/rls-check.toml`. Use `--intent` to make a missing file an error. Each rule limits one operation. An optional column list limits grants. An example checks the privileges and policy conditions for one hypothetical statement on one candidate row. It does not execute SQL or promise that a write will commit.

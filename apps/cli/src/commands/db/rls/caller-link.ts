@@ -2,7 +2,15 @@ import type { Operation, Table } from "./catalog.ts";
 import { boundSubject } from "./bound-subject.ts";
 import { correlatedOuterColumn, keyOrigin, singleRelation } from "./key-origin.ts";
 import { linkParameters } from "./link-inputs.ts";
-import { field, identity, parseTree, policyTerms, value, type Node } from "./policy.ts";
+import {
+  field,
+  scalarTarget,
+  identity,
+  parseTree,
+  policyTerms,
+  value,
+  type Node,
+} from "./policy.ts";
 
 type Link =
   | { column: string; direct: true }
@@ -15,6 +23,8 @@ type Link =
       via_lookup: boolean;
       default_subject: boolean;
       security_definer?: true;
+      array_membership?: true;
+      identity_assumptions?: readonly string[];
     };
 
 function call(node: Node, table: Table, uid: number | null): Link | undefined {
@@ -134,36 +144,80 @@ function existsDefinerCall(node: Node | undefined, table: Table): Link | undefin
   return undefined;
 }
 
-function definerSubjectRequired(node: Node | undefined, table: Table): boolean {
-  if (node?.tag === "SUBLINK") return existsDefinerCall(node, table) !== undefined;
-  if (node?.tag === "FUNCEXPR")
-    return table.definerProofs?.has(Number(value(node, "funcid"))) ?? false;
-  if (node?.tag === "BOOLEANTEST" && value(node, "booltesttype") === "0")
-    return definerSubjectRequired(field(node, "arg"), table);
-  if (node?.tag !== "BOOLEXPR") return false;
-  const branches = node.fields.get(":args") ?? [];
-  if (!branches.length) return false;
-  if (value(node, "boolop") === "and")
-    return branches.some((branch) => definerSubjectRequired(branch, table));
-  if (value(node, "boolop") === "or")
-    return branches.every((branch) => definerSubjectRequired(branch, table));
-  return false;
+function arrayMembership(node: Node | undefined, table: Table): Link | undefined {
+  if (
+    node?.tag !== "SCALARARRAYOPEXPR" ||
+    value(node, "opno") !== "98" ||
+    value(node, "useOr") !== "true" ||
+    value(node, "inputcollid") !== "100"
+  )
+    return undefined;
+  const args = node.fields.get(":args") ?? [];
+  const [lhs, rhs] = args;
+  if (args.length !== 2 || lhs?.tag !== "VAR" || value(lhs, "varcollid") !== "100") return;
+  const column = keyOrigin(lhs, table, new Set());
+  const fn = scalarTarget(rhs);
+  if (
+    column?.type !== 25 ||
+    fn?.tag !== "FUNCEXPR" ||
+    value(fn, "funcresulttype") !== "1009" ||
+    !["0", "100"].includes(value(fn, "inputcollid") ?? "")
+  )
+    return;
+  const proof = table.arrayProofs?.get(Number(value(fn, "funcid")));
+  if (!proof) return undefined;
+  return {
+    schema: proof.schema,
+    table: proof.table,
+    column: column.name,
+    key: proof.key,
+    subject: proof.subject,
+    via_lookup: false,
+    default_subject: false,
+    security_definer: true,
+    array_membership: true,
+    identity_assumptions: proof.assumptions,
+  };
 }
 
+type SubjectProof = { array_membership?: true; identity_assumptions?: readonly string[] };
+function alternatives(proofs: readonly (SubjectProof | undefined)[]): SubjectProof | undefined {
+  if (!proofs.length || proofs.some((p) => !p)) return;
+  return proofs.some((p) => p?.array_membership)
+    ? {
+        array_membership: true,
+        identity_assumptions: [...new Set(proofs.flatMap((p) => p?.identity_assumptions ?? []))],
+      }
+    : {};
+}
+function definerSubjectRequired(node: Node | undefined, table: Table): SubjectProof | undefined {
+  const link = arrayMembership(node, table);
+  if (link && "array_membership" in link)
+    return { array_membership: true, identity_assumptions: link.identity_assumptions ?? [] };
+  if (node?.tag === "SUBLINK") return existsDefinerCall(node, table) ? {} : undefined;
+  if (node?.tag === "FUNCEXPR")
+    return table.definerProofs?.has(Number(value(node, "funcid"))) ? {} : undefined;
+  if (node?.tag === "BOOLEANTEST" && value(node, "booltesttype") === "0")
+    return definerSubjectRequired(field(node, "arg"), table);
+  if (node?.tag !== "BOOLEXPR") return;
+  const branches = (node.fields.get(":args") ?? []).map((b) => definerSubjectRequired(b, table));
+  if (value(node, "boolop") === "and") return branches.find((p) => p);
+  if (value(node, "boolop") === "or") return alternatives(branches);
+}
 export function definerSubjectCloses(
   table: Table,
   op: Operation,
   phase: "using" | "check",
-): boolean {
+): SubjectProof | undefined {
   const terms = policyTerms(table, op, phase);
-  if (!terms || !terms.length) return false;
-  const permissive = terms.filter(({ policy }) => policy.permissive);
-  const restrictive = terms.filter(({ policy }) => !policy.permissive);
-  return (
-    (permissive.length > 0 &&
-      permissive.every(({ source }) => definerSubjectRequired(parseTree(source), table))) ||
-    restrictive.some(({ source }) => definerSubjectRequired(parseTree(source), table))
-  );
+  if (!terms?.length) return;
+  const allow = [];
+  for (const { policy, source } of terms) {
+    const proof = definerSubjectRequired(parseTree(source), table);
+    if (policy.permissive) allow.push(proof);
+    else if (proof) return proof;
+  }
+  return alternatives(allow);
 }
 
 export function callerLinks(
@@ -174,6 +228,8 @@ export function callerLinks(
 ): Link[] | undefined {
   const inputs = table.links;
   function prove(n: Node | undefined): Link[] | undefined {
+    const array = arrayMembership(n, table);
+    if (array) return [array];
     const exists = existsDefinerCall(n, table);
     if (exists) return [exists];
     if (n?.tag === "OPEXPR" && value(n, "opno") === "2972") {

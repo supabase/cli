@@ -53,7 +53,7 @@ export function parseTree(source: string): Node | undefined {
 export const field = (node: Node | undefined, name: string) => node?.fields.get(":" + name)?.[0];
 export const value = (node: Node | undefined, name: string) => field(node, name)?.tag;
 
-export function identity(node: Node | undefined, uid: number | null, table: Table) {
+export function scalarTarget(node: Node | undefined): Node | undefined {
   if (node?.tag === "SUBLINK" && value(node, "subLinkType") === "4") {
     const query = field(node, "subselect");
     if (
@@ -76,8 +76,12 @@ export function identity(node: Node | undefined, uid: number | null, table: Tabl
       query.fields.get(":targetList")?.length !== 1
     )
       return undefined;
-    return identity(field(field(query, "targetList"), "expr"), uid, table);
+    return scalarTarget(field(field(query, "targetList"), "expr"));
   }
+  return node;
+}
+export function identity(node: Node | undefined, uid: number | null, table: Table) {
+  node = scalarTarget(node);
   if (
     node?.tag === "SQLVALUEFUNCTION" &&
     value(node, "op") === "10" &&
@@ -332,6 +336,8 @@ export interface Evidence {
   default_subject?: boolean;
   alternative?: boolean;
   security_definer?: boolean;
+  array_membership?: boolean;
+  identity_assumptions?: readonly string[];
 }
 type Relation = { schema: string; table: string };
 
@@ -394,7 +400,10 @@ export function policyGate(
           kind: "dependency",
           name: helper.name,
           phase,
-          condition: helperCondition(helper, plan),
+          condition:
+            helper.arraySource && !t.arrayProofs?.has(helper.oid)
+              ? "unverified_array_origin"
+              : helperCondition(helper, plan),
           ...(plan?.via ? { via: plan.via } : {}),
         });
       }

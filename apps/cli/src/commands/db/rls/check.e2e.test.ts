@@ -1455,4 +1455,228 @@ create policy public_read on public_docs for select using(true);`);
       ),
     { timeout: 120_000 },
   );
+
+  it.live(
+    "checks array membership helpers against null identity assumptions and real row visibility",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { fs, path, cwd, addr, sql } = yield* project(host);
+          yield* sql(`create role anon;
+create role authenticated;
+create schema auth;
+grant usage on schema auth to authenticated;
+create function auth.uid() returns uuid language sql stable as $$SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid$$;
+create function public.optional_identity() returns text language sql stable as $$SELECT nullif(current_setting('request.jwt.claim.alt', true), '')$$;
+create table public.teams(team_id text);
+create table public.membership(member text, team text, enabled boolean);
+insert into public.teams values ('team-a'), ('team-b'), ('foreign');
+insert into public.membership values ('00000000-0000-0000-0000-000000000001', 'team-a', true), ('00000000-0000-0000-0000-000000000001', 'team-b', false);
+grant select on public.teams to anon, authenticated;
+alter table public.teams enable row level security;
+create function public.visible(flag text) returns text[] language plpgsql stable security definer set search_path=public as $$
+declare alt text;
+ids text[];
+tmp text[];
+begin
+  alt:=optional_identity();
+  if flag is null then return null; elsif alt is not null then return array[alt]; end if;
+  select array_agg(team::text) into ids from membership where member=auth.uid()::text and enabled=true;
+  SELECT ARRAY['team-a','team-b','foreign']::text[] into tmp;
+  if tmp is not null and ids is not null then select array_agg(x) into tmp from unnest(tmp) x where x=any(ids); else tmp:='{}'; end if;
+  if tmp is not null and '*'::text=any(tmp) then select array_agg(team_id::text) into tmp from teams where team_id::text=any(ids); end if;
+  return tmp;
+end $$;
+create policy team_access on public.teams for select to anon,authenticated using (team_id = ANY ((SELECT public.visible('read'))::text[]));`);
+          const check = Effect.fnUntraced(function* (code: number, ...args: string[]) {
+            const run = yield* runSupabaseEffect(
+              ["db", "rls", "check", "--output-format", "json", ...args],
+              { cwd },
+            );
+            expect(run.exitCode, run.stderr + run.stdout).toBe(code);
+            return yield* decode(run.stdout);
+          });
+          const focus = [
+            "--role",
+            "authenticated",
+            "--operation",
+            "select",
+            "--table",
+            "public.teams",
+          ];
+          expect(yield* check(2, ...focus)).toMatchObject({
+            coverage: { unknown: 1 },
+            results: [
+              {
+                status: "unknown",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({ condition: "unverified_array_origin" }),
+                ]),
+              },
+            ],
+          });
+          const intent = path.join(cwd, "supabase", "rls-check.toml");
+          yield* fs.writeFileString(
+            intent,
+            `[[identity]]\nrole="authenticated"\nfunction="public.optional_identity()"\nassume="null"\n`,
+          );
+          expect(yield* check(2, ...focus, "--role", "anon")).toMatchObject({
+            results: expect.arrayContaining([
+              expect.objectContaining({
+                key: expect.objectContaining({ role: "authenticated" }),
+                status: "pass",
+                code: "related_caller_bound",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({
+                    condition: "array_membership",
+                    key: "team",
+                    column: "team_id",
+                    subject: "member",
+                    identity_assumptions: ["public.optional_identity()"],
+                  }),
+                ]),
+              }),
+              expect.objectContaining({
+                key: expect.objectContaining({ role: "anon" }),
+                status: "unknown",
+              }),
+            ]),
+          });
+          const conn = yield* connectReference(Number(addr.split(":")[1]));
+          yield* conn(
+            "set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001'",
+          );
+          expect((yield* conn("select team_id from teams order by team_id")).rows).toEqual([
+            { team_id: "team-a" },
+          ]);
+          yield* conn("set request.jwt.claim.alt='foreign'");
+          expect((yield* conn("select team_id from teams order by team_id")).rows).toEqual([
+            { team_id: "foreign" },
+          ]);
+          yield* conn("reset role");
+          yield* fs.remove(intent);
+          yield* sql(`create or replace function public.visible(flag text) returns text[] language plpgsql stable security definer set search_path=public as $$
+declare ids text[];
+begin
+  select array_agg(team) into ids from membership where member=auth.uid()::text;
+  if flag is null then return '{}'; end if;
+  return ids;
+end $$;`);
+          expect(yield* check(0, ...focus, "--role", "anon")).toMatchObject({
+            coverage: { passed: 1, policy_closed: 1, unknown: 0 },
+            results: expect.arrayContaining([
+              expect.objectContaining({
+                key: expect.objectContaining({ role: "anon" }),
+                status: "denied",
+                code: "policy_closed",
+              }),
+            ]),
+          });
+          yield* sql(
+            `alter policy team_access on teams using(team_id = all(public.visible('read')))`,
+          );
+          expect(yield* check(2, ...focus)).toMatchObject({ results: [{ status: "unknown" }] });
+          yield* fs.writeFileString(
+            intent,
+            `[[identity]]\nrole="authenticated"\nfunction="public.missing()"\nassume="null"\n`,
+          );
+          expect(yield* check(3, ...focus)).toMatchObject({
+            errors: [{ code: "invalid_identity_contract" }],
+          });
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
+
+  it.live(
+    "distinguishes an array intersection from a filter on the wrong key or a shadowed local",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { cwd, sql, addr } = yield* project(host);
+          yield* sql(`create role authenticated;
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+$$;
+create table members(team uuid, member uuid);
+insert into members values ('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000001');
+create table teams(id uuid, permitted text[]);
+insert into teams select team,array[team::text] from members;
+insert into teams values ('00000000-0000-0000-0000-000000000001',array['00000000-0000-0000-0000-000000000001']);`);
+          const fixtures = [
+            [
+              "matched",
+              "select array_agg(id::text) into result from teams where id::text=any(ids)",
+            ],
+            [
+              "wrong_key",
+              "select array_agg(member::text) into result from members where team::text=any(ids)",
+            ],
+            [
+              "shadowed",
+              "select array_agg(id::text) into result from teams where id::text=any(permitted)",
+            ],
+          ];
+          for (const [table, query] of fixtures) {
+            yield* sql(`create table ${table} as select id::text from teams;
+grant select on ${table} to authenticated;
+alter table ${table} enable row level security;
+create function ${table}_ids() returns text[] language plpgsql stable security definer set search_path=public as $$
+declare ids text[]; permitted text[]; result text[];
+begin
+  select array_agg(team::text) into ids from members where member=auth.uid();
+  permitted := ids;
+  ${query};
+  return result;
+end $$;
+create policy team_access on ${table} for select using(id=any(${table}_ids()));`);
+          }
+          const reader = yield* connectReference(Number(addr.split(":")[1]));
+          yield* reader(
+            "set plpgsql.variable_conflict=use_column; set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001'",
+          );
+          expect((yield* reader("select id from matched")).rows).toEqual([
+            { id: "00000000-0000-0000-0000-000000000011" },
+          ]);
+          expect((yield* reader("select id from wrong_key")).rows).toEqual([
+            { id: "00000000-0000-0000-0000-000000000001" },
+          ]);
+          expect((yield* reader("select id from shadowed")).rows).toHaveLength(2);
+          const run = yield* runSupabaseEffect(
+            [
+              "db",
+              "rls",
+              "check",
+              "--output-format",
+              "json",
+              "--role",
+              "authenticated",
+              "--operation",
+              "select",
+              ...fixtures.flatMap(([table]) => ["--table", `public.${table}`]),
+            ],
+            { cwd },
+          );
+          expect(run.exitCode, run.stderr + run.stdout).toBe(2);
+          expect(yield* decode(run.stdout)).toMatchObject({
+            coverage: { passed: 1, unknown: 2 },
+            results: expect.arrayContaining([
+              expect.objectContaining({
+                key: expect.objectContaining({ table: "matched" }),
+                status: "pass",
+                code: "related_caller_bound",
+              }),
+              ...["wrong_key", "shadowed"].map((table) =>
+                expect.objectContaining({
+                  key: expect.objectContaining({ table }),
+                  status: "unknown",
+                }),
+              ),
+            ]),
+          });
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
 });

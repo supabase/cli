@@ -133,8 +133,14 @@ function assess(
   for (const phase of policyPhases(op)) {
     const gate = policyGate(t, op, phase, uid, facts);
     if (!gate) {
-      if (supabase && anonymous && !rule && definerSubjectCloses(t, op, phase)) {
-        facts.push({ kind: "proof", phase, condition: "security_definer_subject_required" });
+      const closure = supabase && anonymous && !rule && definerSubjectCloses(t, op, phase);
+      if (closure) {
+        facts.push({
+          kind: "proof",
+          phase,
+          condition: "security_definer_subject_required",
+          ...closure,
+        });
         return result(bound, "policy_model", "denied", "policy_closed");
       }
       const boundGate = policyGate(t, op, phase, uid, [], "upper");
@@ -158,7 +164,7 @@ function assess(
                 : {
                     kind: "caller_link",
                     phase,
-                    condition: "related_caller_bound",
+                    condition: link.array_membership ? "array_membership" : "related_caller_bound",
                     alternative: links.length > 1,
                     ...link,
                   },

@@ -44,6 +44,7 @@ const HelperSchema = Schema.Struct({
   ),
   lookupSource: Schema.optional(Schema.NullOr(Schema.String)),
   definerSource: Schema.optional(Schema.NullOr(Schema.String)),
+  arraySource: Schema.optional(Schema.NullOr(Schema.String)),
   definerPublicPath: Schema.optional(Schema.Boolean),
   reason: Schema.NullOr(Schema.String),
 });
@@ -100,6 +101,7 @@ export type Table = typeof Table.Type & {
   readonly helpers?: ReadonlyMap<number, HelperPlan>;
   readonly subjects?: ReadonlySet<number>;
   readonly definerProofs?: ReadonlyMap<number, import("./definer.ts").DefinerProof>;
+  readonly arrayProofs?: ReadonlyMap<number, import("./array-proofs.ts").ArrayProof>;
   readonly links?: import("./link-inputs.ts").LinkInputs;
 };
 const Route = Schema.Struct({
@@ -119,6 +121,7 @@ const Inventory = Schema.Struct({
   privileged: Schema.Array(Schema.String),
   schemas: Schema.Array(Schema.String),
   uid: Schema.NullOr(Schema.Finite),
+  invalidIdentity: Schema.optional(Schema.Boolean),
   tables: Schema.Array(Table),
   routes: Schema.Array(Route),
   memberships: Schema.Array(
@@ -172,6 +175,18 @@ const helperProjection = (
               WHERE has_schema_privilege(f.proowner,ih.namespace,'USAGE') AND has_function_privilege(f.proowner,id.oid,'EXECUTE')
                 AND NOT EXISTS (SELECT FROM pg_proc other WHERE other.pronamespace=id.pronamespace AND other.proname=id.proname AND other.oid<>id.oid))
             AND current_setting('standard_conforming_strings')='on'
+            THEN f.prosrc END,
+          'arraySource',CASE WHEN f.prosecdef AND f.prokind='f' AND l.lanname='plpgsql' AND f.provolatile='s'
+            AND f.prorettype=1009 AND f.pronargs BETWEEN 0 AND 16 AND f.provariadic=0 AND NOT f.proretset
+            AND NOT EXISTS (SELECT FROM unnest(f.proargtypes) arg WHERE arg<>25)
+            AND f.proargmodes IS NULL AND f.pronargdefaults=0 AND octet_length(f.prosrc)<=16384 AND f.prosqlbody IS NULL
+            AND f.proconfig=ARRAY['search_path=public'] AND has_function_privilege(r.oid,f.oid,'EXECUTE')
+            AND current_setting('standard_conforming_strings')='on'
+            AND EXISTS (SELECT FROM identity_helper ih JOIN pg_proc id ON id.oid=ih.oid::oid
+              WHERE has_schema_privilege(f.proowner,ih.namespace,'USAGE') AND has_function_privilege(f.proowner,id.oid,'EXECUTE')
+                AND NOT EXISTS (SELECT FROM pg_proc other WHERE other.pronamespace=id.pronamespace AND other.proname=id.proname AND other.oid<>id.oid))
+            AND NOT EXISTS (SELECT FROM pg_proc shadow JOIN pg_namespace sn ON sn.oid=shadow.pronamespace WHERE sn.nspname='public' AND shadow.proname IN ('array_agg','unnest'))
+            AND NOT EXISTS (SELECT FROM pg_type shadow JOIN pg_namespace sn ON sn.oid=shadow.typnamespace WHERE sn.nspname='public' AND shadow.typname IN ('text','jsonb'))
             THEN f.prosrc END,
           'definerPublicPath',coalesce(f.prosecdef AND f.proconfig=ARRAY['search_path=public'],false),
           'defaultSubjects',CASE WHEN eligibility.reason IS NULL AND f.pronargdefaults>0 THEN ARRAY(SELECT json_build_object('oid',df.oid::bigint,'source',df.prosrc)
@@ -369,12 +384,28 @@ export const inspectCatalog = Effect.fn("DbRls.inspectCatalog")(function* (
   intentRoles: readonly string[],
   supabase: boolean,
   surface: boolean,
+  identities: readonly import("./intent.ts").IdentityContract[] = [],
 ) {
   yield* session.exec("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   return yield* Effect.gen(function* () {
     yield* session.exec("SET LOCAL search_path = pg_catalog");
     yield* session.exec("SET LOCAL statement_timeout = '15s'");
     yield* session.exec("SET LOCAL lock_timeout = '2s'");
+    const identityRows = identities.length
+      ? yield* session.query(
+          `SELECT coalesce(bool_or(NOT valid),false)::text AS invalid FROM (
+      SELECT q.role,q.schema,q.routine,
+        EXISTS(SELECT FROM pg_roles r WHERE r.rolname=q.role) AND
+        (SELECT count(*)=1 FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace JOIN pg_language l ON l.oid=f.prolang
+          WHERE n.nspname=q.schema AND f.proname=q.routine AND f.prokind='f' AND f.pronargs=0 AND f.provariadic=0
+            AND NOT f.proretset AND f.prorettype=25 AND l.lanname IN ('sql','plpgsql') AND f.proargmodes IS NULL
+            AND NOT EXISTS(SELECT FROM pg_proc x WHERE x.pronamespace=f.pronamespace AND x.proname=f.proname AND x.oid<>f.oid)
+            AND NOT EXISTS(SELECT FROM pg_proc x JOIN pg_namespace xn ON xn.oid=x.pronamespace WHERE xn.nspname='pg_catalog' AND x.proname=f.proname)) AS valid
+      FROM json_to_recordset($1::json) q(role text,schema text,routine text)) checks`,
+          [JSON.stringify(identities)],
+        )
+      : [];
+    const invalidIdentity = identityRows[0]?.["invalid"] === "true";
     const rows = yield* session.query(sql(supabase, surface), [roles, schemas, intentRoles]);
     const inventory = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Inventory))(
       rows[0]?.["inventory"],
@@ -404,7 +435,12 @@ export const inspectCatalog = Effect.fn("DbRls.inspectCatalog")(function* (
       inventory.tables.some((t) => t.policies.length)
         ? yield* openPostgres()
         : undefined;
-    const prepared = yield* prepareHelpers(inventory, load, pg);
+    const prepared = yield* prepareHelpers(
+      { ...inventory, invalidIdentity },
+      load,
+      pg,
+      invalidIdentity ? [] : identities,
+    );
     return yield* rewritePolicies(prepared, pg);
   }).pipe(Effect.ensuring(session.exec("ROLLBACK").pipe(Effect.ignore)));
 });

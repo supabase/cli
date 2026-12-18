@@ -7,6 +7,7 @@ import { parseReturn } from "./plpgsql.ts";
 import { prepareLinks } from "./link-inputs.ts";
 import { readsSubject } from "./supabase.ts";
 import { prepareDefiners } from "./definer.ts";
+import { prepareArrayProofs } from "./array-proofs.ts";
 import { Effect } from "effect";
 import type { Source } from "./intent.ts";
 import type { Column, Inventory, Helper, HelperLookup, Table } from "./catalog.ts";
@@ -30,11 +31,14 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
   db: Inventory,
   load: HelperLookup,
   pg?: Postgres,
+  identities: readonly import("./intent.ts").IdentityContract[] = [],
 ) {
   if (db.version < 170000 || db.version >= 180000) return db;
   if (
     !db.tables.some((t) =>
-      t.policies.some((p) => p.helpers.some((h) => h.source || h.lookupSource || h.definerSource)),
+      t.policies.some((p) =>
+        p.helpers.some((h) => h.source || h.lookupSource || h.definerSource || h.arraySource),
+      ),
     )
   )
     return db;
@@ -73,6 +77,7 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
   const roles = yield* bindHelpers(db.tables, load, parse, pg);
   const definers = yield* prepareDefiners(db.tables, load, parser, pg);
   const links = yield* prepareLinks(db.tables, roles, load, parser);
+  const arrays = yield* prepareArrayProofs(db.tables, load, parser, pg, identities);
   return {
     ...db,
     tables: db.tables.map((t) => ({
@@ -80,6 +85,7 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
       ...(links ? { links } : {}),
       helpers: roles.get(t.role) ?? new Map<number, HelperPlan>(),
       ...(definers.has(t.role) ? { definerProofs: definers.get(t.role) } : {}),
+      ...(arrays.has(t.role) ? { arrayProofs: arrays.get(t.role) } : {}),
       subjects: new Set(
         t.policies.flatMap((p) =>
           p.helpers.filter((h) => h.source && subjects.has(h.oid)).map((h) => h.oid),

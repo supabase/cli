@@ -73,6 +73,13 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
   const supabase =
     Option.getOrElse(flags.identity, () => (target.kind === "local" ? "supabase" : "postgres")) ===
     "supabase";
+  if (intent.identities.length && (!supabase || base || snapshot))
+    return yield* Effect.fail(
+      problem(
+        "invalid_identity_contract",
+        "Identity contracts require the Supabase profile and cannot be used with base or snapshot comparisons.",
+      ),
+    );
   const defaults = cfg.exposedSchemas ?? ["public"];
   const roles = supabase && !flags.role.length ? gatewayRoles : flags.role;
   const schemas = flags.schema.length
@@ -102,6 +109,7 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
         targets.map((r) => r.role),
         supabase,
         flags.surface === "database",
+        intent.identities,
       ).pipe(
         Effect.mapError(() =>
           problem(
@@ -112,6 +120,13 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       );
     }),
   );
+  if (db.invalidIdentity)
+    return yield* Effect.fail(
+      problem(
+        "invalid_identity_contract",
+        "Each identity needs an existing role and one unambiguous schema-qualified function with no arguments returning text.",
+      ),
+    );
   const report = yield* analyze(db, flags, intent.rules, supabase, defaults, intent.examples);
   const revisions = { base: base?.revision ?? null, snapshot: snapshot?.revision ?? null };
   const changes = yield* snapshots(
@@ -156,6 +171,10 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       "fixed_effective_role",
       "standard_postgres_semantics",
       ...(supabase ? gatewayAssumptions : []),
+      ...intent.identities.map(
+        (identity) =>
+          `identity:${identity.role}:${identity.schema}.${identity.routine}:assume=null`,
+      ),
     ],
     revisions,
     base: Option.getOrNull(flags.base),
@@ -176,6 +195,8 @@ const messages: Record<string, string> = {
   nested_body: "The nested function body is outside the supported expressions.",
   helper_limit: "Helper analysis reached its size or depth limit.",
   security_definer: "SECURITY DEFINER",
+  unverified_array_origin:
+    "Cannot prove every returned array element comes from a caller-bound row. Check early returns, alternate identities and array filters.",
   membership_required: "Every admitted row requires the declared membership.",
   membership_dependency:
     "A relationship dependency needs privileges or an unsupported inner policy.",
@@ -253,6 +274,10 @@ function describe(r: CheckResult) {
   for (const grant of r.grant_sources)
     lines.push(`  Grant  ${grant.source} · ${grant.grantee} · ${grant.column ?? "table"}`);
   for (const f of r.evidence) {
+    for (const fn of f.identity_assumptions ?? [])
+      lines.push(
+        `  Conditional on ${fn} returning NULL for ${role}, including inside owner-run functions.`,
+      );
     if (f.kind === "policy") {
       const condition =
         f.condition === "always_true"
@@ -283,7 +308,7 @@ function describe(r: CheckResult) {
       );
     } else if (f.kind === "caller_link") {
       lines.push(
-        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.alternative ? "Alternative · " : ""}${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : ""}${f.security_definer ? " through a SECURITY DEFINER helper. The owner may have additional row restrictions" : ""}.`,
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.alternative ? "Alternative · " : ""}${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : f.array_membership ? " by array membership" : ""}${f.security_definer ? " through a SECURITY DEFINER helper. The owner may have additional row restrictions" : ""}.`,
       );
     } else if (f.kind === "required_row") {
       lines.push(
@@ -361,7 +386,7 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
           `${report.target.profile} · ${report.target.name} · ${scope.schemas.join(", ")} · ${scope.roles.join(", ")}`,
         ),
         safe(
-          `Intent  ${report.intent_file ?? "default checks"} · Assumes ${report.assumptions.map((a) => a.replaceAll("_", " ")).join(", ")}`,
+          `Intent  ${report.intent_file ?? "default checks"} · Assumes ${report.assumptions.map((a) => (a.startsWith("identity:") ? a : a.replaceAll("_", " "))).join(", ")}`,
         ),
         ...details.map(describe),
         ...report.transitions.map((t) =>
