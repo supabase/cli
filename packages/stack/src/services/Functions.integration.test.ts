@@ -60,131 +60,138 @@ const engineInfo = Effect.scoped(
 const IMAGE_PREPARE_TIMEOUT_MS = 330_000;
 
 describe("service catalog", () => {
-  beforeAll(
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: "catalog-functions-prepare-" });
-          const callerRoot = yield* fs.makeTempDirectoryScoped({
-            prefix: "catalog-functions-prepare-caller-",
-          });
-          const recipe = yield* makeServiceRecipe(
-            {
-              service: "functions",
-              pin: selection.functions,
-              config: { functionsRoot: callerRoot },
-            },
-            { ...dockerOptions(root), stackId: "a".repeat(64), instanceId: "prepare" },
-          );
-          yield* recipe.definition.prepare?.(recipe.creation) ?? Effect.void;
-        }),
-      ).pipe(
-        Effect.provide(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
-        ),
-      ),
-    IMAGE_PREPARE_TIMEOUT_MS,
-  );
-
-  it.live(
-    "serves a standalone Functions bootstrap over HTTP",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const client = yield* HttpClient.HttpClient;
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: "catalog-functions-" });
-          const stackId = "b".repeat(64);
-          const instanceId = "functions-instance";
-          // Ownership is by location: a borrowed caller path must live outside the whole stack
-          // data root, so the user's functions project lives in its own, separate tree.
-          const callerRoot = yield* fs.makeTempDirectoryScoped({
-            prefix: "catalog-functions-caller-",
-          });
-          const functionsRoot = callerRoot + "/user-functions";
-          yield* fs.makeDirectory(functionsRoot + "/hello", { recursive: true });
-          yield* fs.writeFileString(
-            functionsRoot + "/hello/index.ts",
-            "Deno.serve(() => Response.json({ custom: Deno.env.get('CUSTOM_ENV'), root: Deno.env.get('SUPABASE_INTERNAL_FUNCTIONS_ROOT'), port: Deno.env.get('EDGE_RUNTIME_PORT'), url: Deno.env.get('SUPABASE_URL'), db: Deno.env.get('SUPABASE_DB_URL'), jwt: Deno.env.get('SUPABASE_INTERNAL_JWT_SECRET'), jwks: Deno.env.get('SUPABASE_JWKS'), anon: Deno.env.get('SUPABASE_ANON_KEY'), service: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), publishable: Deno.env.get('SUPABASE_PUBLISHABLE_KEYS'), secret: Deno.env.get('SUPABASE_SECRET_KEYS') }));",
-          );
-          const recipe = yield* makeServiceRecipe(
-            {
-              service: "functions",
-              pin: selection.functions,
-              config: {
-                functionsRoot,
-                databaseUrl: "postgres://functions-db",
-                apiUrl: "http://functions-api",
-                jwtSecret: "functions-jwt-secret",
-                jwks: "functions-jwks",
-                anonKey: "active-anon-key",
-                serviceRoleKey: "active-service-role-key",
-                publishableKey: "active-publishable-key",
-                secretKey: "active-secret-key",
-                env: {
-                  CUSTOM_ENV: "custom-value",
-                  SUPABASE_INTERNAL_FUNCTIONS_ROOT: "overridden-root",
-                  EDGE_RUNTIME_PORT: "overridden-port",
-                  SUPABASE_URL: "overridden-url",
-                  SUPABASE_DB_URL: "overridden-db",
-                  SUPABASE_INTERNAL_JWT_SECRET: "overridden-jwt",
-                  SUPABASE_ANON_KEY: "overridden-anon",
-                  SUPABASE_SERVICE_ROLE_KEY: "overridden-service",
-                  SUPABASE_JWKS: "overridden-jwks",
-                  SUPABASE_INTERNAL_PUBLISHABLE_KEY: "overridden-publishable",
-                  SUPABASE_INTERNAL_SECRET_KEY: "overridden-secret",
-                },
-                verifyJwt: false,
-                inspector: true,
+  describe("with a warm Functions image", () => {
+    beforeAll(
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const root = yield* fs.makeTempDirectoryScoped({
+              prefix: "catalog-functions-prepare-",
+            });
+            const callerRoot = yield* fs.makeTempDirectoryScoped({
+              prefix: "catalog-functions-prepare-caller-",
+            });
+            const recipe = yield* makeServiceRecipe(
+              {
+                service: "functions",
+                pin: selection.functions,
+                config: { functionsRoot: callerRoot },
               },
-            },
-            {
-              ...dockerOptions(root),
-              stackId,
-              instanceId,
-            },
-          );
-          const instance = yield* makeStandaloneService(recipe.definition, {
-            id: instanceId,
-            config: recipe.creation,
-          });
-          yield* instance.start;
-          yield* instance.ready;
-          const endpoint = yield* recipe.endpoint("http");
-          const response = yield* client.execute(
-            HttpClientRequest.get("http://" + httpHost(endpoint) + ":" + endpoint.port + "/hello"),
-          );
-          expect(response.status).toBe(200);
-          expect(yield* response.json).toEqual(
-            expect.objectContaining({
-              custom: "custom-value",
-              port: "9000",
-              url: "http://functions-api",
-              db: "postgres://functions-db",
-              jwks: "functions-jwks",
-              anon: "active-anon-key",
-              service: "active-service-role-key",
-              publishable: '{"default":"active-publishable-key"}',
-              secret: '{"default":"active-secret-key"}',
-            }),
-          );
-          const inspector = yield* recipe.endpoint("inspector");
-          const inspectorResponse = yield* client.execute(
-            HttpClientRequest.get(
-              "http://" + httpHost(inspector) + ":" + inspector.port + "/json/version",
-            ),
-          );
-          expect(inspectorResponse.status).toBe(200);
-          yield* instance.stop;
-        }),
-      ).pipe(
-        Effect.provide(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+              { ...dockerOptions(root), stackId: "a".repeat(64), instanceId: "prepare" },
+            );
+            yield* recipe.definition.prepare?.(recipe.creation) ?? Effect.void;
+          }),
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+          ),
+          Effect.runPromise,
         ),
-      ),
-    { timeout: 120_000 },
-  );
+      IMAGE_PREPARE_TIMEOUT_MS,
+    );
+
+    it.live(
+      "serves a standalone Functions bootstrap over HTTP",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const client = yield* HttpClient.HttpClient;
+            const root = yield* fs.makeTempDirectoryScoped({ prefix: "catalog-functions-" });
+            const stackId = "b".repeat(64);
+            const instanceId = "functions-instance";
+            // Ownership is by location: a borrowed caller path must live outside the whole stack
+            // data root, so the user's functions project lives in its own, separate tree.
+            const callerRoot = yield* fs.makeTempDirectoryScoped({
+              prefix: "catalog-functions-caller-",
+            });
+            const functionsRoot = callerRoot + "/user-functions";
+            yield* fs.makeDirectory(functionsRoot + "/hello", { recursive: true });
+            yield* fs.writeFileString(
+              functionsRoot + "/hello/index.ts",
+              "Deno.serve(() => Response.json({ custom: Deno.env.get('CUSTOM_ENV'), root: Deno.env.get('SUPABASE_INTERNAL_FUNCTIONS_ROOT'), port: Deno.env.get('EDGE_RUNTIME_PORT'), url: Deno.env.get('SUPABASE_URL'), db: Deno.env.get('SUPABASE_DB_URL'), jwt: Deno.env.get('SUPABASE_INTERNAL_JWT_SECRET'), jwks: Deno.env.get('SUPABASE_JWKS'), anon: Deno.env.get('SUPABASE_ANON_KEY'), service: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'), publishable: Deno.env.get('SUPABASE_PUBLISHABLE_KEYS'), secret: Deno.env.get('SUPABASE_SECRET_KEYS') }));",
+            );
+            const recipe = yield* makeServiceRecipe(
+              {
+                service: "functions",
+                pin: selection.functions,
+                config: {
+                  functionsRoot,
+                  databaseUrl: "postgres://functions-db",
+                  apiUrl: "http://functions-api",
+                  jwtSecret: "functions-jwt-secret",
+                  jwks: "functions-jwks",
+                  anonKey: "active-anon-key",
+                  serviceRoleKey: "active-service-role-key",
+                  publishableKey: "active-publishable-key",
+                  secretKey: "active-secret-key",
+                  env: {
+                    CUSTOM_ENV: "custom-value",
+                    SUPABASE_INTERNAL_FUNCTIONS_ROOT: "overridden-root",
+                    EDGE_RUNTIME_PORT: "overridden-port",
+                    SUPABASE_URL: "overridden-url",
+                    SUPABASE_DB_URL: "overridden-db",
+                    SUPABASE_INTERNAL_JWT_SECRET: "overridden-jwt",
+                    SUPABASE_ANON_KEY: "overridden-anon",
+                    SUPABASE_SERVICE_ROLE_KEY: "overridden-service",
+                    SUPABASE_JWKS: "overridden-jwks",
+                    SUPABASE_INTERNAL_PUBLISHABLE_KEY: "overridden-publishable",
+                    SUPABASE_INTERNAL_SECRET_KEY: "overridden-secret",
+                  },
+                  verifyJwt: false,
+                  inspector: true,
+                },
+              },
+              {
+                ...dockerOptions(root),
+                stackId,
+                instanceId,
+              },
+            );
+            const instance = yield* makeStandaloneService(recipe.definition, {
+              id: instanceId,
+              config: recipe.creation,
+            });
+            yield* instance.start;
+            yield* instance.ready;
+            const endpoint = yield* recipe.endpoint("http");
+            const response = yield* client.execute(
+              HttpClientRequest.get(
+                "http://" + httpHost(endpoint) + ":" + endpoint.port + "/hello",
+              ),
+            );
+            expect(response.status).toBe(200);
+            expect(yield* response.json).toEqual(
+              expect.objectContaining({
+                custom: "custom-value",
+                port: "9000",
+                url: "http://functions-api",
+                db: "postgres://functions-db",
+                jwks: "functions-jwks",
+                anon: "active-anon-key",
+                service: "active-service-role-key",
+                publishable: '{"default":"active-publishable-key"}',
+                secret: '{"default":"active-secret-key"}',
+              }),
+            );
+            const inspector = yield* recipe.endpoint("inspector");
+            const inspectorResponse = yield* client.execute(
+              HttpClientRequest.get(
+                "http://" + httpHost(inspector) + ":" + inspector.port + "/json/version",
+              ),
+            );
+            expect(inspectorResponse.status).toBe(200);
+            yield* instance.stop;
+          }),
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+          ),
+        ),
+      { timeout: 120_000 },
+    );
+  });
 
   describe("with a warm Edge Runtime artifact", () => {
     // A cold download can outlast the test timeout, so it gets its own guard here.
