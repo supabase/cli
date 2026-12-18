@@ -1174,6 +1174,30 @@ describe("functions deploy", () => {
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
+    it.effect("skips a deno.lock symlink that points outside the allowed roots", () => {
+      const { out, uploads, layer } = harnessRecordingUploads();
+
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const outsideDir = yield* fs.makeTempDirectoryScoped({ prefix: "deno-lock-outside-" });
+        const outsideFile = path.join(outsideDir, "secret.txt");
+        yield* fs.writeFileString(outsideFile, "secret\n");
+        yield* writeCliConfig(tempRoot.current);
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        const lockPath = `${functionDir("hello-world")}/deno.lock`;
+        yield* fs.symlink(outsideFile, lockPath);
+
+        yield* functionsDeploy(baseFlags);
+
+        expect(uploads).toHaveLength(1);
+        expect(uploads[0]?.fileNames.some((name) => name.endsWith("deno.lock"))).toBe(false);
+        expect(out.stderrText).toContain(
+          `WARN: Skipping deno.lock outside source root: ${lockPath}\n`,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
     it.effect("deploys without a lockfile when deno.json has no deno.lock beside it", () => {
       const { out, uploads, layer } = harnessRecordingUploads();
 

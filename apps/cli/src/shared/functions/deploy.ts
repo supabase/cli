@@ -1166,7 +1166,14 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
     if (!(yield* isFile(lockPath))) {
       return;
     }
-    yield* uploadImportMapAsset(lockPath, yield* hostReadFile(lockPath));
+    // Resolve before reading so a symlink out of the allowed roots is never read. The lockfile is
+    // optional, so skip it rather than fail a deploy that worked before lockfiles were uploaded.
+    const realLockPath = yield* hostRealPath(lockPath);
+    if (!isContainedInAnyPath(path, importMapAllowedRoots, realLockPath)) {
+      yield* outputRaw(`WARN: Skipping deno.lock outside source root: ${lockPath}\n`);
+      return;
+    }
+    yield* appendAsset(lockPath, yield* hostReadFile(lockPath), realLockPath);
   });
 
   if (metadata.import_map_path !== undefined && metadata.import_map_path.length > 0) {
