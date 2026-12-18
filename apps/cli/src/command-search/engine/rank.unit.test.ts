@@ -1,12 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
-import { itemAt } from "./build-index.ts";
 import { entry, indexOf } from "./engine.test-helper.ts";
 import { userTerms } from "./query.ts";
-import { rankCommands } from "./rank.ts";
+import { matchCommands, shownCommands } from "./rank.ts";
 
-const keysFor = (entries: Parameters<typeof indexOf>[0], query: string) => {
+const shownFor = (index: ReturnType<typeof indexOf>, query: string) =>
+  shownCommands(matchCommands(index, userTerms(query, index.vocabulary)));
+
+const keysFor = (entries: Parameters<typeof indexOf>[0], query: string) =>
+  shownFor(indexOf(entries), query).map(({ indexed }) => indexed.key);
+
+const matchedKeys = (entries: Parameters<typeof indexOf>[0], query: string) => {
   const index = indexOf(entries);
-  return rankCommands(index, userTerms(query, index.vocabulary)).map(({ indexed }) => indexed.key);
+  return matchCommands(index, userTerms(query, index.vocabulary)).map(({ indexed }) => indexed.key);
 };
 
 describe("command search ranking", () => {
@@ -20,12 +25,33 @@ describe("command search ranking", () => {
     entry("db push", { summary: "Send migrations upstream" }),
   ];
 
-  it("ranks a leaf ahead of its group when both match", () => {
-    const index = indexOf(database);
-    const [first] = index.commands.search("database");
+  it("leaves a group out when a command under it matches, even when the group scores higher", () => {
+    expect(matchedKeys(database, "database")).toEqual(["db", "db reset"]);
+    expect(keysFor(database, "database")).toEqual(["db reset"]);
+  });
 
-    expect(itemAt(index.entries, first?.id)?.key).toBe("db");
-    expect(keysFor(database, "database")).toEqual(["db reset", "db"]);
+  it("leaves a group out whichever of its commands it outscores", () => {
+    // "database" is in each entry once: in `inspect bloat`'s intents (boost 3), in the `inspect`
+    // group's summary (boost 2, times the 0.8 group boost) and in `inspect locks`' description
+    // (boost 1). So the group scores between its two commands.
+    const group = entry("inspect", { hasSubcommands: true, summary: "Inspect the database" });
+    const bloat = entry("inspect bloat", {
+      summary: "Show bloat",
+      hints: { intents: ["database"], keywords: [] },
+    });
+    const locks = entry("inspect locks", {
+      summary: "Show locks",
+      description: "Locks in the database",
+    });
+    const inspect = [group, bloat, locks];
+
+    expect(matchedKeys(inspect, "database")).toEqual(["inspect bloat", "inspect", "inspect locks"]);
+    expect(keysFor(inspect, "database")).toEqual(["inspect bloat", "inspect locks"]);
+    // Above its only command, or below it: left out either way.
+    expect(matchedKeys([group, locks], "database")).toEqual(["inspect", "inspect locks"]);
+    expect(keysFor([group, locks], "database")).toEqual(["inspect locks"]);
+    expect(matchedKeys([group, bloat], "database")).toEqual(["inspect bloat", "inspect"]);
+    expect(keysFor([group, bloat], "database")).toEqual(["inspect bloat"]);
   });
 
   it("leads with a group when none of its leaves match", () => {
@@ -44,12 +70,7 @@ describe("command search ranking", () => {
       entry("alpha go", { summary: "Manage widgets" }),
       entry("bravo go", { summary: "Manage widgets" }),
     ];
-    const ordered = (entries: typeof widgets) => {
-      const index = indexOf(entries);
-      return rankCommands(index, userTerms("widgets", index.vocabulary)).map(
-        ({ indexed }) => indexed.key,
-      );
-    };
+    const ordered = (entries: typeof widgets) => keysFor(entries, "widgets");
     const expected = ["alpha go", "bravo go", "charlie go"];
 
     expect(ordered(widgets)).toEqual(expected);
@@ -63,10 +84,10 @@ describe("command search ranking", () => {
       entry("status", { summary: "Show the local stack status" }),
     ];
     const shown = (selection: "legacy" | "stack") => {
-      const index = indexOf(entries, selection);
-      return rankCommands(index, userTerms("start local stack", index.vocabulary)).map(
-        ({ indexed }) => [indexed.key, indexed.entry.selection],
-      );
+      return shownFor(indexOf(entries, selection), "start local stack").map(({ indexed }) => [
+        indexed.key,
+        indexed.entry.selection,
+      ]);
     };
 
     expect(shown("legacy")).toEqual([
@@ -86,10 +107,7 @@ describe("command search ranking", () => {
     });
     const withoutId = entry("data fetch", { summary: "Fetch one record" });
     const found = (shown: typeof withId) => {
-      const index = indexOf([shown, entry("login", { summary: "Log in" })]);
-      return rankCommands(index, userTerms("warehouse connection", index.vocabulary)).map(
-        ({ indexed }) => indexed.key,
-      );
+      return keysFor([shown, entry("login", { summary: "Log in" })], "warehouse connection");
     };
 
     expect(found(withId)).toEqual(["data fetch"]);

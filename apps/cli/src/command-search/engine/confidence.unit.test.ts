@@ -34,9 +34,17 @@ describe("command search confidence", () => {
     const afterGroup = [hit("db", 10), hit("db push", 9.9), hit("db pull", 9.8), hit("login", 5)];
     const afterLeaf = [hit("db push", 10), hit("db", 9.9), hit("db pull", 8), hit("login", 5)];
 
-    expect(margin(afterGroup)).toBe(0.5);
-    expect(margin(afterLeaf)).toBeCloseTo(0.2, 10);
-    expect(margin([hit("db push", 10)])).toBe(1);
-    expect(margin([])).toBe(0);
+    expect(margin(afterGroup[0], afterGroup)).toBe(0.5);
+    expect(margin(afterLeaf[0], afterLeaf)).toBeCloseTo(0.2, 10);
+    expect(margin(hit("db push", 10), [hit("db push", 10)])).toBe(1);
+    expect(margin(undefined, [])).toBe(0);
+  });
+
+  it("counts a group left out of the list as a rival of the top match", () => {
+    // `db` is left out because `db reset` matches, so `billing` is shown first; `db` still
+    // outscores it, so the lead is negative rather than measured against `login`.
+    const matches = [hit("db", 10), hit("billing", 8), hit("login", 5), hit("db reset", 2)];
+
+    expect(margin(matches[1], matches)).toBeCloseTo(-0.25, 10);
   });
 });

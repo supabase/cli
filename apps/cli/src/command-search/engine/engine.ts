@@ -3,7 +3,7 @@ import type { SearchIndex } from "./build-index.ts";
 import { coverage, isConfident, margin } from "./confidence.ts";
 import { attachFlags, searchFlags, type MatchedFlag } from "./flags.ts";
 import { userTerms } from "./query.ts";
-import { rankCommands } from "./rank.ts";
+import { matchCommands, shownCommands } from "./rank.ts";
 
 interface SearchMatch {
   readonly entry: SearchEntry;
@@ -28,7 +28,8 @@ export const searchIndex = (
   { limit }: SearchOptions,
 ): SearchOutcome => {
   const terms = userTerms(query, index.vocabulary);
-  const hits = rankCommands(index, terms);
+  const matches = matchCommands(index, terms);
+  const hits = shownCommands(matches);
   const flagHits = searchFlags(index, terms);
   const [top] = hits;
   const shown = hits.slice(0, Math.max(0, limit));
@@ -41,7 +42,7 @@ export const searchIndex = (
         terms,
       ),
     })),
-    confident: shown.length > 0 && isConfident(coverage(index, top, terms), margin(hits)),
+    confident: shown.length > 0 && isConfident(coverage(index, top, terms), margin(top, matches)),
     termCount: terms.length,
     flagHitCount: flagHits.length,
   };
