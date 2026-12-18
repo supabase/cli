@@ -23,6 +23,7 @@ export {
   type ConfigEditRefusal,
   type ConfigEditRefusalReason,
   type ConfigEditValue,
+  type ConfigRemoval,
   updateJsonDocument,
 } from "../shared/config-edit.ts";
 export { projectConfigApiBlockKeys } from "../core/lib/project-config/api-attributes.ts";
