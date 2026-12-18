@@ -627,20 +627,19 @@ describe("readDbConfig", () => {
   );
 
   it.effect("fails on an unresolved env() reference in a bool field", () => {
-    return withConfig(["[db.seed]", 'enabled = "env(WEAK_FLAG_UNSET)"', ""].join("\n")).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toContain(
-              "Invalid db.seed.enabled in supabase/config.toml",
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(
+        ["[db.seed]", 'enabled = "env(WEAK_FLAG_UNSET)"', ""].join("\n"),
+      );
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid db.seed.enabled in ${path.join(dir, "supabase", "config.toml")}`,
+        );
+      }
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("decodes a numeric string db.port", () => {
@@ -1314,22 +1313,19 @@ describe("readDbConfig", () => {
   });
 
   it.effect("rejects a malformed [api] auto_expose_new_tables during load", () => {
-    return withConfig('[api]\nauto_expose_new_tables = "maybe"\n').pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            const causeText = Cause.pretty(exit.cause);
-            expect(causeText).toContain("CliConfigValueError");
-            expect(causeText).toContain(
-              "Invalid api.auto_expose_new_tables in supabase/config.toml",
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig('[api]\nauto_expose_new_tables = "maybe"\n');
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        const causeText = Cause.pretty(exit.cause);
+        expect(causeText).toContain("CliConfigValueError");
+        expect(causeText).toContain(
+          `Invalid api.auto_expose_new_tables in ${path.join(dir, "supabase", "config.toml")}`,
+        );
+      }
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("honors SUPABASE_API_AUTO_EXPOSE_NEW_TABLES env override (AutomaticEnv)", () => {
@@ -1407,20 +1403,17 @@ describe("readDbConfig", () => {
   });
 
   it.effect("fails on a malformed [storage] enabled string", () => {
-    return withConfig(["[storage]", 'enabled = "nope"', ""].join("\n")).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toContain(
-              "Invalid storage.enabled in supabase/config.toml",
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(["[storage]", 'enabled = "nope"', ""].join("\n"));
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid storage.enabled in ${path.join(dir, "supabase", "config.toml")}`,
+        );
+      }
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("fails with DbConfigLoadError when config.toml is present but unreadable", () => {
@@ -1654,24 +1647,25 @@ describe("readDbConfig", () => {
   });
 
   it.effect("rejects a non-empty experimental.orioledb_version, naming db.orioledb_version", () => {
-    return withConfig(
-      ["[db]", "major_version = 17", "[experimental]", 'orioledb_version = "15.1.0.150"', ""].join(
-        "\n",
-      ),
-    ).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toContain(
-              "experimental.orioledb_version in supabase/config.toml is no longer supported. Use db.orioledb_version instead.",
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(
+        [
+          "[db]",
+          "major_version = 17",
+          "[experimental]",
+          'orioledb_version = "15.1.0.150"',
+          "",
+        ].join("\n"),
+      );
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `experimental.orioledb_version in ${path.join(dir, "supabase", "config.toml")} is no longer supported. Use db.orioledb_version instead.`,
+        );
+      }
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("ignores an empty experimental.orioledb_version", () => {
@@ -2033,20 +2027,17 @@ describe("readDbConfig", () => {
   });
 
   it.effect("rejects a non-integer db.major_version string instead of truncating it", () => {
-    return withConfig(["[db]", 'major_version = "17foo"', ""].join("\n")).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toContain(
-              'Invalid db.major_version in supabase/config.toml: "17foo" is not a non-negative integer.',
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(["[db]", 'major_version = "17foo"', ""].join("\n"));
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid db.major_version in ${path.join(dir, "supabase", "config.toml")}: "17foo" is not a non-negative integer.`,
+        );
+      }
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("expands env(VAR) for db.major_version", () => {
@@ -2086,20 +2077,17 @@ describe("readDbConfig", () => {
   });
 
   it.effect("rejects a non-integer edge_runtime.deno_version string instead of defaulting", () => {
-    return withConfig(["[edge_runtime]", 'deno_version = "2foo"', ""].join("\n")).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toContain(
-              'Invalid edge_runtime.deno_version in supabase/config.toml: "2foo" is not a non-negative integer.',
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(["[edge_runtime]", 'deno_version = "2foo"', ""].join("\n"));
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid edge_runtime.deno_version in ${path.join(dir, "supabase", "config.toml")}: "2foo" is not a non-negative integer.`,
+        );
+      }
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("rejects a malformed [remotes.*] project_id on every load", () => {
@@ -2311,8 +2299,9 @@ describe("readDbConfig auth.Enabled validation", () => {
       const dir = yield* withConfig(lines.join("\n"));
       if (extra) yield* extra(dir);
       const exit = yield* read(dir).pipe(Effect.exit);
-      expect(Exit.isFailure(exit), `expected failure containing: ${message}`).toBe(true);
-      if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain(message);
+      const expected = message.replace("{config}", `${dir}/supabase/config.toml`);
+      expect(Exit.isFailure(exit), `expected failure containing: ${expected}`).toBe(true);
+      if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain(expected);
     });
   // Loads cleanly — no validation error (the read resolves to a value).
   const succeeds = (lines: ReadonlyArray<string>) =>
@@ -2488,7 +2477,7 @@ describe("readDbConfig auth.Enabled validation", () => {
   it.effect("rejects the removed linkedin provider, naming linkedin_oidc", () =>
     failsWith(
       ["[auth.external.linkedin]", "enabled = true"],
-      "auth.external.linkedin in supabase/config.toml is no longer supported. Use auth.external.linkedin_oidc instead.",
+      "auth.external.linkedin in {config} is no longer supported. Use auth.external.linkedin_oidc instead.",
     ),
   );
 
@@ -2558,16 +2547,13 @@ describe("readDbConfig auth.Enabled validation", () => {
   });
 
   it.effect("fails on a malformed auth boolean string instead of coercing to false", () =>
-    failsWith(
-      ["[auth.passkey]", 'enabled = "maybe"'],
-      "Invalid auth.passkey.enabled in supabase/config.toml",
-    ),
+    failsWith(["[auth.passkey]", 'enabled = "maybe"'], "Invalid auth.passkey.enabled in {config}"),
   );
 
   it.effect("rejects an unknown captcha provider, regardless of enabled", () =>
     failsWith(
       ["[auth.captcha]", "enabled = false", 'provider = "cloudflare"'],
-      "Invalid auth.captcha.provider in supabase/config.toml",
+      "Invalid auth.captcha.provider in {config}",
     ),
   );
 });
@@ -2663,7 +2649,9 @@ describe("readDbConfig non-scalar config booleans", () => {
       const exit = yield* read(dir).pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
-        expect(Cause.pretty(exit.cause)).toContain(`Invalid ${field} in supabase/config.toml`);
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid ${field} in ${dir}/supabase/config.toml`,
+        );
       }
     });
   it.effect("rejects an array value for [db.migrations] enabled", () =>
@@ -2763,8 +2751,9 @@ describe("readDbConfig [analytics] validation", () => {
     Effect.gen(function* () {
       const dir = yield* withConfig(lines.join("\n"));
       const exit = yield* read(dir).pipe(Effect.exit);
-      expect(Exit.isFailure(exit), `expected failure containing: ${message}`).toBe(true);
-      if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain(message);
+      const expected = message.replace("{config}", `${dir}/supabase/config.toml`);
+      expect(Exit.isFailure(exit), `expected failure containing: ${expected}`).toBe(true);
+      if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain(expected);
     });
   const succeeds = (lines: ReadonlyArray<string>) =>
     Effect.gen(function* () {
@@ -2776,7 +2765,7 @@ describe("readDbConfig [analytics] validation", () => {
   it.effect("rejects an unknown analytics.backend regardless of enabled", () =>
     failsWith(
       ["[analytics]", "enabled = false", 'backend = "clickhouse"'],
-      "Invalid analytics.backend in supabase/config.toml",
+      "Invalid analytics.backend in {config}",
     ),
   );
   it.effect("rejects bigquery analytics missing gcp_project_id", () =>

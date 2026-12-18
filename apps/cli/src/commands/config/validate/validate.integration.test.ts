@@ -66,9 +66,20 @@ const validate = Effect.fnUntraced(function* (
     Effect.provide(layer),
     Effect.result,
   );
+  // The text report names the config file by its absolute path; the temp dir is masked, and the
+  // separators after it normalized, so the expectations stay stable across runs and platforms.
+  const workdirPath = new RegExp(
+    `${tempRoot.current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^\\s"'\`]*`,
+    "g",
+  );
+  const masked = (text: string) =>
+    text.replaceAll(
+      workdirPath,
+      (match) => `<workdir>${match.slice(tempRoot.current.length).replaceAll("\\", "/")}`,
+    );
   return {
-    stdout: out.stdoutText,
-    stderr: out.stderrText,
+    stdout: masked(out.stdoutText),
+    stderr: masked(out.stderrText),
     failure: outcome._tag === "Failure" ? outcome.failure : undefined,
     failureTag:
       outcome._tag === "Failure" && Predicate.hasProperty(outcome.failure, "_tag")
@@ -137,7 +148,7 @@ describe("config validate integration", () => {
       );
       expect(text.failure).toBeUndefined();
       expect(text.stdout).toBe(
-        "✓ supabase/config.toml is valid\n  7 values come from env(); run with --resolve-env to check them\n",
+        "✓ <workdir>/supabase/config.toml is valid\n  7 values come from env(); run with --resolve-env to check them\n",
       );
       expect(text.stderr).toBe("");
       expect(text.exitCode).toBeUndefined();
@@ -200,7 +211,7 @@ describe("config validate integration", () => {
   it.effect("accepts JSON and JSONC configs", () =>
     Effect.gen(function* () {
       const json = yield* validate({ "supabase/config.json": '{ "project_id": "demo" }' });
-      expect(json.stdout).toBe("✓ supabase/config.json is valid\n");
+      expect(json.stdout).toBe("✓ <workdir>/supabase/config.json is valid\n");
     }).pipe(Effect.provide(Platform.layer)),
   );
 
@@ -209,7 +220,7 @@ describe("config validate integration", () => {
       const result = yield* validate({
         "supabase/config.jsonc": '{\n  // name\n  "project_id": "demo",\n}\n',
       });
-      expect(result.stdout).toBe("✓ supabase/config.jsonc is valid\n");
+      expect(result.stdout).toBe("✓ <workdir>/supabase/config.jsonc is valid\n");
     }).pipe(Effect.provide(Platform.layer)),
   );
 
@@ -222,28 +233,28 @@ describe("config validate integration", () => {
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toMatchInlineSnapshot(`
         "  ✗ api.prot  unknown key
-            supabase/config.toml:5:1
+            <workdir>/supabase/config.toml:5:1
             help: did you mean \`port\`?
 
           ✗ api.max_rows  expected a non-negative integer
-            supabase/config.toml:6:12
+            <workdir>/supabase/config.toml:6:12
 
           ✗ db.major_version  unsupported Postgres version
-            supabase/config.toml:9:17
+            <workdir>/supabase/config.toml:9:17
             help: use one of 15, 17
 
           ✗ auth.external.github.client_id  required when auth.external.github.enabled = true
-            supabase/config.toml:11:2
+            <workdir>/supabase/config.toml:11:2
             help: set client_id, or set enabled = false
 
           ✗ auth.external.github.secret  required when auth.external.github.enabled = true
-            supabase/config.toml:11:2
+            <workdir>/supabase/config.toml:11:2
             help: set secret, or set enabled = false
 
           ✗ api.max_rows  expected a non-negative integer  [remote: staging]
-            supabase/config.toml:26:12
+            <workdir>/supabase/config.toml:26:12
 
-        ✗ 6 errors in supabase/config.toml
+        ✗ 6 errors in <workdir>/supabase/config.toml
           1 value comes from env() and 1 check was not run; run with --resolve-env to check them
           Checked remotes: staging
         "
@@ -362,17 +373,17 @@ describe("config validate integration", () => {
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toMatchInlineSnapshot(`
         "  ✗ api.prot  unknown key
-            supabase/config.jsonc:5:5
+            <workdir>/supabase/config.jsonc:5:5
             help: did you mean \`port\`?
 
           ✗ api.max_rows  expected a non-negative integer
-            supabase/config.jsonc:6:17
+            <workdir>/supabase/config.jsonc:6:17
 
           ✗ db.major_version  unsupported Postgres version
-            supabase/config.jsonc:8:28
+            <workdir>/supabase/config.jsonc:8:28
             help: use one of 15, 17
 
-        ✗ 3 errors in supabase/config.jsonc
+        ✗ 3 errors in <workdir>/supabase/config.jsonc
         "
       `);
     }).pipe(Effect.provide(Platform.layer)),
@@ -549,6 +560,11 @@ describe("config validate integration", () => {
           help: "delete the file you don't use",
         },
       ]);
+
+      const text = yield* validate({});
+      expect(text.stdout).toContain(
+        "<workdir>/supabase/config.json and <workdir>/supabase/config.jsonc both exist",
+      );
     }).pipe(Effect.provide(Platform.layer)),
   );
 
@@ -558,8 +574,22 @@ describe("config validate integration", () => {
         tomlFile('#:schema https://supabase.com/schemas/config/v99.json\nproject_id = "demo"\n'),
       );
 
-      expect(result.stdout).toContain("supabase/config.toml:1:10");
+      expect(result.stdout).toContain("<workdir>/supabase/config.toml:1:10");
+      expect(result.stdout).toContain(
+        "<workdir>/supabase/config.toml declares config schema v99, but ",
+      );
       expect(result.stdout).toContain("Stopped after the schema version check.");
+
+      const json = yield* validate(
+        tomlFile('#:schema https://supabase.com/schemas/config/v99.json\nproject_id = "demo"\n'),
+        { format: "json" },
+      );
+      expect(Reflect.get(payloadOf(json) ?? {}, "errors")).toMatchObject([
+        {
+          code: "schema_version",
+          reason: expect.stringMatching(/^supabase\/config\.toml declares config schema v99, but /),
+        },
+      ]);
     }).pipe(Effect.provide(Platform.layer)),
   );
 
@@ -582,7 +612,32 @@ describe("config validate integration", () => {
           help: "delete the file you don't use",
         },
       ]);
+
+      const text = yield* validate({});
+      expect(text.stdout).toContain(
+        "<workdir>/supabase/config.toml  is not validated or used: <workdir>/supabase/config.json takes precedence",
+      );
     }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect(
+    "warns about a foreign schema reference, naming the file by absolute path in text",
+    () =>
+      Effect.gen(function* () {
+        const files = {
+          "supabase/config.json":
+            '{ "$schema": "https://example.com/other.json", "project_id": "demo" }',
+        };
+        const json = yield* validate(files, { format: "json" });
+        expect(Reflect.get(payloadOf(json) ?? {}, "warnings")).toMatchObject([
+          { code: "unrecognized_schema", file: "supabase/config.json" },
+        ]);
+
+        const text = yield* validate(files);
+        expect(text.stdout).toContain(
+          "<workdir>/supabase/config.json  the schema reference is not a Supabase config schema",
+        );
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("does not let an unset base reference hide a remote's own error", () =>
@@ -1121,7 +1176,7 @@ describe("config validate integration", () => {
       );
 
       expect(result.exitCode).toBeUndefined();
-      expect(result.stdout).toContain("✓ supabase/config.toml is valid");
+      expect(result.stdout).toContain("✓ <workdir>/supabase/config.toml is valid");
     }).pipe(Effect.provide(Platform.layer)),
   );
 
@@ -1202,7 +1257,7 @@ describe("config validate integration", () => {
           expect(result.stdout).toContain(
             "⚠ studio.openai_api_key  OPENAI is not set. It is used at 3:18, 5:17",
           );
-          expect(result.stdout).toContain("✓ supabase/config.toml is valid · 1 warning");
+          expect(result.stdout).toContain("✓ <workdir>/supabase/config.toml is valid · 1 warning");
         }).pipe(Effect.provide(Platform.layer)),
     );
 
@@ -1309,7 +1364,7 @@ describe("config validate integration", () => {
           },
         );
 
-        expect(result.stdout).toBe("✓ supabase/config.toml is valid\n");
+        expect(result.stdout).toBe("✓ <workdir>/supabase/config.toml is valid\n");
       }).pipe(Effect.provide(Platform.layer)),
     );
 
@@ -1636,7 +1691,7 @@ describe("config validate integration", () => {
       const result = yield* validate(tomlFile('project_id = "demo"\n'));
 
       expect(result.failure).toBeUndefined();
-      expect(result.stdout).toBe("✓ supabase/config.toml is valid\n");
+      expect(result.stdout).toBe("✓ <workdir>/supabase/config.toml is valid\n");
     }).pipe(Effect.provide(Platform.layer)),
   );
 

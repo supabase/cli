@@ -16,7 +16,6 @@ import { DebugLogger } from "../../../shared/output/debug-logger.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { DEFAULT_CONFIG_FILE } from "../../../command-internal/config-advice.ts";
 import { mapHttpError, sanitizeInlineName } from "../../../command-internal/http-errors.ts";
-import { relativeConfigPath } from "../../../command-internal/workdir-project.ts";
 import {
   InvalidSecretPairError,
   SecretsEnvFileOpenError,
@@ -27,6 +26,7 @@ import {
   SecretsSetUnexpectedStatusError,
 } from "../secrets.errors.ts";
 import type { SecretsSetFlags } from "./set.command.ts";
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 
 const mapSetError = mapHttpError({
   networkError: SecretsSetNetworkError,
@@ -139,7 +139,7 @@ export const secretsSet = Effect.fn("secrets.set")(function* (flags: SecretsSetF
               : debugLogger.debug(
                   `failed to parse ${
                     loadedResolvedConfig.hasConfigFile
-                      ? relativeConfigPath(cliSettings.workdir, loadedResolvedConfig.loaded.path)
+                      ? escapeControlCharacters(loadedResolvedConfig.loaded.path)
                       : DEFAULT_CONFIG_FILE.path
                   }: schema validation failed`,
                 ),
@@ -166,7 +166,7 @@ export const secretsSet = Effect.fn("secrets.set")(function* (flags: SecretsSetF
           return reportRemote(cause.appliedRemote).pipe(
             Effect.andThen(
               debugLogger.debug(
-                `failed to parse ${relativeConfigPath(cliSettings.workdir, cause.path)}: ${shortMessage}`,
+                `failed to parse ${escapeControlCharacters(cause.path)}: ${shortMessage}`,
               ),
             ),
             Effect.as<ConfigSecretSource>({

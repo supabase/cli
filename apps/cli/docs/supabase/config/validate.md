@@ -30,12 +30,14 @@ With `--resolve-env` the command reads the shell and the `.env*` files (`supabas
 
 ## Example
 
+The text report and the JSON `message` name the config file by its absolute path, so a file found in a parent directory is easy to spot. JSON `file` stays relative to the project directory.
+
 ```text
   ✗ db.major_version  unsupported Postgres version
-    supabase/config.toml:9:17
+    /home/me/my-app/supabase/config.toml:9:17
     help: use one of 15, 17
 
-✗ 1 error in supabase/config.toml
+✗ 1 error in /home/me/my-app/supabase/config.toml
 ```
 
 ```json
@@ -63,7 +65,7 @@ With `--resolve-env` the command reads the shell and the `.env*` files (`supabas
     }
   ],
   "warnings": [],
-  "message": "supabase/config.toml has 1 problem"
+  "message": "/home/me/my-app/supabase/config.toml has 1 problem"
 }
 ```
 

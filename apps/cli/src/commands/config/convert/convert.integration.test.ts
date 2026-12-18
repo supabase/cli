@@ -27,20 +27,22 @@ import {
 import { configConvert } from "./convert.handler.ts";
 import {
   CONFIG_JSONC_MIN_CLI_VERSION,
-  JSONC_APPEARED_MESSAGE,
-  JSONC_REMOVED_NOTE,
-  JSONC_SYMLINK_MESSAGE,
+  jsoncAppearedMessage,
+  jsoncRemovedNote,
+  jsoncSymlinkMessage,
   minVersionWarning,
-  NOT_UTF8_MESSAGE,
-  TOML_SYMLINK_MESSAGE,
+  notUtf8Message,
+  tomlSymlinkMessage,
   tomlChangedMessage,
   undoCommand,
 } from "./convert.format.ts";
 
-const BACKUP = "supabase/config.toml.bak";
-const UNDO = undoCommand("", BACKUP, "posix");
-
 const tempRoot = useTempWorkdir("supabase-config-convert-");
+
+/** The absolute path the handler reports for a file under the project's `supabase` directory. */
+const supabasePath = (file: string) => `${tempRoot.current}/supabase/${file}`;
+const BACKUP = "supabase/config.toml.bak";
+const undo = () => undoCommand("", BACKUP, "posix");
 
 interface SetupOpts {
   readonly format?: OutputFormat;
@@ -217,18 +219,18 @@ describe("config convert integration", () => {
         expect(yield* materializedConfig()).toEqual(before);
 
         expect(out.stdoutText.split("\n")).toEqual([
-          "✓ Converted supabase/config.toml to supabase/config.jsonc",
+          `✓ Converted ${supabasePath("config.toml")} to ${supabasePath("config.jsonc")}`,
           "",
           "  Changes",
-          "    + Created  supabase/config.jsonc",
-          "    > Moved    supabase/config.toml to supabase/config.toml.bak",
+          `    + Created  ${supabasePath("config.jsonc")}`,
+          `    > Moved    ${supabasePath("config.toml")} to ${supabasePath("config.toml.bak")}`,
           "",
           "  ⚠ Compatibility",
           "    Supabase CLI versions before 3.1.0 ignore config.jsonc and run with defaults.",
           "    Upgrade the Supabase CLI on every machine and CI job that uses this project.",
           "",
           "  To undo:",
-          "    mv -- supabase/config.toml.bak supabase/config.toml && rm -- supabase/config.jsonc",
+          `    ${undo()}`,
           "",
         ]);
         expect(out.stderrText).toBe("");
@@ -308,7 +310,7 @@ describe("config convert integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
       expect(error._tag).toBe("ConfigConvertLoadConfigError");
       expect(error.message).toBe(
-        "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.",
+        `failed to read supabase/config.toml, config.json or config.jsonc in ${tempRoot.current} or any parent directory: file not found. Run \`supabase init\` to create one.`,
       );
     }).pipe(Effect.provide(Platform.layer));
   });
@@ -329,7 +331,7 @@ describe("config convert integration", () => {
       yield* writeFile(["supabase", "config.toml"], "[api\nport = 1\n");
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
       expect(error._tag).toBe("ConfigConvertLoadConfigError");
-      expect(error.message).toContain("failed to parse supabase/config.toml");
+      expect(error.message).toContain(`failed to parse ${tempRoot.current}/supabase/config.toml`);
       expect(recorded).toContainEqual({ convert_target: "jsonc" });
       expect(recorded).toContainEqual({ config_format: "toml" });
     }).pipe(Effect.provide(Platform.layer));
@@ -347,7 +349,7 @@ describe("config convert integration", () => {
 
         expect(error._tag).toBe("ConfigConvertAlreadyJsonError");
         expect(error.message).toBe(
-          `supabase/config.toml is ignored because supabase/${existing} takes precedence. Delete supabase/${existing} first to convert config.toml again.`,
+          `${supabasePath("config.toml")} is ignored because ${supabasePath(existing)} takes precedence. Delete ${supabasePath(existing)} first to convert ${supabasePath("config.toml")} again.`,
         );
         expect(yield* readFile("supabase", "config.toml")).toBe(SIMPLE_TOML);
         expect(yield* readFile("supabase", existing)).toBe("{}\n");
@@ -365,7 +367,7 @@ describe("config convert integration", () => {
         yield* run().pipe(Effect.provide(layer));
 
         expect(out.stdoutText).toBe(
-          `supabase/${existing} is already the project config; nothing to convert.\n`,
+          `${supabasePath(existing)} is already the project config; nothing to convert.\n`,
         );
         expect(out.stderrText).toBe("");
         expect(yield* readFile("supabase", existing)).toBe("{}\n");
@@ -384,7 +386,7 @@ describe("config convert integration", () => {
       expect(out.messages).toEqual([
         {
           type: "success",
-          message: "supabase/config.jsonc is already the project config; nothing to convert.",
+          message: `${supabasePath("config.jsonc")} is already the project config; nothing to convert.`,
           data: { converted: false, path: "supabase/config.jsonc" },
         },
       ]);
@@ -407,7 +409,7 @@ describe("config convert integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
 
       expect(error._tag).toBe("ConfigConvertUnsupportedError");
-      expect(error.message).toBe(NOT_UTF8_MESSAGE);
+      expect(error.message).toBe(notUtf8Message(supabasePath("config.toml")));
       expect([...(yield* fs.readFile(tomlPath))]).toEqual([...bytes]);
       expect(yield* exists("supabase", "config.jsonc")).toBe(false);
     }).pipe(Effect.provide(Platform.layer));
@@ -500,8 +502,8 @@ describe("config convert integration", () => {
           "  Dry run. No files were changed.",
           "",
           "  Planned changes",
-          "    + Create  supabase/config.jsonc",
-          "    > Move    supabase/config.toml to supabase/config.toml.bak",
+          `    + Create  ${supabasePath("config.jsonc")}`,
+          `    > Move    ${supabasePath("config.toml")} to ${supabasePath("config.toml.bak")}`,
           "    ~ Update  .vscode/settings.json (trusts https://supabase.com/schemas/)",
         ].join("\n"),
       );
@@ -517,7 +519,7 @@ describe("config convert integration", () => {
       yield* run(true).pipe(Effect.provide(layer));
 
       expect(out.stderrText).toContain(
-        "    > Move    supabase/config.toml to supabase/config.toml.bak\n\n",
+        `    > Move    ${supabasePath("config.toml")} to ${supabasePath("config.toml.bak")}\n\n`,
       );
       expect(out.stderrText).not.toContain(".vscode/settings.json");
     }).pipe(Effect.provide(Platform.layer));
@@ -535,7 +537,7 @@ describe("config convert integration", () => {
       expect(out.messages).toEqual([
         {
           type: "success",
-          message: "Converted supabase/config.toml to supabase/config.jsonc.",
+          message: `Converted ${supabasePath("config.toml")} to ${supabasePath("config.jsonc")}.`,
           data: expect.objectContaining({
             path: "supabase/config.jsonc",
             converted: true,
@@ -544,7 +546,7 @@ describe("config convert integration", () => {
             moved_comments: [],
             vscode_settings_updated: false,
             min_cli_version: CONFIG_JSONC_MIN_CLI_VERSION,
-            warnings: expect.arrayContaining([minVersionWarning(false, UNDO)]),
+            warnings: expect.arrayContaining([minVersionWarning(false, undo())]),
           }),
         },
       ]);
@@ -567,7 +569,7 @@ describe("config convert integration", () => {
           would_backup: "supabase/config.toml.bak",
           would_update_vscode_settings: false,
           content: expect.stringContaining('"project_id": "demo"'),
-          warnings: expect.arrayContaining([minVersionWarning(true, UNDO)]),
+          warnings: expect.arrayContaining([minVersionWarning(true, undo())]),
         },
       });
       expect(message?.data).not.toHaveProperty("backup");
@@ -617,9 +619,11 @@ describe("config convert integration", () => {
 
       expect(error._tag).toBe("ConfigConvertWriteError");
       expect(error.message).toContain(
-        "Could not move supabase/config.toml to supabase/config.toml.bak",
+        `Could not move ${supabasePath("config.toml")} to ${supabasePath("config.toml.bak")}`,
       );
-      expect(error.message).toContain(JSONC_REMOVED_NOTE);
+      expect(error.message).toContain(
+        jsoncRemovedNote(supabasePath("config.jsonc"), supabasePath("config.toml")),
+      );
       expect(yield* readFile("supabase", "config.toml")).toBe(SIMPLE_TOML);
       expect(yield* exists("supabase", "config.jsonc")).toBe(false);
       expect(out.stdoutText).toBe("");
@@ -639,8 +643,10 @@ describe("config convert integration", () => {
       );
 
       expect(error._tag).toBe("ConfigConvertWriteError");
-      expect(error.message).toContain("Could not remove the new supabase/config.jsonc");
-      expect(error.message).not.toContain(JSONC_REMOVED_NOTE);
+      expect(error.message).toContain(`Could not remove the new ${supabasePath("config.jsonc")}`);
+      expect(error.message).not.toContain(
+        jsoncRemovedNote(supabasePath("config.jsonc"), supabasePath("config.toml")),
+      );
       expect(yield* exists("supabase", "config.jsonc")).toBe(true);
       expect(yield* readFile("supabase", "config.toml")).toBe(SIMPLE_TOML);
     }).pipe(Effect.provide(Platform.layer));
@@ -657,7 +663,9 @@ describe("config convert integration", () => {
       );
 
       expect(error._tag).toBe("ConfigConvertFileChangedError");
-      expect(error.message).toBe(JSONC_APPEARED_MESSAGE);
+      expect(error.message).toBe(
+        jsoncAppearedMessage(supabasePath("config.jsonc"), supabasePath("config.toml")),
+      );
       expect(yield* readFile("supabase", "config.jsonc")).toBe("{}\n");
       expect(yield* readFile("supabase", "config.toml")).toBe(SIMPLE_TOML);
     }).pipe(Effect.provide(Platform.layer));
@@ -674,7 +682,14 @@ describe("config convert integration", () => {
       );
 
       expect(error._tag).toBe("ConfigConvertFileChangedError");
-      expect(error.message).toBe(tomlChangedMessage(BACKUP, UNDO));
+      expect(error.message).toBe(
+        tomlChangedMessage(
+          supabasePath("config.toml"),
+          supabasePath("config.jsonc"),
+          supabasePath("config.toml.bak"),
+          undo(),
+        ),
+      );
       expect(yield* readFile("supabase", "config.toml.bak")).toBe(EDITED_TOML);
       expect(yield* exists("supabase", "config.toml")).toBe(false);
       expect(out.stdoutText).toBe("");
@@ -692,9 +707,11 @@ describe("config convert integration", () => {
       );
 
       expect(error._tag).toBe("ConfigConvertWriteError");
-      expect(error.message).toMatch(
-        /^Could not check for an existing backup of supabase\/config\.toml: /,
-      );
+      expect(
+        error.message.startsWith(
+          `Could not check for an existing backup of ${supabasePath("config.toml")}: `,
+        ),
+      ).toBe(true);
       expect(yield* exists("supabase", "config.jsonc")).toBe(false);
       expect(yield* readFile("supabase", "config.toml")).toBe(SIMPLE_TOML);
     }).pipe(Effect.provide(Platform.layer));
@@ -712,7 +729,7 @@ describe("config convert integration", () => {
 
       expect(error._tag).toBe("ConfigConvertWriteError");
       expect(error.message).toContain("could not read the backup to confirm");
-      expect(error.message).toContain(`to undo, run: ${UNDO}`);
+      expect(error.message).toContain(`to undo, run: ${undo()}`);
       expect(yield* exists("supabase", "config.jsonc")).toBe(true);
       expect(yield* exists("supabase", "config.toml")).toBe(false);
       expect(out.stdoutText).toBe("");
@@ -758,7 +775,7 @@ describe("config convert integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
 
       expect(error._tag).toBe("ConfigConvertUnsupportedError");
-      expect(error.message).toBe(TOML_SYMLINK_MESSAGE);
+      expect(error.message).toBe(tomlSymlinkMessage(supabasePath("config.toml")));
       expect(yield* fs.readLink(yield* configTomlPath)).toBe("../shared/real.toml");
       expect(yield* exists("supabase", "config.jsonc")).toBe(false);
     }).pipe(Effect.provide(Platform.layer));
@@ -774,7 +791,9 @@ describe("config convert integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
 
       expect(error._tag).toBe("ConfigConvertUnsupportedError");
-      expect(error.message).toBe(JSONC_SYMLINK_MESSAGE);
+      expect(error.message).toBe(
+        jsoncSymlinkMessage(supabasePath("config.jsonc"), supabasePath("config.toml")),
+      );
       expect(yield* readFile("supabase", "config.toml")).toBe(SIMPLE_TOML);
     }).pipe(Effect.provide(Platform.layer));
   });

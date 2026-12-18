@@ -1,4 +1,3 @@
-import { configDisplayPath } from "../../command-internal/config-advice.ts";
 import { scratchDir } from "../../command-internal/scratch-paths.ts";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { URL } from "node:url";
@@ -33,6 +32,7 @@ import { bitbucketCloneDir } from "../../command-internal/bitbucket-pipeline.ts"
 import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
 import { markPlanGateLink, planGateFromResponse } from "../../command-internal/http-errors.ts";
 import { Output } from "../output/output.service.ts";
+import { escapeControlCharacters } from "../output/escape-control-characters.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
 import { findGitRootPath } from "../git/git-root.ts";
 import {
@@ -2201,8 +2201,8 @@ export const resolveFunctionConfigs = Effect.fn("functions.deploy.resolveConfigs
         message: `import_map.json in a function directory is no longer supported: ${[...unsupportedImportMaps.keys()].join(", ")}`,
         suggestion:
           input.configPath !== undefined && cliConfigFormatForPath(input.configPath) === "json"
-            ? `Rename it to deno.json, or set \`functions.${slug}.import_map\` to \`"${configPath}"\` in ${configDisplayPath(path, input.projectRoot, input.configPath)} to keep the file.`
-            : `Rename it to deno.json, or set functions.${slug}.import_map = "${configPath}" in config.toml to keep the file.`,
+            ? `Rename it to deno.json, or set \`functions.${slug}.import_map\` to \`"${configPath}"\` in ${escapeControlCharacters(input.configPath)} to keep the file.`
+            : `Rename it to deno.json, or set functions.${slug}.import_map = "${configPath}" in ${escapeControlCharacters(input.configPath ?? "config.toml")} to keep the file.`,
       });
     }
 

@@ -224,7 +224,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
             "CliConfigParseError",
             (cause) =>
               new SeedConfigLoadError({
-                message: describeConfigParseError(workdir, cause),
+                message: describeConfigParseError(cause),
               }),
           ),
           Effect.mapError((cause) =>
@@ -246,7 +246,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
     opts.configFile?.path ??
     (context === undefined
       ? DEFAULT_CONFIG_FILE.path
-      : configFileRefOf(path, workdir, context.resolvedConfig).path);
+      : configFileRefOf(context.resolvedConfig).path);
   const config = opts.resolvedConfig?.config ?? context?.config ?? decodeDefaultCliConfig({});
   const document = opts.resolvedConfig?.document ?? context?.document;
 

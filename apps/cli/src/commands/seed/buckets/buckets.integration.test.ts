@@ -1,5 +1,6 @@
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
+import { join } from "node:path";
 import { loadCliConfig } from "@supabase/config/internal";
 import {
   Cause,
@@ -2890,7 +2891,7 @@ describe("seed buckets", () => {
       expect(Exit.isSuccess(exit)).toBe(true);
       expect(out.stderrText).toContain("Pruning analytics bucket: stale-analytics");
       expect(out.stderrText).toContain(
-        "Delete analytics buckets not declared in supabase/config.toml: stale-analytics",
+        `Delete analytics buckets not declared in ${join(tmp.current, "supabase", "config.toml")}: stale-analytics`,
       );
       expect(out.promptConfirmCalls.map((call) => call.message)).toEqual(["Seed storage buckets?"]);
       expect(

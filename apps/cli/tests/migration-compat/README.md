@@ -94,6 +94,10 @@ addition against the original captures for `network-bans-get` (`mixed-denied`, `
 `env-denied`) and `network-bans-remove` (`mixed-denied`). The remaining stdout bytes, stderr,
 exit status and ordered requests must match. No other case has an allowance in these scenarios.
 
+## Approved SSL enforcement failure difference (CLI-3412)
+
+The four `ssl-enforcement` cases named `get|update/json|stream-json/mixed-denied` keep their historical captures. The verifier expects only a leading `target` field after project resolution, per the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-0dba8807). Other cases compare without this adjustment.
+
 ## Approved backup restore failure difference (CLI-3407)
 
 For `backups-restore`, a resolved target appears in machine errors even when a legacy `-o` flag

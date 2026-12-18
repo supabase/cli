@@ -27,6 +27,9 @@ import { jsonSymlinkMessage } from "./convert-to-toml.format.ts";
 
 const tempRoot = useTempWorkdir("supabase-config-convert-to-toml-");
 
+/** The absolute path the handler reports for a file under the project's `supabase` directory. */
+const supabasePath = (file: string) => `${tempRoot.current}/supabase/${file}`;
+
 const SIMPLE_JSONC = `{
   "$schema": "https://supabase.com/schemas/config/v1.json",
   // project name
@@ -137,7 +140,9 @@ describe("config convert --to toml integration", () => {
       expect(toml.startsWith("#:schema https://supabase.com/schemas/config/v1.json\n")).toBe(true);
       expect(toml).toContain('# project name\nproject_id = "demo"');
       expect(yield* materializedConfig()).toEqual(before);
-      expect(out.stdoutText).toContain("Converted supabase/config.jsonc to supabase/config.toml");
+      expect(out.stdoutText).toContain(
+        `Converted ${supabasePath("config.jsonc")} to ${supabasePath("config.toml")}`,
+      );
       expect(out.stdoutText).toContain(
         "mv -- supabase/config.jsonc.bak supabase/config.jsonc && rm -- supabase/config.toml",
       );
@@ -154,7 +159,9 @@ describe("config convert --to toml integration", () => {
 
       yield* run().pipe(Effect.provide(layer));
 
-      expect(out.stdoutText).toBe("supabase/config.toml is already TOML. Nothing to convert.\n");
+      expect(out.stdoutText).toBe(
+        `${supabasePath("config.toml")} is already TOML. Nothing to convert.\n`,
+      );
       expect(yield* readFile("supabase", "config.toml")).toBe('project_id = "demo"\n');
       expect(recorded).toContainEqual({ convert_target: "toml" });
     }).pipe(Effect.provide(Platform.layer));
@@ -379,7 +386,7 @@ describe("config convert --to toml integration", () => {
       expect(yield* readFile("supabase", "config.json.bak")).toBe('{ "project_id": "demo" }\n');
       expect(yield* exists("supabase", "config.jsonc.bak")).toBe(false);
       expect(yield* readFile("supabase", "config.toml")).toContain('project_id = "demo"');
-      expect(out.stdoutText).toContain("supabase/config.json.bak");
+      expect(out.stdoutText).toContain(supabasePath("config.json.bak"));
     }).pipe(Effect.provide(Platform.layer));
   });
 
@@ -406,9 +413,9 @@ describe("config convert --to toml integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
 
       expect(error._tag).toBe("ConfigConvertUnsupportedError");
-      expect(error.message).toContain("supabase/config.jsonc at line 3");
+      expect(error.message).toContain(`${supabasePath("config.jsonc")} at line 3`);
       expect(error.message).toContain("null");
-      expect(error.message).toContain("supabase/config.jsonc was not changed");
+      expect(error.message).toContain(`${supabasePath("config.jsonc")} was not changed`);
       expect(yield* readFile("supabase", "config.jsonc")).toBe(source);
       expect(yield* exists("supabase", "config.toml")).toBe(false);
       expect(yield* exists("supabase", "config.jsonc.bak")).toBe(false);
@@ -427,7 +434,7 @@ describe("config convert --to toml integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
 
       expect(error._tag).toBe("ConfigConvertUnsupportedError");
-      expect(error.message).toBe(jsonSymlinkMessage("config.jsonc"));
+      expect(error.message).toBe(jsonSymlinkMessage(supabasePath("config.jsonc")));
       expect(yield* fs.readLink(yield* projectPath("supabase", "config.jsonc"))).toBe(
         "../shared/real.jsonc",
       );
@@ -461,7 +468,7 @@ describe("config convert --to toml integration", () => {
       expect(out.messages).toEqual([
         {
           type: "success",
-          message: "supabase/config.toml is already TOML. Nothing to convert.",
+          message: `${supabasePath("config.toml")} is already TOML. Nothing to convert.`,
           data: { converted: false, path: "supabase/config.toml", format: "toml" },
         },
       ]);
@@ -505,6 +512,28 @@ describe("config convert --to toml integration", () => {
       expect(toml).toContain("# my project");
       expect(toml).toContain("# default port");
       expect(toml).toContain("# db_pool = 10");
+    }).pipe(Effect.provide(Platform.layer));
+  });
+
+  it.effect("names supabase/config.toml, not an absolute path, in the machine warnings", () => {
+    const { layer, out } = setup({ format: "json" });
+    return Effect.gen(function* () {
+      yield* writeFile(
+        ["supabase", "config.jsonc"],
+        '{\n  "api": { "port": 1 }\n  // trailing root note\n}\n',
+      );
+
+      yield* run().pipe(Effect.provide(layer));
+
+      expect(out.messages).toContainEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            warnings: expect.arrayContaining([
+              "Moved 1 comment(s) that could not stay in place to a nearby line in supabase/config.toml:",
+            ]),
+          }),
+        }),
+      );
     }).pipe(Effect.provide(Platform.layer));
   });
 

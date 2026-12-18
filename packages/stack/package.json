@@ -35,7 +35,7 @@
     "@effect/sql-pg": "catalog:",
     "effect": "catalog:",
     "jose": "^6.3.1",
-    "undici": "8.14.0"
+    "undici": "8.14.1"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

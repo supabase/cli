@@ -288,7 +288,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     yield* Effect.gen(function* () {
       const context = yield* loadLocalProjectContext(workdir, (message) => resetFailed(message));
       if (!hasConfiguredBuckets(context.config)) return;
-      const configFile = configFileRefOf(path, workdir, context.resolvedConfig);
+      const configFile = configFileRefOf(context.resolvedConfig);
       const capability = storage === undefined ? undefined : yield* storage.status;
       const decision = classifyStorageCapability(capability);
       if (decision !== "proceed") {
@@ -452,7 +452,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
       resolvedConfig: { config, document: resolvedConfig.loaded.document },
       // The same nested-dotenv walk already resolved for `yes`/`experimental` above.
       projectEnvValues: projectEnv,
-      configFile: configFileRefOf(path, workdir, resolvedConfig),
+      configFile: configFileRefOf(resolvedConfig),
     }).pipe(
       // An invalid bucket entry (bad name, unparseable `file_size_limit`, …) can't abort here —
       // recreate already dropped/rebuilt the DB — so warn and skip buckets instead.

@@ -974,8 +974,7 @@ describe("functions deploy", () => {
 
           expect(error).toMatchObject({
             message: expect.stringContaining("hello-world, other-fn"),
-            suggestion:
-              'Rename it to deno.json, or set functions.hello-world.import_map = "./functions/hello-world/import_map.json" in config.toml to keep the file.',
+            suggestion: `Rename it to deno.json, or set functions.hello-world.import_map = "./functions/hello-world/import_map.json" in ${tempRoot.current}/supabase/config.toml to keep the file.`,
           });
           expect(api.requests).toEqual([]);
         }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
@@ -1006,8 +1005,7 @@ describe("functions deploy", () => {
           const error = yield* functionsDeploy(baseFlags).pipe(Effect.flip);
 
           expect(error).toMatchObject({
-            suggestion:
-              'Rename it to deno.json, or set functions.hello-world.import_map = "../src/hello-world/import_map.json" in config.toml to keep the file.',
+            suggestion: `Rename it to deno.json, or set functions.hello-world.import_map = "../src/hello-world/import_map.json" in ${tempRoot.current}/supabase/config.toml to keep the file.`,
           });
           expect(api.requests).toEqual([]);
         }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
