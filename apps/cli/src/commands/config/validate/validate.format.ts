@@ -61,9 +61,8 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 
 export function validateSummaryMessage(report: ValidateReport): string {
   const errors = errorsOf(report).length;
-  return errors === 0
-    ? `${report.path} is valid`
-    : `${report.path} has ${plural(errors, "problem")}`;
+  const file = escapeControlCharacters(report.path);
+  return errors === 0 ? `${file} is valid` : `${file} has ${plural(errors, "problem")}`;
 }
 
 const safe = escapeControlCharacters;

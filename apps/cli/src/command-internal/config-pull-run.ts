@@ -853,7 +853,7 @@ function warningMessage(warning: ConfigPullWarning, configPath: string): string 
     case "array_drift":
       return `${path} is an array also declared at the config root — the two copies will not stay in sync.`;
     case "uncommitted_changes":
-      return `${configPath} has uncommitted or untracked changes. Commit or stash them (-u for untracked), or rerun with --force.`;
+      return `${escapeControlCharacters(configPath)} has uncommitted or untracked changes. Commit or stash them (-u for untracked), or rerun with --force.`;
     case "unpushable":
       return `${path} was written here, but \`config push\` cannot send it back to the platform — it will keep showing as out of sync.`;
     case "would_invalidate": {

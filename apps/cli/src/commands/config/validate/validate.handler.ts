@@ -449,6 +449,7 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
           subject: file,
           reason:
             "the schema reference is not a Supabase config schema, so the file is read as schema v1",
+          textDisplay: { subject: parsed.path },
           help: "set it to https://supabase.com/schemas/config/v1.json",
           location: locateSchemaDeclaration(parsed.rawText, format),
         }),

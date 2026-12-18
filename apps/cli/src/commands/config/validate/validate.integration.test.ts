@@ -620,6 +620,26 @@ describe("config validate integration", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
+  it.effect(
+    "warns about a foreign schema reference, naming the file by absolute path in text",
+    () =>
+      Effect.gen(function* () {
+        const files = {
+          "supabase/config.json":
+            '{ "$schema": "https://example.com/other.json", "project_id": "demo" }',
+        };
+        const json = yield* validate(files, { format: "json" });
+        expect(Reflect.get(payloadOf(json) ?? {}, "warnings")).toMatchObject([
+          { code: "unrecognized_schema", file: "supabase/config.json" },
+        ]);
+
+        const text = yield* validate(files);
+        expect(text.stdout).toContain(
+          "<workdir>/supabase/config.json  the schema reference is not a Supabase config schema",
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+  );
+
   it.effect("does not let an unset base reference hide a remote's own error", () =>
     Effect.gen(function* () {
       const result = yield* validate(
