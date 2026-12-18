@@ -1,4 +1,5 @@
 import { Effect, Option } from "effect";
+import { CLI_VERSION } from "../../../shared/cli/version.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
@@ -140,6 +141,7 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       : 0;
   return {
     schema_version: 1,
+    cli_version: CLI_VERSION,
     exit_code,
     target: { kind: target.kind, profile: supabase ? "supabase" : "postgres", name: db.database },
     api_exposure:
@@ -177,6 +179,16 @@ const messages: Record<string, string> = {
   same_value_required: "The old and proposed values must be identical.",
   reassignment_not_excluded:
     "The old and proposed row conditions do not establish that the value stays the same.",
+  different_execution_role: "Base privileges or policies use a different role.",
+  missing_base_check: "Include the underlying table and its SELECT check.",
+  unsupported_projection: "The source query is outside the supported projection model.",
+  unsupported_route: "The checker cannot establish a read limit for this route.",
+  using_filtered: "The row fails USING.",
+  select_filtered: "The original row fails the additional SELECT policy.",
+  select_check_rejected: "The proposed row fails the additional SELECT policy.",
+  with_check_rejected: "The proposed row fails WITH CHECK.",
+  missing_example_value: "Supply every column referenced by the policy.",
+  missing_statement_privilege: "Check column grants for projections, filters and RETURNING.",
   no_grant: "The role lacks a required privilege.",
   policy_closed: "No row can satisfy the applicable policies.",
   unbound_access: "The policy model admits a row without a caller match.",
@@ -263,6 +275,7 @@ function describe(r: CheckResult) {
 
 const failure = (error: Problem) => ({
   schema_version: 1,
+  cli_version: CLI_VERSION,
   exit_code: 3,
   target: null,
   scope: null,
@@ -338,6 +351,9 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
               "direction" in c ? c.direction : "",
               c.key ? `${c.key.schema}.${c.key.table} · ${c.key.role} · ${c.key.operation}` : "",
               "item" in c ? c.item : "",
+              c.added?.length ? "added " + c.added.join(", ") : "",
+              c.removed?.length ? "removed " + c.removed.join(", ") : "",
+              c.previous_check ? "previous rule " + label(c.previous_check) : "",
             ]
               .filter(Boolean)
               .join("  "),
@@ -356,13 +372,13 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
         ),
         ...report.other_routes.map((r) =>
           safe(
-            `${r.status === "unchecked" ? "Unchecked" : r.status.toUpperCase()} ${r.kind} ${r.name} · ${r.role} · execution role ${r.execution_role} · ${label(r.code)}`,
+            `${r.status === "unchecked" ? "Unchecked" : r.status.toUpperCase()} ${r.kind} ${r.name} · ${r.role} · policy role ${r.policy_role} · current_user ${r.current_user} · ${label(r.code)}`,
           ),
         ),
         results.length
-          ? counts.join(" · ")
+          ? "Direct operations  " + counts.join(" · ")
           : "No eligible tables. Check the role and schema selection.",
-        `${scope.surface === "direct" ? "Direct table policies and grants only" : "Database routes · API exposure unverified"} · statements never executed${scope.filtered ? " (filtered)" : ""} · ${report.other_routes.length} other routes`,
+        `${scope.surface === "direct" ? "Direct table policies and grants only" : "Database routes · API exposure unverified"} · source statements never executed${scope.filtered ? " (filtered)" : ""} · ${report.other_routes.length} other routes`,
       ];
       yield* output.raw(lines.join("\n") + "\n");
     }

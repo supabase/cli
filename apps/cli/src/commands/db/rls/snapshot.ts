@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Schema } from "effect";
+import { CLI_VERSION } from "../../../shared/cli/version.ts";
 import { operations, type Inventory, type Table } from "./catalog.ts";
 import type { analyze, CheckResult } from "./analyze.ts";
 import type { CheckFlags } from "./check.command.ts";
@@ -26,6 +27,7 @@ const Entry = Schema.Struct({
 });
 type Entry = typeof Entry.Type;
 const Snapshot = Schema.Struct({
+  cli_version: Schema.String,
   format: Schema.Literal("rls-check/1"),
   profile: Schema.String,
   revision: Schema.NullOr(Schema.String),
@@ -239,6 +241,7 @@ export const snapshots = Effect.fn("DbRls.snapshots")(function* (
   }
   const current: Snapshot = {
     format: "rls-check/1",
+    cli_version: CLI_VERSION,
     revision: revisions.snapshot,
     profile: supabase ? "supabase" : "postgres",
     version: db.version,

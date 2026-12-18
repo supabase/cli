@@ -64,7 +64,11 @@ export function inspectRoute(
 ) {
   const { statement, ...metadata } = route;
   const actor = ["owner_view", "security_definer"].includes(route.kind) ? route.owner : route.role;
-  const base = { ...metadata, execution_role: actor };
+  const base = {
+    ...metadata,
+    policy_role: actor,
+    current_user: route.kind === "security_definer" ? actor : route.role,
+  };
   if (!required) return { ...base, status: "unchecked", code: "inventory_only" };
   const unknown = (code: string) => ({ ...base, status: "unknown", code });
   if (db.version < 170000 || db.version >= 180000) return unknown("unsupported_postgres");
