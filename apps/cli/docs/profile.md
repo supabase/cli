@@ -63,8 +63,9 @@ pooler_host: pooler.example.test
 | `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`            |
 | `pooler_host`   | no       | hostname    | Domain that pooler hosts must be on. Leave out to skip the check |
 
-The CLI also accepts these keys but ignores them: `docs_url` (must be an http(s) URL), `client_id`
-(must be a lowercase UUID v4), `studio_image`, and `regions`.
+The CLI also accepts `docs_url`, `client_id`, `studio_image`, and `regions`, with any value, but
+ignores them. They are deprecated: a profile file that sets one prints a warning, and v4 will reject
+them as unknown keys.
 
 Rules:
 
@@ -112,19 +113,16 @@ The CLI looks for a token in this order:
 
 ## Environment Variables
 
-| Variable                 | Effect                                                              |
-| ------------------------ | ------------------------------------------------------------------- |
-| `SUPABASE_PROFILE`       | Picks a profile: a built-in name or a file path                     |
-| `SUPABASE_HOME`          | Folder for the saved profile and token file (default `~/.supabase`) |
-| `SUPABASE_ACCESS_TOKEN`  | Overrides any saved token                                           |
-| `SUPABASE_NO_KEYRING`    | Skips the OS keyring                                                |
-| `SUPABASE_API_URL`       | No effect on commands                                               |
-| `SUPABASE_DASHBOARD_URL` | No effect on commands                                               |
-| `SUPABASE_PROJECT_HOST`  | No effect on commands                                               |
+| Variable                | Effect                                                              |
+| ----------------------- | ------------------------------------------------------------------- |
+| `SUPABASE_PROFILE`      | Picks a profile: a built-in name or a file path                     |
+| `SUPABASE_HOME`         | Folder for the saved profile and token file (default `~/.supabase`) |
+| `SUPABASE_ACCESS_TOKEN` | Overrides any saved token                                           |
+| `SUPABASE_NO_KEYRING`   | Skips the OS keyring                                                |
+| `SUPABASE_API_URL`      | No effect on commands; prints a warning when set                    |
 
-The last three are read by [`cli-settings.layer.ts`](../src/shared/config/cli-settings.layer.ts),
-but commands take their endpoints from the profile. `packages/api` tooling, such as the OpenAPI
-download script, still uses `SUPABASE_API_URL`. To point the CLI at another API, use a profile file.
+Commands take their endpoints from the profile. To point the CLI at another API, use a profile file.
+`packages/api` tooling, such as the OpenAPI download script, still uses `SUPABASE_API_URL`.
 
 ## Common Tasks
 
@@ -143,10 +141,6 @@ download script, still uses `SUPABASE_API_URL`. To point the CLI at another API,
 
 ## Known Gaps
 
-- These ignore profile files and always use production values:
-  - the dashboard link from `functions deploy`
-  - the "unpause your project" hint in `link`
-  - the project host in `branches get`
 - `login` changes the profile for every later command, not just for the login.
 - Tokens are stored by profile name, not by endpoints.
 - The token file and the old keyring account are shared by all profiles.

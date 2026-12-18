@@ -101,6 +101,31 @@ describe("loadProfile", () => {
     }),
   );
 
+  it.effect("accepts ignored keys with any value and warns that they are deprecated", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const file = yield* writeProfile(
+        "ignored.yml",
+        [
+          "name: harness",
+          "api_url: http://127.0.0.1:44444",
+          "dashboard_url: http://127.0.0.1:44444/dashboard",
+          "project_host: supabase.co",
+          "docs_url: not a url",
+          "client_id: not-a-uuid",
+          "regions: [us-east-1]",
+        ].join("\n"),
+      );
+      const profile = yield* loadProfile(file, fs);
+      expect(profile.apiUrl).toBe("http://127.0.0.1:44444");
+      expect(profile.warnings).toEqual([
+        `Profile file ${file}: docs_url, client_id, regions are ignored and will be removed in v4. ` +
+          "Delete them from the file.",
+      ]);
+      expect((yield* loadProfile("supabase", fs)).warnings).toEqual([]);
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
   it.effect("accepts mixed-case keys case-insensitively", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

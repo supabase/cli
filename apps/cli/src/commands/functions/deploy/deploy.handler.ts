@@ -7,7 +7,6 @@ import { CommandPlatformApi } from "../../../auth/command-platform-api.service.t
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import { dashboardUrl } from "../../../command-internal/profile.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import type { FunctionsDeployFlags } from "./deploy.command.ts";
 
@@ -33,7 +32,7 @@ export const functionsDeploy = Effect.fn("functions.deploy")(function* (
   const { cwd } = yield* RuntimeInfo;
   const path = yield* Path.Path;
   const ux = yield* CommandUX;
-  const url = `${dashboardUrl(settings.profile)}/project/${project.projectRef}/functions`;
+  const url = `${settings.dashboardUrl}/project/${project.projectRef}/functions`;
   const result = yield* deployFunctions(
     flags,
     {

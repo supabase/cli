@@ -20,7 +20,6 @@ import {
   type CachedLinkedProject,
   parseCachedLinkedProject,
 } from "../../shared/config/link-snapshot.ts";
-import { dashboardUrl } from "../../command-internal/profile.ts";
 import { mapTenantApiKeysError } from "../../command-internal/get-tenant-api-keys.ts";
 import { sanitizeInlineName } from "../../command-internal/http-errors.ts";
 import { fetchPoolerUrl, linkServicesCore } from "../../command-internal/link-services-core.ts";
@@ -281,9 +280,7 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
     if (status === "INACTIVE") {
       return yield* new ProjectPausedError({
         message: "project is paused",
-        suggestion: `An admin must unpause it from the Supabase dashboard at ${dashboardUrl(
-          cliSettings.profile,
-        )}/project/${ref}`,
+        suggestion: `An admin must unpause it from the Supabase dashboard at ${cliSettings.dashboardUrl}/project/${ref}`,
       });
     }
     if (status !== "ACTIVE_HEALTHY") {
