@@ -246,6 +246,33 @@ grant select on feed to authenticated;`);
             ],
             other_routes: [{ kind: "owner_view", name: "public.feed" }],
           });
+          yield* sql(`alter function auth.uid() security invoker;
+create function titles() returns setof text language sql stable begin atomic select title from public.posts; end;
+create schema internal;
+create function internal.visible(flag boolean) returns boolean language sql immutable return flag;
+create policy shared on posts for select to authenticated using(internal.visible(published));`);
+          const surface = [...focus, "--surface", "database"];
+          expect(yield* check(2, ...surface)).toMatchObject({
+            results: [{ code: "intent_proved" }],
+            other_routes: [
+              { kind: "function", status: "pass", source: { columns: ["title"] } },
+              { kind: "owner_view", status: "unknown", code: "different_execution_role" },
+            ],
+          });
+          yield* sql("alter view feed set (security_invoker=true)");
+          expect(yield* check(0, ...surface)).toMatchObject({
+            other_routes: [
+              { kind: "function", status: "pass" },
+              { kind: "invoker_view", status: "pass" },
+            ],
+          });
+          yield* sql(
+            "create or replace function internal.visible(flag boolean) returns boolean language sql immutable return true",
+          );
+          expect(yield* check(2, ...surface)).toMatchObject({
+            results: [{ code: "unsupported_expression" }],
+            other_routes: [{ status: "unknown" }, { status: "unknown" }],
+          });
           expect(yield* check(3, "--remote")).toMatchObject({
             results: [],
             errors: [{ code: "unsupported_target" }],

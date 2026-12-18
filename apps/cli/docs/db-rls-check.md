@@ -92,3 +92,15 @@ select = "member_of(team_id, team)"
 For reports linked through a project, add `via = { table = "public.projects", id = "id", key = "org_id" }` to the relationship and use `select = "member_of(project_id, team)"` on the report table. Omit `active` only when membership requires no Boolean flag. Use UUID keys. The subject is a UUID for the Supabase profile and a `name` for the Postgres profile.
 
 The checker recognizes a correlated EXISTS with the declared equalities, an optional active flag and at most one intervening table. Write the intervening table first in an inner join. Each permissive alternative must require the relationship unless a restrictive policy requires it for all alternatives. Unsupported joins and dependencies stay unknown. This is a necessary condition at query time. Check `relationship.dependencies` for write privileges separately. Membership changes, revocation timing, comparison of relational filters and a guarantee that every member can read are outside this proof.
+
+## Include database routes
+
+```sh
+supabase db rls check --surface database --operation select --role authenticated
+```
+
+The default `direct` surface inventories other routes without requiring an answer for them. The `database` surface requires a result for each accessible view and callable routine in the selected schemas. A table filter still leaves those routes in scope. Include the source tables of views and functions in the selection.
+
+A simple invoker view or a statically bound, zero-argument SQL function returning a projection can inherit a checked base SELECT limit. A Boolean column filter can narrow that projection. The checker records the role used for base privileges and policies. A different owner or definer role, an unselected source, an opaque routine, a materialized copy or an unsupported write path blocks a complete result. A policy helper defined in SQL as `RETURN flag` for one Boolean parameter is supported when the bound body simply returns that input. Unbound SQL strings and PL/pgSQL remain opaque.
+
+`api_exposure` reports the local schema configuration when available. REST publication, GraphQL operations and gateway configuration remain unverified. A function's EXECUTE grant alone cannot establish that an HTTP endpoint exists.

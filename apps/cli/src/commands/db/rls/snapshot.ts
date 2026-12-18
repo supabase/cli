@@ -239,6 +239,7 @@ export const snapshots = Effect.fn("DbRls.snapshots")(function* (
     version: db.version,
     scope: JSON.stringify([
       scope.filtered,
+      scope.surface,
       [...scope.schemas].sort(),
       [...scope.roles].sort(),
       scope.operations,
@@ -248,7 +249,7 @@ export const snapshots = Effect.fn("DbRls.snapshots")(function* (
       report.default_acl_entries,
     ]),
     entries,
-    routes: report.other_routes.map((r) => JSON.stringify([r.schema, r.name, r.role, r.kind])),
+    routes: report.other_routes.map((r) => JSON.stringify(r)),
     examples: examples.map(({ line: _line, path: _path, ...rest }) => JSON.stringify(rest)),
   };
   let changes: ReturnType<typeof compare> = [];

@@ -21,7 +21,14 @@ const Policy = Schema.Struct({
   name: Schema.String,
   command: Schema.String,
   permissive: Schema.Boolean,
-  helpers: Schema.Array(Schema.Struct({ name: Schema.String, definer: Schema.Boolean })),
+  helpers: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      definer: Schema.Boolean,
+      oid: Schema.Finite,
+      body: Schema.NullOr(Schema.String),
+    }),
+  ),
   using: Schema.NullOr(Schema.String),
   check: Schema.NullOr(Schema.String),
 });
@@ -57,6 +64,10 @@ const Table = Schema.Struct({
 });
 export type Table = typeof Table.Type;
 const Route = Schema.Struct({
+  owner: Schema.String,
+  writable: Schema.Boolean,
+  readable: Schema.Boolean,
+  statement: Schema.NullOr(Schema.String),
   schema: Schema.String,
   role: Schema.String,
   kind: Schema.String,
@@ -92,7 +103,7 @@ const Inventory = Schema.Struct({
 export type Inventory = typeof Inventory.Type;
 
 // Only bound policy trees cross the wire. Deparsing arbitrary constants can run type output functions.
-const sql = (supabase: boolean) => `
+const sql = (supabase: boolean, surface: boolean) => `
 WITH identity_helper AS MATERIALIZED (${supabase ? subjectHelperSql : "SELECT NULL::bigint AS oid,NULL::oid AS namespace WHERE false"}),
 roles AS MATERIALIZED (
   SELECT oid,rolname,rolsuper OR rolbypassrls AS privileged FROM pg_roles
@@ -143,7 +154,10 @@ roles AS MATERIALIZED (
     COALESCE((SELECT json_agg(json_build_object(
         'name',p.polname,'command',p.polcmd,'permissive',p.polpermissive,
         'using',p.polqual::text,'check',p.polwithcheck::text,
-        'helpers',ARRAY(SELECT json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef)
+        'helpers',ARRAY(SELECT json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef,'oid',f.oid::bigint,
+          'body',CASE WHEN NOT f.prosecdef AND f.prokind='f' AND NOT f.proretset AND f.provolatile IN ('i','s') AND f.proconfig IS NULL
+          AND f.pronargs=1 AND f.proargtypes[0]=16 AND f.prorettype=16 AND has_function_privilege(r.oid,f.oid,'EXECUTE')
+          AND f.prolang=(SELECT oid FROM pg_language WHERE lanname='sql') THEN f.prosqlbody::text END)
           FROM pg_depend d JOIN pg_proc f ON f.oid=d.refobjid JOIN pg_namespace n ON n.oid=f.pronamespace
           WHERE d.classid='pg_policy'::regclass AND d.objid=p.oid AND d.refclassid='pg_proc'::regclass
           ORDER BY n.nspname,f.proname,f.oid)) ORDER BY p.polname)
@@ -154,11 +168,21 @@ roles AS MATERIALIZED (
   SELECT c.nspname AS schema,r.rolname AS role, CASE WHEN c.relkind='m' THEN 'materialized_view'
       WHEN EXISTS (SELECT FROM pg_options_to_table(c.reloptions)
         WHERE option_name='security_invoker' AND option_value::boolean) THEN 'invoker_view' ELSE 'owner_view' END AS kind,
-    format('%I.%I',c.nspname,c.relname) AS name
+    format('%I.%I',c.nspname,c.relname) AS name,pg_get_userbyid(c.relowner) AS owner,
+    has_any_column_privilege(r.oid,c.oid,'SELECT') AS readable,
+    has_any_column_privilege(r.oid,c.oid,'INSERT,UPDATE') OR has_table_privilege(r.oid,c.oid,'DELETE') AS writable,
+    ${surface ? `(SELECT w.ev_action::text FROM pg_rewrite w WHERE w.ev_class=c.oid AND w.rulename='_RETURN' AND c.relkind='v')` : "NULL::text"} AS statement
   FROM relations c CROSS JOIN clients r WHERE c.relkind IN ('v','m') AND has_schema_privilege(r.oid,c.relnamespace,'USAGE') AND
     (has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE') OR has_table_privilege(r.oid,c.oid,'DELETE'))
   UNION ALL
-  SELECT n.nspname,r.rolname,CASE WHEN p.prosecdef THEN 'security_definer' ELSE 'function' END,format('%I.%I(%s)',n.nspname,p.proname,oidvectortypes(p.proargtypes))
+  SELECT n.nspname,r.rolname,CASE WHEN p.prosecdef THEN 'security_definer' ELSE 'function' END,format('%I.%I(%s)',n.nspname,p.proname,oidvectortypes(p.proargtypes)),pg_get_userbyid(p.proowner), true,false,
+    ${
+      surface
+        ? `CASE WHEN p.prokind='f' AND p.pronargs=0 AND p.provolatile='s' AND p.proconfig IS NULL AND p.proretset
+      AND p.prorettype IN (16,19,23,25,2950) AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='sql')
+      THEN p.prosqlbody::text END`
+        : "NULL::text"
+    }
   FROM pg_proc p JOIN namespaces n ON p.pronamespace=n.oid CROSS JOIN clients r
   WHERE p.prokind IN ('f','p') AND has_schema_privilege(r.oid,n.oid,'USAGE') AND has_function_privilege(r.oid,p.oid,'EXECUTE')
 )
@@ -188,13 +212,14 @@ export const inspectCatalog = Effect.fn("DbRls.inspectCatalog")(function* (
   schemas: readonly string[],
   intentRoles: readonly string[],
   supabase: boolean,
+  surface: boolean,
 ) {
   yield* session.exec("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   yield* session.exec("SET LOCAL search_path = pg_catalog");
   yield* session.exec("SET LOCAL statement_timeout = '15s'");
   yield* session.exec("SET LOCAL lock_timeout = '2s'");
   const rows = yield* session
-    .query(sql(supabase), [roles, schemas, intentRoles])
+    .query(sql(supabase, surface), [roles, schemas, intentRoles])
     .pipe(Effect.ensuring(session.exec("ROLLBACK").pipe(Effect.ignore)));
   return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Inventory))(
     rows[0]?.["inventory"],

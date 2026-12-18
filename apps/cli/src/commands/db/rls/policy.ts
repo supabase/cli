@@ -93,6 +93,21 @@ export function identity(node: Node | undefined, uid: number | null) {
   return undefined;
 }
 
+function returnsArgument(body: string) {
+  const query = parseTree(body);
+  const expr = field(field(query, "targetList"), "expr");
+  return (
+    query?.tag === "QUERY" &&
+    value(query, "isReturn") === "true" &&
+    value(query, "commandType") === "1" &&
+    value(query, "rtable") === "<>" &&
+    query.fields.get(":targetList")?.length === 1 &&
+    expr?.tag === "PARAM" &&
+    value(expr, "paramkind") === "0" &&
+    value(expr, "paramid") === "1" &&
+    value(expr, "paramtype") === "16"
+  );
+}
 export function decodePolicy(
   source: string,
   table: Table,
@@ -107,6 +122,13 @@ export function decodePolicy(
   function decode(n: Node | undefined): Predicate | undefined {
     const args = n?.fields.get(":args") ?? [];
     switch (n?.tag) {
+      case "FUNCEXPR": {
+        const helper = table.policies
+          .flatMap((p) => p.helpers)
+          .find((h) => String(h.oid) === value(n, "funcid"));
+        if (args.length !== 1 || !helper?.body || !returnsArgument(helper.body)) return undefined;
+        return decode(args[0]);
+      }
       case "VAR": {
         const c = column(n);
         return c?.type === 16 ? { kind: "boolean", column: c } : undefined;

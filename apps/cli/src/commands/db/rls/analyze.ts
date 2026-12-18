@@ -1,3 +1,4 @@
+import { inspectRoute } from "./routes.ts";
 import { bindRelationship } from "./relationship.ts";
 import { checkExample } from "./examples.ts";
 import { gatewayRoles } from "./supabase.ts";
@@ -299,6 +300,7 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
   return {
     scope: {
       filtered,
+      surface: flags.surface,
       route: "direct_table",
       statement_shape: "operation_only",
       schemas,
@@ -320,6 +322,16 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
       })),
     memberships: db.memberships.filter((m) => roles.includes(m.role)),
     default_acl_entries: db.defaults.filter((d) => d.schema === null || schemas.includes(d.schema)),
-    other_routes: db.routes.filter((r) => roles.includes(r.role) && schemas.includes(r.schema)),
+    other_routes: db.routes
+      .filter((r) => roles.includes(r.role) && schemas.includes(r.schema))
+      .map((r) =>
+        inspectRoute(
+          r,
+          db,
+          results,
+          flags.surface === "database",
+          selectedOps.length === 1 && selectedOps[0] === "select",
+        ),
+      ),
   };
 });

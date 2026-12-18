@@ -17,6 +17,12 @@ const selector = (name: string, description: string) =>
   Flag.String(name).pipe(Flag.withDescription(description), Flag.atLeast(0));
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true, urlOnly: true }),
+  surface: Flag.Literals("surface", ["direct", "database"] as const).pipe(
+    Flag.withDefault("direct"),
+    Flag.withDescription(
+      "Require checks for accessible views and routines in selected schemas with database. Unsupported routes block a clean result.",
+    ),
+  ),
   identity: Flag.Literals("identity", ["postgres", "supabase"] as const).pipe(
     Flag.optional,
     Flag.withDescription(
@@ -96,6 +102,7 @@ const leaf = Command.make("check", config).pipe(
       "project-ref",
       "remote",
       "identity",
+      "surface",
       "table",
       "schema",
       "role",

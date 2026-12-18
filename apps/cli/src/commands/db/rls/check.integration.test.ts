@@ -47,6 +47,7 @@ const table: Table = {
 };
 const flags: CheckFlags = {
   identity: Option.none(),
+  surface: "direct",
   local: false,
   linked: false,
   remote: Option.none(),

@@ -93,6 +93,7 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
           : [],
         targets.map((r) => r.role),
         supabase,
+        flags.surface === "database",
       ).pipe(
         Effect.mapError(() =>
           problem(
@@ -105,16 +106,25 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
   );
   const report = yield* analyze(db, flags, intent.rules, supabase, defaults, intent.examples);
   const changes = yield* snapshots(flags, db, report, supabase, intent.examples);
-  const results = [...report.results, ...report.examples, ...changes];
+  const results = [
+    ...report.results,
+    ...report.examples,
+    ...report.other_routes.filter((r) => r.status !== "unchecked"),
+    ...changes,
+  ];
   const exit_code = results.some((r) => r.status === "review" || r.status === "violation")
     ? 1
-    : !results.length || results.some((r) => r.status === "unknown")
+    : !report.results.length || results.some((r) => r.status === "unknown")
       ? 2
       : 0;
   return {
     schema_version: 1,
     exit_code,
     target: { kind: target.kind, profile: supabase ? "supabase" : "postgres", name: db.database },
+    api_exposure:
+      target.kind === "local" && cfg.exposedSchemas
+        ? { schemas: cfg.exposedSchemas, source: "local_config", gateway: "unverified" }
+        : null,
     identity_source: Option.isSome(flags.identity) ? "explicit" : "connection_default",
     postgres_version: db.version,
     intent_file: intent.file,
@@ -305,11 +315,15 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
         ...report.outside_rls.map((r) =>
           safe(`Outside RLS  ${r.schema}.${r.table} · ${r.role} · ${r.privileges.join(", ")}`),
         ),
-        ...report.other_routes.map((r) => safe(`Unchecked ${r.kind} ${r.name} · ${r.role}`)),
+        ...report.other_routes.map((r) =>
+          safe(
+            `${r.status === "unchecked" ? "Unchecked" : r.status.toUpperCase()} ${r.kind} ${r.name} · ${r.role} · execution role ${r.execution_role} · ${label(r.code)}`,
+          ),
+        ),
         results.length
           ? counts.join(" · ")
           : "No eligible tables. Check the role and schema selection.",
-        `Direct table policies and grants only · statements never executed${scope.filtered ? " (filtered)" : ""} · ${report.other_routes.length} other routes`,
+        `${scope.surface === "direct" ? "Direct table policies and grants only" : "Database routes · API exposure unverified"} · statements never executed${scope.filtered ? " (filtered)" : ""} · ${report.other_routes.length} other routes`,
       ];
       yield* output.raw(lines.join("\n") + "\n");
     }
