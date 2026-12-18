@@ -9,6 +9,12 @@ describe("command search text", () => {
     ["deploying", "deploy"],
     ["setting", "set"],
     ["access", "access"],
+    ["missing", "miss"],
+    ["accessing", "access"],
+    ["polling", "poll"],
+    ["buzzing", "buzz"],
+    ["miss", "miss"],
+    ["poll", "poll"],
     ["Functions", "function"],
   ])("normalises terms the same way in documents and queries: %s", (word, stemmed) => {
     expect(indexTerm(word)).toBe(stemmed);
