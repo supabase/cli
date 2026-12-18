@@ -538,6 +538,15 @@ jobs:
       - name: Setup Podman
         uses: ./.github/actions/setup-podman
 
+      # Podman has no image disk, so every run starts cold; a pull inside a test's stall deadline
+      # fails it when the registry is slow. Pull the suites' images before the tests start.
+      - name: Pull stack test images into Podman
+        shell: bash
+        run: |
+          pnpm --silent --filter @supabase/stack prepare:test-artifacts --test-images |
+            xargs --no-run-if-empty --max-procs 4 --max-args 1 \
+              bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- podman pull --quiet
+
       # The suites that drive a real container engine; the rest of the integration project is
       # engine-independent and runs in test-integration.
       - name: Run stack Podman integration tests
