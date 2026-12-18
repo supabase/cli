@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { entry, indexOf } from "./engine.test-helper.ts";
-import { userTerms } from "./query.ts";
+import { negates, userTerms } from "./query.ts";
 import { matchCommands, shownCommands } from "./rank.ts";
 
 describe("command search query terms", () => {
@@ -44,5 +44,18 @@ describe("command search query terms", () => {
       "b".repeat(200),
       "c".repeat(98),
     ]);
+  });
+
+  it.each([
+    ["deploy function without jwt verification", true],
+    ["reset but don't seed", true],
+    ["skipping the seed", true],
+    ["turn off ssl enforcement", true],
+    ["deploy --no-verify-jwt", true],
+    ["deploy function with jwt verification", false],
+    ["notify me when nothing changes", false],
+    [`${"a".repeat(500)} without`, false],
+  ])("reads a negating word in the query: %s", (query, expected) => {
+    expect(negates(query)).toBe(expected);
   });
 });

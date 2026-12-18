@@ -42,6 +42,24 @@ const STOPWORDS: ReadonlySet<string> = new Set([
 
 export const isStopword = (term: string): boolean => STOPWORDS.has(term);
 
+/** Stems of words that turn what follows them off: "without", "don't", "skip", "disable". */
+const NEGATING_WORDS: ReadonlySet<string> = new Set([
+  "without",
+  "no",
+  "not",
+  "never",
+  "don",
+  "dont",
+  "doesn",
+  "off",
+  "skip",
+  "skipped",
+  "disable",
+  "disabled",
+]);
+
+export const isNegating = (word: string): boolean => NEGATING_WORDS.has(stem(word.toLowerCase()));
+
 /** Strips `-ing`, `-ies` and a plural `-s`, so a query word and a command word meet on one form. */
 export const stem = (term: string): string => {
   let word = term;

@@ -174,4 +174,80 @@ describe("command search flags", () => {
       ["speed", undefined],
     ]);
   });
+
+  describe("off switches", () => {
+    const flagNames = (index: ReturnType<typeof indexOf>, query: string) =>
+      searchIndex(index, query, { limit: 10 }).matches[0]?.flags.map(({ flag }) => flag.name);
+
+    const deploy = indexOf([
+      entry("functions deploy", {
+        summary: "Deploy a Function",
+        flags: [
+          { name: "no-verify-jwt", description: "Disable JWT verification for the Function." },
+          { name: "use-api", description: "Use the Management API to bundle functions." },
+        ],
+      }),
+    ]);
+
+    it.each([
+      // Every word `--no-verify-jwt` matched (jwt, verification, function) is one it turns off.
+      ["deploy function with jwt verification", ["use-api"]],
+      ["deploy function without jwt verification", ["no-verify-jwt", "use-api"]],
+    ])("suggests the off switch only to a query that negates: %s", (query, names) => {
+      expect(flagNames(deploy, query)).toEqual(names);
+    });
+
+    const sync = indexOf([
+      entry("db schema declarative sync", {
+        summary: "Sync the declarative schema",
+        flags: [
+          { name: "apply", description: "Apply the migration to the local database." },
+          { name: "no-apply", description: "Write the migration file only." },
+        ],
+      }),
+    ]);
+
+    it("shows the off switch before its positive form to a query that negates", () => {
+      const query = "sync schema without applying";
+
+      const [first] = searchFlags(sync, userTerms(query, sync.vocabulary));
+
+      expect(first?.flag.name).toBe("apply");
+      expect(flagNames(sync, query)).toEqual(["no-apply", "apply"]);
+      expect(flagNames(sync, "sync schema and apply")).toEqual(["apply"]);
+    });
+
+    const stop = indexOf([
+      entry("stop", {
+        summary: "Stop the local stack",
+        flags: [{ name: "no-backup", description: "Deletes all data volumes after stopping." }],
+      }),
+    ]);
+
+    it.each([
+      // "delete" and "data" say what `--no-backup` does; neither is a word it turns off.
+      ["stop and delete the data", ["no-backup"]],
+      // "backup" is the word it turns off and "stop" is the command's own.
+      ["stop with a backup", []],
+    ])("keeps an off switch matched on what it does: %s", (query, names) => {
+      expect(flagNames(stop, query)).toEqual(names);
+    });
+
+    it.each([
+      ["turn on ssl enforcement", ["enable-db-ssl-enforcement"]],
+      ["turn off ssl enforcement", ["disable-db-ssl-enforcement", "enable-db-ssl-enforcement"]],
+    ])("reads a disable- or skip- flag as an off switch too: %s", (query, names) => {
+      const index = indexOf([
+        entry("ssl-enforcement update", {
+          summary: "Update SSL settings",
+          flags: [
+            { name: "enable-db-ssl-enforcement", description: "Enforce SSL on connections." },
+            { name: "disable-db-ssl-enforcement", description: "Stop enforcing SSL." },
+          ],
+        }),
+      ]);
+
+      expect(flagNames(index, query)).toEqual(names);
+    });
+  });
 });

@@ -2,7 +2,7 @@ import type { SearchEntry } from "../surface/surface.schema.ts";
 import type { SearchIndex } from "./build-index.ts";
 import { coverage, isConfident, margin } from "./confidence.ts";
 import { attachFlags, searchFlags, type MatchedFlag } from "./flags.ts";
-import { userTerms } from "./query.ts";
+import { negates, userTerms } from "./query.ts";
 import { matchCommands, shownCommands } from "./rank.ts";
 
 interface SearchMatch {
@@ -31,6 +31,7 @@ export const searchIndex = (
   const matches = matchCommands(index, terms);
   const hits = shownCommands(matches);
   const flagHits = searchFlags(index, terms);
+  const negated = negates(query);
   const [top] = hits;
   const shown = hits.slice(0, Math.max(0, limit));
   return {
@@ -40,6 +41,7 @@ export const searchIndex = (
         hit,
         flagHits.filter(({ entryIndex }) => entryIndex === hit.entryIndex),
         terms,
+        negated,
       ),
     })),
     confident: shown.length > 0 && isConfident(coverage(index, top, terms), margin(top, matches)),

@@ -1,5 +1,5 @@
 import { MAX_QUERY_LENGTH, MAX_QUERY_TERMS } from "./tuning.ts";
-import { isStopword, stem, tokenize } from "./text.ts";
+import { isNegating, isStopword, stem, tokenize } from "./text.ts";
 
 /** The part of a query that is read: at most 500 characters, cut at the last space so no word is split. */
 const boundQuery = (query: string): string => {
@@ -33,3 +33,6 @@ export const userTerms = (
   }
   return joined.filter((term) => term.length >= 2 && !isStopword(term)).slice(0, MAX_QUERY_TERMS);
 };
+
+/** Whether the part of a query that is read has a negating word, as in "deploy without verifying jwt". */
+export const negates = (query: string): boolean => tokenize(boundQuery(query)).some(isNegating);
