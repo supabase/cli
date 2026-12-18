@@ -1,20 +1,23 @@
-import { Layer } from "effect";
+import { Layer, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../../../command-internal/command-permissions/model.ts";
-import { managementApiRuntimeLayer } from "../../../../command-internal/management-api-runtime.layer.ts";
+import {
+  type ResultReadyContext,
+  withManagedHandler,
+} from "../../../../command-internal/command-executor.ts";
+import { sanitizeInlineName } from "../../../../command-internal/http-errors.ts";
+import { managementApiRuntime } from "../../../../command-internal/management-api-runtime.layer.ts";
 import { parentScopedProjectRef } from "../../../../command-internal/target/parent-scoped-project-ref.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import { projectRefPicker } from "../../../../config/project-ref.layer.ts";
-import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
 import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import { ttyLayer } from "../../../../shared/runtime/tty.layer.ts";
-import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { linkedProjectCache } from "../../../../telemetry/linked-project-cache.layer.ts";
-import { envSet } from "./set.handler.ts";
+import { envSet, resolveEnvSetProject } from "./set.handler.ts";
 import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const ENVIRONMENT_NAMES = ["production", "development"] as const;
@@ -47,10 +50,37 @@ const config = {
 
 export type EnvSetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-const envSetRuntime = Layer.mergeAll(
-  managementApiRuntimeLayer(["env", "set"]),
-  stdinLayer.pipe(Layer.provide(ttyLayer)),
-);
+const envSetRuntime = () => {
+  const runtime = managementApiRuntime(["env", "set"]);
+  return {
+    required: Layer.merge(runtime.required, stdinLayer.pipe(Layer.provide(ttyLayer))),
+    completion: runtime.completion,
+  };
+};
+
+export const envSetDeclaration = {
+  config,
+  output: Schema.Struct({
+    project_ref: Schema.String,
+    environment: Schema.Literals(ENVIRONMENT_NAMES),
+    name: Schema.String,
+    kind: Schema.Literals(["secret", "variable"]),
+    // Last, so the encoded result keeps the key order of the pre-migration output.
+    message: Schema.Literal("Finished supabase env set."),
+  }),
+  resolveProject: resolveEnvSetProject,
+  handler: envSet,
+  hooks: {
+    onResultReady: (
+      { output }: { output: { kind: string; name: string; environment: string } },
+      { ux }: ResultReadyContext,
+    ) =>
+      ux.writeStdoutLine(
+        () =>
+          `Set ${output.kind} ${sanitizeInlineName(output.name)} on the ${output.environment} environment. Branches that use it receive the value on their next deploy.`,
+      ),
+  },
+};
 
 export const envSetCommand = Command.make("set", config).pipe(
   withSearchHints({
@@ -103,9 +133,6 @@ export const envSetCommand = Command.make("set", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler((flags) =>
-    envSet(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(envSetRuntime),
+  withManagedHandler({ ...envSetDeclaration, runtime: envSetRuntime() }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );

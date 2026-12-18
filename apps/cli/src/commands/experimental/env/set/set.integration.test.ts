@@ -17,8 +17,17 @@ import {
 import { assertPermissionDrift } from "../../../../../tests/helpers/permission-drift.ts";
 import { YesFlag } from "../../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../../command-internal/target/target-policy.ts";
-import { envSetCommand, type EnvSetFlags } from "./set.command.ts";
-import { envSet } from "./set.handler.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../../shared/runtime/command-runtime.layer.ts";
+import { envSetCommand, envSetDeclaration, type EnvSetFlags } from "./set.command.ts";
+
+const envSet = (flags: EnvSetFlags) =>
+  CommandExecutor.use((executor) => executor.run(envSetDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["env", "set"])]),
+  );
 
 const VARIANT = { environmentsEnabled: true } as const;
 const TIMESTAMPS = {
@@ -177,18 +186,19 @@ describe("env set integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a structured result without the value in json mode", () => {
+  it.effect("writes a structured result without the value in json mode", () => {
     const { layer, out } = setup({ format: "json", pipedInput: "sk_test_123" });
     return Effect.gen(function* () {
       yield* envSet(flagsFor());
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toEqual({
+      expect(JSON.parse(out.stdoutText)).toEqual({
         project_ref: VALID_REF,
         environment: "development",
         name: "STRIPE_SECRET_KEY",
         kind: "secret",
+        message: "Finished supabase env set.",
       });
-      expect(out.stdoutText).toBe("");
+      expect(out.stdoutText).not.toContain("sk_test_123");
+      expect(out.stdoutText).not.toContain("Branches that use it");
     }).pipe(Effect.provide(layer));
   });
 

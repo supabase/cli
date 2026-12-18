@@ -1,0 +1,90 @@
+{
+  "revision": "2b0f2e1797a9af7c9fef1981d92e25c96a39df06",
+  "argv": ["env", "set", "--output-format", "<format>"],
+  "cases": {
+    "json/visible": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"development\",\"name\":\"SITE_URL\",\"kind\":\"variable\",\"message\":\"Finished supabase env set.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Set variable SITE_URL on the development environment on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v2/projects/abcdefghijklmnopqrst/environments/development/variables/SITE_URL",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/visible-no-consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Set variable SITE_URL on the development environment (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "json/visible-put-error": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"EnvSetUnexpectedStatusError\",\"message\":\"Unexpected status 400 setting the environment value: {\\\"data\\\":{\\\"type\\\":\\\"environment_variable\\\",\\\"id\\\":\\\"SITE_URL\\\",\\\"attributes\\\":{\\\"value\\\":\\\"https://preview.example.com\\\",\\\"created_at\\\":\\\"2026-01-01T00:00:00Z\\\",\\\"updated_at\\\":\\\"2026-01-01T00:00:00Z\\\"}}}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Set variable SITE_URL on the development environment on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v2/projects/abcdefghijklmnopqrst/environments/development/variables/SITE_URL",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/secret-argument": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"EnvSetSecretArgumentError\",\"message\":\"Secret values cannot be passed as an argument, where they would be saved in shell history.\",\"suggestion\":\"Run `supabase env set STRIPE_SECRET_KEY --environment production` to enter the value at a prompt, or pipe it on stdin. Pass --visible to store a readable variable instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/secret-empty-stdin": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"EnvSetInputError\",\"message\":\"Invalid value: The value is empty.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "json/invalid-name": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"EnvSetInputError\",\"message\":\"Invalid name: Names cannot start with SUPABASE_.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/visible": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"development\",\"name\":\"SITE_URL\",\"kind\":\"variable\",\"message\":\"Finished supabase env set.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-18T21:01:55.814Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Set variable SITE_URL on the development environment on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v2/projects/abcdefghijklmnopqrst/environments/development/variables/SITE_URL",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/visible-no-consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Set variable SITE_URL on the development environment (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-18T21:01:55.916Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "stream-json/visible-put-error": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"EnvSetUnexpectedStatusError\",\"message\":\"Unexpected status 400 setting the environment value: {\\\"data\\\":{\\\"type\\\":\\\"environment_variable\\\",\\\"id\\\":\\\"SITE_URL\\\",\\\"attributes\\\":{\\\"value\\\":\\\"https://preview.example.com\\\",\\\"created_at\\\":\\\"2026-01-01T00:00:00Z\\\",\\\"updated_at\\\":\\\"2026-01-01T00:00:00Z\\\"}}}\"},\"timestamp\":\"2026-12-18T21:01:56.014Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Set variable SITE_URL on the development environment on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v2/projects/abcdefghijklmnopqrst/environments/development/variables/SITE_URL",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/secret-argument": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"EnvSetSecretArgumentError\",\"message\":\"Secret values cannot be passed as an argument, where they would be saved in shell history.\",\"suggestion\":\"Run `supabase env set STRIPE_SECRET_KEY --environment production` to enter the value at a prompt, or pipe it on stdin. Pass --visible to store a readable variable instead.\"},\"timestamp\":\"2026-12-18T21:01:56.108Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/secret-empty-stdin": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"EnvSetInputError\",\"message\":\"Invalid value: The value is empty.\"},\"timestamp\":\"2026-12-18T21:01:56.210Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "stream-json/invalid-name": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"EnvSetInputError\",\"message\":\"Invalid name: Names cannot start with SUPABASE_.\"},\"timestamp\":\"2026-12-18T21:01:56.304Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

@@ -2,13 +2,10 @@ import { V2SetEnvironmentSecretInput, V2SetEnvironmentVariableInput } from "@sup
 import { Effect, Option, Schema } from "effect";
 
 import { CommandPlatformApi } from "../../../../auth/command-platform-api.service.ts";
-import { requireHostedMutationConsent } from "../../../../command-internal/hosted-consent/hosted-consent.ts";
+import { CommandUX } from "../../../../command-internal/command-executor.ts";
 import { mapHttpError, sanitizeInlineName } from "../../../../command-internal/http-errors.ts";
 import { resolveProjectTarget } from "../../../../command-internal/target/resolve-project-target.ts";
-import { Output } from "../../../../shared/output/output.service.ts";
 import { Stdin } from "../../../../shared/runtime/stdin.service.ts";
-import { LinkedProjectCache } from "../../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import {
   EnvSetInputError,
   EnvSetNetworkError,
@@ -65,17 +62,11 @@ const validateValue = (value: string): Option.Option<string> => {
 /** Drops the one line break that `echo` or a here-string adds to piped input. */
 const stripTrailingLineBreak = (text: string) => text.replace(/\r?\n$/, "");
 
-export const envSet = Effect.fn("env.set")(function* (flags: EnvSetFlags) {
-  const output = yield* Output;
-  const api = yield* CommandPlatformApi;
-  const stdin = yield* Stdin;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
-
-  const kind = flags.visible ? "variable" : "secret";
+/** Rejects a secret argument or an invalid name before the project lookup, then resolves the parent. */
+export const resolveEnvSetProject = Effect.fn("env.set.resolveProject")(function* (
+  flags: EnvSetFlags,
+) {
   const { name, environment } = flags;
-  yield* Effect.annotateCurrentSpan({ "env.environment": environment, "env.kind": kind });
-
   if (!flags.visible && Option.isSome(flags.value)) {
     return yield* new EnvSetSecretArgumentError({
       message:
@@ -89,76 +80,75 @@ export const envSet = Effect.fn("env.set")(function* (flags: EnvSetFlags) {
     return yield* new EnvSetInputError({ message: `Invalid name: ${nameIssue.value}` });
   }
 
-  const ref = yield* resolveProjectTarget(flags, { parent: true });
+  return yield* resolveProjectTarget(flags, { parent: true });
+});
 
-  yield* Effect.gen(function* () {
-    const promptMessage = `Enter the value of ${sanitizeInlineName(name)}: `;
-    let source: "argument" | "prompt" | "stdin";
-    let value: string;
-    if (Option.isSome(flags.value)) {
-      source = "argument";
-      value = flags.value.value;
-    } else if (stdin.isTTY) {
-      source = "prompt";
-      value = flags.visible
-        ? yield* output.promptText(promptMessage)
-        : yield* output.promptPassword(promptMessage);
-    } else {
-      source = "stdin";
-      value = stripTrailingLineBreak(Option.getOrElse(yield* stdin.readPipedText, () => ""));
-    }
-    yield* Effect.annotateCurrentSpan("env.value_source", source);
+export const envSet = Effect.fn("env.set")(function* (flags: EnvSetFlags, ref: string) {
+  const ux = yield* CommandUX;
+  const api = yield* CommandPlatformApi;
+  const stdin = yield* Stdin;
 
-    const valueIssue = validateValue(value);
-    if (Option.isSome(valueIssue)) {
-      return yield* new EnvSetInputError({ message: `Invalid value: ${valueIssue.value}` });
-    }
+  const kind = flags.visible ? "variable" : "secret";
+  const { name, environment } = flags;
+  yield* Effect.annotateCurrentSpan({ "env.environment": environment, "env.kind": kind });
 
-    const write = flags.visible
-      ? api.v2
-          .setEnvironmentVariable(
-            yield* decodeVariableInput({
-              ref,
-              environment,
-              name,
-              data: { type: "environment_variable", attributes: { value } },
-            }).pipe(Effect.mapError(invalidInput)),
-          )
-          .pipe(Effect.asVoid)
-      : api.v2
-          .setEnvironmentSecret(
-            yield* decodeSecretInput({
-              ref,
-              environment,
-              name,
-              data: { type: "environment_secret", attributes: { value } },
-            }).pipe(Effect.mapError(invalidInput)),
-          )
-          .pipe(Effect.asVoid);
+  const promptMessage = `Enter the value of ${sanitizeInlineName(name)}: `;
+  let source: "argument" | "prompt" | "stdin";
+  let value: string;
+  if (Option.isSome(flags.value)) {
+    source = "argument";
+    value = flags.value.value;
+  } else if (stdin.isTTY) {
+    source = "prompt";
+    value = flags.visible
+      ? yield* ux.promptText(promptMessage)
+      : yield* ux.promptPassword(promptMessage);
+  } else {
+    source = "stdin";
+    value = stripTrailingLineBreak(Option.getOrElse(yield* stdin.readPipedText, () => ""));
+  }
+  yield* Effect.annotateCurrentSpan("env.value_source", source);
 
-    yield* requireHostedMutationConsent({
-      action: `Set ${kind} ${sanitizeInlineName(name)} on the ${environment} environment`,
-    });
+  const valueIssue = validateValue(value);
+  if (Option.isSome(valueIssue)) {
+    return yield* new EnvSetInputError({ message: `Invalid value: ${valueIssue.value}` });
+  }
 
-    const setting = output.format === "text" ? yield* output.task(`Setting ${kind}...`) : undefined;
-    yield* write.pipe(
-      Effect.tapError(() => setting?.fail() ?? Effect.void),
-      Effect.catch(mapSetError),
-    );
-    yield* setting?.clear ?? Effect.void;
+  const write = flags.visible
+    ? api.v2
+        .setEnvironmentVariable(
+          yield* decodeVariableInput({
+            ref,
+            environment,
+            name,
+            data: { type: "environment_variable", attributes: { value } },
+          }).pipe(Effect.mapError(invalidInput)),
+        )
+        .pipe(Effect.asVoid)
+    : api.v2
+        .setEnvironmentSecret(
+          yield* decodeSecretInput({
+            ref,
+            environment,
+            name,
+            data: { type: "environment_secret", attributes: { value } },
+          }).pipe(Effect.mapError(invalidInput)),
+        )
+        .pipe(Effect.asVoid);
 
-    if (output.format === "json" || output.format === "stream-json") {
-      yield* output.success("Finished supabase env set.", {
-        project_ref: ref,
-        environment,
-        name,
-        kind,
-      });
-      return;
-    }
+  yield* ux.requireHostedMutationConsent({
+    action: `Set ${kind} ${sanitizeInlineName(name)} on the ${environment} environment`,
+  });
 
-    yield* output.raw(
-      `Set ${kind} ${sanitizeInlineName(name)} on the ${environment} environment. Branches that use it receive the value on their next deploy.\n`,
-    );
-  }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)), Effect.ensuring(telemetryState.flush));
+  yield* ux.task(`Setting ${kind}...`, write).pipe(Effect.catch(mapSetError));
+
+  return {
+    output: {
+      project_ref: ref,
+      environment,
+      name,
+      kind,
+      message: "Finished supabase env set.",
+    },
+  } as const;
 });
