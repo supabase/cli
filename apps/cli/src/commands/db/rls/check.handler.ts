@@ -214,6 +214,8 @@ const messages: Record<string, string> = {
   rls_disabled: "The role has a grant and RLS is off.",
   rls_bypassed: "RLS does not apply to this role.",
   unsupported_postgres: "Policy analysis requires Postgres 17.",
+  policy_rewrite_unavailable:
+    "PostgreSQL could not verify the effective policies for this operation.",
   unsupported_expression: "A policy uses an unsupported expression or an unverified helper.",
   foreign_table: "Foreign table access depends on the remote server.",
   analysis_limit: "The policy exceeds the analysis budget.",

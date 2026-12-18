@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import type { Source } from "./intent.ts";
 import type { Column, Inventory, Helper, HelperLookup, Table } from "./catalog.ts";
 import { constant, negate, type Predicate } from "./predicate.ts";
+import type { Postgres } from "./postgres.ts";
 
 function singleTarget(stmt: SelectStmt | undefined) {
   if (
@@ -27,6 +28,7 @@ function singleTarget(stmt: SelectStmt | undefined) {
 export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
   db: Inventory,
   load: HelperLookup,
+  pg?: Postgres,
 ) {
   if (db.version < 170000 || db.version >= 180000) return db;
   if (
@@ -67,7 +69,7 @@ export const prepareHelpers = Effect.fn("DbRls.prepareHelpers")(function* (
     if (root.SelectStmt.withClause) return inlineCte(root.SelectStmt, helper) ?? root;
     return singleTarget(root.SelectStmt);
   });
-  const roles = yield* bindHelpers(db.tables, load, parse);
+  const roles = yield* bindHelpers(db.tables, load, parse, pg);
   const links = yield* prepareLinks(db.tables, roles, load, parser);
   return {
     ...db,

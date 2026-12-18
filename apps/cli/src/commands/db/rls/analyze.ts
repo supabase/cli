@@ -15,7 +15,13 @@ import {
   type ExampleInput,
   type Source,
 } from "./intent.ts";
-import { policyGate, policyPhases, nullableAlternative, type Evidence } from "./policy.ts";
+import {
+  policyGate,
+  policyPhases,
+  policyTerms,
+  nullableAlternative,
+  type Evidence,
+} from "./policy.ts";
 import { reproduceReads, type ReadCase } from "./reproduce.ts";
 import { classify, type Predicate } from "./predicate.ts";
 
@@ -104,6 +110,8 @@ function assess(
     return result("rls_enforcement", "catalog", "review", "rls_bypassed", "inspect_role");
   if (version < 170000 || version >= 180000)
     return result(bound, "incomplete", "unknown", "unsupported_postgres", "inspect_version");
+  if (policyPhases(op).some((phase) => policyTerms(t, op, phase) === undefined))
+    return result(bound, "incomplete", "unknown", "policy_rewrite_unavailable", "inspect_policy");
   if (rule?.relationship) {
     const rel = rule.relationship;
     for (const phase of rel.phases)

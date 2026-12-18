@@ -58,6 +58,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-pg": "catalog:",
     "@effect/vitest": "catalog:",
+    "@electric-sql/pglite": "0.3.15",
     "@libpg-query/parser": "17.6.10",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@napi-rs/keyring": "^2.1.2",

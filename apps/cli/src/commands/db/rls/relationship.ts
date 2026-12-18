@@ -220,8 +220,9 @@ export const bindRelationship = Effect.fnUntraced(function* (
   };
   const phases = policyPhases(operation).map((phase) => {
     const terms = policyTerms(outer, operation, phase);
-    const permissive = terms.filter(({ policy, source }) => policy.permissive && source !== null);
-    const matched = terms.filter(({ source }) => source !== null && matches(parseTree(source)));
+    if (!terms) return { phase, closed: false, required: false, policies: [], unavailable: true };
+    const permissive = terms.filter(({ policy }) => policy.permissive);
+    const matched = terms.filter(({ source }) => matches(parseTree(source)));
     return {
       phase,
       closed: permissive.length === 0,
@@ -234,7 +235,7 @@ export const bindRelationship = Effect.fnUntraced(function* (
   return {
     dependencies,
     phases,
-    supported,
+    supported: supported && phases.every((p) => !("unavailable" in p && p.unavailable)),
     required: phases.every((p) => p.required),
     closed: phases.some((p) => p.closed),
   };

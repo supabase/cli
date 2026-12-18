@@ -1,11 +1,13 @@
 import { BunServices } from "@effect/platform-bun";
-import { describe, expect, it } from "@effect/vitest";
+import { beforeAll, describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Option, Path } from "effect";
 import { snapshots } from "./snapshot.ts";
 import { analyze } from "./analyze.ts";
 import type { Inventory, Policy, Table } from "./catalog.ts";
 import type { CheckFlags } from "./check.command.ts";
 import { readIntent } from "./intent.ts";
+import { openPostgres, type Postgres } from "./postgres.ts";
+import { rewritePolicies } from "./rewrite.ts";
 
 const roleMatch =
   "{OPEXPR :opno 93 :args ({VAR :varno 1 :varattno 1 :vartype 19 :varlevelsup 0} {SQLVALUEFUNCTION :op 10 :type 19})}";
@@ -64,7 +66,14 @@ const flags: CheckFlags = {
   operation: [],
 };
 
-const run = (changes: Partial<Table>, rule?: string, selectors: Partial<CheckFlags> = {}) =>
+let postgres: Postgres | undefined;
+
+const run = (
+  changes: Partial<Table>,
+  rule?: string,
+  selectors: Partial<CheckFlags> = {},
+  engine: Postgres | null | undefined = postgres,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -95,12 +104,24 @@ ${rule}
         defaults: [],
       };
       const options = { ...flags, ...selectors };
-      const report = yield* analyze(db, options, rules, false, [], examples);
-      return { ...report, changes: yield* snapshots(options, db, report, false, examples) };
+      const rewritten = yield* rewritePolicies(db, engine ?? undefined);
+      const report = yield* analyze(rewritten, options, rules, false, [], examples);
+      return { ...report, changes: yield* snapshots(options, rewritten, report, false, examples) };
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
 describe("direct table access", () => {
+  beforeAll(() =>
+    openPostgres().pipe(
+      Effect.tap((value) =>
+        Effect.sync(() => {
+          expect(value).toBeDefined();
+          postgres = value;
+        }),
+      ),
+      Effect.asVoid,
+    ),
+  );
   it.effect("proves immutable ownership separately from the allowed set of rows", () =>
     Effect.gen(function* () {
       const rule = 'update = "TRUE"\nimmutable=["owner_role"]';
@@ -305,6 +326,34 @@ expect="allow"`;
             { kind: "confirmation_unknown", condition: "unsupported_fixture" },
           ]),
         },
+      ]);
+    }),
+  );
+  it.effect("leaves unavailable PostgreSQL policy rewrites unknown after privilege checks", () =>
+    Effect.gen(function* () {
+      const denied = yield* run(
+        { usage: false, policies: [mine] },
+        undefined,
+        {
+          operation: ["select"],
+        },
+        null,
+      );
+      expect(denied.results).toMatchObject([{ status: "denied", code: "no_grant" }]);
+      const unresolved = yield* run({}, undefined, { operation: ["select"] }, null);
+      expect(unresolved.results).toMatchObject([
+        { status: "unknown", code: "policy_rewrite_unavailable" },
+      ]);
+      const publicWithoutPolicies = yield* run(
+        { policies: [] },
+        undefined,
+        {
+          operation: ["select"],
+        },
+        null,
+      );
+      expect(publicWithoutPolicies.results).toMatchObject([
+        { status: "denied", code: "policy_closed" },
       ]);
     }),
   );

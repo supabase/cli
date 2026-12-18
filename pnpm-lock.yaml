@@ -336,6 +336,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(patch_hash=18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7)(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
+      '@electric-sql/pglite':
+        specifier: 0.3.15
+        version: 0.3.15
       '@libpg-query/parser':
         specifier: 17.6.10
         version: 17.6.10(patch_hash=ed67c0ca88b6ced3ec50fd6862f191d6192a246cf20d9c777d45efdb8373bed3)
@@ -940,6 +943,9 @@ packages:
       effect: ^4.2.1
       vite: '*'
       vitest: '>=5.0.0 <6.0.0'
+
+  '@electric-sql/pglite@0.3.15':
+    resolution: {integrity: sha512-Cj++n1Mekf9ETfdc16TlDi+cDDQF0W7EcbyRHYOAeZdsAe8M/FJg18itDTSwyHfar2WIezawM9o0EKaRGVKygQ==}
 
   '@emnapi/core@2.0.0-beta.3':
     resolution: {integrity: sha512-KA+gOBtbifRATmUa/Gpf5C2B2EJ0r4brHUT3XSgACeHREcuiObXH56xd+B3fFsEFbUT04VBEe6MuZiCtMp0tQg==}
@@ -5131,6 +5137,8 @@ snapshots:
       effect: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
       vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  '@electric-sql/pglite@0.3.15': {}
 
   '@emnapi/core@2.0.0-beta.3':
     dependencies:

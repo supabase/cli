@@ -1231,4 +1231,76 @@ create policy remove on docs for delete using(project_id is null or public.can_u
       ),
     { timeout: 120_000 },
   );
+
+  it.live(
+    "uses PostgreSQL overload resolution for a NULL argument in an enum helper",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { addr, cwd, sql } = yield* project(host);
+          yield* sql(`create role reader_a;
+create type mood as enum ('calm', 'alert');
+create table docs(owner_role name, state mood);
+insert into docs values ('reader_a', 'calm'), ('reader_b', 'calm');
+create table public_docs(owner_role name, state mood);
+insert into public_docs values ('reader_a', 'calm'), ('reader_b', 'calm');
+grant select on docs,public_docs to reader_a;
+alter table docs enable row level security;
+alter table public_docs enable row level security;
+create function public.pick(who name, state mood, choice text) returns boolean language sql stable set search_path=pg_catalog as $$ select who=current_user $$;
+create function public.pick(who name, state mood, choice boolean) returns boolean language sql stable set search_path=pg_catalog as $$ select true $$;
+create function public.can_read(who name, state mood) returns boolean language sql stable set search_path=pg_catalog as $$ select public.pick(who,state,null) $$;
+grant execute on function public.pick(name,mood,text), public.pick(name,mood,boolean), public.can_read(name,mood) to reader_a;
+create policy caller on docs for select using(public.can_read(owner_role,state));
+create policy public_read on public_docs for select using(true);`);
+          const reader = yield* connectReference(Number(addr.split(":")[1]));
+          yield* reader("set role reader_a;");
+          expect((yield* reader("select owner_role from docs order by owner_role")).rows).toEqual([
+            { owner_role: "reader_a" },
+          ]);
+          expect(
+            (yield* reader("select owner_role from public_docs order by owner_role")).rows,
+          ).toEqual([{ owner_role: "reader_a" }, { owner_role: "reader_b" }]);
+
+          const run = yield* runSupabaseEffect(
+            [
+              "db",
+              "rls",
+              "check",
+              "--output-format",
+              "json",
+              `--remote=postgresql://postgres:postgres@${addr}/postgres?sslmode=disable`,
+              "--role",
+              "reader_a",
+              "--operation",
+              "select",
+            ],
+            { cwd },
+          );
+          expect(run.exitCode, run.stderr + run.stdout).toBe(1);
+          expect(yield* decode(run.stdout)).toMatchObject({
+            results: expect.arrayContaining([
+              expect.objectContaining({
+                key: expect.objectContaining({ table: "docs" }),
+                status: "pass",
+                code: "caller_bound",
+                evidence: expect.arrayContaining([
+                  expect.objectContaining({
+                    kind: "policy",
+                    name: "caller",
+                    condition: "role_match",
+                  }),
+                ]),
+              }),
+              expect.objectContaining({
+                key: expect.objectContaining({ table: "public_docs" }),
+                status: "review",
+                code: "unbound_access",
+              }),
+            ]),
+          });
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
 });

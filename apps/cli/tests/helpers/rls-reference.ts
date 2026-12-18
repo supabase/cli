@@ -464,12 +464,12 @@ const examples = [
     opaque,
   ),
   example(
-    "nested_ambiguous",
+    "nested_null_prefers_text",
     "select",
-    ["using(nested_ambiguous(owner_role))"],
+    ["using(nested_null_prefers_text(owner_role))"],
     "alice",
     "filtered",
-    opaque,
+    closed,
   ),
   example("pl_multi", "select", ["using(pl_multi_step(published))"], "bob", "one", opaque),
   example("pl_exception", "select", ["using(pl_catch(published))"], "alice", "filtered", opaque),
@@ -587,9 +587,9 @@ export const observeReference = Effect.fn("Test.observeRlsReference")(function* 
     create function nested_volatile(who name) returns boolean language sql stable as $$ select nested.volatile(who) $$;
     create function nested.defaulted(who name, flag boolean default true) returns boolean language sql stable as $$ select nested.leaf(flag, who) $$;
     create function nested_default(who name) returns boolean language sql stable as $$ select nested.defaulted(who) $$;
-    create function nested.ambiguous(who name, flag text) returns boolean language sql stable as $$ select false $$;
-    create function nested.ambiguous(who name, flag boolean) returns boolean language sql stable as $$ select true $$;
-    create function nested_ambiguous(who name) returns boolean language sql stable as $$ select nested.ambiguous(who, null) $$;
+    create function nested.preferred_text(who name, flag text) returns boolean language sql stable as $$ select false $$;
+    create function nested.preferred_text(who name, flag boolean) returns boolean language sql stable as $$ select true $$;
+    create function nested_null_prefers_text(who name) returns boolean language sql stable as $$ select nested.preferred_text(who, null) $$;
     ${examples.map((e) => e.setup).join(";\n")}`);
   for (const test of examples) {
     const { role, table, operation, request, observation, owner, options } = test;

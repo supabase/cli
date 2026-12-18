@@ -1,5 +1,5 @@
 import { helperCondition, helperRow, scalar } from "./helpers.ts";
-import type { Table, Operation } from "./catalog.ts";
+import type { Table, Operation, Policy } from "./catalog.ts";
 import { constant, negate, evidence, type Predicate } from "./predicate.ts";
 
 export interface Node {
@@ -260,18 +260,30 @@ function decodePolicy(
   return mode === "upper" ? necessary(node) : decode(node);
 }
 
-const commands = { select: "r", insert: "a", update: "w", delete: "d" };
 export function policyPhases(op: Operation): readonly ("using" | "check")[] {
   return op === "update" ? ["using", "check"] : op === "insert" ? ["check"] : ["using"];
 }
 
-export function policyTerms(t: Table, op: Operation, phase: "using" | "check") {
-  return t.policies
-    .filter((p) => p.command === "*" || p.command === commands[op])
-    .map((policy) => ({
-      policy,
-      source: phase === "using" ? policy.using : (policy.check ?? policy.using),
-    }));
+export function policyTerms(
+  t: Table,
+  op: Operation,
+  phase: "using" | "check",
+): readonly { policy: Policy; source: string }[] | undefined {
+  if (!t.policies.length) return [];
+  const markers = t.program?.[op]?.[phase];
+  if (!markers) return undefined;
+  const terms: { policy: Policy; source: string }[] = [];
+  for (const marker of markers) {
+    if (!Number.isSafeInteger(marker) || marker < 2) return undefined;
+    const index = Math.floor((marker - 2) / 2);
+    const sourcePhase = (marker - 2) % 2 === 0 ? "using" : "check";
+    const policy = t.policies[index];
+    if (!policy) return undefined;
+    const source = sourcePhase === "using" ? policy.using : policy.check;
+    if (source === null) return undefined;
+    terms.push({ policy, source });
+  }
+  return terms;
 }
 
 // A nullable key can satisfy a permissive OR even if every other branch is false.
@@ -296,10 +308,12 @@ export function nullableAlternative(t: Table, op: Operation) {
   }
   const phases = policyPhases(op).map((phase) => {
     const terms = policyTerms(t, op, phase);
-    if (terms.some(({ policy, source }) => !policy.permissive && source !== null)) return [];
-    return terms.flatMap(({ source }) => (source === null ? [] : candidates(parseTree(source))));
+    if (!terms) return undefined;
+    if (terms.some(({ policy }) => !policy.permissive)) return [];
+    return terms.flatMap(({ source }) => candidates(parseTree(source)));
   });
-  return t.columns.find((c) => phases.every((p) => p.includes(c.num)));
+  if (phases.some((phase) => phase === undefined)) return undefined;
+  return t.columns.find((c) => phases.every((p) => p?.includes(c.num)));
 }
 
 export interface Evidence {
@@ -354,22 +368,24 @@ export function policyGate(
   let unsupported = false;
   const alternatives: (Relation | undefined)[] = [];
   let mandatory: Relation | undefined;
-  for (const { policy, source } of policyTerms(t, op, phase)) {
-    const term = source === null ? undefined : decodePolicy(source, t, uid, mode);
+  const terms = policyTerms(t, op, phase);
+  if (!terms) return undefined;
+  for (const { policy, source } of terms) {
+    const term = decodePolicy(source, t, uid, mode);
     facts.push({
       kind: "policy",
       name: policy.name,
       phase,
       mode: policy.permissive ? "permissive" : "restrictive",
-      ...(term ? evidence(term) : { condition: source === null ? "absent" : "unsupported" }),
+      ...(term ? evidence(term) : { condition: "unsupported" }),
     });
-    if (source !== null && t.helpers?.size) {
+    if (t.helpers?.size) {
       const row = term ? undefined : mandatoryRow(parseTree(source), t);
       if (policy.permissive) alternatives.push(row);
       else mandatory ??= row;
     }
     if (term) (policy.permissive ? permissive : restrictive).push(term);
-    else if (source !== null) {
+    else {
       unsupported = true;
       for (const helper of policy.helpers) {
         const plan = t.helpers?.get(helper.oid);

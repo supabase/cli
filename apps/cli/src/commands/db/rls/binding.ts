@@ -1,6 +1,8 @@
 import type { Node as SqlNode } from "@libpg-query/parser";
 import { Effect } from "effect";
 import type { Helper, HelperLookup, Projection, Table } from "./catalog.ts";
+import { resolveOverload } from "./overload.ts";
+import type { Postgres } from "./postgres.ts";
 
 export interface HelperPlan {
   helper: Helper;
@@ -109,14 +111,9 @@ function projection(n: SqlNode, helper: Helper): Projection | undefined {
 const columnKey = ({ schema, relation, attribute }: Projection) =>
   JSON.stringify([schema, relation, attribute]);
 
-function match(
-  plan: HelperPlan,
-  node: SqlNode,
-  candidates: readonly Helper[],
-  columns: ReadonlyMap<string, number>,
-): Helper | string {
+function argumentTypes(plan: HelperPlan, node: SqlNode, columns: ReadonlyMap<string, number>) {
   if (!("FuncCall" in node)) return "helper_overload";
-  const types = (node.FuncCall.args ?? []).map((n) => {
+  return (node.FuncCall.args ?? []).map((n) => {
     const i = parameter(n, plan.helper);
     if (i >= 0) return plan.helper.arguments[i];
     if ("A_Const" in n && n.A_Const.boolval) return 16;
@@ -125,24 +122,6 @@ function match(
     const column = projection(n, plan.helper);
     return column ? columns.get(columnKey(column)) : plan.calls.get(n)?.helper.returns;
   });
-  if (types.includes(undefined)) return "helper_argument";
-  if (candidates.some((h) => h.variadic)) return "helper_overload";
-  const arity = candidates.filter(
-    (h) => h.arguments.length >= types.length && h.arguments.length - h.defaults <= types.length,
-  );
-  // An untyped NULL can take a built-in type only when overload selection is unnecessary.
-  if (types.includes(null) && arity.length !== 1) return "helper_overload";
-  const exact = arity.filter((h) =>
-    types.every((type, i) =>
-      type === null
-        ? [16, 19, 20, 23, 25, 2950].includes(h.arguments[i] ?? 0)
-        : type === h.arguments[i],
-    ),
-  );
-  const found = exact[0];
-  if (!found || exact.length !== 1) return "helper_overload";
-  if (found.arguments.length !== types.length) return "helper_defaults";
-  return found;
 }
 
 function validate(
@@ -177,6 +156,7 @@ export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
   tables: readonly Table[],
   load: HelperLookup,
   parse: (helper: Helper) => Effect.Effect<SqlNode | undefined>,
+  postgres?: Postgres,
 ) {
   const roles = new Map<string, Map<number, HelperPlan>>();
   const expressions = new Map<number, SqlNode | undefined>();
@@ -202,6 +182,7 @@ export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
   const families = new Map<string, Helper[]>();
   const columns = new Map<string, number>();
   let remaining = 256;
+  let overloadRemaining = 512;
   for (let depth = 0; pending.length; depth++) {
     const batch = pending;
     pending = [];
@@ -239,10 +220,18 @@ export const bindHelpers = Effect.fn("DbRls.bindHelpers")(function* (
     for (const { role, plan, nodes } of batch) {
       for (const node of nodes) {
         const request = routine(node, role);
-        const result = request
-          ? match(plan, node, families.get(key(request)) ?? [], columns)
-          : "helper_overload";
-        if (typeof result === "string") {
+        const types = argumentTypes(plan, node, columns);
+        const candidates = request ? (families.get(key(request)) ?? []) : [];
+        let result: Helper | string;
+        if (!request) result = "helper_overload";
+        else if (!Array.isArray(types) || types.some((type) => type === undefined))
+          result = "helper_argument";
+        else if (overloadRemaining < candidates.length) result = "helper_limit";
+        else {
+          overloadRemaining -= candidates.length;
+          result = yield* resolveOverload(postgres, candidates, types);
+        }
+        if (!result || typeof result === "string") {
           plan.blocker = result;
           break;
         }

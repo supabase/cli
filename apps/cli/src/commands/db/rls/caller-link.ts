@@ -145,8 +145,9 @@ export function callerLinks(
   }
   const alternatives: Link[] = [];
   let missing = false;
-  for (const { policy, source } of policyTerms(table, op, phase)) {
-    if (source === null) continue;
+  const terms = policyTerms(table, op, phase);
+  if (!terms) return undefined;
+  for (const { policy, source } of terms) {
     const links = prove(parseTree(source));
     if (policy.permissive) {
       if (links) alternatives.push(...links);

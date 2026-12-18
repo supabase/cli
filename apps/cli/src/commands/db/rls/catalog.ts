@@ -1,6 +1,8 @@
 import type { HelperPlan } from "./binding.ts";
 import { prepareHelpers } from "./helpers.ts";
 import { subjectHelperSql } from "./supabase.ts";
+import { openPostgres } from "./postgres.ts";
+import { rewritePolicies } from "./rewrite.ts";
 import { Effect, Schema } from "effect";
 import type { DbExecError } from "../../../command-internal/db-connection.errors.ts";
 import type { DbSession } from "../../../command-internal/db-connection.service.ts";
@@ -31,6 +33,7 @@ const HelperSchema = Schema.Struct({
   stable: Schema.Boolean,
   fixed: Schema.Boolean,
   arguments: Schema.Array(Schema.Finite),
+  enumArguments: Schema.Array(Schema.Finite),
   defaults: Schema.Finite,
   variadic: Schema.Boolean,
   names: Schema.Array(Schema.String),
@@ -91,6 +94,7 @@ const Table = Schema.Struct({
   policies: Schema.Array(Policy),
 });
 export type Table = typeof Table.Type & {
+  readonly program?: import("./rewrite.ts").PolicyProgram;
   readonly helpers?: ReadonlyMap<number, HelperPlan>;
   readonly subjects?: ReadonlySet<number>;
   readonly links?: import("./link-inputs.ts").LinkInputs;
@@ -141,6 +145,9 @@ const helperProjection = (
 ) => `json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef,'oid',f.oid::bigint,
           'language',l.lanname,'defaults',f.pronargdefaults,'variadic',f.provariadic<>0,'returns',f.prorettype::bigint,'strict',f.proisstrict,'stable',f.provolatile='s','fixed',coalesce(f.proconfig=ARRAY['search_path=pg_catalog'],false),
           'arguments',ARRAY(SELECT arg::bigint FROM unnest(f.proargtypes) arg),
+          'enumArguments',ARRAY(SELECT arg.type_oid::bigint
+            FROM unnest(f.proargtypes) WITH ORDINALITY arg(type_oid,ordinality)
+            JOIN pg_type typ ON typ.oid=arg.type_oid AND typ.typtype='e'),
           'names',coalesce(f.proargnames,ARRAY[]::text[]),
           'reason',eligibility.reason,
           'body',CASE WHEN eligibility.reason IS NULL AND f.pronargs=1 AND f.proargtypes[0]=16 AND l.lanname='sql' THEN f.prosqlbody::text END,
@@ -375,6 +382,13 @@ export const inspectCatalog = Effect.fn("DbRls.inspectCatalog")(function* (
       });
       return result;
     });
-    return yield* prepareHelpers(inventory, load);
+    const pg =
+      inventory.version >= 170000 &&
+      inventory.version < 180000 &&
+      inventory.tables.some((t) => t.policies.length)
+        ? yield* openPostgres()
+        : undefined;
+    const prepared = yield* prepareHelpers(inventory, load, pg);
+    return yield* rewritePolicies(prepared, pg);
   }).pipe(Effect.ensuring(session.exec("ROLLBACK").pipe(Effect.ignore)));
 });
