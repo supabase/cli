@@ -34,6 +34,9 @@ const table: Table = {
   complex: false,
   rewrite: false,
   canCallUid: false,
+  truncate: false,
+  references: false,
+  grants: [],
   columns: [
     { name: "owner_role", num: 1, type: 19, required: false, ...grants },
     { name: "published", num: 2, type: 16, required: false, ...grants },
@@ -41,6 +44,7 @@ const table: Table = {
   policies: [mine],
 };
 const flags: CheckFlags = {
+  identity: Option.none(),
   local: false,
   linked: false,
   remote: Option.none(),
@@ -81,6 +85,8 @@ ${rule}
         uid: null,
         tables: [{ ...table, ...changes }],
         routes: [],
+        memberships: [],
+        defaults: [],
       };
       return yield* analyze(db, { ...flags, ...selectors }, rules, false, []);
     }).pipe(Effect.provide(BunServices.layer)),

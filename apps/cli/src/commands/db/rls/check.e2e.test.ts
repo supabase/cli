@@ -114,7 +114,8 @@ create policy feed on posts for select to authenticated using(true);`);
 create role readers;
 grant readers to customer;
 create table docs(owner_role name, title text);
-grant select(title), insert, update, delete on docs to readers;
+grant select(title), insert, update, delete, truncate on docs to readers;
+alter default privileges in schema public grant select on tables to readers;
 alter table docs enable row level security;
 create policy owned on docs for all to readers using(owner_role=current_user);`);
           expect(
@@ -128,11 +129,37 @@ create policy owned on docs for all to readers using(owner_role=current_user);`)
             ),
           ).toMatchObject({
             target: { profile: "postgres" },
+            memberships: [
+              { role: "customer", member_of: "readers", inherited: true, can_set: true },
+            ],
+            outside_rls: [{ table: "docs", role: "customer", privileges: ["TRUNCATE"] }],
+            default_acl_entries: expect.arrayContaining([
+              expect.objectContaining({ role: "readers", operation: "SELECT" }),
+            ]),
             results: ["select", "insert", "update", "delete"].map((operation) => ({
               key: { operation },
+              grant_sources: [{ source: "inherited", grantee: "readers", operation }],
               status: "pass",
               code: "caller_bound",
             })),
+          });
+          expect(
+            yield* check(
+              1,
+              "--identity",
+              "supabase",
+              `--remote=postgresql://postgres:postgres@${addr}/postgres?sslmode=disable`,
+              "--table",
+              "public.docs",
+              "--role",
+              "customer",
+              "--operation",
+              "select",
+            ),
+          ).toMatchObject({
+            identity_source: "explicit",
+            target: { profile: "supabase" },
+            results: [{ code: "unbound_access" }],
           });
           const file = path.join(cwd, "supabase", "rls-check.toml");
           yield* fs.writeFileString(

@@ -17,6 +17,12 @@ const selector = (name: string, description: string) =>
   Flag.String(name).pipe(Flag.withDescription(description), Flag.atLeast(0));
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true, urlOnly: true }),
+  identity: Flag.Literals("identity", ["postgres", "supabase"] as const).pipe(
+    Flag.optional,
+    Flag.withDescription(
+      "Choose the identity model. Use `postgres` for database roles or `supabase` for gateway-bound request subjects.",
+    ),
+  ),
   table: selector("table", "Check a schema-qualified table. Repeat to include more tables."),
   schema: selector("schema", "Check tables in this schema. Repeat to include more schemas."),
   role: selector("role", "Check access as this database role. Repeat to include more roles."),
@@ -41,7 +47,7 @@ export type CheckFlags = CliCommand.Command.Config.Infer<typeof config>;
 const leaf = Command.make("check", config).pipe(
   withSidebar({ title: "Check row level security" }),
   Command.withDescription(
-    "Check direct table access using read-only Postgres metadata. On Postgres 17, check whether policies require a caller match or meet the limits in `supabase/rls-check.toml`. Local checks use `anon` and `authenticated`. A direct URL uses the plain Postgres profile. Exit codes are 0 for pass or denied, 1 for review or violation, 2 for incomplete, and 3 for input or connection errors.",
+    "Check direct table access using read-only Postgres metadata. On Postgres 17, check whether policies require a caller match or meet the limits in `supabase/rls-check.toml`. By default local checks use `anon` and `authenticated`, and direct URLs use database roles. Override with `--identity`. Exit codes are 0 for pass or denied, 1 for review or violation, 2 for incomplete, and 3 for input or connection errors.",
   ),
   Command.withShortDescription("Check direct table access"),
   Command.withExamples([
@@ -79,6 +85,7 @@ const leaf = Command.make("check", config).pipe(
       "db-url",
       "project-ref",
       "remote",
+      "identity",
       "table",
       "schema",
       "role",

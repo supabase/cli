@@ -41,6 +41,16 @@ const Table = Schema.Struct({
   complex: Schema.Boolean,
   rewrite: Schema.Boolean,
   canCallUid: Schema.Boolean,
+  truncate: Schema.Boolean,
+  references: Schema.Boolean,
+  grants: Schema.Array(
+    Schema.Struct({
+      operation: Schema.String,
+      source: Schema.String,
+      grantee: Schema.String,
+      column: Schema.NullOr(Schema.String),
+    }),
+  ),
   columns: Schema.Array(Column),
   policies: Schema.Array(Policy),
 });
@@ -60,6 +70,23 @@ const Inventory = Schema.Struct({
   uid: Schema.NullOr(Schema.Finite),
   tables: Schema.Array(Table),
   routes: Schema.Array(Route),
+  memberships: Schema.Array(
+    Schema.Struct({
+      role: Schema.String,
+      member_of: Schema.String,
+      inherited: Schema.Boolean,
+      can_set: Schema.NullOr(Schema.Boolean),
+    }),
+  ),
+  defaults: Schema.Array(
+    Schema.Struct({
+      creator: Schema.String,
+      schema: Schema.NullOr(Schema.String),
+      role: Schema.String,
+      operation: Schema.String,
+      object: Schema.String,
+    }),
+  ),
 });
 export type Inventory = typeof Inventory.Type;
 
@@ -91,6 +118,16 @@ roles AS MATERIALIZED (
     has_table_privilege(r.oid,c.oid,'DELETE') AS "delete",
     EXISTS (SELECT FROM identity_helper h WHERE has_function_privilege(r.oid,h.oid::oid,'EXECUTE')
       AND has_schema_privilege(r.oid,h.namespace,'USAGE')) AS "canCallUid",
+    has_table_privilege(r.oid,c.oid,'TRUNCATE') AS truncate,
+    has_any_column_privilege(r.oid,c.oid,'REFERENCES') AS "references",
+    ARRAY(SELECT json_build_object('operation',lower(g.privilege_type),'grantee',coalesce(grantee.rolname::text,'PUBLIC'),
+      'source',CASE WHEN g.grantee=0 THEN 'public' WHEN g.grantee=r.oid THEN 'direct' ELSE 'inherited' END,
+      'column',acl.col)
+      FROM (SELECT coalesce(c.relacl,acldefault('r',c.relowner)) rights,NULL::name col
+        UNION ALL SELECT attacl,attname FROM pg_attribute WHERE attrelid=c.oid AND attnum>0 AND NOT attisdropped AND attacl IS NOT NULL) acl
+      CROSS JOIN LATERAL aclexplode(acl.rights) g LEFT JOIN pg_roles grantee ON grantee.oid=g.grantee
+      WHERE CASE WHEN g.grantee=0 THEN true ELSE pg_has_role(r.oid,g.grantee,'USAGE') END
+      ORDER BY g.privilege_type,grantee.rolname,acl.col) AS grants,
     c.relhasrules AS rewrite,
     c.relhasrules OR c.relhastriggers OR c.relhassubclass OR c.relispartition OR
       EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid=c.oid OR k.confrelid=c.oid) OR
@@ -128,6 +165,16 @@ SELECT json_build_object(
  'version',current_setting('server_version_num')::int,'database',current_database(),
  'roles',ARRAY(SELECT rolname FROM clients ORDER BY rolname),
  'privileged',ARRAY(SELECT rolname FROM roles WHERE privileged AND NOT EXISTS (SELECT FROM clients WHERE clients.oid=roles.oid) ORDER BY rolname),
+ 'memberships',ARRAY(SELECT json_build_object('role',r.rolname,'member_of',g.rolname,
+    'inherited',pg_has_role(r.oid,g.oid,'USAGE'),
+    'can_set',CASE WHEN current_setting('server_version_num')::int>=160000 THEN pg_has_role(r.oid,g.oid,'SET') END)
+    FROM clients r CROSS JOIN pg_roles g WHERE r.oid<>g.oid AND pg_has_role(r.oid,g.oid,'MEMBER') ORDER BY r.rolname,g.rolname),
+ 'defaults',ARRAY(SELECT json_build_object('creator',pg_get_userbyid(d.defaclrole),'schema',n.nspname,
+    'role',coalesce(g.rolname::text,'PUBLIC'),'operation',a.privilege_type,'object',d.defaclobjtype)
+    FROM pg_default_acl d LEFT JOIN namespaces n ON n.oid=d.defaclnamespace
+    CROSS JOIN LATERAL aclexplode(d.defaclacl) a LEFT JOIN pg_roles g ON g.oid=a.grantee
+    WHERE (d.defaclnamespace=0 OR n.oid IS NOT NULL) AND d.defaclobjtype IN ('r','f')
+    ORDER BY d.defaclrole,n.nspname,g.rolname,a.privilege_type,d.defaclobjtype),
  'schemas',ARRAY(SELECT nspname FROM namespaces ORDER BY nspname),
  'uid',(SELECT oid FROM identity_helper),
  'tables',ARRAY(SELECT row_to_json(t) FROM checks t ORDER BY t.schema,t."table",t.role),

@@ -18,6 +18,7 @@ interface Evidence {
 }
 export interface CheckResult {
   key: { schema: string; table: string; role: string; operation: Operation };
+  grant_sources: Table["grants"];
   readonly property:
     | "grant_limit"
     | "direct_privilege"
@@ -56,6 +57,7 @@ function assess(
     next_action = "none",
   ): CheckResult => ({
     key,
+    grant_sources: t.grants.filter((g) => g.operation === op),
     property,
     basis,
     status,
@@ -302,6 +304,16 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
     },
     results,
     coverage,
+    outside_rls: rows
+      .filter((r) => r.usage && (r.truncate || r.references))
+      .map((r) => ({
+        schema: r.schema,
+        table: r.table,
+        role: r.role,
+        privileges: [...(r.truncate ? ["TRUNCATE"] : []), ...(r.references ? ["REFERENCES"] : [])],
+      })),
+    memberships: db.memberships.filter((m) => roles.includes(m.role)),
+    default_acl_entries: db.defaults.filter((d) => d.schema === null || schemas.includes(d.schema)),
     other_routes: db.routes.filter((r) => roles.includes(r.role) && schemas.includes(r.schema)),
   };
 });

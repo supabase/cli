@@ -51,7 +51,9 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
         ),
       ),
     );
-  const supabase = target.kind === "local";
+  const supabase =
+    Option.getOrElse(flags.identity, () => (target.kind === "local" ? "supabase" : "postgres")) ===
+    "supabase";
   const defaults = cfg.exposedSchemas ?? ["public"];
   const roles = supabase && !flags.role.length ? gatewayRoles : flags.role;
   const schemas = flags.schema.length
@@ -99,6 +101,8 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
     schema_version: 1,
     exit_code,
     target: { kind: target.kind, profile: supabase ? "supabase" : "postgres", name: db.database },
+    identity_source: Option.isSome(flags.identity) ? "explicit" : "connection_default",
+    postgres_version: db.version,
     intent_file: intent.file,
     assumptions: [
       "stable_catalog",
@@ -154,6 +158,8 @@ function describe(r: CheckResult) {
   ];
   if (r.intent)
     lines.push(`  Expected  ${r.intent.predicate}  (${r.intent.path}:${r.intent.line})`);
+  for (const grant of r.grant_sources)
+    lines.push(`  Grant  ${grant.source} · ${grant.grantee} · ${grant.column ?? "table"}`);
   for (const f of r.evidence) {
     if (f.kind === "policy") {
       const condition =
@@ -243,6 +249,9 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
         ...(scope.excluded_roles.length
           ? [safe("Excluded privileged roles  " + scope.excluded_roles.join(", "))]
           : []),
+        ...report.outside_rls.map((r) =>
+          safe(`Outside RLS  ${r.schema}.${r.table} · ${r.role} · ${r.privileges.join(", ")}`),
+        ),
         ...report.other_routes.map((r) => safe(`Unchecked ${r.kind} ${r.name} · ${r.role}`)),
         results.length
           ? counts.join(" · ")
