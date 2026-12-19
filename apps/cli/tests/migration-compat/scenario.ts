@@ -108,9 +108,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     );
     const origin = server.url.origin;
     const profile = join(home, "profile.yaml");
+    // The dashboard is only linked in output, never requested, so it keeps the production URL
+    // the recorded baselines expect.
     yield* fs.writeFileString(
       profile,
-      `name: migration-compat\napi_url: ${origin}\ndashboard_url: ${origin}\nproject_host: example.invalid\n`,
+      `name: migration-compat\napi_url: ${origin}\ndashboard_url: https://supabase.com/dashboard\nproject_host: example.invalid\n`,
     );
     const workdir = scenario.argv.includes("<workdir>") ? join(home, "workspace") : home;
     if (workdir !== home) yield* fs.makeDirectory(workdir);
