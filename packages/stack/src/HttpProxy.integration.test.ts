@@ -185,9 +185,20 @@ it.live("rewrites an exact-prefix request to the upstream prefix verbatim", () =
         route("storage-s3", "/storage/v1/s3", "/s3"),
         route("realtime-api", "/realtime/v1/api", "/api"),
       ]);
+      // A refused upstream connect shows up only as a 502; name the port the backend reported and
+      // the address it holds now, so a refusal tells a closed backend from a stale or wrong port.
       const send = (path: string) =>
         request(proxy.port, path, new Uint8Array()).pipe(
           Effect.provide(NodeHttpClient.layerNodeHttp),
+          Effect.tap(({ status }) =>
+            status === 502
+              ? Effect.fail(
+                  new HttpProxyTestError({
+                    message: `${path} got 502 from the proxy on port ${proxy.port}; the backend reported port ${backendAddress.port}, now listening=${backend.listening} at ${JSON.stringify(backend.address())}`,
+                  }),
+                )
+              : Effect.void,
+          ),
         );
       expect(new TextDecoder().decode((yield* send("/mcp")).body)).toBe("/api/mcp");
       expect(new TextDecoder().decode((yield* send("/mcp?read_only=true")).body)).toBe(
