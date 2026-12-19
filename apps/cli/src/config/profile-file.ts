@@ -6,14 +6,16 @@ import {
 } from "../shared/telemetry/error-actionability.ts";
 
 /**
- * Helpers for the persisted profile-name file under the global Supabase home.
+ * Helpers for the saved profile file under the global Supabase home. It holds the profile value:
+ * a built-in name, or a profile file path. Current logins save paths as absolute; files saved by
+ * older versions can hold relative paths, which load relative to the working directory.
  *
  * `login` writes this file (on success, when a profile was explicitly set) so a
  * later command run without `--profile` / `SUPABASE_PROFILE` resolves the same
  * profile; `CommandSettings` reads it as the lowest-precedence profile source.
  */
 
-/** Raised when persisting the profile name fails — fails `login` outright,
+/** Raised when saving the profile value fails — fails `login` outright,
  * blocking subsequent CI commands that rely on the persisted profile. */
 export class ProfileSaveError extends Data.TaggedError("ProfileSaveError")<{
   readonly message: string;
@@ -23,7 +25,7 @@ export class ProfileSaveError extends Data.TaggedError("ProfileSaveError")<{
   }
 }
 
-/** Writes the profile name to the resolved profile path. Fatal on failure. */
+/** Writes the profile value (a built-in name or an absolute profile file path). Fatal on failure. */
 export const saveProfileName = (
   fs: FileSystem.FileSystem,
   path: Path.Path,

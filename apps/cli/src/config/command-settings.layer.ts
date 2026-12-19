@@ -15,9 +15,10 @@ import { lastExplicitLongFlagValue } from "../shared/cli/flag-groups.ts";
 import { CLI_VERSION } from "../shared/cli/version.ts";
 import { ProfileFlag, WorkdirFlag } from "../command-internal/global-flags.ts";
 import {
-  loadProfile,
+  loadProfileFrom,
   type LoadedProfile,
   type ProfileLoadError,
+  type ProfileSource,
 } from "../command-internal/profile-load.ts";
 import { DebugLogger, type DebugLoggerShape } from "../shared/output/debug-logger.service.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
@@ -58,15 +59,18 @@ function resolveProfile(
 ): Effect.Effect<LoadedProfile, ProfileLoadError> {
   return Effect.gen(function* () {
     let token: string;
+    let source: ProfileSource;
     if (explicitFlagValue !== undefined || flagValue !== "supabase") {
       const flag = explicitFlagValue ?? flagValue;
       yield* debugLogger.debug(`Loading profile from flag: ${flag}`);
       token = flag;
+      source = { kind: "flag" };
     } else if (Option.isSome(envValue) && envValue.value.length > 0) {
       // Debug output can't distinguish an env value from an explicitly set flag; both log
       // the same message.
       yield* debugLogger.debug(`Loading profile from flag: ${envValue.value}`);
       token = envValue.value;
+      source = { kind: "env" };
     } else {
       const filePath = profilePath;
       const content = yield* fs.readFileString(filePath).pipe(
@@ -89,9 +93,10 @@ function resolveProfile(
           return trimmed.length === 0 ? "supabase" : trimmed;
         },
       });
+      source = { kind: "file", path: filePath };
     }
 
-    return yield* loadProfile(token, fs);
+    return yield* loadProfileFrom(token, fs, source);
   }).pipe(Effect.withSpan("CommandSettings.resolveProfile"));
 }
 
