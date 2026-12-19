@@ -46,10 +46,12 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
 
   const claudeHint = suggestClaudePlugin({ stdoutIsTty: tty.stdoutIsTty });
 
-  // Persists the chosen profile to `<SUPABASE_HOME or ~/.supabase>/profile` on success — the
-  // raw token, so a YAML-path profile round-trips; a write failure is fatal. An explicit flag
-  // counts even at its default value and the last occurrence wins, so `login --profile supabase`
-  // persists "supabase", shadowing SUPABASE_PROFILE without re-persisting it.
+  // Persists the chosen profile to `<SUPABASE_HOME or ~/.supabase>/profile` on success: a
+  // built-in name as given, or a profile file path made absolute so later commands find it from
+  // any folder. A write failure is fatal, and a profile other than `supabase` is confirmed on
+  // stderr. An explicit flag counts even at its default value and the last occurrence wins, so
+  // `login --profile supabase` persists "supabase", shadowing SUPABASE_PROFILE without
+  // re-persisting it.
   const cliArgs = yield* Effect.serviceOption(CliArgs);
   const explicitProfileFlag = Option.match(cliArgs, {
     onNone: () => undefined,
