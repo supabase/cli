@@ -63,9 +63,9 @@ pooler_host: pooler.example.test
 | `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`                           |
 | `pooler_host`   | no       | hostname    | Domain that pooler hosts must be on. Leave out to skip the check                |
 
-The CLI also accepts `docs_url`, `client_id`, `studio_image`, and `regions`, with any value, but
-ignores them. They are deprecated: a profile file that sets one prints a warning, and v4 will reject
-them as unknown keys.
+The CLI also accepts `docs_url`, `client_id`, `studio_image`, and `regions`, but ignores them.
+`regions` takes any value; the other three take a single value, not a list or object. They are
+deprecated: a profile file that sets one prints a warning, and v4 will reject them as unknown keys.
 
 Rules:
 
@@ -133,7 +133,7 @@ TLS pinning details:
 | `SUPABASE_HOME`         | Folder for the saved profile and token file (default `~/.supabase`) |
 | `SUPABASE_ACCESS_TOKEN` | Overrides any saved token                                           |
 | `SUPABASE_NO_KEYRING`   | Set to `1` to skip the OS keyring                                   |
-| `SUPABASE_API_URL`      | No effect on commands; prints a warning when set                    |
+| `SUPABASE_API_URL`      | No effect on commands; prints a warning when set and not empty      |
 
 Commands take their endpoints from the profile. To point the CLI at another API, use a profile file.
 `packages/api` tooling, such as the OpenAPI download script, still uses `SUPABASE_API_URL`.

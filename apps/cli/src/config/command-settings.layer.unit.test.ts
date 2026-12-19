@@ -103,35 +103,43 @@ describe("commandSettingsLayer warnings", () => {
           makeLayer({ env: { SUPABASE_PROFILE: profilePath }, cwd: tempRoot.current, output }),
         ),
       );
-      expect(output.messages).toEqual([
-        {
-          type: "warn",
-          message:
-            `Profile file ${profilePath}: studio_image is ignored and will be removed in v4. ` +
-            "Delete it from the file.",
-        },
-      ]);
+      expect(output.stderrText).toBe(
+        `WARN: Profile file ${profilePath}: studio_image is ignored and will be removed in v4. ` +
+          "Delete it from the file.\n",
+      );
+      expect(output.stdoutText).toBe("");
     }).pipe(Effect.provide(Platform.layer)),
   );
 
-  it.effect("warns once that SUPABASE_API_URL has no effect", () =>
+  it.effect("warns once per command that SUPABASE_API_URL has no effect", () =>
+    Effect.gen(function* () {
+      const expected =
+        "WARN: SUPABASE_API_URL has no effect on CLI commands. To use another API, set " +
+        "SUPABASE_PROFILE to a profile file.\n";
+      const env = { SUPABASE_API_URL: "https://api.example.test" };
+      const output = mockOutput();
+      const layer = makeLayer({ env, cwd: tempRoot.current, output });
+      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
+      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
+      expect(output.stderrText).toBe(expected);
+      expect(output.stdoutText).toBe("");
+
+      // A new command gets its own Output, so it warns again.
+      const nextOutput = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(makeLayer({ env, cwd: tempRoot.current, output: nextOutput })),
+      );
+      expect(nextOutput.stderrText).toBe(expected);
+    }),
+  );
+
+  it.effect("does not warn when SUPABASE_API_URL is empty", () =>
     Effect.gen(function* () {
       const output = mockOutput();
-      const layer = makeLayer({
-        env: { SUPABASE_API_URL: "https://api.example.test" },
-        cwd: tempRoot.current,
-        output,
-      });
-      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
-      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
-      expect(output.messages).toEqual([
-        {
-          type: "warn",
-          message:
-            "SUPABASE_API_URL has no effect on CLI commands. To use another API, set " +
-            "SUPABASE_PROFILE to a profile file.",
-        },
-      ]);
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(makeLayer({ env: { SUPABASE_API_URL: "" }, cwd: tempRoot.current, output })),
+      );
+      expect(output.stderrText).toBe("");
     }),
   );
 });

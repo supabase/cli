@@ -91,14 +91,14 @@ describe("cliSettingsLayer", () => {
         const cliSettings = yield* CliSettings;
         const cliProjectContext = yield* CliProjectContext;
 
-        expect(cliSettings.telemetryDebug).toEqual(Option.some("https://ambient.example"));
+        expect(cliSettings.telemetryDebug).toEqual(Option.some("from-ambient"));
         expect(Option.isNone(cliProjectContext.paths)).toBe(true);
       }).pipe(
         Effect.provide(
           buildLayer(path, {
             cwd: tempDir,
             env: {
-              SUPABASE_TELEMETRY_DEBUG: "https://ambient.example",
+              SUPABASE_TELEMETRY_DEBUG: "from-ambient",
             },
           }),
         ),
@@ -126,7 +126,7 @@ describe("cliSettingsLayer", () => {
         );
         yield* fs.writeFileString(
           path.join(repoRoot, "supabase", ".env"),
-          "SUPABASE_TELEMETRY_DEBUG=https://repo.example\n",
+          "SUPABASE_TELEMETRY_DEBUG=from-repo\n",
         );
         yield* fs.writeFileString(
           path.join(packageRoot, "supabase", "config.toml"),
@@ -134,11 +134,11 @@ describe("cliSettingsLayer", () => {
         );
         yield* fs.writeFileString(
           path.join(packageRoot, "supabase", ".env"),
-          "SUPABASE_TELEMETRY_DEBUG=https://shared.example\nSUPABASE_TELEMETRY_DISABLED=https://dashboard.example\n",
+          "SUPABASE_TELEMETRY_DEBUG=from-shared\nSUPABASE_TELEMETRY_DISABLED=from-shared-disabled\n",
         );
         yield* fs.writeFileString(
           path.join(packageRoot, "supabase", ".env.local"),
-          "SUPABASE_TELEMETRY_DEBUG=https://local.example\n",
+          "SUPABASE_TELEMETRY_DEBUG=from-local\n",
         );
 
         const { cliSettings, cliProjectContext } = yield* Effect.gen(function* () {
@@ -148,8 +148,8 @@ describe("cliSettingsLayer", () => {
           };
         }).pipe(Effect.provide(buildLayer(path, { cwd })));
 
-        expect(cliSettings.telemetryDebug).toEqual(Option.some("https://local.example"));
-        expect(cliSettings.telemetryDisabled).toEqual(Option.some("https://dashboard.example"));
+        expect(cliSettings.telemetryDebug).toEqual(Option.some("from-local"));
+        expect(cliSettings.telemetryDisabled).toEqual(Option.some("from-shared-disabled"));
         expect(Option.isSome(cliProjectContext.paths)).toBe(true);
         if (Option.isSome(cliProjectContext.paths)) {
           expect(cliProjectContext.paths.value.projectRoot).toBe(packageRoot);
@@ -171,7 +171,7 @@ describe("cliSettingsLayer", () => {
       );
       yield* fs.writeFileString(
         path.join(projectRoot, "supabase", ".env"),
-        "SUPABASE_TELEMETRY_DEBUG=https://from-dotenv.example\nSUPABASE_ACCESS_TOKEN=sbp_dotenv\n",
+        "SUPABASE_TELEMETRY_DEBUG=from-dotenv\nSUPABASE_ACCESS_TOKEN=sbp_dotenv\n",
       );
       yield* fs.writeFileString(
         path.join(projectRoot, "supabase", ".env.local"),
@@ -183,14 +183,14 @@ describe("cliSettingsLayer", () => {
           buildLayer(path, {
             cwd: projectRoot,
             env: {
-              SUPABASE_TELEMETRY_DEBUG: "https://from-ambient.example",
+              SUPABASE_TELEMETRY_DEBUG: "from-ambient",
               SUPABASE_ACCESS_TOKEN: "sbp_ambient",
             },
           }),
         ),
       );
 
-      expect(cliSettings.telemetryDebug).toEqual(Option.some("https://from-ambient.example"));
+      expect(cliSettings.telemetryDebug).toEqual(Option.some("from-ambient"));
       expect(Option.isSome(cliSettings.accessToken)).toBe(true);
       if (Option.isSome(cliSettings.accessToken)) {
         expect(Redacted.value(cliSettings.accessToken.value)).toBe("sbp_ambient");

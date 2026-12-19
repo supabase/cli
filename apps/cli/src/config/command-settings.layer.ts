@@ -45,16 +45,23 @@ const API_URL_ENV_WARNING =
   "SUPABASE_API_URL has no effect on CLI commands. To use another API, set SUPABASE_PROFILE to a " +
   "profile file.";
 
-// Settings can load more than once in a command; each warning prints once per process.
-const printedWarnings = new Set<string>();
+// Settings can load more than once in a command. Keying on the command's `Output` prints each
+// warning once per command, and a new command (or test) with its own `Output` starts fresh.
+const printedWarnings = new WeakMap<object, Set<string>>();
 
+// Writes to stderr in every output mode, so warnings never mix into a command's stdout payload.
 const warnOnce = (
-  output: { readonly warn: (message: string) => Effect.Effect<void> },
+  output: { readonly raw: (text: string, stream?: "stdout" | "stderr") => Effect.Effect<void> },
   message: string,
 ) => {
-  if (printedWarnings.has(message)) return Effect.void;
-  printedWarnings.add(message);
-  return output.warn(message);
+  let printed = printedWarnings.get(output);
+  if (printed === undefined) {
+    printed = new Set();
+    printedWarnings.set(output, printed);
+  }
+  if (printed.has(message)) return Effect.void;
+  printed.add(message);
+  return output.raw(`WARN: ${message}\n`, "stderr");
 };
 
 function unknownMessage(error: unknown): string {
