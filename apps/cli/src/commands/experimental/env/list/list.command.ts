@@ -22,7 +22,8 @@ import { escapeControlCharacters } from "../../../../shared/output/escape-contro
 import { linkedProjectCache } from "../../../../telemetry/linked-project-cache.layer.ts";
 import { ENVIRONMENT_NAMES, environmentFlag } from "../env-environment.ts";
 import { EnvListOutputFlagUnsupportedError } from "../env.errors.ts";
-import { type EnvEntry, envList } from "./list.handler.ts";
+import type { EnvEntry } from "../env-entries.ts";
+import { envList } from "./list.handler.ts";
 
 const config = {
   ...projectTargetFlags({ parent: true }),

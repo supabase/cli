@@ -90,3 +90,36 @@ confirmation first and defaults to no. Pass `--yes`, or set `SUPABASE_YES` in yo
 confirm in scripts and CI.
 
 A new value reaches a branch on that branch's next deploy.
+
+## `supabase env unset`
+
+```sh
+supabase env unset <NAME> --environment <production|development>
+```
+
+Removes one secret or variable from an environment. You don't need to say which kind it is:
+`env unset` reads the environment's names first, then removes the entry through the matching
+endpoint. A name that is in neither list is an error, reported before anything is removed.
+
+Like `env set`, `env unset` acts on the parent project and asks for confirmation first, defaulting
+to no. Pass `--yes`, or set `SUPABASE_YES` in your shell, to confirm in scripts and CI.
+
+```text
+Unset secret STRIPE_SECRET_KEY on the development environment. Branches that use it lose the value on their next deploy.
+```
+
+With `--output-format json` or `stream-json`, the result is one object:
+
+```json
+{
+  "project_ref": "abcdefghijklmnopqrst",
+  "environment": "development",
+  "name": "STRIPE_SECRET_KEY",
+  "kind": "secret",
+  "message": "Finished supabase env unset."
+}
+```
+
+`-o`/`--output` is not supported; use `--output-format`. Unsetting needs permission to read both
+lists and to remove the entry: an OAuth app needs `secrets:read` and `environment:read`, plus
+`secrets:write` to remove a secret or `environment:write` to remove a variable.
