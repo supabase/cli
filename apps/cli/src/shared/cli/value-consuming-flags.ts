@@ -42,6 +42,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "diff-engine",
   "domains",
   "env-file",
+  "environment",
   "exclude",
   "exp",
   "exposure",

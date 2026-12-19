@@ -14,7 +14,7 @@ import { resolveProjectTarget } from "../../../command-internal/target/resolve-p
 import { branchesPause } from "./pause.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
-import { branchesParentTarget } from "../branches.target.ts";
+import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -49,7 +49,7 @@ export const branchesPauseCommand = Command.make("pause", config).pipe(
   withPermissions(
     compose(
       { operations: [{ operationId: "v1-pause-a-project", kind: "required" }] },
-      branchesParentTarget,
+      parentScopedProjectRef,
       projectRefPicker,
       branchPrompt,
       branchRef,

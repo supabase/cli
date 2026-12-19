@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { resolveProjectStateSelection } from "../command-internal/stack-backend.ts";
 import { resolveApiCommandFeatures } from "../commands/api/api-command-features.ts";
 import { resolveComputeEnabled } from "../commands/experimental/compute/compute-backend.ts";
+import { resolveEnvironmentsEnabled } from "../commands/experimental/env/env-backend.ts";
 import { resolveTracesEnabled } from "../commands/experimental/traces/traces-backend.ts";
 import type { ExperimentalFeature } from "../shared/config/experimental-feature.ts";
 import type { cliEntrypointForFeatures } from "./root.ts";
@@ -12,6 +13,7 @@ export type SelectedFeatures = Parameters<typeof cliEntrypointForFeatures>[0];
 export const legacyFeatures = {
   stackBackend: "legacy",
   computeEnabled: false,
+  environmentsEnabled: false,
   tracesEnabled: false,
   apiFeatures: [],
 } as const satisfies SelectedFeatures;
@@ -35,6 +37,11 @@ export const optInGates: Record<ExperimentalFeature, OptInGate> = {
     isOff: (features) => !features.computeEnabled,
     optIn: (features) => ({ ...features, computeEnabled: true }),
     optOut: (features) => ({ ...features, computeEnabled: false }),
+  },
+  environments: {
+    isOff: (features) => !features.environmentsEnabled,
+    optIn: (features) => ({ ...features, environmentsEnabled: true }),
+    optOut: (features) => ({ ...features, environmentsEnabled: false }),
   },
   traces: {
     isOff: (features) => !features.tracesEnabled,
@@ -62,7 +69,15 @@ export const resolveSelectedFeatures = (input: {
   Effect.gen(function* () {
     const { projectState, stackBackend } = yield* resolveProjectStateSelection(input);
     const computeEnabled = yield* resolveComputeEnabled(input);
+    const environmentsEnabled = yield* resolveEnvironmentsEnabled(input);
     const tracesEnabled = yield* resolveTracesEnabled(input);
     const apiFeatures = yield* resolveApiCommandFeatures(input);
-    return { projectState, stackBackend, computeEnabled, tracesEnabled, apiFeatures };
+    return {
+      projectState,
+      stackBackend,
+      computeEnabled,
+      environmentsEnabled,
+      tracesEnabled,
+      apiFeatures,
+    };
   });

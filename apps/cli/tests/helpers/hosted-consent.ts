@@ -58,6 +58,8 @@ export interface HostedConsentScenario {
   readonly typed?: boolean;
   /** The leaf reports a JSON-mode failure as an error envelope, so the run itself succeeds. */
   readonly envelopesErrors?: boolean;
+  /** The leaf refuses `-o`, so JSON cases select JSON through `--output-format` alone. */
+  readonly refusesOutputFlag?: boolean;
   readonly api?: MockCommandPlatformApiOpts;
   readonly setup?: (workdir: string) => Effect.Effect<void, Error, FileSystem.FileSystem>;
   /** Builds the handler call; runs once per case, so per-case state can live in its closure. */
@@ -131,7 +133,10 @@ export function describeHostedConsent(path: string, scenario: HostedConsentScena
           cliSettings: mockCommandSettings({ workdir }),
           tty: mockTty({ stdinIsTty, stdoutIsTty: interactive }),
           stdin: mockStdin(stdinIsTty),
-          outputFlag: options.json ? Option.some("json") : Option.none(),
+          outputFlag:
+            options.json && scenario.refusesOutputFlag !== true
+              ? Option.some("json")
+              : Option.none(),
           cliArgs: options.yes === true ? ["--yes"] : [],
         });
         const layer = consentLayer(runtime, options.yes ?? false, policy);

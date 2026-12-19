@@ -17,7 +17,11 @@ import type { OutputFormat } from "../shared/output/types.ts";
 
 import { renderGlamourTable } from "../output/glamour-table.ts";
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
-import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/errors.ts";
+import {
+  failureBesideClosedStdout,
+  ignoreStdoutClosed,
+  type NonInteractiveError,
+} from "../shared/output/errors.ts";
 import { normalizeCliError } from "../shared/output/normalize-error.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { ProcessControl } from "../shared/runtime/process-control.service.ts";
@@ -51,6 +55,10 @@ interface CommandUXShape {
   /** Builds and writes a table only in text mode. */
   readonly table: (build: () => TableData) => Effect.Effect<void>;
   readonly requireHostedMutationConsent: typeof requireHostedMutationConsent;
+  /** Reads one line of visible input. Fails with NonInteractiveError in machine modes. */
+  readonly promptText: (message: string) => Effect.Effect<string, NonInteractiveError>;
+  /** Reads one line without echoing it. Fails with NonInteractiveError in machine modes. */
+  readonly promptPassword: (message: string) => Effect.Effect<string, NonInteractiveError>;
   readonly task: <A, E, R>(
     message: string,
     operation: Effect.Effect<A, E, R>,
@@ -223,6 +231,8 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
     options?.suppressInMachineMode && isMachine(output) ? Effect.void : output.raw(text, "stderr");
   return {
     requireHostedMutationConsent,
+    promptText: (message) => output.promptText(message),
+    promptPassword: (message) => output.promptPassword(message),
     task: (message, operation) =>
       isMachine(output)
         ? operation

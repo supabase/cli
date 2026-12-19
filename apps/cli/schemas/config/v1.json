@@ -4491,6 +4491,24 @@
             }
           ]
         },
+        "environments": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "Enable the experimental env command family.",
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^env\\((.*)\\)$"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "traces": {
           "type": "object",
           "properties": {
@@ -9636,6 +9654,24 @@
                             "pattern": "^env\\((.*)\\)$"
                           }
                         ]
+                      },
+                      "environments": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "description": "Enable the experimental env command family.",
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^env\\((.*)\\)$"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "traces": {
                         "type": "object",

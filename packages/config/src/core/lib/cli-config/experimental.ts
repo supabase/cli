@@ -109,6 +109,16 @@ export const experimental = Schema.Struct({
     }),
   ),
   stack: Schema.optionalKey(stack),
+  environments: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description: "Enable the experimental env command family.",
+          tags,
+        }),
+      ),
+    }),
+  ),
   traces: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(

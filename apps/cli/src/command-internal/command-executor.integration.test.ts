@@ -649,6 +649,61 @@ it.effect.each(["interrupt", "defect"] as const)("clears a text task once on %s"
   );
 });
 
+it.effect("passes prompts through to Output in text mode", () => {
+  const out = mockOutput({
+    format: "text",
+    promptTextResponses: ["visible"],
+    promptPasswordResponses: ["hidden"],
+  });
+  let answers: ReadonlyArray<string> = [];
+  return Effect.gen(function* () {
+    yield* run(() =>
+      CommandUX.use((ux) =>
+        Effect.all([ux.promptText("Text: "), ux.promptPassword("Password: ")]).pipe(
+          Effect.map((values) => {
+            answers = values;
+            return { output: { value: "done" } };
+          }),
+        ),
+      ),
+    );
+    expect(answers).toEqual(["visible", "hidden"]);
+  }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
+});
+
+it.effect.each(["json", "stream-json"] as const)(
+  "keeps Output's non-interactive prompt failure in %s mode",
+  (format) => {
+    const out = mockOutput({ format });
+    const writer = format === "json" ? jsonOutputLayer : streamJsonOutputLayer;
+    return Effect.gen(function* () {
+      for (const prompt of ["promptText", "promptPassword"] as const) {
+        const error = yield* Effect.flip(
+          run(() =>
+            CommandUX.use((ux) => ux[prompt]("Value: ")).pipe(Effect.as({ output: { value: "" } })),
+          ),
+        );
+        expect(error).toMatchObject({
+          _tag: "NonInteractiveError",
+          detail: expect.stringMatching(new RegExp(`in ${format} output mode$`, "i")),
+        });
+      }
+    }).pipe(
+      Effect.provideServiceEffect(
+        Output,
+        Effect.gen(function* () {
+          const mock = yield* Output;
+          const real = yield* Output.use(Effect.succeed).pipe(
+            Effect.provide(writer.pipe(Layer.provide(Stdio.layerTest({})))),
+          );
+          return { ...mock, promptText: real.promptText, promptPassword: real.promptPassword };
+        }),
+      ),
+      Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
+    );
+  },
+);
+
 it.effect.each([
   { format: "text", raw: false },
   { format: "json", raw: false },

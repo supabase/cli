@@ -57,7 +57,12 @@ describe("boolean flag wiring", () => {
         for (const apiFeatures of [[], ["warehouse"]] as const) {
           expect(
             booleanFlagsRequiringAValue(
-              rootCommandForFeatures({ stackBackend, computeEnabled, apiFeatures }),
+              rootCommandForFeatures({
+                stackBackend,
+                computeEnabled,
+                environmentsEnabled: computeEnabled,
+                apiFeatures,
+              }),
             ),
           ).toEqual([]);
         }
