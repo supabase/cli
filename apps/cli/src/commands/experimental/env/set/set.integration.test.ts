@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
 
 import { describeHostedConsent } from "../../../../../tests/helpers/hosted-consent.ts";
 import { describeHostedTargetSelection } from "../../../../../tests/helpers/hosted-target-selection.ts";
@@ -16,6 +16,8 @@ import {
 } from "../../../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../../../tests/helpers/permission-drift.ts";
 import { YesFlag } from "../../../../command-internal/global-flags.ts";
+import { OutputFlagPolicy } from "../../../../command-internal/output-flag-policy.ts";
+import { EnvSetOutputFlagUnsupportedError } from "../env.errors.ts";
 import { TargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import {
   CommandExecutor,
@@ -26,6 +28,10 @@ import { envSetCommand, envSetDeclaration, type EnvSetFlags } from "./set.comman
 
 const envSet = (flags: EnvSetFlags) =>
   CommandExecutor.use((executor) => executor.run(envSetDeclaration, flags, Layer.empty)).pipe(
+    Effect.provideService(
+      OutputFlagPolicy,
+      Option.getOrThrow(Context.getOption(envSetCommand.annotations, OutputFlagPolicy)),
+    ),
     Effect.provide([commandExecutorLayer, commandRuntimeLayer(["env", "set"])]),
   );
 
@@ -54,6 +60,7 @@ interface SetupOpts {
   readonly pipedInput?: string;
   readonly promptPasswordResponses?: ReadonlyArray<string>;
   readonly promptTextResponses?: ReadonlyArray<string>;
+  readonly outputFlag?: "json" | "yaml" | "toml" | "env" | "pretty";
 }
 
 const tempRoot = useTempWorkdir("supabase-env-set-int-");
@@ -81,6 +88,7 @@ function setup(opts: SetupOpts = {}) {
       cliSettings,
       telemetry: telemetry.layer,
       linkedProjectCache: linkedProjectCache.layer,
+      outputFlag: opts.outputFlag === undefined ? Option.none() : Option.some(opts.outputFlag),
     }),
     mockStdin(opts.stdinIsTty ?? false, opts.pipedInput),
     Layer.succeed(YesFlag, true),
@@ -313,6 +321,20 @@ describe("env set integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("rejects every -o/--output value before reading the value or calling the API", () => {
+    const run = (outputFlag: NonNullable<SetupOpts["outputFlag"]>) => {
+      const { layer, api } = setup({ outputFlag, pipedInput: "sk_test_123" });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(envSet(flagsFor()));
+        expect(error).toBeInstanceOf(EnvSetOutputFlagUnsupportedError);
+        expect(api.requests).toHaveLength(0);
+      }).pipe(Effect.provide(layer));
+    };
+    return Effect.forEach(["json", "yaml", "toml", "env", "pretty"] as const, run, {
+      discard: true,
+    });
+  });
+
   it.effect("fails with a transport error when the network is down", () => {
     const { layer } = setup({ network: "fail", pipedInput: "sk_test_123" });
     return Effect.gen(function* () {
@@ -324,6 +346,7 @@ describe("env set integration", () => {
 
 describeHostedConsent("env set", {
   command: envSetCommand,
+  refusesOutputFlag: true,
   api: { response: { status: 200, body: SECRET_RESPONSE } },
   invoke: () => ({
     run: envSet(flagsFor({ remote: Option.some({ _tag: "Ref", ref: VALID_REF }) })).pipe(

@@ -10,6 +10,9 @@ import {
 } from "../../../../command-internal/command-executor.ts";
 import { sanitizeInlineName } from "../../../../command-internal/http-errors.ts";
 import { managementApiRuntime } from "../../../../command-internal/management-api-runtime.layer.ts";
+import { withOutputFlagPolicy } from "../../../../command-internal/output-flag-policy.ts";
+import { unsupportedOutputFlagMessage } from "../../../../command-internal/output-formats.ts";
+import { EnvSetOutputFlagUnsupportedError } from "../env.errors.ts";
 import { parentScopedProjectRef } from "../../../../command-internal/target/parent-scoped-project-ref.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
@@ -134,5 +137,9 @@ export const envSetCommand = Command.make("set", config).pipe(
     ),
   ),
   withManagedHandler({ ...envSetDeclaration, runtime: envSetRuntime() }),
+  withOutputFlagPolicy({
+    unsupported: () =>
+      new EnvSetOutputFlagUnsupportedError({ message: unsupportedOutputFlagMessage("env set") }),
+  }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );

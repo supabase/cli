@@ -240,6 +240,7 @@ EnvPermissionDeniedError
 EnvRootProjectRequiredError
 EnvSetInputError
 EnvSetNetworkError
+EnvSetOutputFlagUnsupportedError
 EnvSetSecretArgumentError
 EnvSetUnexpectedStatusError
 ExperimentalFeatureFlagError

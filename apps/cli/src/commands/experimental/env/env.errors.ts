@@ -79,3 +79,11 @@ export class EnvPermissionDeniedError extends Data.TaggedError("EnvPermissionDen
     return actionability.permission;
   }
 }
+
+export class EnvSetOutputFlagUnsupportedError extends Data.TaggedError(
+  "EnvSetOutputFlagUnsupportedError",
+)<{ readonly message: string }> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
