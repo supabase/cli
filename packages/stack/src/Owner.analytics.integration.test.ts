@@ -304,14 +304,18 @@ it.live(
               ["rest", restId],
             ] as const,
             ([name, id]) =>
-              owner.rpc
-                .status({ id })
-                .pipe(
-                  Effect.map(
-                    ({ lifecycle, health, currentOperation, wakeEnabled }) =>
-                      `${name}=${lifecycle}/${health ?? "none"}/${currentOperation ?? "no-op"}${wakeEnabled ? "" : "/wake-disabled"}`,
-                  ),
+              owner.rpc.status({ id }).pipe(
+                Effect.map(
+                  ({ lifecycle, health, currentOperation, wakeEnabled }) =>
+                    `${name}=${lifecycle}/${health ?? "none"}/${currentOperation ?? "no-op"}${wakeEnabled ? "" : "/wake-disabled"}`,
                 ),
+                // The snapshot only annotates the timeout; it must never replace or delay it.
+                Effect.timeoutOrElse({
+                  duration: "5 seconds",
+                  orElse: () => Effect.succeed(`${name}=unavailable`),
+                }),
+                Effect.orElseSucceed(() => `${name}=unavailable`),
+              ),
           );
           return yield* new AnalyticsStayedAwake({
             message: `Analytics did not idle within 90s of the last probe: ${states.join(", ")}`,
