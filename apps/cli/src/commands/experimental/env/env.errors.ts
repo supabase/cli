@@ -80,6 +80,36 @@ export class EnvPermissionDeniedError extends Data.TaggedError("EnvPermissionDen
   }
 }
 
+export class EnvListNetworkError extends Data.TaggedError("EnvListNetworkError")<{
+  readonly message: string;
+  readonly decode?: boolean;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return this.decode === true
+      ? { ...actionability.apiStatus, fingerprint_suffix: "api_response" }
+      : actionability.externalNetwork;
+  }
+}
+
+export class EnvListUnexpectedStatusError extends Data.TaggedError("EnvListUnexpectedStatusError")<{
+  readonly status: number;
+  readonly body: string;
+  readonly message: string;
+  readonly entitlement?: PlanGateEntitlement;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return statusCodeActionability(this.status, { notFoundIsInvalidInput: true });
+  }
+}
+
+export class EnvListOutputFlagUnsupportedError extends Data.TaggedError(
+  "EnvListOutputFlagUnsupportedError",
+)<{ readonly message: string }> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
 export class EnvSetOutputFlagUnsupportedError extends Data.TaggedError(
   "EnvSetOutputFlagUnsupportedError",
 )<{ readonly message: string }> {

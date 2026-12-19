@@ -20,10 +20,9 @@ import { projectRefPicker } from "../../../../config/project-ref.layer.ts";
 import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import { ttyLayer } from "../../../../shared/runtime/tty.layer.ts";
 import { linkedProjectCache } from "../../../../telemetry/linked-project-cache.layer.ts";
+import { ENVIRONMENT_NAMES, environmentFlag } from "../env-environment.ts";
 import { envSet, resolveEnvSetProject } from "./set.handler.ts";
 import { withSearchHints } from "../../../../command-internal/search-hints.ts";
-
-const ENVIRONMENT_NAMES = ["production", "development"] as const;
 
 const config = {
   ...projectTargetFlags({ parent: true }),
@@ -38,11 +37,7 @@ const config = {
     ),
     Argument.optional,
   ),
-  environment: Flag.Literals("environment", ENVIRONMENT_NAMES).pipe(
-    Flag.withDescription(
-      "Environment to write to. The default branch uses `production`; every other branch uses `development`.",
-    ),
-  ),
+  environment: environmentFlag("to write to"),
   visible: Flag.Boolean("visible").pipe(
     Flag.withDescription(
       "Store a readable variable instead of a secret. Secrets are write-only and cannot be read back.",
