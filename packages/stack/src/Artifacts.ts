@@ -679,23 +679,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   storage: definition(
     "storage",
     {
-      upstreamVersion: "v1.112.15",
+      upstreamVersion: "v1.112.16",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/storage:v1.112.15-r0@sha256:af4f9d14cfdfec34ce1dc2d07fcdfd1a47c05fd8fafff1393f1b3b7dcb3e7f49",
-      upstreamImage: "supabase/storage-api:v1.112.15",
+        "ghcr.io/supabase/cli/storage:v1.112.16-r0@sha256:68a08e6f47c2a8ed7b55cfdf624b7a52007678ccd546361b0f3d8084b7e82da4",
+      upstreamImage: "supabase/storage-api:v1.112.16",
       natives: {
         "darwin-arm64": {
-          archive: "7e38d76ee5775a366a0a6ae5fc74bcc6efa392cf174f7ed992963f967ec3d3c8",
-          manifest: "b6b4599d95fdfc7a3b69c9b93419d652b3c15d08b8109d1e45f08222e58dd0c3",
+          archive: "2c9050ccd9085441c2696d74df47700f076f4476b13068d99536d152b3dd22d7",
+          manifest: "fac73d02888bb1d46cb28432fa26d53710d3b5847c0320ed20b553d9828f5701",
         },
         "linux-amd64": {
-          archive: "9b231cf3b7512341856d87bc7952b7a83851794b915cc7c78fb7f3d7f72f8aae",
-          manifest: "3f6deb4a1f6ce9b78073cf7750fdd0af3c8472cc7e2ea859dbe6eefa3d90bc0c",
+          archive: "56f1dc6cf5435262963572a363db11cc2f243c67bd33ad87266ae67b620016aa",
+          manifest: "02b30e7c372b1ebb0f88fa83426c7a9aa6394314bc50acbad134f1c436885a90",
         },
         "linux-arm64": {
-          archive: "29c9eaa4d22bdaca472d806a92b9529dd78b856cdefed654a5ae83fb3177e979",
-          manifest: "08f237d50223bfa86098f533c56fce697a66af165e46090bc81ccf52fb2b7162",
+          archive: "29ac92f2144848ad59458aa59a05600327559b721846b6027b78500805de463f",
+          manifest: "7a4946e666f700442409255100048cece3180c7392856b34e47d78c6a520a2b2",
         },
       },
     },
