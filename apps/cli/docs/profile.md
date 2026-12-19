@@ -87,7 +87,7 @@ If you pass `--profile` or `SUPABASE_PROFILE` to `login`, a successful login sav
 
 - Built-in names are saved as given. Profile file paths are saved as absolute paths.
 - For any profile other than `supabase`, `login` prints `Saved profile "<value>" as the default
-  for future commands.`
+  for future commands.` in text output. JSON and stream-json output stay unchanged.
 - `login --profile supabase` saves production again, without that message.
 - With no profile given, `login` leaves the saved value alone.
 - If the file can't be written, `login` fails.

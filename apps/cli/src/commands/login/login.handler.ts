@@ -48,8 +48,8 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
 
   // Persists the chosen profile to `<SUPABASE_HOME or ~/.supabase>/profile` on success: a
   // built-in name as given, or a profile file path made absolute so later commands find it from
-  // any folder. A write failure is fatal, and a profile other than `supabase` is confirmed on
-  // stderr. An explicit flag counts even at its default value and the last occurrence wins, so
+  // any folder. A write failure is fatal, and in text output a profile other than `supabase` is
+  // confirmed. An explicit flag counts even at its default value and the last occurrence wins, so
   // `login --profile supabase` persists "supabase", shadowing SUPABASE_PROFILE without
   // re-persisting it.
   const cliArgs = yield* Effect.serviceOption(CliArgs);
@@ -81,8 +81,9 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
             path.join(commandSettings.supabaseHome, "profile"),
             savedProfile,
           );
-          // Production is the expected state, so only a non-default profile is announced.
-          if (savedProfile.toLowerCase() !== "supabase") {
+          // Production is the expected state, so only a non-default profile is announced, and
+          // only in text output: JSON and stream-json keep stderr free of extra lines.
+          if (output.format === "text" && savedProfile.toLowerCase() !== "supabase") {
             yield* output.info(
               `Saved profile ${JSON.stringify(savedProfile)} as the default for future commands.`,
             );

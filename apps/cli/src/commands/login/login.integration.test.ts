@@ -559,12 +559,17 @@ describe("login integration", () => {
               1,
             );
             expect(telemetry.flushCount).toBe(1);
-            expect(out.messages).toEqual([
-              {
-                type: "info",
-                message: 'Saved profile "supabase-staging" as the default for future commands.',
-              },
-            ]);
+            expect(out.messages).toEqual(
+              format === "text"
+                ? [
+                    {
+                      type: "info",
+                      message:
+                        'Saved profile "supabase-staging" as the default for future commands.',
+                    },
+                  ]
+                : [],
+            );
 
             const payload = browser
               ? '{"token_name":"my-machine","message":"You are now logged in."}'
