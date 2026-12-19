@@ -55,13 +55,13 @@ project_host: example.test
 pooler_host: pooler.example.test
 ```
 
-| Key             | Required | Format      | Meaning                                                          |
-| --------------- | -------- | ----------- | ---------------------------------------------------------------- |
-| `name`          | yes      | any string  | Name for this profile. Your saved login token is stored under it |
-| `api_url`       | yes      | http(s) URL | Management API address                                           |
-| `dashboard_url` | yes      | http(s) URL | Dashboard address, used in links                                 |
-| `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`            |
-| `pooler_host`   | no       | hostname    | Domain that pooler hosts must be on. Leave out to skip the check |
+| Key             | Required | Format      | Meaning                                                                         |
+| --------------- | -------- | ----------- | ------------------------------------------------------------------------------- |
+| `name`          | yes      | any string  | Name for this profile. Login tokens saved in the OS keyring are stored under it |
+| `api_url`       | yes      | http(s) URL | Management API address                                                          |
+| `dashboard_url` | yes      | http(s) URL | Dashboard address, used in links                                                |
+| `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`                           |
+| `pooler_host`   | no       | hostname    | Domain that pooler hosts must be on. Leave out to skip the check                |
 
 Rules:
 
@@ -71,12 +71,14 @@ Rules:
 - Unknown keys are an error. This includes `docs_url`, `client_id`, `studio_image`, and `regions`,
   which v4 removed; the error says to delete them.
 - Numbers and booleans are turned into strings. Lists and objects are an error.
-- All missing or invalid fields are reported in one error.
+- Errors are reported in stages: unknown keys first, then wrong value types, then missing or
+  invalid values. Each error lists every problem found at that stage.
 
 ## `login` Saves the Profile
 
 If you pass `--profile` or `SUPABASE_PROFILE` to `login`, a successful login saves that value to
-`$SUPABASE_HOME/profile`. Later commands use it until you change it.
+`$SUPABASE_HOME/profile`. Later commands use it as their default. A command's `--profile` or
+`SUPABASE_PROFILE` still takes precedence.
 
 - The value is saved exactly as given. Use an absolute path for profile files.
 - `login --profile supabase` saves production again.
@@ -96,16 +98,28 @@ The CLI looks for a token in this order:
 
 - The keyring service is `Supabase CLI`.
 - The profile name is the built-in name, or the file's `name:` field. Two files with the same
-  `name:` share a token.
-- `SUPABASE_NO_KEYRING` skips the keyring. WSL always skips it.
-- `logout` deletes the profile's keyring entry. It also tries to delete the old shared one.
+  `name:` share a keyring token.
+- Without a keyring, `login` saves the token to the shared `$SUPABASE_HOME/access-token` file.
+- `SUPABASE_NO_KEYRING=1` skips the keyring. Only the value `1` counts. WSL always skips it.
+- `logout` deletes the `$SUPABASE_HOME/access-token` file, the old shared keyring account, and the
+  profile's keyring entry. If the profile's keyring entry existed, it then clears every other
+  `Supabase CLI` keyring entry too, including other profiles' tokens. In practice, `logout` logs you
+  out of every profile.
 
 ## Security Checks
 
-| Check             | Applies to                             | What it does                                                         |
-| ----------------- | -------------------------------------- | -------------------------------------------------------------------- |
-| Pooler host check | Profiles with a `pooler_host`          | Ignores a saved pooler connection string whose host is off-domain    |
-| TLS pinning       | `supabase`, `supabase-staging`, `snap` | Pins remote database connections to the bundled Supabase certificate |
+| Check             | Applies to                             | What it does                                                                                  |
+| ----------------- | -------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Pooler host check | Profiles with a `pooler_host`          | Ignores a saved pooler connection string whose host is off-domain                             |
+| TLS pinning       | `supabase`, `supabase-staging`, `snap` | Requires TLS on remote database connections and pins them to the bundled Supabase certificate |
+
+TLS pinning details:
+
+- It goes by profile name, so a profile file whose `name:` is one of these three is pinned too,
+  using that built-in's hosts.
+- It only applies to hosts on that profile's project or pooler domain.
+- It skips connections that already set `sslmode`.
+- A root certificate you set yourself replaces the bundled one.
 
 ## Environment Variables
 
@@ -114,7 +128,7 @@ The CLI looks for a token in this order:
 | `SUPABASE_PROFILE`      | Picks a profile: a built-in name or a file path                     |
 | `SUPABASE_HOME`         | Folder for the saved profile and token file (default `~/.supabase`) |
 | `SUPABASE_ACCESS_TOKEN` | Overrides any saved token                                           |
-| `SUPABASE_NO_KEYRING`   | Skips the OS keyring                                                |
+| `SUPABASE_NO_KEYRING`   | Set to `1` to skip the OS keyring                                   |
 | `SUPABASE_API_URL`      | No effect on commands; prints a warning when set                    |
 
 Commands take their endpoints from the profile. To point the CLI at another API, use a profile file.
@@ -137,6 +151,7 @@ Commands take their endpoints from the profile. To point the CLI at another API,
 
 ## Known Gaps
 
-- `login` changes the profile for every later command, not just for the login.
-- Tokens are stored by profile name, not by endpoints.
+- `login` changes the default profile for every later command, not just for the login.
+- Keyring tokens are stored by profile name, not by endpoints.
+- `logout` clears every profile's saved tokens, not just the active one.
 - The token file and the old keyring account are shared by all profiles.
