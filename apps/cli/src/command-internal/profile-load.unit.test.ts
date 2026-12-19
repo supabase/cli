@@ -101,32 +101,44 @@ describe("loadProfile", () => {
     }),
   );
 
-  it.effect("accepts ignored keys with any value and warns that they are deprecated", () =>
+  it.effect("rejects the keys removed in v4 and says to delete them", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const file = yield* writeProfile(
-        "ignored.yml",
+        "removed.yml",
         [
           "name: harness",
           "api_url: http://127.0.0.1:44444",
           "dashboard_url: http://127.0.0.1:44444/dashboard",
           "project_host: supabase.co",
-          "docs_url: not a url",
-          "client_id: not-a-uuid",
+          "docs_url: http://127.0.0.1:44444/docs",
           "regions: [us-east-1]",
         ].join("\n"),
       );
-      const profile = yield* loadProfile(file, fs);
-      expect(profile.apiUrl).toBe("http://127.0.0.1:44444");
-      expect(profile.warnings).toEqual([
-        `Profile file ${file}: docs_url, client_id, regions are ignored and will be removed in v4. ` +
-          "Delete them from the file.",
-      ]);
-      expect((yield* loadProfile("supabase", fs)).warnings).toEqual([]);
+      const error = yield* Effect.flip(loadProfile(file, fs));
+      expect(error.message).toBe("failed to parse profile:\nunknown keys: docs_url, regions");
+      expect(error.suggestion).toBe(
+        "docs_url, regions were removed in v4. Delete them from the file.",
+      );
+
+      const single = yield* writeProfile(
+        "single.yml",
+        [
+          "name: harness",
+          "api_url: http://127.0.0.1:44444",
+          "dashboard_url: http://127.0.0.1:44444/dashboard",
+          "project_host: supabase.co",
+          "client_id: x",
+          "other: x",
+        ].join("\n"),
+      );
+      const singleError = yield* Effect.flip(loadProfile(single, fs));
+      expect(singleError.message).toBe("failed to parse profile:\nunknown keys: client_id, other");
+      expect(singleError.suggestion).toBe("client_id was removed in v4. Delete it from the file.");
     }).pipe(Effect.provide(Platform.layer)),
   );
 
-  it.effect("warns that extensions other than .yaml, .yml, and .json are deprecated", () =>
+  it.effect("rejects extensions other than .yaml, .yml, and .json", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const body = [
@@ -136,13 +148,12 @@ describe("loadProfile", () => {
         "project_host: supabase.co",
       ].join("\n");
       const toml = yield* writeProfile("profile.toml", body);
-      expect((yield* loadProfile(toml, fs)).warnings).toEqual([
-        `Profile file ${toml}: the .toml extension will not be accepted in v4. Rename the file ` +
-          "to end in .yaml, .yml, or .json.",
-      ]);
+      const error = yield* Effect.flip(loadProfile(toml, fs));
+      expect(error.message).toBe('failed to read profile: unsupported config file type "toml"');
+      expect(error.suggestion).toBe("Rename the file to end in .yaml, .yml, or .json.");
       for (const name of ["profile.yaml", "profile.yml", "profile.json"]) {
         const file = yield* writeProfile(name, body);
-        expect((yield* loadProfile(file, fs)).warnings).toEqual([]);
+        expect((yield* loadProfile(file, fs)).apiUrl).toBe("http://127.0.0.1:44444");
       }
     }).pipe(Effect.provide(Platform.layer)),
   );

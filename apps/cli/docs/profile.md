@@ -63,18 +63,14 @@ pooler_host: pooler.example.test
 | `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`            |
 | `pooler_host`   | no       | hostname    | Domain that pooler hosts must be on. Leave out to skip the check |
 
-The CLI also accepts `docs_url`, `client_id`, `studio_image`, and `regions`, with any value, but
-ignores them. They are deprecated: a profile file that sets one prints a warning, and v4 will reject
-them as unknown keys.
-
 Rules:
 
 - Relative paths are resolved from the current folder.
-- The file is always read as YAML. Use a `.yaml`, `.yml`, or `.json` extension. Other config
-  extensions, such as `.toml`, still load but print a warning, and v4 will reject them.
+- The file is always read as YAML. The name must end in `.yaml`, `.yml`, or `.json`.
 - Key names ignore case.
-- Unknown keys are an error.
-- Numbers and booleans are turned into strings. Lists and objects are an error, except in `regions`.
+- Unknown keys are an error. This includes `docs_url`, `client_id`, `studio_image`, and `regions`,
+  which v4 removed; the error says to delete them.
+- Numbers and booleans are turned into strings. Lists and objects are an error.
 - All missing or invalid fields are reported in one error.
 
 ## `login` Saves the Profile

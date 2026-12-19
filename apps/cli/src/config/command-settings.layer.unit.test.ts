@@ -83,37 +83,6 @@ function expectProfileLoadFailure(exit: Exit.Exit<unknown, unknown>, ...fragment
 const tempRoot = useTempWorkdir("supabase-cli-settings-");
 
 describe("commandSettingsLayer warnings", () => {
-  it.effect("warns that ignored profile file keys are deprecated", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const profilePath = path.join(tempRoot.current, "ignored-keys.yaml");
-      yield* fs.writeFileString(
-        profilePath,
-        [
-          "name: ignored",
-          "api_url: https://api.example.test",
-          "dashboard_url: https://dashboard.example.test",
-          "project_host: example.test",
-          "studio_image: studio:latest",
-        ].join("\n"),
-      );
-      const output = mockOutput();
-      yield* Effect.service(CommandSettings).pipe(
-        Effect.provide(
-          makeLayer({ env: { SUPABASE_PROFILE: profilePath }, cwd: tempRoot.current, output }),
-        ),
-      );
-      expect(output.messages).toEqual([
-        {
-          type: "warn",
-          message:
-            `Profile file ${profilePath}: studio_image is ignored and will be removed in v4. ` +
-            "Delete it from the file.",
-        },
-      ]);
-    }).pipe(Effect.provide(Platform.layer)),
-  );
-
   it.effect("warns once that SUPABASE_API_URL has no effect", () =>
     Effect.gen(function* () {
       const output = mockOutput();
