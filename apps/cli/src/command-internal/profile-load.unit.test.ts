@@ -126,6 +126,27 @@ describe("loadProfile", () => {
     }).pipe(Effect.provide(Platform.layer)),
   );
 
+  it.effect("warns that extensions other than .yaml, .yml, and .json are deprecated", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const body = [
+        "name: harness",
+        "api_url: http://127.0.0.1:44444",
+        "dashboard_url: http://127.0.0.1:44444/dashboard",
+        "project_host: supabase.co",
+      ].join("\n");
+      const toml = yield* writeProfile("profile.toml", body);
+      expect((yield* loadProfile(toml, fs)).warnings).toEqual([
+        `Profile file ${toml}: the .toml extension will not be accepted in v4. Rename the file ` +
+          "to end in .yaml, .yml, or .json.",
+      ]);
+      for (const name of ["profile.yaml", "profile.yml", "profile.json"]) {
+        const file = yield* writeProfile(name, body);
+        expect((yield* loadProfile(file, fs)).warnings).toEqual([]);
+      }
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
   it.effect("accepts mixed-case keys case-insensitively", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

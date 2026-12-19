@@ -70,8 +70,8 @@ them as unknown keys.
 Rules:
 
 - Relative paths are resolved from the current folder.
-- The file is always read as YAML. The name must end in a config extension such as `.yaml`,
-  `.yml`, or `.json`.
+- The file is always read as YAML. Use a `.yaml`, `.yml`, or `.json` extension. Other config
+  extensions, such as `.toml`, still load but print a warning, and v4 will reject them.
 - Key names ignore case.
 - Unknown keys are an error.
 - Numbers and booleans are turned into strings. Lists and objects are an error, except in `regions`.

@@ -164,10 +164,13 @@ export function loadProfile(
       poolerHost: values.get("pooler_host") ?? "",
       dashboardUrl: values.get("dashboard_url") ?? "",
       source: "file" as const,
-      warnings: ignoredKeysWarning(
-        token,
-        IGNORED_PROFILE_KEYS.filter((key) => key in config),
-      ),
+      warnings: [
+        ...extensionWarning(token, ext),
+        ...ignoredKeysWarning(
+          token,
+          IGNORED_PROFILE_KEYS.filter((key) => key in config),
+        ),
+      ],
     };
   }).pipe(Effect.withSpan("Profile.load"));
 }
@@ -226,6 +229,18 @@ const IGNORED_PROFILE_KEYS: ReadonlyArray<string> = [
   "studio_image",
   "regions",
 ];
+
+/** Extensions v4 keeps; every other config extension is deprecated, since all are read as YAML. */
+const KEPT_PROFILE_FILE_EXTS: ReadonlySet<string> = new Set(["yaml", "yml", "json"]);
+
+/** The deprecation warning for a profile file extension v4 rejects, if any. */
+function extensionWarning(file: string, ext: string): ReadonlyArray<string> {
+  if (KEPT_PROFILE_FILE_EXTS.has(ext)) return [];
+  return [
+    `Profile file ${file}: the .${ext} extension will not be accepted in v4. Rename the file to ` +
+      "end in .yaml, .yml, or .json.",
+  ];
+}
 
 /** The deprecation warning for the ignored keys a profile file sets, if any. */
 function ignoredKeysWarning(file: string, keys: ReadonlyArray<string>): ReadonlyArray<string> {
