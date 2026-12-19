@@ -31,6 +31,9 @@ import { selection } from "../tests/pins.ts";
 const cacheRoot = `${tmpdir()}/supabase-stack-artifacts`;
 
 class NotStoredError extends Data.TaggedError("NotStoredError")<{ readonly message: string }> {}
+class AnalyticsStayedAwake extends Data.TaggedError("AnalyticsStayedAwake")<{
+  readonly message: string;
+}> {}
 
 const query = <A extends object>(url: string, statement: string) =>
   Effect.scoped(
@@ -193,7 +196,11 @@ it.live(
             ],
             3_000,
           );
-        const [databaseId, restId] = yield* Effect.all([idOf("database"), idOf("rest")]);
+        const [databaseId, restId, analyticsId] = yield* Effect.all([
+          idOf("database"),
+          idOf("rest"),
+          idOf("analytics"),
+        ]);
         const { databaseUrl, internalDatabaseUrl } = yield* owner.rpc.credentials({
           id: databaseId,
           from: "host",
@@ -287,9 +294,36 @@ it.live(
         const noise = yield* Effect.forkScoped(
           raise(`${stackId}-noise`).pipe(Effect.repeat(Schedule.spaced("250 millis"))),
         );
+        // Analytics idles only once no lease, waiter or running dependent demands it. Name each
+        // service's phase at the deadline so a stall points at what was still holding it up.
+        const stayedAwake = Effect.gen(function* () {
+          const states = yield* Effect.forEach(
+            [
+              ["analytics", analyticsId],
+              ["database", databaseId],
+              ["rest", restId],
+            ] as const,
+            ([name, id]) =>
+              owner.rpc.status({ id }).pipe(
+                Effect.map(
+                  ({ lifecycle, health, currentOperation, wakeEnabled }) =>
+                    `${name}=${lifecycle}/${health ?? "none"}/${currentOperation ?? "no-op"}${wakeEnabled ? "" : "/wake-disabled"}`,
+                ),
+                // The snapshot only annotates the timeout; it must never replace or delay it.
+                Effect.timeoutOrElse({
+                  duration: "5 seconds",
+                  orElse: () => Effect.succeed(`${name}=unavailable`),
+                }),
+                Effect.orElseSucceed(() => `${name}=unavailable`),
+              ),
+          );
+          return yield* new AnalyticsStayedAwake({
+            message: `Analytics did not idle within 90s of the last probe: ${states.join(", ")}`,
+          });
+        });
         yield* awaitAnalytics(
           ({ lifecycle, wakeEnabled }) => lifecycle === "stopped" && wakeEnabled,
-        ).pipe(Effect.timeout("90 seconds"));
+        ).pipe(Effect.timeoutOrElse({ duration: "90 seconds", orElse: () => stayedAwake }));
         yield* Fiber.interrupt(noise);
         const asleepMarker = `${stackId}-asleep`;
         const persistedAsleep = yield* owner.rpc.readLogs({ id: databaseId, follow: true }).pipe(
