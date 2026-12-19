@@ -112,6 +112,7 @@ describe("hosted consent coverage", () => {
         "domains delete": "no",
         "encryption update-root-key": "no",
         "env set": "no",
+        "env unset": "no",
         "feedback delete": "no",
         "functions delete": "no",
         "functions deploy": "no",

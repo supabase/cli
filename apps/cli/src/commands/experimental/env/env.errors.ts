@@ -117,3 +117,54 @@ export class EnvSetOutputFlagUnsupportedError extends Data.TaggedError(
     return actionability.invalidInput;
   }
 }
+
+export class EnvUnsetNetworkError extends Data.TaggedError("EnvUnsetNetworkError")<{
+  readonly message: string;
+  readonly decode?: boolean;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return this.decode === true
+      ? { ...actionability.apiStatus, fingerprint_suffix: "api_response" }
+      : actionability.externalNetwork;
+  }
+}
+
+export class EnvUnsetUnexpectedStatusError extends Data.TaggedError(
+  "EnvUnsetUnexpectedStatusError",
+)<{
+  readonly status: number;
+  readonly body: string;
+  readonly message: string;
+  readonly entitlement?: PlanGateEntitlement;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return statusCodeActionability(this.status, { notFoundIsInvalidInput: true });
+  }
+}
+
+/** No secret or variable has the name in the environment. */
+export class EnvUnsetNotFoundError extends Data.TaggedError("EnvUnsetNotFoundError")<{
+  readonly message: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+export class EnvUnsetOutputFlagUnsupportedError extends Data.TaggedError(
+  "EnvUnsetOutputFlagUnsupportedError",
+)<{ readonly message: string }> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** The name fails the API's rules. */
+export class EnvUnsetInputError extends Data.TaggedError("EnvUnsetInputError")<{
+  readonly message: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}

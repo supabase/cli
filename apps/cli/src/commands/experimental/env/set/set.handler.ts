@@ -36,7 +36,8 @@ const invalidInput = () =>
     message: "Invalid input: the name or value does not match the Management API's rules.",
   });
 
-const validateName = (name: string): Option.Option<string> => {
+/** Why `name` breaks the API's naming rules, if it does. */
+export const validateName = (name: string): Option.Option<string> => {
   if (name.startsWith("SUPABASE_")) return Option.some("Names cannot start with SUPABASE_.");
   if ([...name].length > MAX_NAME_LENGTH) {
     return Option.some(`Names can be at most ${MAX_NAME_LENGTH} characters.`);
