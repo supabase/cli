@@ -33,8 +33,9 @@ The first match wins:
 | 4     | `supabase`                                                    | Production                   |
 
 - A value that matches a built-in name (any case) uses that built-in.
-- A value with no file extension and no `/` is an unknown profile. The error lists the built-ins and
-  suggests the closest one, such as `supabase-staging` for `staging`.
+- A non-empty value with no file extension and no `/` or `\` is an unknown profile. The error lists
+  the built-ins, and suggests the closest one when there is a close match, such as
+  `supabase-staging` for `staging`.
 - Any other value is treated as a path to a profile file.
 - If the profile fails to load, the command fails. It never falls back to production.
 - Every profile error says where the value came from. For a saved value, it also says how to reset

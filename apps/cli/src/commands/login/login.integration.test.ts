@@ -513,7 +513,7 @@ describe("login integration", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { cwd } = yield* RuntimeInfo;
-      const saved = path.resolve(cwd, "profiles/dev.yaml");
+      const saved = `${cwd}${path.sep}profiles/dev.yaml`;
       yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
       expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
         saved,
@@ -526,6 +526,22 @@ describe("login integration", () => {
       ]);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "keeps `..` in a saved relative path so a symlinked folder resolves the same way",
+    () => {
+      const { layer } = setupLogin({ profileFlag: "link/../dev.yaml" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { cwd } = yield* RuntimeInfo;
+        yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+        expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
+          `${cwd}${path.sep}link/../dev.yaml`,
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   for (const format of ["json", "stream-json", "text"] as const) {
     for (const browser of [false, true]) {

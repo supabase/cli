@@ -54,7 +54,7 @@ export const OutputFormatFlag = GlobalFlag.Setting("output-format")({
 export const ProfileFlag = GlobalFlag.Setting("profile")({
   flag: Flag.String("profile").pipe(
     Flag.withDescription(
-      "Supabase platform to use: a built-in profile name or a profile file path",
+      "Supabase Platform to use: a built-in profile name or a profile file path",
     ),
     Flag.withDefault("supabase"),
   ),

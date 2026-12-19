@@ -68,7 +68,7 @@ describe("loadProfile", () => {
     Effect.gen(function* () {
       const builtins =
         "Use a built-in profile (supabase, supabase-staging, supabase-local, snap) or a path to a " +
-        ".yaml or .json profile file.";
+        ".yaml, .yml, or .json profile file.";
       expect(yield* loadSuggestion("supabse-staging")).toBe(
         `Did you mean "supabase-staging"? ${builtins}`,
       );

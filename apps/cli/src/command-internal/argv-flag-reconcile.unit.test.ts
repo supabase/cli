@@ -416,6 +416,9 @@ describe("resolveArgvProfile", () => {
         Effect.flip,
       );
       expect(error.message).toBe(`unknown profile "snap\\n"`);
+      expect(error.suggestion).toContain(
+        `This profile comes from the saved profile file ${path.join(dir, "profile")}.`,
+      );
     }).pipe(Effect.provide(Platform.layer)),
   );
 });

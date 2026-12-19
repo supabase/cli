@@ -9,7 +9,7 @@ import {
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
-import { loadProfile, type LoadedProfile } from "./profile-load.ts";
+import { loadProfileFrom, type LoadedProfile, type ProfileSource } from "./profile-load.ts";
 import { parseStringSliceFlag } from "./string-slice-flag.ts";
 import { classifyRemoteValue, type RemoteValue } from "./target/remote-value.ts";
 import { REMOTE_FLAG_NAME } from "./target/remote-vocabulary.ts";
@@ -284,7 +284,13 @@ export const resolveArgvProfile = Effect.fnUntraced(function* (
   if (argvToken === layerToken && argvToken !== "") {
     return Option.none<LoadedProfile>();
   }
-  return Option.some(yield* loadProfile(argvToken, fs.value));
+  // An explicit value equal to the env value came from SUPABASE_PROFILE as far as a fix goes.
+  const source: ProfileSource = Option.isSome(argvExplicit)
+    ? argvExplicit.value === envProfile
+      ? { kind: "env" }
+      : { kind: "flag" }
+    : { kind: "file", path: path.value.join(settings.supabaseHome, "profile") };
+  return Option.some(yield* loadProfileFrom(argvToken, fs.value, source));
 });
 
 /** Accepted literal spellings for a boolean flag value: `1`, `t`, `T`, `TRUE`, `true`, `True`, `0`, `f`, `F`, `FALSE`, `false`, `False`. */

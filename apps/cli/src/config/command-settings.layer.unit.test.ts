@@ -520,7 +520,7 @@ describe("commandSettingsLayer", () => {
       const exit = yield* configExit({ home, cwd: tempRoot.current });
       expectProfileLoadFailure(exit, `unknown profile "resms"`);
       expect(profileLoadSuggestion(exit)).toContain(
-        `This profile was saved in ${path.join(home, ".supabase", "profile")} by \`supabase login\`.`,
+        `This profile comes from the saved profile file ${path.join(home, ".supabase", "profile")}.`,
       );
       expect(profileLoadSuggestion(exit)).toContain("supabase login --profile <name>");
     }).pipe(Effect.provide(Platform.layer));

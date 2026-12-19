@@ -35,8 +35,9 @@ export class ProfileLoadError extends Data.TaggedError("ProfileLoadError")<{
  * text for each deterministic failure class (config-file-not-found, unsupported extension,
  * unreadable file, unknown keys, missing/malformed required fields) — checked before the
  * workdir check, the required-flag check, the mutex check, and any API request. A token that
- * case-insensitively matches a built-in profile name resolves directly; any other value with no
- * file extension is an unknown profile name; anything else is read as a YAML config-file path.
+ * case-insensitively matches a built-in profile name resolves directly; any other non-empty value
+ * with no file extension and no `/` or `\` is an unknown profile name; anything else is read as a
+ * YAML config-file path.
  */
 export interface LoadedProfile {
   readonly apiUrl: string;
@@ -187,6 +188,42 @@ export function loadProfile(
   }).pipe(Effect.withSpan("Profile.load"));
 }
 
+/** Where a profile value came from, for the fix a failing value's error suggests. */
+export type ProfileSource =
+  | { readonly kind: "flag" }
+  | { readonly kind: "env" }
+  | { readonly kind: "file"; readonly path: string };
+
+const sourceHint = (source: ProfileSource): string => {
+  switch (source.kind) {
+    case "flag":
+      return "Check the --profile value.";
+    case "env":
+      return "Check the SUPABASE_PROFILE value.";
+    case "file":
+      return (
+        `This profile comes from the saved profile file ${source.path}. Fix or delete that ` +
+        "file, or run `supabase login --profile <name>` to replace it."
+      );
+  }
+};
+
+/** {@link loadProfile}, with a failure's suggestion saying where the value came from. */
+export const loadProfileFrom = (
+  token: string,
+  fs: FileSystem.FileSystem,
+  source: ProfileSource,
+): Effect.Effect<LoadedProfile, ProfileLoadError> =>
+  loadProfile(token, fs).pipe(
+    Effect.mapError((error) => {
+      const hint = sourceHint(source);
+      return new ProfileLoadError({
+        message: error.message,
+        suggestion: error.suggestion === undefined ? hint : `${error.suggestion} ${hint}`,
+      });
+    }),
+  );
+
 const fail = (message: string) => Effect.fail(new ProfileLoadError({ message }));
 
 const readError = (detail: string) =>
@@ -205,7 +242,7 @@ const unknownProfileError = (token: string) => {
   const closest =
     closestWord(BUILTIN_PROFILE_NAMES, token, 2) ??
     BUILTIN_PROFILE_NAMES.find((name) => name.endsWith(`-${folded}`));
-  const hint = `Use a built-in profile (${BUILTIN_LIST}) or a path to a .yaml or .json profile file.`;
+  const hint = `Use a built-in profile (${BUILTIN_LIST}) or a path to a .yaml, .yml, or .json profile file.`;
   return new ProfileLoadError({
     message: `unknown profile ${JSON.stringify(token)}`,
     suggestion: closest === undefined ? hint : `Did you mean "${closest}"? ${hint}`,

@@ -66,11 +66,15 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
             commandSettings.profileEnvValue.value.length > 0
           ? commandSettings.profileEnvValue.value
           : undefined;
-  // A profile file path is saved absolute, so later commands find it from any folder.
+  // A profile file path is saved absolute, so later commands find it from any folder. It is
+  // joined to the working directory without normalizing `..`, which `path.resolve` would collapse
+  // lexically: through a symlink, that can name a different file than the one just loaded.
   const savedProfile =
-    profileToken === undefined || isBuiltinProfileName(profileToken.toLowerCase())
+    profileToken === undefined ||
+    isBuiltinProfileName(profileToken.toLowerCase()) ||
+    path.isAbsolute(profileToken)
       ? profileToken
-      : path.resolve(runtimeInfo.cwd, profileToken);
+      : `${runtimeInfo.cwd}${path.sep}${profileToken}`;
   const persistProfileName =
     savedProfile === undefined
       ? Effect.void

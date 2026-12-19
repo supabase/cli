@@ -7,7 +7,8 @@ import {
 
 /**
  * Helpers for the saved profile file under the global Supabase home. It holds the profile value:
- * a built-in name or an absolute profile file path.
+ * a built-in name, or a profile file path. Current logins save paths as absolute; files saved by
+ * older versions can hold relative paths, which load relative to the working directory.
  *
  * `login` writes this file (on success, when a profile was explicitly set) so a
  * later command run without `--profile` / `SUPABASE_PROFILE` resolves the same
