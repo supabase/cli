@@ -129,7 +129,7 @@ TLS pinning details:
 | `SUPABASE_HOME`         | Folder for the saved profile and token file (default `~/.supabase`) |
 | `SUPABASE_ACCESS_TOKEN` | Overrides any saved token                                           |
 | `SUPABASE_NO_KEYRING`   | Set to `1` to skip the OS keyring                                   |
-| `SUPABASE_API_URL`      | No effect on commands; prints a warning when set                    |
+| `SUPABASE_API_URL`      | No effect on commands; prints a warning when set and not empty      |
 
 Commands take their endpoints from the profile. To point the CLI at another API, use a profile file.
 `packages/api` tooling, such as the OpenAPI download script, still uses `SUPABASE_API_URL`.

@@ -16,6 +16,7 @@ import {
   PropParentProjectRef,
 } from "../../shared/telemetry/event-catalog.ts";
 import { classifyProjectLookupError } from "../../command-internal/branch-target.ts";
+import { dashboardLink } from "../../command-internal/dashboard-link.ts";
 import {
   type CachedLinkedProject,
   parseCachedLinkedProject,
@@ -280,7 +281,7 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
     if (status === "INACTIVE") {
       return yield* new ProjectPausedError({
         message: "project is paused",
-        suggestion: `An admin must unpause it from the Supabase dashboard at ${cliSettings.dashboardUrl}/project/${ref}`,
+        suggestion: `An admin must unpause it from the Supabase dashboard at ${dashboardLink(cliSettings.dashboardUrl, `project/${ref}`)}`,
       });
     }
     if (status !== "ACTIVE_HEALTHY") {
