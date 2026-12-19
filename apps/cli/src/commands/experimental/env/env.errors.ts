@@ -109,3 +109,11 @@ export class EnvListOutputFlagUnsupportedError extends Data.TaggedError(
     return actionability.invalidInput;
   }
 }
+
+export class EnvSetOutputFlagUnsupportedError extends Data.TaggedError(
+  "EnvSetOutputFlagUnsupportedError",
+)<{ readonly message: string }> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
