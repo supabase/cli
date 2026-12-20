@@ -309,8 +309,12 @@ const SEARCH_LOAD_RUNTIME_IMPORTERS: ReadonlyArray<RegExp> = [
 
 const SEARCH_LOAD_DYNAMIC_IMPORTER = "command-search/command-search.layer.ts";
 
-const STATIC_IMPORT = /\b(?:import|export)\s+(type\s+)?(?:[^"'`;()]*?\bfrom\s*)?["']([^"']+)["']/g;
-const DYNAMIC_IMPORT = /\bimport\(\s*(?:["']([^"']+)["']|`([^`$]+)`)\s*\)/g;
+/**
+ * Bun's own import scanner, the one its bundler reads: it reports static imports, re-exports,
+ * `require()` and dynamic `import()` with a literal specifier, and leaves out comments and
+ * imports that name only types, which Bun drops.
+ */
+const importScanner = new Bun.Transpiler({ loader: "ts" });
 
 const isSearchLoadTarget = (relativePath: string, specifier: string): boolean => {
   if (specifier === "minisearch" || specifier.startsWith("minisearch/")) return true;
@@ -322,31 +326,23 @@ const isSearchLoadTarget = (relativePath: string, specifier: string): boolean =>
 /**
  * Imports that load the search engine, MiniSearch or the committed surface outside the places
  * allowed to: a runtime import only from the engine itself and `make-command-search.ts`, a dynamic
- * import only from the command search layer. `import type` and `export type` load nothing.
+ * import only from the command search layer. An import that names only types loads nothing.
  */
 export function findSearchEngineLoads(relativePath: string, source: string): Array<string> {
-  const code = stripComments(source);
-  const hits: Array<string> = [];
-  if (!SEARCH_LOAD_RUNTIME_IMPORTERS.some((importer) => importer.test(relativePath))) {
-    for (const [, typeOnly, specifier] of code.matchAll(STATIC_IMPORT)) {
-      if (
-        typeOnly === undefined &&
-        specifier !== undefined &&
-        isSearchLoadTarget(relativePath, specifier)
-      ) {
-        hits.push(`imports ${specifier} at runtime`);
-      }
+  const runtimeAllowed = SEARCH_LOAD_RUNTIME_IMPORTERS.some((importer) =>
+    importer.test(relativePath),
+  );
+  // The scanner rejects a shebang line, which a bin entry point starts with; it holds no import.
+  const code = source.replace(/^#!.*/, "");
+  return importScanner.scanImports(code).flatMap(({ kind, path: specifier }) => {
+    if (!isSearchLoadTarget(relativePath, specifier)) return [];
+    if (kind === "dynamic-import") {
+      return relativePath === SEARCH_LOAD_DYNAMIC_IMPORTER
+        ? []
+        : [`imports ${specifier} dynamically`];
     }
-  }
-  if (relativePath !== SEARCH_LOAD_DYNAMIC_IMPORTER) {
-    for (const [, quoted, templated] of code.matchAll(DYNAMIC_IMPORT)) {
-      const specifier = quoted ?? templated;
-      if (specifier !== undefined && isSearchLoadTarget(relativePath, specifier)) {
-        hits.push(`imports ${specifier} dynamically`);
-      }
-    }
-  }
-  return hits;
+    return runtimeAllowed ? [] : [`imports ${specifier} at runtime`];
+  });
 }
 
 const isAnyTypeScript = (filePath: string): boolean => filePath.endsWith(".ts");
@@ -794,9 +790,6 @@ describe("search engine load guard rules", () => {
   it("flags static imports, allows type imports and the layer's dynamic import", () => {
     const from = "commands/search/search.command.ts";
     expect(findSearchEngineLoads(from, `import { searchIndex } from "${engine}";`)).toHaveLength(1);
-    expect(
-      findSearchEngineLoads(from, `import { type SearchOutcome } from "${engine}";`),
-    ).toHaveLength(1);
     expect(findSearchEngineLoads(from, `import {\n  a,\n  b,\n} from "${engine}";`)).toHaveLength(
       1,
     );
@@ -819,6 +812,10 @@ describe("search engine load guard rules", () => {
       [],
     );
     expect(findSearchEngineLoads(from, `export type { SearchOutcome } from "${engine}";`)).toEqual(
+      [],
+    );
+    // Bun drops an import whose specifiers are all types, so it loads nothing either.
+    expect(findSearchEngineLoads(from, `import { type SearchOutcome } from "${engine}";`)).toEqual(
       [],
     );
     expect(findSearchEngineLoads(from, `// import { searchIndex } from "${engine}";`)).toEqual([]);
