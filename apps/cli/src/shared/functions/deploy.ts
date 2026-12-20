@@ -1206,20 +1206,23 @@ function createSourceMetadata(
 
 const calculateSourceChecksum = Effect.fnUntraced(function* (
   metadata: SourceDeployMetadata,
-  files: File[],
+  files: ReadonlyArray<File>,
 ) {
   const fnRoot = posix.dirname(metadata.entrypoint_path);
   const fnRelative = (path: string) => posix.relative(fnRoot, path);
   const sha256 = (bytes: string | Uint8Array<ArrayBufferLike>) =>
     createHash("sha256").update(bytes).digest("hex");
 
-  const parsedMeta = {
-    ...metadata,
-    entrypoint_path: fnRelative(metadata.entrypoint_path),
-    import_map_path: !!metadata.import_map_path ? fnRelative(metadata.import_map_path) : undefined,
+  const canonicalMetadata = {
+    name: metadata.name,
+    entrypoint_path: metadata.entrypoint_path ? fnRelative(metadata.entrypoint_path) : undefined,
+    import_map_path: metadata.import_map_path ? fnRelative(metadata.import_map_path) : undefined,
+    static_patterns: Array.isArray(metadata.static_patterns)
+      ? [...metadata.static_patterns].sort()
+      : undefined,
   };
 
-  let filesChecksums = [];
+  const filesChecksums = [];
   for (const file of files) {
     const bytes = yield* Effect.promise(() => file.bytes());
 
@@ -1232,7 +1235,7 @@ const calculateSourceChecksum = Effect.fnUntraced(function* (
   filesChecksums.sort((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
 
   const sourceInfo = {
-    metadata: sha256(JSON.stringify(parsedMeta)),
+    metadata: sha256(JSON.stringify(canonicalMetadata)),
     files: filesChecksums,
   };
 
@@ -2289,15 +2292,19 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
 
   const [singleConfig] = enabled;
   if (enabled.length === 1 && singleConfig !== undefined) {
+    const remoteFunction = remoteBySlug.get(singleConfig.slug);
+
     yield* uploadFunctionSource(
       api,
       projectRef,
       sourceRoot,
       projectRoot,
       singleConfig,
-      createSourceMetadata(path, projectRoot, singleConfig, remoteBySlug.get(singleConfig.slug)),
+      createSourceMetadata(path, projectRoot, singleConfig, remoteFunction),
       false,
       apiMaxRetries,
+      false,
+      remoteFunction,
     );
     return;
   }
@@ -2320,6 +2327,8 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
           createSourceMetadata(path, projectRoot, config, remoteBySlug.get(config.slug)),
           true,
           apiMaxRetries,
+          false,
+          remoteBySlug.get(config.slug),
         );
         /* bundleOnly leaves the stored source hash stale, which can make the API skip a revert. */
         return yield* toBulkUpdateItem(uploaded, uploaded.source_sha256);
