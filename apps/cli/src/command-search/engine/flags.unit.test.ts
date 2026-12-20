@@ -144,6 +144,29 @@ describe("command search flags", () => {
     }
   });
 
+  it("does not read a word naming the command as a choice of the flag the query names", () => {
+    const index = indexOf([
+      entry("logs", {
+        summary: "Browse logs",
+        flags: [
+          {
+            name: "level",
+            description: "Severity filter",
+            choices: ["error", "warn", "log"],
+          },
+        ],
+      }),
+    ]);
+    const flagsFor = (query: string) =>
+      searchIndex(index, query, { limit: 10 }).matches[0]?.flags.map(({ flag, value }) => [
+        flag.name,
+        value,
+      ]);
+
+    expect(flagsFor("filter logs by level")).toEqual([["level", undefined]]);
+    expect(flagsFor("logs --level error")).toEqual([["level", "error"]]);
+  });
+
   it("resolves a value from the text of the query that is read, not the text after it", () => {
     const index = indexOf([
       entry("race start", {

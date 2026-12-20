@@ -184,11 +184,8 @@ interface AnalysedFlag {
   readonly valueOnly: boolean;
   /** The choice the query asks for, when it matched only by value and one choice fits. */
   readonly value: string | undefined;
-  /**
-   * The choice the query gives alongside the flag's name, when one fits: "fail on warning" gives
-   * `warning` to `--fail-on`. Only terms that matched a choice and not the name count.
-   */
-  readonly namedValue: string | undefined;
+  /** The query terms that matched one of the flag's choices and not its name. */
+  readonly givenTerms: ReadonlyArray<string>;
 }
 
 const analyse = (
@@ -212,9 +209,7 @@ const analyse = (
         valueTerms.includes(term) && !fields.some((field) => FLAG_NAME_FIELDS.has(field)),
     )
     .map(([term]) => term);
-  const namedValue =
-    nameMatched && givenTerms.length > 0 ? resolveValue(choices, givenTerms, terms) : undefined;
-  return { flagHit, matches, valueOnly, value, namedValue };
+  return { flagHit, matches, valueOnly, value, givenTerms };
 };
 
 /** Whether the query names the flag with a term the command did not match on its own. */
@@ -322,11 +317,21 @@ const classify = (
     const value = suggestibleValue(flag, variants, own);
     return value === undefined ? [] : [{ flagHit: flag.flagHit, value }];
   });
-  const [namedChoice] = analysed.flatMap((flag) =>
-    flag.namedValue !== undefined && isNamed(flag, variants, own)
-      ? [{ flagHit: flag.flagHit, value: flag.namedValue }]
-      : [],
+  // The choice a query gives alongside the name of the flag it is for: "fail on warning" gives
+  // `warning` to `--fail-on`. A word that names the command is not one: in "filter logs by level",
+  // "logs" names `logs`, not the `log` choice of its `--level`.
+  const commandWords = new Set(
+    Object.entries(hit.match)
+      .filter(([, fields]) => fields.includes("pathText"))
+      .map(([term]) => term),
   );
+  const [namedChoice] = analysed.flatMap((flag) => {
+    if (!isNamed(flag, variants, own)) return [];
+    const given = flag.givenTerms.filter((term) => !commandWords.has(term));
+    const value =
+      given.length > 0 ? resolveValue(flag.flagHit.flag.choices ?? [], given, terms) : undefined;
+    return value === undefined ? [] : [{ flagHit: flag.flagHit, value }];
+  });
   const suggestion =
     namedChoice ?? candidates.find(({ value }) => isDistinctiveValue(value)) ?? candidates[0];
 
