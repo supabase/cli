@@ -19,7 +19,7 @@
     "types:check": "tsrs --noEmit -p tools/tsconfig.json",
     "lint:check": "oxlint --config .oxlintrc.json",
     "lint:fix": "oxlint --config .oxlintrc.json --fix --fix-suggestions",
-    "lint:actions:check": "jactionlint",
+    "lint:actions:check": "arbitre",
     "fmt:check": "oxfmt --config .oxfmtrc.json --check",
     "fmt:fix": "oxfmt --config .oxfmtrc.json",
     "knip:check": "knip-bun",

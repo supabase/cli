@@ -51,8 +51,8 @@
     "types:check": "tsrs --noEmit -p tsconfig.types.json"
   },
   "devDependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.341",
-    "@anthropic-ai/sdk": "^1.19.0",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.346",
+    "@anthropic-ai/sdk": "^1.20.0",
     "@clack/prompts": "^1.9.0",
     "@effect/platform-bun": "catalog:",
     "@effect/platform-node": "catalog:",
@@ -71,7 +71,7 @@
     "@types/bun": "catalog:",
     "@types/pg": "^8.23.1",
     "@types/pg-copy-streams": "^1.2.5",
-    "@vercel/detect-agent": "^1.2.7",
+    "@vercel/detect-agent": "^2.0.0",
     "@vitest/coverage-v8": "catalog:",
     "dotenv": "^18.0.10",
     "eciesjs": "^0.5.1",
