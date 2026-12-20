@@ -2,6 +2,66 @@
 
 lockfile_version = 4
 
+[[tools.arbitre]]
+version = "3.1.0"
+backend = "packslip:github.com/jdx/arbitre"
+specifiers = ["3"]
+
+[tools.arbitre."platforms.linux-arm64"]
+checksum = "sha256:e0adaa491c40591e6220c27c305124bcf9dde8d0c8dfd9264965a92e7b893156"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_arm64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.linux-arm64-musl"]
+checksum = "sha256:e0adaa491c40591e6220c27c305124bcf9dde8d0c8dfd9264965a92e7b893156"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_arm64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.linux-x64"]
+checksum = "sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.linux-x64-baseline"]
+checksum = "sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.linux-x64-musl"]
+checksum = "sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.macos-arm64"]
+checksum = "sha256:930459d98e3006c5d1db3758971975f080d2e49600415a48c856d95f023f52e4"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_arm64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.macos-x64"]
+checksum = "sha256:577a2c74be1db0b5051e024729a4c13ed2502eeb9cd6c3e703c5f6d57ba8cfcc"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_amd64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.macos-x64-baseline"]
+checksum = "sha256:577a2c74be1db0b5051e024729a4c13ed2502eeb9cd6c3e703c5f6d57ba8cfcc"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_amd64.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.windows-x64"]
+checksum = "sha256:90d7462c40342aff12c4205a388a400aa91ebeda896801b99ade879dbbd8f2fa"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_windows_amd64.zip"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
+[tools.arbitre."platforms.windows-x64-baseline"]
+checksum = "sha256:90d7462c40342aff12c4205a388a400aa91ebeda896801b99ade879dbbd8f2fa"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_windows_amd64.zip"
+signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
+
 [[tools.bun]]
 version = "1.4.5"
 backend = "core:bun"
@@ -50,77 +110,6 @@ url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x
 [tools.bun."platforms.windows-x64-baseline"]
 checksum = "sha256:3c081c73865e7a3453a9d514cc2ba3d699880621bcf67bb17241ff5194cb1d4b"
 url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64-baseline.zip"
-
-[[tools.jactionlint]]
-version = "2.7.2"
-backend = "packslip:github.com/jdx/jactionlint"
-specifiers = ["2"]
-
-[tools.jactionlint."platforms.linux-arm64"]
-checksum = "sha256:f12a21e1cee09c399eb74be4f949c046efe8a4662af872e2ef95e432611eaf0f"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_linux_arm64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.linux-arm64-musl"]
-checksum = "sha256:f12a21e1cee09c399eb74be4f949c046efe8a4662af872e2ef95e432611eaf0f"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_linux_arm64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.linux-x64"]
-checksum = "sha256:6b5a37621126f35ff232f1f05fe1967e737e54365f1e76dd57a6016df1dd55fa"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_linux_amd64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.linux-x64-baseline"]
-checksum = "sha256:6b5a37621126f35ff232f1f05fe1967e737e54365f1e76dd57a6016df1dd55fa"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_linux_amd64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.linux-x64-musl"]
-checksum = "sha256:6b5a37621126f35ff232f1f05fe1967e737e54365f1e76dd57a6016df1dd55fa"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_linux_amd64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:6b5a37621126f35ff232f1f05fe1967e737e54365f1e76dd57a6016df1dd55fa"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_linux_amd64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.macos-arm64"]
-checksum = "sha256:f7bc3de68558806d455a986b453a5c8a00181320199aff81e1888b2baddb6f08"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_darwin_arm64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.macos-x64"]
-checksum = "sha256:2e9052986882cdb738c82835ad55ae1f960099efc8c455d8bb659e6a53565742"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_darwin_amd64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.macos-x64-baseline"]
-checksum = "sha256:2e9052986882cdb738c82835ad55ae1f960099efc8c455d8bb659e6a53565742"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_darwin_amd64.tar.gz"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.windows-x64"]
-checksum = "sha256:157653fd89b3e00dd147bfe5bd668d9f9adf77106a71b66df41cddcbb10a13ec"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_windows_amd64.zip"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
-
-[tools.jactionlint."platforms.windows-x64-baseline"]
-checksum = "sha256:157653fd89b3e00dd147bfe5bd668d9f9adf77106a71b66df41cddcbb10a13ec"
-url = "https://github.com/jdx/jactionlint/releases/download/v2.7.2/jactionlint_2.7.2_windows_amd64.zip"
-signer = "sigstore-oidc:https://github.com/jdx/jactionlint/.github/workflows/release.yaml"
-repository_ids = { repository = "1404951382" }
 
 [[tools.node]]
 version = "26.15.1"
