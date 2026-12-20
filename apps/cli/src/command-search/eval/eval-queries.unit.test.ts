@@ -1,9 +1,9 @@
 /*
- * The eval query sets are a regression check on the ranking, not a metric to chase. The counts in
- * expected-ranking.json are what the engine produces on the committed surface, and the test below
- * fails on any difference.
+ * The eval query sets are a regression check on the ranking, not a metric to chase.
+ * expected-ranking.json records each query's rank and confidence, and the counts over them, as the
+ * engine produces them on the committed surface. The test below fails on any difference.
  *
- * A change that moves a count updates expected-ranking.json in the same pull request, so the diff
+ * A change that moves a query or a count updates expected-ranking.json in the same pull request, so the diff
  * shows the effect. Lowering a count needs the reviewer's explicit agreement.
  */
 import { describe, expect, it } from "@effect/vitest";
@@ -39,6 +39,13 @@ const ExpectedRanking = Schema.Array(
     flag: SliceScore,
     negatives: Schema.Int,
     negativesRejected: Schema.Int,
+    queries: Schema.Array(
+      Schema.Struct({
+        q: Schema.String,
+        rank: Schema.optionalKey(Schema.Int),
+        confident: Schema.Boolean,
+      }),
+    ),
   }),
 );
 

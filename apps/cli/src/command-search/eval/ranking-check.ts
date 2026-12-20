@@ -23,12 +23,24 @@ interface SliceScore {
   readonly mrr: number;
 }
 
+/**
+ * One query's result. `rank` is the 1-based position of the first match that answers it, or 0 when
+ * none of the shown matches does; a query with no answer has no rank.
+ */
+interface QueryScore {
+  readonly q: string;
+  readonly rank?: number;
+  readonly confident: boolean;
+}
+
 export interface SetScore {
   readonly overall: SliceScore;
   readonly command: SliceScore;
   readonly flag: SliceScore;
   readonly negatives: number;
   readonly negativesRejected: number;
+  /** Each query's own result, so a move that leaves the counts unchanged still shows. */
+  readonly queries: ReadonlyArray<QueryScore>;
 }
 
 /**
@@ -93,5 +105,14 @@ export const scoreSet = (set: QuerySet, run: (query: string) => ScoredRun): SetS
     flag: sliceScore(positives.filter(({ kind }) => kind === "flag")),
     negatives: negatives.length,
     negativesRejected: negatives.filter(({ outcome }) => !outcome.confident).length,
+    queries: rows.map(({ query, outcome }) =>
+      isNegative(query)
+        ? { q: query.q, confident: outcome.confident }
+        : {
+            q: query.q,
+            rank: groupedRank(outcome.matches, query.expect),
+            confident: outcome.confident,
+          },
+    ),
   };
 };

@@ -11,7 +11,7 @@ const shown = (path: string, ...flags: ReadonlyArray<string>): ScoredRun["matche
 });
 
 describe("command search ranking check", () => {
-  it("computes grouped rank, top-1, top-3, recall@10, MRR, confident wrong and negatives rejected from hand-built outcomes", () => {
+  it("computes each query's rank, top-1, top-3, recall@10, MRR, confident wrong and negatives rejected from hand-built outcomes", () => {
     const filler = Array.from({ length: 10 }, (_unused, at) => shown(`filler${at}`));
     const set: QuerySet = {
       id: "hand-built",
@@ -43,6 +43,15 @@ describe("command search ranking check", () => {
       flag: { positives: 1, top1: 1, top3: 1, recall10: 1, confidentWrong: 0, mrr: 1 },
       negatives: 2,
       negativesRejected: 1,
+      queries: [
+        { q: "first", rank: 1, confident: true },
+        { q: "second", rank: 2, confident: true },
+        { q: "third", rank: 0, confident: false },
+        { q: "fourth", rank: 11, confident: false },
+        { q: "fifth", rank: 1, confident: false },
+        { q: "sixth", confident: true },
+        { q: "seventh", confident: false },
+      ],
     });
   });
 
