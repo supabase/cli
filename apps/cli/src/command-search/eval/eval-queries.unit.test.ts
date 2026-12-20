@@ -55,13 +55,14 @@ const shards = Effect.runSync(
 );
 
 describe("command search eval queries", () => {
-  it("every expected id names a command or flag in the committed surface", () => {
-    const flagsByPath = new Map<string, Set<string>>();
+  it("every expected id names a command, flag or choice in the committed surface", () => {
+    const flagsByPath = new Map<string, Map<string, ReadonlyArray<string>>>();
     for (const { entries } of shards) {
       for (const { path, flags } of entries) {
-        const names = flagsByPath.get(path.join(" ")) ?? new Set<string>();
-        for (const { name } of flags ?? []) names.add(name);
-        flagsByPath.set(path.join(" "), names);
+        const choicesByName =
+          flagsByPath.get(path.join(" ")) ?? new Map<string, ReadonlyArray<string>>();
+        for (const { name, choices } of flags ?? []) choicesByName.set(name, choices ?? []);
+        flagsByPath.set(path.join(" "), choicesByName);
       }
     }
     const problems = sets.flatMap(({ id, queries }) =>
@@ -71,12 +72,17 @@ describe("command search eval queries", () => {
         const kind = parsed.some(({ flag }) => flag !== undefined) ? "flag" : "command";
         return [
           ...(kind === query.kind ? [] : [`${id}: "${query.q}" is labelled ${query.kind}`]),
-          ...parsed.flatMap(({ path, flag }) => {
+          ...parsed.flatMap(({ path, flag, value }) => {
             const flags = flagsByPath.get(path);
             if (flags === undefined) return [`${id}: "${query.q}" expects unknown command ${path}`];
-            return flag === undefined || flags.has(flag)
+            if (flag === undefined) return [];
+            const choices = flags.get(flag);
+            if (choices === undefined) {
+              return [`${id}: "${query.q}" expects unknown flag --${flag} on ${path}`];
+            }
+            return value === undefined || choices.includes(value)
               ? []
-              : [`${id}: "${query.q}" expects unknown flag --${flag} on ${path}`];
+              : [`${id}: "${query.q}" expects --${flag}=${value}, which is not a choice`];
           }),
         ];
       }),

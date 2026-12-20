@@ -25,10 +25,17 @@ export const isNegative = (query: EvalQuery): query is NegativeQuery => "negativ
 export interface ExpectedId {
   readonly path: string;
   readonly flag: string | undefined;
+  /** The choice the query asks for, when the id names one. */
+  readonly value: string | undefined;
 }
 
-/** `db push` is a command; `db push --dry-run` is a flag of that command. */
+/**
+ * `db push` is a command; `db push --dry-run` is a flag of that command; `gen types --lang=python`
+ * is a flag with the choice the query asks for.
+ */
 export const parseExpectedId = (id: string): ExpectedId => {
   const at = id.indexOf(" --");
-  return at < 0 ? { path: id, flag: undefined } : { path: id.slice(0, at), flag: id.slice(at + 3) };
+  if (at < 0) return { path: id, flag: undefined, value: undefined };
+  const [flag, value] = id.slice(at + 3).split("=");
+  return { path: id.slice(0, at), flag, value };
 };

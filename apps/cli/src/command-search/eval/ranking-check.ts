@@ -3,7 +3,10 @@ import { isNegative, parseExpectedId, type QuerySet } from "./query-set.ts";
 /** What scoring reads of a search match: its path and the flags shown under it. */
 interface ScoredMatch {
   readonly entry: { readonly path: ReadonlyArray<string> };
-  readonly flags: ReadonlyArray<{ readonly flag: { readonly name: string } }>;
+  readonly flags: ReadonlyArray<{
+    readonly flag: { readonly name: string };
+    readonly value?: string;
+  }>;
 }
 
 export interface ScoredRun {
@@ -30,7 +33,7 @@ export interface SetScore {
 
 /**
  * The 1-based position of the first match that answers the query, or 0. A flag id is answered
- * only when that flag is shown under its command.
+ * only when that flag is shown under its command, with the choice it names when it names one.
  */
 export const groupedRank = (
   matches: ScoredRun["matches"],
@@ -39,9 +42,12 @@ export const groupedRank = (
   const expected = expect.map(parseExpectedId);
   const at = matches.findIndex(({ entry, flags }) =>
     expected.some(
-      ({ path, flag }) =>
+      ({ path, flag, value }) =>
         entry.path.join(" ") === path &&
-        (flag === undefined || flags.some((shown) => shown.flag.name === flag)),
+        (flag === undefined ||
+          flags.some(
+            (shown) => shown.flag.name === flag && (value === undefined || shown.value === value),
+          )),
     ),
   );
   return at + 1;

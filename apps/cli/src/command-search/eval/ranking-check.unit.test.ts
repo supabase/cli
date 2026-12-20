@@ -4,7 +4,10 @@ import { groupedRank, scoreSet, type ScoredRun } from "./ranking-check.ts";
 
 const shown = (path: string, ...flags: ReadonlyArray<string>): ScoredRun["matches"][number] => ({
   entry: { path: path.split(" ") },
-  flags: flags.map((name) => ({ flag: { name } })),
+  flags: flags.map((name) => {
+    const [flag, value] = name.split("=");
+    return value === undefined ? { flag: { name } } : { flag: { name: flag ?? name }, value };
+  }),
 });
 
 describe("command search ranking check", () => {
@@ -52,5 +55,16 @@ describe("command search ranking check", () => {
     expect(groupedRank([shown("db reset", "dry-run"), shown("db push", "dry-run")], expected)).toBe(
       2,
     );
+  });
+
+  it("counts a flag id that names a choice as found only with that choice shown", () => {
+    const expected = ["gen types --lang=python"];
+
+    expect(groupedRank([shown("gen types", "lang=python")], expected)).toBe(1);
+    expect(groupedRank([shown("gen types", "lang=swift")], expected)).toBe(0);
+    expect(groupedRank([shown("gen types", "lang")], expected)).toBe(0);
+    expect(
+      groupedRank([shown("gen types", "lang=swift"), shown("gen types", "lang=python")], expected),
+    ).toBe(2);
   });
 });

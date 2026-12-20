@@ -41,7 +41,7 @@ export const basicQueries = {
       kind: "flag",
     },
     { q: "load secrets from a .env file", expect: ["secrets set --env-file"], kind: "flag" },
-    { q: "generate python types", expect: ["gen types --lang"], kind: "flag" },
+    { q: "generate python types", expect: ["gen types --lang=python"], kind: "flag" },
     {
       q: "debug a function with the inspector",
       expect: ["functions serve --inspect-mode", "functions serve --inspect"],

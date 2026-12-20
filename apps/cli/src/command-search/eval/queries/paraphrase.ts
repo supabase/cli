@@ -45,7 +45,7 @@ export const paraphraseQueries = {
       expect: ["functions deploy --import-map"],
       kind: "flag",
     },
-    { q: "generate types for swift", expect: ["gen types --lang"], kind: "flag" },
+    { q: "generate types for swift", expect: ["gen types --lang=swift"], kind: "flag" },
     { q: "generate types for a specific schema", expect: ["gen types --schema"], kind: "flag" },
     { q: "choose the region for a new branch", expect: ["branches create --region"], kind: "flag" },
     { q: "restore to a specific timestamp", expect: ["backups restore --timestamp"], kind: "flag" },
