@@ -16,7 +16,7 @@ import { indexTerm, isNegating, queryTerm, tokenize } from "./text.ts";
 
 export interface MatchedFlag {
   readonly flag: SearchFlag;
-  /** The choice the query asked for, when the flag matched on a value alone. */
+  /** The choice the query asked for. */
   readonly value?: string;
 }
 
@@ -184,6 +184,11 @@ interface AnalysedFlag {
   readonly valueOnly: boolean;
   /** The choice the query asks for, when it matched only by value and one choice fits. */
   readonly value: string | undefined;
+  /**
+   * The choice the query gives alongside the flag's name, when one fits: "fail on warning" gives
+   * `warning` to `--fail-on`. Only terms that matched a choice and not the name count.
+   */
+  readonly namedValue: string | undefined;
 }
 
 const analyse = (
@@ -199,8 +204,17 @@ const analyse = (
     .filter(([term, fields]) => variants.has(term) && fields.includes("flagChoices"))
     .map(([term]) => term);
   const valueOnly = !nameMatched && valueTerms.length > 0;
-  const value = valueOnly ? resolveValue(flagHit.flag.choices ?? [], valueTerms, terms) : undefined;
-  return { flagHit, matches, valueOnly, value };
+  const choices = flagHit.flag.choices ?? [];
+  const value = valueOnly ? resolveValue(choices, valueTerms, terms) : undefined;
+  const givenTerms = matches
+    .filter(
+      ([term, fields]) =>
+        valueTerms.includes(term) && !fields.some((field) => FLAG_NAME_FIELDS.has(field)),
+    )
+    .map(([term]) => term);
+  const namedValue =
+    nameMatched && givenTerms.length > 0 ? resolveValue(choices, givenTerms, terms) : undefined;
+  return { flagHit, matches, valueOnly, value, namedValue };
 };
 
 /** Whether the query names the flag with a term the command did not match on its own. */
@@ -279,11 +293,12 @@ export const admittedCommands = (
 };
 
 /**
- * Sorts a command's matching flags into the one the query names by value, the ones it names
- * outright, and the rest. At most one flag is suggested by value: a distinctive value, or any value
- * when the query names the flag's context, and the best scoring of those when several qualify. The
- * other flags that matched only by value are then left out, and so is an off switch that a query
- * without a negating word matched only on what it turns off.
+ * Sorts a command's matching flags into the one suggested with a value, the ones the query names
+ * outright, and the rest. At most one flag is suggested with a value. A flag the query names, with
+ * one of its choices, comes first: the query said which flag the value is for. Failing that, a flag
+ * that matched only by value: one with a distinctive value comes first, then one whose context the
+ * query names, each in score order. The other flags that matched only by value are then left out,
+ * and so is an off switch that a query without a negating word matched only on what it turns off.
  */
 const classify = (
   hit: CommandHit,
@@ -307,7 +322,13 @@ const classify = (
     const value = suggestibleValue(flag, variants, own);
     return value === undefined ? [] : [{ flagHit: flag.flagHit, value }];
   });
-  const suggestion = candidates.find(({ value }) => isDistinctiveValue(value)) ?? candidates[0];
+  const [namedChoice] = analysed.flatMap((flag) =>
+    flag.namedValue !== undefined && isNamed(flag, variants, own)
+      ? [{ flagHit: flag.flagHit, value: flag.namedValue }]
+      : [],
+  );
+  const suggestion =
+    namedChoice ?? candidates.find(({ value }) => isDistinctiveValue(value)) ?? candidates[0];
 
   return analysed.flatMap((flag): Array<ClassifiedFlag> => {
     const { flagHit, valueOnly, favoured } = flag;

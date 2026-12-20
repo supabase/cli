@@ -116,6 +116,34 @@ describe("command search flags", () => {
     expect(match?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([["lang", "python"]]);
   });
 
+  it("gives the value to the flag the query names, not to another flag with that choice", () => {
+    const index = indexOf([
+      entry("db lint", {
+        summary: "Check the database for typing mistakes",
+        flags: [
+          {
+            name: "fail-on",
+            description: "Error level to exit with a non-zero status",
+            choices: ["none", "warning", "error"],
+          },
+          {
+            name: "level",
+            description: "Error level to emit",
+            choices: ["warning", "error"],
+          },
+        ],
+      }),
+    ]);
+
+    for (const query of ["db lint --fail-on warning", "db lint fail on warning"]) {
+      const [match] = searchIndex(index, query, { limit: 10 }).matches;
+
+      expect(match?.flags.map(({ flag, value }) => [flag.name, value])).toEqual([
+        ["fail-on", "warning"],
+      ]);
+    }
+  });
+
   it("resolves a value from the text of the query that is read, not the text after it", () => {
     const index = indexOf([
       entry("race start", {
