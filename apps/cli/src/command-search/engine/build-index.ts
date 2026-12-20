@@ -131,6 +131,16 @@ const sharedOptions = {
   processTerm: queryTerm,
 } satisfies SearchOptions;
 
+/**
+ * Whether the active backend's command tree has the entry. A match must agree with the `--help`
+ * that follows it, so entries of the other backend are left out, and so are the entries the stack
+ * gate adds: turning that gate on is what selects the stack backend, so legacy never has them.
+ */
+const shownIn = (entry: SearchEntry, selection: ActiveSelection): boolean =>
+  entry.gate === "stack"
+    ? selection === "stack"
+    : entry.selection === "all" || entry.selection === selection;
+
 /** The entries of one backend's `--help`, then everything the index knows is computed from them alone. */
 export const buildSearchIndex = (
   shards: ReadonlyArray<SearchSurfaceShard>,
@@ -138,8 +148,7 @@ export const buildSearchIndex = (
 ): SearchIndex => {
   const entries = shards.flatMap(({ entries: own, category }): ReadonlyArray<IndexedEntry> =>
     own
-      // A match must agree with the `--help` that follows it, so entries of the other backend are left out.
-      .filter((entry) => entry.selection === "all" || entry.selection === selection)
+      .filter((entry) => shownIn(entry, selection))
       .map((entry) => ({
         entry,
         key: entry.path.join(" "),

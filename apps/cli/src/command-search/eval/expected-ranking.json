@@ -4,11 +4,11 @@
     "backend": "legacy",
     "overall": {
       "positives": 29,
-      "top1": 23,
+      "top1": 24,
       "top3": 28,
       "recall10": 29,
       "confidentWrong": 1,
-      "mrr": 0.8736
+      "mrr": 0.892
     },
     "command": {
       "positives": 17,
@@ -20,11 +20,11 @@
     },
     "flag": {
       "positives": 12,
-      "top1": 10,
+      "top1": 11,
       "top3": 11,
       "recall10": 12,
       "confidentWrong": 1,
-      "mrr": 0.8889
+      "mrr": 0.9333
     },
     "negatives": 2,
     "negativesRejected": 2,
@@ -53,11 +53,11 @@
       { "q": "push migrations and seed data", "rank": 1, "confident": true },
       { "q": "deploy function without jwt verification", "rank": 1, "confident": true },
       { "q": "deploy functions without docker", "rank": 1, "confident": true },
-      { "q": "delete remote functions that no longer exist locally", "rank": 6, "confident": true },
+      { "q": "delete remote functions that no longer exist locally", "rank": 5, "confident": true },
       { "q": "load secrets from a .env file", "rank": 1, "confident": true },
       { "q": "generate python types", "rank": 1, "confident": true },
       { "q": "debug a function with the inspector", "rank": 1, "confident": true },
-      { "q": "branch with production data", "rank": 2, "confident": false },
+      { "q": "branch with production data", "rank": 1, "confident": false },
       { "q": "functions", "rank": 3, "confident": false },
       { "q": "what can I do with migrations", "rank": 2, "confident": false },
       { "q": "deplyo function", "rank": 3, "confident": false },
@@ -71,19 +71,19 @@
     "backend": "legacy",
     "overall": {
       "positives": 41,
-      "top1": 27,
+      "top1": 28,
       "top3": 36,
       "recall10": 38,
       "confidentWrong": 5,
-      "mrr": 0.7699
+      "mrr": 0.7862
     },
     "command": {
       "positives": 29,
-      "top1": 19,
+      "top1": 20,
       "top3": 26,
       "recall10": 28,
       "confidentWrong": 2,
-      "mrr": 0.7839
+      "mrr": 0.8069
     },
     "flag": {
       "positives": 12,
@@ -128,8 +128,8 @@
       { "q": "restore to a specific timestamp", "rank": 1, "confident": true },
       { "q": "allow unauthenticated requests to my function", "rank": 3, "confident": false },
       { "q": "reset to a specific migration version", "rank": 2, "confident": true },
-      { "q": "log in to supabase", "rank": 3, "confident": false },
-      { "q": "start the local stack", "rank": 2, "confident": true },
+      { "q": "log in to supabase", "rank": 2, "confident": true },
+      { "q": "start the local stack", "rank": 1, "confident": true },
       { "q": "link to my project", "rank": 1, "confident": true },
       { "q": "list all my projects", "rank": 1, "confident": true },
       { "q": "tail function logs", "rank": 1, "confident": true },
@@ -147,19 +147,19 @@
     "backend": "legacy",
     "overall": {
       "positives": 48,
-      "top1": 32,
+      "top1": 33,
       "top3": 40,
       "recall10": 47,
-      "confidentWrong": 6,
-      "mrr": 0.7759
+      "confidentWrong": 5,
+      "mrr": 0.7853
     },
     "command": {
       "positives": 31,
-      "top1": 21,
+      "top1": 22,
       "top3": 24,
       "recall10": 30,
-      "confidentWrong": 4,
-      "mrr": 0.7632
+      "confidentWrong": 3,
+      "mrr": 0.7777
     },
     "flag": {
       "positives": 17,
@@ -179,7 +179,7 @@
       { "q": "new migration", "rank": 1, "confident": true },
       { "q": "write a migration for adding a column", "rank": 1, "confident": false },
       { "q": "unapply migrations", "rank": 5, "confident": false },
-      { "q": "step back a migration on local", "rank": 4, "confident": true },
+      { "q": "step back a migration on local", "rank": 5, "confident": true },
       { "q": "release a new version of my edge function", "rank": 1, "confident": false },
       { "q": "upload my function", "rank": 1, "confident": false },
       { "q": "develop edge functions locally", "rank": 1, "confident": true },
@@ -216,7 +216,7 @@
       { "q": "sync declarative schema without applying it", "rank": 1, "confident": true },
       { "q": "turn on ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "turn off ssl enforcement for the database", "rank": 1, "confident": true },
-      { "q": "stop the local stack", "rank": 2, "confident": true },
+      { "q": "stop the local stack", "rank": 1, "confident": true },
       { "q": "who am i logged in as", "rank": 1, "confident": true },
       { "q": "list storage buckets", "rank": 1, "confident": true },
       { "q": "list my edge functions", "rank": 1, "confident": true },

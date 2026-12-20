@@ -99,6 +99,18 @@ describe("command search ranking", () => {
     expect(ordered(widgets.toReversed())).toEqual(expected);
   });
 
+  it("leaves the commands the stack gate adds out of the legacy index", () => {
+    const entries = [
+      entry("stack stop", { summary: "Stop the local stack", gate: "stack" }),
+      entry("stop", { summary: "Stop the local stack" }),
+    ];
+
+    expect(keysFor(entries, "stop the local stack")).toEqual(["stop"]);
+    expect(
+      shownFor(indexOf(entries, "stack"), "stop the local stack").map(({ indexed }) => indexed.key),
+    ).toEqual(["stack stop", "stop"]);
+  });
+
   it("ranks only the active backend's variant of a path", () => {
     const entries = [
       entry("start", { summary: "Start the local stack", selection: "legacy" }),
