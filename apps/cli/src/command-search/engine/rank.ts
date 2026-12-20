@@ -51,10 +51,12 @@ const ancestorKeys = (path: ReadonlyArray<string>): ReadonlyArray<string> =>
   path.slice(0, -1).map((_segment, at) => path.slice(0, at + 1).join(" "));
 
 /**
- * The matches to show, best first. A group is left out when a command below it matches, since that
- * command is the more specific answer and its path already names the group; a group shows only
- * when none of its commands match. The rule does not depend on which of the two scores higher, so a group never
- * appears for one query and vanishes for a near-identical one.
+ * The matches to show, best first. A group that only lists its commands is left out when a command
+ * below it matches, since that command is the more specific answer and its path already names the
+ * group; such a group shows only when none of its commands match. A group that runs on its own
+ * (`logs`, with its own flags) is a command in its own right and always stays. The rule does not
+ * depend on which of the two scores higher, so a group never appears for one query and vanishes for
+ * a near-identical one.
  */
 export const shownCommands = (matches: ReadonlyArray<CommandHit>): ReadonlyArray<CommandHit> => {
   const groupsWithCommand = new Set(
@@ -63,6 +65,7 @@ export const shownCommands = (matches: ReadonlyArray<CommandHit>): ReadonlyArray
     ),
   );
   return matches.filter(
-    ({ indexed }) => indexed.kind !== "group" || !groupsWithCommand.has(indexed.key),
+    ({ indexed }) =>
+      indexed.kind !== "group" || indexed.entry.runnable || !groupsWithCommand.has(indexed.key),
   );
 };

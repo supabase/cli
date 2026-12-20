@@ -78,8 +78,9 @@ describe("command search flag admission", () => {
     ]);
   });
 
-  it("leaves out a group its flag admits when a command under it matches, like any group", () => {
+  it("leaves out a group its flag admits when a command under it matches, like any group that does not run on its own", () => {
     const logs = entry("logs", {
+      runnable: false,
       hasSubcommands: true,
       flags: [{ name: "service", description: "Service to read", choices: ["dart", "go"] }],
     });

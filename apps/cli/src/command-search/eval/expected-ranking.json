@@ -70,20 +70,20 @@
     "set": "paraphrase",
     "backend": "legacy",
     "overall": {
-      "positives": 40,
-      "top1": 26,
-      "top3": 35,
-      "recall10": 37,
+      "positives": 41,
+      "top1": 27,
+      "top3": 36,
+      "recall10": 38,
       "confidentWrong": 5,
-      "mrr": 0.7642
+      "mrr": 0.7699
     },
     "command": {
-      "positives": 28,
-      "top1": 18,
-      "top3": 25,
-      "recall10": 27,
+      "positives": 29,
+      "top1": 19,
+      "top3": 26,
+      "recall10": 28,
       "confidentWrong": 2,
-      "mrr": 0.7762
+      "mrr": 0.7839
     },
     "flag": {
       "positives": 12,
@@ -93,8 +93,8 @@
       "confidentWrong": 3,
       "mrr": 0.7361
     },
-    "negatives": 4,
-    "negativesRejected": 4,
+    "negatives": 3,
+    "negativesRejected": 3,
     "queries": [
       { "q": "wipe and recreate the local db", "rank": 1, "confident": true },
       { "q": "start fresh with an empty local database", "rank": 2, "confident": false },
@@ -132,7 +132,7 @@
       { "q": "start the local stack", "rank": 2, "confident": true },
       { "q": "link to my project", "rank": 1, "confident": true },
       { "q": "list all my projects", "rank": 1, "confident": true },
-      { "q": "tail function logs", "confident": false },
+      { "q": "tail function logs", "rank": 1, "confident": true },
       { "q": "upload a file to storage", "rank": 2, "confident": false },
       { "q": "what's the weather", "confident": false },
       { "q": "configure sso", "rank": 2, "confident": false },
@@ -146,28 +146,28 @@
     "set": "coverage",
     "backend": "legacy",
     "overall": {
-      "positives": 46,
-      "top1": 31,
-      "top3": 38,
-      "recall10": 45,
-      "confidentWrong": 5,
-      "mrr": 0.777
+      "positives": 48,
+      "top1": 32,
+      "top3": 40,
+      "recall10": 47,
+      "confidentWrong": 6,
+      "mrr": 0.7759
     },
     "command": {
-      "positives": 30,
-      "top1": 20,
-      "top3": 23,
-      "recall10": 29,
+      "positives": 31,
+      "top1": 21,
+      "top3": 24,
+      "recall10": 30,
       "confidentWrong": 4,
-      "mrr": 0.7553
+      "mrr": 0.7632
     },
     "flag": {
-      "positives": 16,
+      "positives": 17,
       "top1": 11,
-      "top3": 15,
-      "recall10": 16,
-      "confidentWrong": 1,
-      "mrr": 0.8177
+      "top3": 16,
+      "recall10": 17,
+      "confidentWrong": 2,
+      "mrr": 0.799
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -226,6 +226,8 @@
       { "q": "initialize a new supabase project", "rank": 1, "confident": false },
       { "q": "link this folder to a project", "rank": 1, "confident": true },
       { "q": "download a deployed function", "rank": 1, "confident": true },
+      { "q": "view logs", "rank": 1, "confident": true },
+      { "q": "filter logs by level", "rank": 2, "confident": true },
       { "q": "send an email to my users", "confident": true },
       { "q": "how do I write a react component", "confident": false },
       { "q": "change my billing plan", "confident": true },
@@ -307,20 +309,20 @@
     "set": "paraphrase",
     "backend": "stack",
     "overall": {
-      "positives": 40,
-      "top1": 26,
-      "top3": 35,
-      "recall10": 37,
+      "positives": 41,
+      "top1": 27,
+      "top3": 36,
+      "recall10": 38,
       "confidentWrong": 4,
-      "mrr": 0.7642
+      "mrr": 0.7699
     },
     "command": {
-      "positives": 28,
-      "top1": 18,
-      "top3": 25,
-      "recall10": 27,
+      "positives": 29,
+      "top1": 19,
+      "top3": 26,
+      "recall10": 28,
       "confidentWrong": 1,
-      "mrr": 0.7762
+      "mrr": 0.7839
     },
     "flag": {
       "positives": 12,
@@ -330,8 +332,8 @@
       "confidentWrong": 3,
       "mrr": 0.7361
     },
-    "negatives": 4,
-    "negativesRejected": 4,
+    "negatives": 3,
+    "negativesRejected": 3,
     "queries": [
       { "q": "wipe and recreate the local db", "rank": 1, "confident": true },
       { "q": "start fresh with an empty local database", "rank": 2, "confident": false },
@@ -369,7 +371,7 @@
       { "q": "start the local stack", "rank": 2, "confident": false },
       { "q": "link to my project", "rank": 1, "confident": true },
       { "q": "list all my projects", "rank": 1, "confident": true },
-      { "q": "tail function logs", "confident": false },
+      { "q": "tail function logs", "rank": 1, "confident": true },
       { "q": "upload a file to storage", "rank": 2, "confident": false },
       { "q": "what's the weather", "confident": false },
       { "q": "configure sso", "rank": 2, "confident": false },
@@ -383,28 +385,28 @@
     "set": "coverage",
     "backend": "stack",
     "overall": {
-      "positives": 46,
-      "top1": 31,
-      "top3": 38,
-      "recall10": 45,
-      "confidentWrong": 4,
-      "mrr": 0.777
+      "positives": 48,
+      "top1": 32,
+      "top3": 40,
+      "recall10": 47,
+      "confidentWrong": 5,
+      "mrr": 0.7759
     },
     "command": {
-      "positives": 30,
-      "top1": 20,
-      "top3": 23,
-      "recall10": 29,
+      "positives": 31,
+      "top1": 21,
+      "top3": 24,
+      "recall10": 30,
       "confidentWrong": 3,
-      "mrr": 0.7553
+      "mrr": 0.7632
     },
     "flag": {
-      "positives": 16,
+      "positives": 17,
       "top1": 11,
-      "top3": 15,
-      "recall10": 16,
-      "confidentWrong": 1,
-      "mrr": 0.8177
+      "top3": 16,
+      "recall10": 17,
+      "confidentWrong": 2,
+      "mrr": 0.799
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -463,6 +465,8 @@
       { "q": "initialize a new supabase project", "rank": 1, "confident": false },
       { "q": "link this folder to a project", "rank": 1, "confident": true },
       { "q": "download a deployed function", "rank": 1, "confident": true },
+      { "q": "view logs", "rank": 1, "confident": true },
+      { "q": "filter logs by level", "rank": 2, "confident": true },
       { "q": "send an email to my users", "confident": true },
       { "q": "how do I write a react component", "confident": false },
       { "q": "change my billing plan", "confident": true },

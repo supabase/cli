@@ -93,6 +93,8 @@ export const coverageQueries = {
     { q: "initialize a new supabase project", expect: ["init"], kind: "command" },
     { q: "link this folder to a project", expect: ["link"], kind: "command" },
     { q: "download a deployed function", expect: ["functions download"], kind: "command" },
+    { q: "view logs", expect: ["logs"], kind: "command" },
+    { q: "filter logs by level", expect: ["logs --level"], kind: "flag" },
     { q: "send an email to my users", negative: true },
     { q: "how do I write a react component", negative: true },
     { q: "change my billing plan", negative: true },

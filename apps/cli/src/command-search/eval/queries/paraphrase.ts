@@ -59,7 +59,7 @@ export const paraphraseQueries = {
     { q: "start the local stack", expect: ["start"], kind: "command" },
     { q: "link to my project", expect: ["link"], kind: "command" },
     { q: "list all my projects", expect: ["projects list"], kind: "command" },
-    { q: "tail function logs", negative: true },
+    { q: "tail function logs", expect: ["logs"], kind: "command" },
     { q: "upload a file to storage", expect: ["storage cp"], kind: "command" },
     { q: "what's the weather", negative: true },
     { q: "configure sso", expect: ["sso", "sso add", "sso update"], kind: "command" },

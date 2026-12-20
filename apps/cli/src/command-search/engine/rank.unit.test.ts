@@ -17,6 +17,7 @@ const matchedKeys = (entries: Parameters<typeof indexOf>[0], query: string) => {
 describe("command search ranking", () => {
   const database = [
     entry("db", {
+      runnable: false,
       hasSubcommands: true,
       summary: "Manage the database",
       hints: { intents: ["database tools"], keywords: ["database"] },
@@ -34,7 +35,11 @@ describe("command search ranking", () => {
     // "database" is in each entry once: in `inspect bloat`'s intents (boost 3), in the `inspect`
     // group's summary (boost 2, times the 0.8 group boost) and in `inspect locks`' description
     // (boost 1). So the group scores between its two commands.
-    const group = entry("inspect", { hasSubcommands: true, summary: "Inspect the database" });
+    const group = entry("inspect", {
+      runnable: false,
+      hasSubcommands: true,
+      summary: "Inspect the database",
+    });
     const bloat = entry("inspect bloat", {
       summary: "Show bloat",
       hints: { intents: ["database"], keywords: [] },
@@ -54,9 +59,26 @@ describe("command search ranking", () => {
     expect(keysFor([group, bloat], "database")).toEqual(["inspect bloat"]);
   });
 
+  it("keeps a group that runs on its own when a command under it matches", () => {
+    const logs = [
+      entry("logs", {
+        hasSubcommands: true,
+        summary: "View project logs",
+        flags: [{ name: "level", description: "Lowest log level to show" }],
+      }),
+      entry("logs sources", { summary: "List the log sources" }),
+    ];
+
+    expect(keysFor(logs, "view logs")).toEqual(["logs", "logs sources"]);
+  });
+
   it("leads with a group when none of its leaves match", () => {
     const storage = [
-      entry("storage", { hasSubcommands: true, summary: "Manage object storage buckets" }),
+      entry("storage", {
+        runnable: false,
+        hasSubcommands: true,
+        summary: "Manage object storage buckets",
+      }),
       entry("storage ls", { summary: "List files" }),
       entry("storage cp", { summary: "Copy files" }),
     ];
