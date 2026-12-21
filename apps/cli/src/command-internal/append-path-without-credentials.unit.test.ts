@@ -42,6 +42,14 @@ describe("appendPathWithoutCredentials", () => {
     ).toBe("https://example.com/dash/cli/login?org=x&session_id=a+b&token_name=t");
   });
 
+  it("replaces a base query value with the same name", () => {
+    expect(
+      appendPathWithoutCredentials("https://example.com/dash?session_id=old&org=x", "cli/login", {
+        session_id: "new",
+      }),
+    ).toBe("https://example.com/dash/cli/login?session_id=new&org=x");
+  });
+
   it("joins a base that is not a URL as plain text", () => {
     expect(appendPathWithoutCredentials("not a url/", "cli/login", { session_id: "s" })).toBe(
       "not a url/cli/login?session_id=s",

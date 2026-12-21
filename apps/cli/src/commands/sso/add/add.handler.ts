@@ -203,6 +203,11 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
     // `--profile`, otherwise the config layer's — applies to the POST and
     // every auxiliary call alike.
     const apiUrl = Option.getOrElse(profileApiUrl, () => cliSettings.apiUrl);
+    // The printed SAML URLs follow the same profile as the request.
+    const projectHost = Option.match(reconciledProfile, {
+      onNone: () => cliSettings.projectHost,
+      onSome: (profile) => profile.projectHost,
+    });
 
     yield* Effect.annotateCurrentSpan({
       "sso.metadata_source": Option.isSome(metadataFile)
@@ -334,7 +339,7 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
         return;
       }
 
-      yield* output.raw(renderSingleProvider(provider, ref, cliSettings.projectHost));
+      yield* output.raw(renderSingleProvider(provider, ref, projectHost));
     }).pipe(
       // Linked-project cache fill GETs `/v1/projects/{ref}` through the
       // reconciled host, never the config layer's.

@@ -4,7 +4,7 @@
  * - The path goes on the base URL's path, so a base path, query, or fragment is kept, and a
  *   trailing or leading slash does not double up.
  * - Any username and password in the base URL are dropped, so they never reach command output.
- * - `searchParams` are added to the query.
+ * - `searchParams` are set on the query, replacing any value of the same name in the base URL.
  *
  * A base that does not parse as a URL is joined as plain text.
  */
@@ -23,7 +23,7 @@ export function appendPathWithoutCredentials(
   url.password = "";
   url.pathname = `${url.pathname.replace(/\/+$/, "")}/${trimmedPath}`;
   for (const [key, value] of Object.entries(searchParams ?? {})) {
-    url.searchParams.append(key, value);
+    url.searchParams.set(key, value);
   }
   return url.toString();
 }

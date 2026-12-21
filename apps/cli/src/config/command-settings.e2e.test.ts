@@ -32,7 +32,7 @@ describe("command settings warnings", () => {
     it.live(`prints the profile and SUPABASE_API_URL warnings on stderr only (${format})`, () =>
       Effect.gen(function* () {
         const profilePath = yield* profileWithIgnoredKey;
-        const { stdout, stderr } = yield* runSupabaseEffect(
+        const { exitCode, stdout, stderr } = yield* runSupabaseEffect(
           ["projects", "list", "--output-format", format],
           {
             env: {
@@ -49,6 +49,16 @@ describe("command settings warnings", () => {
         expect(err.split(profileWarning)).toHaveLength(2);
         expect(err.split(API_URL_WARNING)).toHaveLength(2);
         expect(stdout).not.toContain("WARN:");
+        // The command fails only because no one is logged in, not because of the warnings.
+        expect(exitCode).toBe(1);
+        if (format === "json") {
+          expect(JSON.parse(stdout)).toMatchObject({
+            _tag: "Error",
+            error: { code: "AccessTokenRequiredError" },
+          });
+        } else {
+          expect(err).toContain("Access token not provided.");
+        }
       }),
     );
   }
