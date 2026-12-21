@@ -93,6 +93,20 @@ export const postgresConfigStandalone: Scenario = {
     })),
 };
 
+export const postgresConfigMissingToken: Scenario = {
+  ...postgresConfig,
+  name: "postgres-config-missing-token",
+  cases: postgresConfig.cases
+    .filter((c) => c.name.endsWith("/mixed-denied"))
+    .map((c) => ({
+      ...c,
+      name: `${c.args?.[0]}/${c.format}/missing-token`,
+      args: [...(c.args ?? []), "--agent=yes"],
+      withoutAccessToken: true,
+      routes: {},
+    })),
+};
+
 export const postgresConfigMixedFailures: Scenario = {
   ...postgresConfig,
   name: "postgres-config-mixed-failures",

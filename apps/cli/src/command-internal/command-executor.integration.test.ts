@@ -22,6 +22,7 @@ import {
   mockLinkedProjectCacheTracked,
   mockTelemetryStateTracked,
 } from "../../tests/helpers/command-mocks.ts";
+import { AiTool } from "../shared/telemetry/ai-tool.service.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { EventCommandExecuted, PropExitCode } from "../shared/telemetry/event-catalog.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
@@ -435,6 +436,36 @@ it.effect.each(["required layer", "handler"] as const)(
           collaborators(out),
           analytics.layer,
           Stdio.layerTest({ args: Effect.succeed(args) }),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect.each(["auto", "no"] as const)(
+  "respects --agent=%s for a detected agent when required services fail to load",
+  (agent) => {
+    const out = mockOutput({ format: "text" });
+    const failure = missingToken();
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Command.runWith(failingCommand({ failsIn: "required layer", failure }), {
+          version: "test",
+        })([]),
+      );
+      expect(error).toBe(failure);
+      expect(out.stderrText).toEqual(
+        agent === "auto" ? expect.stringContaining("https://supabase.com/dashboard/sign-up") : "",
+      );
+      expect(out.stdoutText).toBe("");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          commandExecutorLayer,
+          collaborators(out),
+          Layer.succeed(AgentFlag, agent),
+          Layer.succeed(AiTool, { name: Option.some("test") }),
+          Stdio.layerTest({ args: Effect.succeed([]) }),
         ),
       ),
     );

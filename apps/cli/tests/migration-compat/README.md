@@ -115,6 +115,9 @@ captures. After project resolution, JSON and stream-JSON errors gain only the le
 field. The verifier checks the remaining bytes, exit status, and request order against the captures.
 See the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-a0718a6f).
 
+`postgres-config-missing-token` covers failures before project resolution. With `--agent=yes`
+and `-o yaml`, both JSON and stream-JSON keep the sign-up hint on stderr and only the error on stdout.
+
 ## Approved SSL enforcement failure difference (CLI-3412)
 
 The four `ssl-enforcement` cases named `get|update/json|stream-json/mixed-denied` keep their historical captures. The verifier expects only a leading `target` field after project resolution, per the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-0dba8807). Other cases compare without this adjustment.

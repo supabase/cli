@@ -25,6 +25,7 @@ import { inspectDb } from "./inspect-db.scenario.ts";
 import { networkRestrictions } from "./network-restrictions.scenario.ts";
 import {
   postgresConfig,
+  postgresConfigMissingToken,
   postgresConfigMixedFailures,
   postgresConfigStandalone,
 } from "./postgres-config.scenario.ts";
@@ -72,6 +73,7 @@ export const scenarios: readonly Scenario[] = [
   networkRestrictions,
   sslEnforcement,
   postgresConfig,
+  postgresConfigMissingToken,
   postgresConfigMixedFailures,
   postgresConfigStandalone,
   networkBansGet,
