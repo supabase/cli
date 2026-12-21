@@ -1,6 +1,7 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { browserLayer } from "../../shared/runtime/browser.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
@@ -108,6 +109,7 @@ const issueBugCommand = Command.make("bug", issueBugConfig).pipe(
   Command.provide(commandRuntimeLayer(["issue", "bug"])),
   Command.provide(browserLayer),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );
 
 const issueFeatureCommand = Command.make("feature", issueFeatureConfig).pipe(
@@ -146,6 +148,7 @@ const issueFeatureCommand = Command.make("feature", issueFeatureConfig).pipe(
   Command.provide(commandRuntimeLayer(["issue", "feature"])),
   Command.provide(browserLayer),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );
 
 const issueDocsCommand = Command.make("docs", issueDocsConfig).pipe(
@@ -179,6 +182,7 @@ const issueDocsCommand = Command.make("docs", issueDocsConfig).pipe(
   Command.provide(commandRuntimeLayer(["issue", "docs"])),
   Command.provide(browserLayer),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );
 
 export const issueCommand = Command.make("issue").pipe(

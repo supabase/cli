@@ -13,6 +13,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesPause } from "./pause.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -61,4 +62,5 @@ export const branchesPauseCommand = Command.make("pause", config).pipe(
     runtime: managementApiRuntime(["branches", "pause"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

@@ -8,6 +8,7 @@ import { stackStatus } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const stackStatusConfig = {
@@ -67,4 +68,5 @@ export const stackStatusCommand = Command.make("status", stackStatusConfig).pipe
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(stackStatusConfig),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

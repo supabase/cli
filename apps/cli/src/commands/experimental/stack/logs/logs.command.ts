@@ -6,6 +6,7 @@ import { withJsonErrorHandling } from "../../../../shared/output/json-error-hand
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackLogs } from "./logs.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withDeprecated } from "../../../../command-internal/command-access-policy.ts";
 
 const config = {
@@ -80,4 +81,5 @@ export const stackLogsCommand = Command.make("logs", config).pipe(
     }).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

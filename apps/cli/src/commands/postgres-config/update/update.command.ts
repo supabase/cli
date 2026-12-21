@@ -21,6 +21,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { postgresConfigUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
@@ -87,4 +88,5 @@ export const postgresConfigUpdateCommand = Command.make("update", config).pipe(
   ),
   requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

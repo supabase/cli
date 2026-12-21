@@ -13,6 +13,7 @@ import { rejectIncludeRawOutput } from "../domains.removed-flag.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { domainsDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -72,4 +73,5 @@ export const domainsDeleteCommand = Command.make("delete", config).pipe(
         ),
   ),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

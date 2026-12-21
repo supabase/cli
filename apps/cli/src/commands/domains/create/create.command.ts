@@ -12,6 +12,7 @@ import { rejectIncludeRawOutput } from "../domains.removed-flag.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { domainsCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -76,4 +77,5 @@ export const domainsCreateCommand = Command.make("create", config).pipe(
         ),
   ),
   withTargetPolicy({ group: "hosted", consent: "yes" }),
+  withImpact("write"),
 );
