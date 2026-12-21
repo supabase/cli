@@ -37,7 +37,7 @@ const runtime = managementApiRuntime(["config", "diff"]);
 export const configDiffDelivery = {
   config,
   handler: configDiff,
-  output: configOutput,
+  output: configOutput.diff,
   hooks: configHooks,
 };
 

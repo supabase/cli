@@ -31,8 +31,13 @@ export const configOperations: Scenario = {
       exitCode,
       files,
       routes: {},
-      normalizeStdout: (stdout, workdir) =>
-        stdout.replaceAll(`/private${workdir}`, "<workdir>").replaceAll(workdir, "<workdir>"),
+      normalizeStdout: (stdout, workdir) => {
+        const root = JSON.stringify(workdir).slice(1, -1);
+        return stdout
+          .replaceAll(`/private${root}`, "<workdir>")
+          .replaceAll(root, "<workdir>")
+          .replaceAll("<workdir>\\\\supabase\\\\config.", "<workdir>/supabase/config.");
+      },
       ...fixture,
     });
     return [

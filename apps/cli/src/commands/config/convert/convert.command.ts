@@ -48,7 +48,7 @@ const configConvertRuntimeLayer = Layer.mergeAll(
 export const configConvertDelivery = {
   config,
   handler: configConvert,
-  output: configOutput,
+  output: configOutput.convert,
   hooks: configHooks,
 };
 

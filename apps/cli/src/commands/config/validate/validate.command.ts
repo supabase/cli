@@ -35,7 +35,7 @@ const configValidateRuntimeLayer = Layer.mergeAll(
 export const configValidateDelivery = {
   config,
   handler: configValidate,
-  output: configOutput,
+  output: configOutput.validate,
   hooks: configHooks,
 };
 

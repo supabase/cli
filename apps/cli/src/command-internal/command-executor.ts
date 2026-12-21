@@ -45,7 +45,7 @@ export interface TableData {
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
 }
 
-type StdoutText = string | (() => string);
+type OutputText = string | (() => string);
 
 interface CommandUXShape {
   /** Builds and writes a table only in text mode. */
@@ -55,15 +55,15 @@ interface CommandUXShape {
     message: string,
     operation: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E, R>;
-  /** Writes text unchanged in every format unless suppression is requested. */
+  /** Writes in every format unless suppressed. Suppressed callbacks never run. */
   readonly writeStderr: (
-    text: string,
+    text: OutputText,
     options?: { readonly suppressInMachineMode?: boolean },
   ) => Effect.Effect<void>;
   /** Same suppression policy as writeStderr; appends a newline when emitted. */
   readonly writeStderrLine: CommandUXShape["writeStderr"];
   /** Writes text unchanged. A callback runs only when this effect runs in text mode. */
-  readonly writeStdout: (text: StdoutText) => Effect.Effect<void>;
+  readonly writeStdout: (text: OutputText) => Effect.Effect<void>;
   /** Same text-only policy as writeStdout; always appends one newline when emitted. */
   readonly writeStdoutLine: CommandUXShape["writeStdout"];
 }
@@ -226,14 +226,17 @@ const hintMissingLogin = Effect.fnUntraced(function* (error: unknown) {
 // TODO(CLI-3186): Share stderr and task primitives with Output. Until then, delegate to
 // Output so messages pause the same spinner that legacy commands use.
 const commandUX = (output: Output["Service"]): CommandUXShape => {
-  const writeText = (text: StdoutText, suffix: string) =>
-    isMachine(output)
+  const writeText = (
+    text: OutputText,
+    suffix: string,
+    stream: "stdout" | "stderr",
+    suppress: boolean,
+  ) =>
+    suppress && isMachine(output)
       ? Effect.void
-      : typeof text === "string"
-        ? output.raw(text + suffix)
-        : Effect.suspend(() => output.raw(text() + suffix));
-  const writeStderr: CommandUXShape["writeStderr"] = (text, options) =>
-    options?.suppressInMachineMode && isMachine(output) ? Effect.void : output.raw(text, "stderr");
+      : Effect.suspend(() =>
+          output.raw((typeof text === "string" ? text : text()) + suffix, stream),
+        );
   return {
     requireHostedMutationConsent,
     task: (message, operation) =>
@@ -261,10 +264,12 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
             const { headers, rows } = build();
             return output.raw(renderGlamourTable(headers, rows));
           }),
-    writeStdout: (text) => writeText(text, ""),
-    writeStdoutLine: (text) => writeText(text, "\n"),
-    writeStderr,
-    writeStderrLine: (text, options) => writeStderr(`${text}\n`, options),
+    writeStdout: (text) => writeText(text, "", "stdout", true),
+    writeStdoutLine: (text) => writeText(text, "\n", "stdout", true),
+    writeStderr: (text, options) =>
+      writeText(text, "", "stderr", options?.suppressInMachineMode ?? false),
+    writeStderrLine: (text, options) =>
+      writeText(text, "\n", "stderr", options?.suppressInMachineMode ?? false),
   };
 };
 

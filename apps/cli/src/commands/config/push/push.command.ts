@@ -29,7 +29,7 @@ const config = {
 export type ConfigPushFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 const runtime = managementApiRuntime(["config", "push"]);
-export const configPushDelivery = { config, handler: configPush, output: configOutput };
+export const configPushDelivery = { config, handler: configPush, output: configOutput.push };
 
 export const configPushCommand = Command.make("push", config).pipe(
   withSearchHints({

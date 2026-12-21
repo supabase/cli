@@ -60,12 +60,7 @@ import {
   writeConversion,
 } from "./convert.shared.ts";
 
-const promptForReason = Effect.fnUntraced(function* () {
-  const output = yield* Output;
-  const telemetryRuntime = yield* TelemetryRuntime;
-  if (!telemetrySendsThisRun(telemetryRuntime) || !(yield* canPrompt)) {
-    return undefined;
-  }
+const promptForReason = Effect.fnUntraced(function* (output: Output["Service"]) {
   const answer = yield* output
     .promptSelect(REASON_PROMPT, REASON_OPTIONS, { silentCancel: true })
     .pipe(
@@ -193,9 +188,12 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
     },
   });
 
-  const services = yield* Effect.context<
-    Output | TelemetryRuntime | Effect.Services<typeof canPrompt>
-  >();
+  // Resolve eligibility while the handler services are live. Ask only after the text report.
+  const reasonEffect = Option.isSome(flags.reason)
+    ? Effect.succeed(flags.reason.value)
+    : telemetrySendsThisRun(yield* TelemetryRuntime) && (yield* canPrompt)
+      ? promptForReason(yield* Output)
+      : Effect.undefined;
   return configResult(
     convertedToTomlMessage(parsed.path, tomlPath),
     convertToTomlPayload({
@@ -218,13 +216,11 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
           reportStyle(process.stdout),
         ),
       afterText: Effect.gen(function* () {
-        const reason: ConvertReason | undefined = Option.isSome(flags.reason)
-          ? flags.reason.value
-          : yield* promptForReason();
+        const reason: ConvertReason | undefined = yield* reasonEffect;
         if (reason !== undefined) {
           yield* recordCommandTelemetry({ [PropConvertReason]: reason });
         }
-      }).pipe(Effect.provide(services)),
+      }),
     },
   );
 });

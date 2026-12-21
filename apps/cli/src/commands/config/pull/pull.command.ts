@@ -47,7 +47,7 @@ const runtime = managementApiRuntime(["config", "pull"]);
 export const configPullDelivery = {
   config,
   handler: configPull,
-  output: configOutput,
+  output: configOutput.pull,
   hooks: configHooks,
 };
 

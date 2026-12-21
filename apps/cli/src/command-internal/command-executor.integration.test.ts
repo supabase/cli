@@ -796,9 +796,25 @@ it.effect.each([
               CommandUX.use((ux) =>
                 Effect.gen(function* () {
                   yield* ux.writeStderr("Working");
-                  yield* ux.writeStderr(" in text mode", { suppressInMachineMode: true });
-                  yield* ux.writeStderrLine(".");
-                  yield* ux.writeStderrLine("", { suppressInMachineMode: true });
+                  let renders = 0;
+                  const diagnostic = ux.writeStderr(
+                    () => {
+                      renders++;
+                      return " in text mode";
+                    },
+                    { suppressInMachineMode: true },
+                  );
+                  expect(renders).toBe(0);
+                  yield* diagnostic;
+                  yield* ux.writeStderrLine(() => ".");
+                  yield* ux.writeStderrLine(
+                    () => {
+                      renders++;
+                      return "";
+                    },
+                    { suppressInMachineMode: true },
+                  );
+                  expect(renders).toBe(format === "text" ? 2 : 0);
                   yield* ux.writeStdout("prefix: ");
                   const write = ux.writeStdout(() => {
                     stdoutCalls++;
