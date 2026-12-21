@@ -268,6 +268,11 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
     // Use the argv-reconciled profile's host when it disagreed with
     // `--profile`, otherwise the config layer's.
     const apiUrl = Option.getOrElse(profileApiUrl, () => cliSettings.apiUrl);
+    // The printed SAML URLs follow the same profile as the request.
+    const projectHost = Option.match(reconciledProfile, {
+      onNone: () => cliSettings.projectHost,
+      onSome: (profile) => profile.projectHost,
+    });
 
     yield* Effect.annotateCurrentSpan({
       "sso.metadata_source": Option.isSome(metadataFile)
@@ -421,7 +426,7 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
                 : { ...provider.saml, dedicated_scope: existing.saml?.dedicated_scope },
           },
           ref,
-          cliSettings.projectHost,
+          projectHost,
         ),
       );
     }).pipe(

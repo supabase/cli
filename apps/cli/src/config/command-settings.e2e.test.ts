@@ -12,7 +12,7 @@ describe("command settings warnings", () => {
   for (const format of ["text", "json"] as const) {
     it.live(`prints the SUPABASE_API_URL warning on stderr only (${format})`, () =>
       Effect.gen(function* () {
-        const { stdout, stderr } = yield* runSupabaseEffect(
+        const { exitCode, stdout, stderr } = yield* runSupabaseEffect(
           ["projects", "list", "--output-format", format],
           {
             env: {
@@ -22,8 +22,19 @@ describe("command settings warnings", () => {
             },
           },
         );
-        expect(stripAnsi(stderr).split(API_URL_WARNING)).toHaveLength(2);
+        const err = stripAnsi(stderr);
+        expect(err.split(API_URL_WARNING)).toHaveLength(2);
         expect(stdout).not.toContain("WARN:");
+        // The command fails only because no one is logged in, not because of the warnings.
+        expect(exitCode).toBe(1);
+        if (format === "json") {
+          expect(JSON.parse(stdout)).toMatchObject({
+            _tag: "Error",
+            error: { code: "AccessTokenRequiredError" },
+          });
+        } else {
+          expect(err).toContain("Access token not provided.");
+        }
       }),
     );
   }
