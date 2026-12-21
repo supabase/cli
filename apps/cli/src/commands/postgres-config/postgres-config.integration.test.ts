@@ -1063,7 +1063,9 @@ describe("postgres-config delete", () => {
         config: ["max_connections"],
         noRestart: false,
       });
-      expect(out.events).toMatchObject([{ type: "result", data: { message: "" } }]);
+      expect(out.events.map(({ type, data }) => ({ type, data }))).toEqual([
+        { type: "result", data: { message: "" } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

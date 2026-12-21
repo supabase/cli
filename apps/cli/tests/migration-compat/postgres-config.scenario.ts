@@ -81,6 +81,18 @@ export const postgresConfig: Scenario = {
   ),
 };
 
+export const postgresConfigStandalone: Scenario = {
+  ...postgresConfig,
+  name: "postgres-config-standalone",
+  cases: postgresConfig.cases
+    .filter((c) => c.name.endsWith("/text/ok"))
+    .map((c) => ({
+      ...c,
+      name: `${c.args?.[0]}/raw-json`,
+      args: [...(c.args ?? []), "-o", "json"],
+    })),
+};
+
 export const postgresConfigMixedFailures: Scenario = {
   ...postgresConfig,
   name: "postgres-config-mixed-failures",

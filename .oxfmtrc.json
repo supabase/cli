@@ -15,6 +15,7 @@
     "apps/cli/tests/migration-compat/network-restrictions.baseline.json",
     "apps/cli/tests/migration-compat/ssl-enforcement.baseline.json",
     "apps/cli/tests/migration-compat/postgres-config.baseline.json",
+    "apps/cli/tests/migration-compat/postgres-config-standalone.baseline.json",
     "apps/cli/tests/migration-compat/postgres-config-mixed-failures.baseline.json",
     "apps/cli/tests/migration-compat/migration-history-database.baseline.json",
     "apps/cli/tests/migration-compat/migration-history-refusal.baseline.json",

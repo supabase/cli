@@ -9,10 +9,13 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { postgresConfigRead, postgresConfigWrite } from "../postgres-config.shared.ts";
+import {
+  postgresConfigDelivery,
+  postgresConfigRead,
+  postgresConfigWrite,
+} from "../postgres-config.shared.ts";
 import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
-import { postgresConfigDelivery } from "../postgres-config.shared.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../../command-internal/output-formats.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
