@@ -506,7 +506,7 @@ Keep two to three stable majors supported at the same time, roughly six to twelv
 `**build` (ubuntu-latest):\*\*
 
 1. `[bun apps/cli/scripts/sync-versions.ts --version X.Y.Z](../scripts/sync-versions.ts)` — writes the release version into every `package.json` (umbrella + eight platform packages) and resolves the umbrella's `workspace:`\* `optionalDependencies` to `X.Y.Z`.
-2. `[bun apps/cli/scripts/build.ts --version X.Y.Z](../scripts/build.ts)` — cross-compiles the Bun SFE for all eight targets (including windows-arm64), **ad-hoc signs the macOS binaries** (see [Code signing (macOS)](#code-signing-macos)), builds the six Linux packages via `nfpm`, produces the tar/zip archives, and writes `dist/checksums.txt`.
+2. [`bun apps/cli/scripts/build.ts --version X.Y.Z`](../scripts/build.ts) builds all eight targets. Bun 1.5 uses AOT only when the target matches the builder's platform, architecture, and libc. Release builders use Linux x64 glibc, so linux-x64 uses AOT and the other seven targets use trimmed depth-2 ESM bytecode. Local `pnpm build:binary` uses native AOT. The job **ad-hoc signs the macOS binaries** (see [Code signing (macOS)](#code-signing-macos)), builds the six Linux packages via `nfpm`, produces the tar/zip archives, and writes `dist/checksums.txt`.
 3. `actions/upload-artifact` preserves `packages/cli-*/bin/` and `dist/` for the downstream jobs.
 
 `**smoke-test` (matrix: `ubuntu-latest`, `macos-latest`, `macos-15-intel`, `windows-latest`):\*\*

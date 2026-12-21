@@ -73,6 +73,7 @@
     "@types/pg-copy-streams": "^1.2.5",
     "@vercel/detect-agent": "^2.0.0",
     "@vitest/coverage-v8": "catalog:",
+    "amaro": "2.0.1",
     "dotenv": "^18.0.10",
     "eciesjs": "^0.5.2",
     "effect": "catalog:",

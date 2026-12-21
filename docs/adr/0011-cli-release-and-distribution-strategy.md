@@ -42,11 +42,11 @@ Most of the above is **already implemented and validated** in this repo (build p
 
 ### Why Bun `--compile`
 
-`bun build --compile` produces a single static binary per target triple (see `[apps/cli/scripts/build.ts](../../apps/cli/scripts/build.ts)` lines 94–103):
+`bun build --compile` produces a single binary per target triple. The shared compile behavior is defined in [`apps/cli/scripts/compile-options.ts`](../../apps/cli/scripts/compile-options.ts). Bun 1.5 uses AOT only when the target matches the builder's platform, architecture, and libc. Release builders use Linux x64 glibc, so linux-x64 uses AOT and the other seven targets use trimmed depth-2 ESM bytecode. Local `pnpm build:binary` uses native AOT.
 
-```ts
-await $`bun build ${entrypoint} --compile --minify --bytecode --bytecode-depth=2 --format=esm --target=${target.bunTarget} --outfile=${outfile}`;
-```
+The [native AOT plugin](../../apps/cli/scripts/effect-yields.ts) simplifies `yield*` to `yield` in synchronous Effect callbacks when the type checker resolves Effect’s own iterator. Effect’s `SingleShotGen` yields the object once and returns the value sent back by the runner. Recheck this contract when upgrading Effect.
+
+Type checking runs on the original TypeScript, where `yield*` preserves result inference. The plugin replaces each eligible asterisk with a space and uses Amaro’s strip-only mode to erase types in memory. Bun compiles the resulting JavaScript with the original line and column positions for stack traces.
 
 This matches the artifact shape of the current Go releases exactly: one `supabase` (or `supabase.exe`) per `{darwin,linux,windows} × {arm64,x64}` plus `linux-{arm64,x64}-musl`. Every downstream channel — Homebrew, Scoop, deb/rpm/apk, `.tar.gz`/`.zip` on GitHub Releases — receives the same drop-in binary the Go CLI used to produce. No installer logic changes downstream.
 

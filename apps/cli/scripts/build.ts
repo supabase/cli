@@ -127,13 +127,7 @@ const main = Effect.gen(function* () {
   type SignMode = "adhoc" | "off";
 
   const runBunBuild = Effect.fnUntraced(function* (config: Bun.BuildConfig) {
-    const result = yield* step(() =>
-      Bun.build({
-        ...config,
-        ...compileOptions,
-        plugins: config.plugins ?? [],
-      }),
-    );
+    const result = yield* step(() => Bun.build(config));
     for (const log of result.logs) {
       yield* Console.warn(log);
     }
@@ -148,7 +142,7 @@ const main = Effect.gen(function* () {
     yield* Console.log(`[${target.pkg}] Compiling Bun CLI...`);
     yield* runBunBuild({
       entrypoints: [entrypoint],
-      compile: { target: target.bunTarget, outfile },
+      ...compileOptions(outfile, target.bunTarget),
       define: {
         ...buildDefines,
         SUPABASE_CLI_VERSION: yield* encodeJson(version),
@@ -251,7 +245,7 @@ const main = Effect.gen(function* () {
               yield* Console.log(`[${target.pkg}] Compiling Bun CLI (musl)...`);
               yield* runBunBuild({
                 entrypoints: [entrypoint],
-                compile: { target: target.bunTarget, outfile },
+                ...compileOptions(outfile, target.bunTarget),
                 define: {
                   ...buildDefines,
                   SUPABASE_CLI_VERSION: yield* encodeJson(version),
