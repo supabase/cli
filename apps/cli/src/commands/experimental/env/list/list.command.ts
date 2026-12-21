@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../../../command-internal/command-permissions/model.ts";
 import {
@@ -114,4 +115,5 @@ export const envListCommand = Command.make("list", config).pipe(
       new EnvListOutputFlagUnsupportedError({ message: unsupportedOutputFlagMessage("env list") }),
   }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );
