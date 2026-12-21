@@ -1,11 +1,10 @@
-import { CommandProject } from "../../../command-internal/command-project.service.ts";
+import { registerSsoProject } from "../sso.project.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { operationDefinitions } from "@supabase/api/effect";
-import { Effect, Option, type Redacted, Schema, Stdio, type Types } from "effect";
+import { Effect, Option, Schema, Stdio, type Types } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
-import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import {
   mutuallyExclusiveFlagsMessage,
@@ -14,7 +13,6 @@ import {
   scanArgvFlags,
 } from "../../../shared/cli/flag-groups.ts";
 import { mapHttpError } from "../../../command-internal/http-errors.ts";
-import { accessTokenForProfile } from "../../../auth/command-credentials.layer.ts";
 import { missingAccessTokenMessage } from "../../../auth/access-token.ts";
 import {
   argvBoolValue,
@@ -95,8 +93,6 @@ const SSO_ADD_SCAN_SPEC = {
 export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
   const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
-  const cliSettings = yield* CommandSettings;
-  const project = yield* CommandProject;
 
   const stdio = yield* Stdio.Stdio;
   const rawArgs = yield* stdio.args;
@@ -138,20 +134,6 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
   // they agree this resolves to `none` and the config layer's apiUrl is
   // already correct.
   const reconciledProfile = yield* resolveArgvProfile(scan);
-  const profileApiUrl = Option.map(reconciledProfile, (profile) => profile.apiUrl);
-  // Resolved once (memoized) so the token read happens after
-  // required/mutex/workdir validation — a missing or invalid reconciled
-  // token must not preempt those errors. The cache fill uses the
-  // failure-absorbing variant below instead.
-  const reconciledTokenCached = Option.isSome(reconciledProfile)
-    ? yield* Effect.cached(accessTokenForProfile(reconciledProfile.value.name))
-    : undefined;
-  const reconciledTokenForAux =
-    reconciledTokenCached === undefined
-      ? Effect.as(Effect.void, undefined)
-      : Effect.orElseSucceed(Effect.interruptible(reconciledTokenCached), () =>
-          Option.none<Redacted.Redacted<string>>(),
-        );
 
   // Validate the effective `--workdir` before the required-type and mutex
   // checks: when the scan and the parser disagree on what `--workdir`
@@ -186,11 +168,6 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
 
   const ref = yield* resolveProjectTarget({ remote, projectRef });
 
-  // Use the argv-reconciled profile's host when it disagreed with
-  // `--profile`, otherwise the config layer's — applies to the POST and
-  // every auxiliary call alike.
-  const apiUrl = Option.getOrElse(profileApiUrl, () => cliSettings.apiUrl);
-
   yield* Effect.annotateCurrentSpan({
     "sso.metadata_source": Option.isSome(metadataFile)
       ? "file"
@@ -200,99 +177,89 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
     "sso.domain_count": domains.length,
   });
 
-  return yield* Effect.gen(function* () {
-    const body: SsoAddBody = {
-      type: "saml",
-    };
+  const override = yield* registerSsoProject(ref, reconciledProfile);
+  const body: SsoAddBody = {
+    type: "saml",
+  };
 
-    if (Option.isSome(metadataFile)) {
-      const xml = yield* readMetadata(metadataFile.value);
-      body.metadata_xml = xml;
-    } else if (Option.isSome(metadataUrl)) {
-      if (!skipUrlValidation) {
-        yield* validateMetadataUrl(metadataUrl.value).pipe(
-          // No trailing period on this suffix, unlike `update`'s.
-          Effect.mapError(
-            (cause) =>
-              new SsoAddMetadataFileError({
-                message: `${cause.message} Use --skip-url-validation to suppress this error`,
-                reason: "invalid_url",
-              }),
-          ),
-        );
-      }
-      body.metadata_url = metadataUrl.value;
+  if (Option.isSome(metadataFile)) {
+    const xml = yield* readMetadata(metadataFile.value);
+    body.metadata_xml = xml;
+  } else if (Option.isSome(metadataUrl)) {
+    if (!skipUrlValidation) {
+      yield* validateMetadataUrl(metadataUrl.value).pipe(
+        // No trailing period on this suffix, unlike `update`'s.
+        Effect.mapError(
+          (cause) =>
+            new SsoAddMetadataFileError({
+              message: `${cause.message} Use --skip-url-validation to suppress this error`,
+              reason: "invalid_url",
+            }),
+        ),
+      );
     }
+    body.metadata_url = metadataUrl.value;
+  }
 
-    if (Option.isSome(attributeMappingFile)) {
-      const mapping = yield* readAttributeMapping(attributeMappingFile.value);
-      body.attribute_mapping = mapping;
-    }
+  if (Option.isSome(attributeMappingFile)) {
+    const mapping = yield* readAttributeMapping(attributeMappingFile.value);
+    body.attribute_mapping = mapping;
+  }
 
-    if (domains.length > 0) {
-      body.domains = [...domains];
-    }
+  if (domains.length > 0) {
+    body.domains = [...domains];
+  }
 
-    if (Option.isSome(nameIdFormat)) {
-      const format = toNameIdFormat(nameIdFormat.value);
-      if (format !== undefined) body.name_id_format = format;
-    }
+  if (Option.isSome(nameIdFormat)) {
+    const format = toNameIdFormat(nameIdFormat.value);
+    if (format !== undefined) body.name_id_format = format;
+  }
 
-    if (occurrences.has("dedicated-scope")) body.dedicated_scope = dedicatedScope;
+  if (occurrences.has("dedicated-scope")) body.dedicated_scope = dedicatedScope;
 
-    yield* ux.requireHostedMutationConsent({
-      action: "Add an SSO provider",
-      details: [
-        `Type: ${flags.type}`,
-        ...(domains.length > 0 ? [`Domains: ${domains.join(", ")}`] : []),
-        ...(Option.isSome(metadataFile) ? ["Metadata: from a file"] : []),
-        ...(Option.isSome(metadataUrl) ? ["Metadata: from a URL"] : []),
-        ...(occurrences.has("dedicated-scope") ? [`Dedicated scope: ${dedicatedScope}`] : []),
-      ],
-    });
+  yield* ux.requireHostedMutationConsent({
+    action: "Add an SSO provider",
+    details: [
+      `Type: ${flags.type}`,
+      ...(domains.length > 0 ? [`Domains: ${domains.join(", ")}`] : []),
+      ...(Option.isSome(metadataFile) ? ["Metadata: from a file"] : []),
+      ...(Option.isSome(metadataUrl) ? ["Metadata: from a URL"] : []),
+      ...(occurrences.has("dedicated-scope") ? [`Dedicated scope: ${dedicatedScope}`] : []),
+    ],
+  });
 
-    const reconciledToken =
-      reconciledTokenCached === undefined
-        ? undefined
-        : (yield* Effect.filterOrFail(
-            reconciledTokenCached,
+  const requestOptions =
+    override === undefined
+      ? undefined
+      : {
+          baseUrl: override.apiUrl,
+          accessToken: (yield* Effect.filterOrFail(
+            override.token,
             Option.isSome,
             () => new SsoAccessTokenError({ message: missingAccessTokenMessage() }),
-          )).value;
+          )).value,
+        };
 
-    // `executeRaw` keeps the response body intact so structured output emits it as the API
-    // returned it; the typed schema decodes a copy for the table view.
-    const { rawBody, provider } = yield* ux.task(
-      "Adding SSO provider...",
-      Effect.gen(function* () {
-        const response = yield* api
-          .executeRaw(
-            operationDefinitions.v1CreateASsoProvider,
-            { ref, ...body },
-            {
-              retry: { requestTimeoutMs: Number.POSITIVE_INFINITY },
-              ...(reconciledToken === undefined
-                ? {}
-                : { baseUrl: apiUrl, accessToken: reconciledToken }),
-            },
-          )
-          .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
-        const json = yield* response.json;
-        const provider = yield* decodeProvider(json);
-        return { rawBody: yield* Schema.decodeUnknownEffect(Schema.JsonObject)(json), provider };
-      }).pipe(Effect.catch(mapStatusOrNetwork)),
-    );
-
-    return { payload: rawBody, provider, ref };
-  }).pipe(
-    // Linked-project cache fill GETs `/v1/projects/{ref}` through the
-    // reconciled host, never the config layer's.
-    Effect.ensuring(
-      // Resolved inside `ensuring` so the memoized token read doesn't run
-      // before the handler body.
-      Effect.flatMap(reconciledTokenForAux, (token) =>
-        project.cache(ref, undefined, Option.getOrUndefined(profileApiUrl), token),
-      ),
-    ),
+  // `executeRaw` keeps the response body intact so structured output emits it as the API
+  // returned it; the typed schema decodes a copy for the table view.
+  const { rawBody, provider } = yield* ux.task(
+    "Adding SSO provider...",
+    Effect.gen(function* () {
+      const response = yield* api
+        .executeRaw(
+          operationDefinitions.v1CreateASsoProvider,
+          { ref, ...body },
+          {
+            retry: { requestTimeoutMs: Number.POSITIVE_INFINITY },
+            ...requestOptions,
+          },
+        )
+        .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
+      const json = yield* response.json;
+      const provider = yield* decodeProvider(json);
+      return { rawBody: yield* Schema.decodeUnknownEffect(Schema.JsonObject)(json), provider };
+    }).pipe(Effect.catch(mapStatusOrNetwork)),
   );
+
+  return { payload: rawBody, provider, ref };
 });

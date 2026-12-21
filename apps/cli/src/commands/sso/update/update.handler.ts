@@ -1,11 +1,10 @@
-import { CommandProject } from "../../../command-internal/command-project.service.ts";
+import { registerSsoProject } from "../sso.project.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { operationDefinitions, type SupabaseApiError } from "@supabase/api/effect";
-import { Effect, Option, type Redacted, Schema, Stdio, type Types } from "effect";
+import { Effect, Option, Schema, Stdio, type Types } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
-import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import {
   mutuallyExclusiveFlagsMessage,
@@ -14,7 +13,6 @@ import {
   scanArgvFlags,
 } from "../../../shared/cli/flag-groups.ts";
 import { mapHttpError } from "../../../command-internal/http-errors.ts";
-import { accessTokenForProfile } from "../../../auth/command-credentials.layer.ts";
 import { missingAccessTokenMessage } from "../../../auth/access-token.ts";
 import {
   argvBoolValue,
@@ -159,8 +157,6 @@ function mergeDomains(
 export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlags) {
   const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
-  const cliSettings = yield* CommandSettings;
-  const project = yield* CommandProject;
 
   const stdio = yield* Stdio.Stdio;
   const rawArgs = yield* stdio.args;
@@ -208,20 +204,6 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
   // and mutex checks. Where the scan and parser agree this resolves to
   // `none` and the config layer's apiUrl is already correct.
   const reconciledProfile = yield* resolveArgvProfile(scan);
-  const profileApiUrl = Option.map(reconciledProfile, (profile) => profile.apiUrl);
-  // Resolved once (memoized) so the token read happens after
-  // required/mutex/workdir validation — a missing or invalid reconciled
-  // token must not preempt those errors. The cache fill uses the
-  // failure-absorbing variant below instead.
-  const reconciledTokenCached = Option.isSome(reconciledProfile)
-    ? yield* Effect.cached(accessTokenForProfile(reconciledProfile.value.name))
-    : undefined;
-  const reconciledTokenForAux =
-    reconciledTokenCached === undefined
-      ? Effect.as(Effect.void, undefined)
-      : Effect.orElseSucceed(Effect.interruptible(reconciledTokenCached), () =>
-          Option.none<Redacted.Redacted<string>>(),
-        );
 
   // Validate the effective `--workdir` after arity but before the mutex
   // checks: it loses to an arity violation but beats a mutex violation and
@@ -252,10 +234,6 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
 
   const ref = yield* resolveProjectTarget({ remote, projectRef: projectRefFlag });
 
-  // Use the argv-reconciled profile's host when it disagreed with
-  // `--profile`, otherwise the config layer's.
-  const apiUrl = Option.getOrElse(profileApiUrl, () => cliSettings.apiUrl);
-
   yield* Effect.annotateCurrentSpan({
     "sso.metadata_source": Option.isSome(metadataFile)
       ? "file"
@@ -265,118 +243,108 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
     "sso.domain_count": domains.length + addDomains.length + removeDomains.length,
   });
 
-  return yield* Effect.gen(function* () {
-    const reconciledToken =
-      reconciledTokenCached === undefined
-        ? undefined
-        : (yield* Effect.filterOrFail(
-            reconciledTokenCached,
+  const override = yield* registerSsoProject(ref, reconciledProfile);
+  const requestOptions =
+    override === undefined
+      ? undefined
+      : {
+          baseUrl: override.apiUrl,
+          accessToken: (yield* Effect.filterOrFail(
+            override.token,
             Option.isSome,
             () => new SsoAccessTokenError({ message: missingAccessTokenMessage() }),
-          )).value;
-    const requestOptions =
-      reconciledToken === undefined ? undefined : { baseUrl: apiUrl, accessToken: reconciledToken };
+          )).value,
+        };
 
-    const { existing, body, finalDomains } = yield* ux.task(
-      "Updating SSO provider...",
-      Effect.gen(function* () {
-        // Always GETs first, regardless of which flags are set.
-        const existing = yield* api.v1
-          .getASsoProvider({ ref, provider_id: providerId }, requestOptions)
-          .pipe(Effect.catch((cause) => handleGetError(providerId, cause)));
+  const { existing, body, finalDomains } = yield* ux.task(
+    "Updating SSO provider...",
+    Effect.gen(function* () {
+      // Always GETs first, regardless of which flags are set.
+      const existing = yield* api.v1
+        .getASsoProvider({ ref, provider_id: providerId }, requestOptions)
+        .pipe(Effect.catch((cause) => handleGetError(providerId, cause)));
 
-        const body: SsoUpdateBody = {};
+      const body: SsoUpdateBody = {};
 
-        if (Option.isSome(metadataFile)) {
-          const xml = yield* readMetadata(metadataFile.value);
-          body.metadata_xml = xml;
-        } else if (Option.isSome(metadataUrl)) {
-          if (!skipUrlValidation) {
-            yield* validateMetadataUrl(metadataUrl.value).pipe(
-              // Trailing period here, unlike `sso add`'s version of this message.
-              Effect.mapError(
-                (cause) =>
-                  new SsoUpdateMetadataFileError({
-                    message: `${cause.message} Use --skip-url-validation to suppress this error.`,
-                    reason: "invalid_url",
-                  }),
-              ),
-            );
-          }
-          body.metadata_url = metadataUrl.value;
+      if (Option.isSome(metadataFile)) {
+        const xml = yield* readMetadata(metadataFile.value);
+        body.metadata_xml = xml;
+      } else if (Option.isSome(metadataUrl)) {
+        if (!skipUrlValidation) {
+          yield* validateMetadataUrl(metadataUrl.value).pipe(
+            // Trailing period here, unlike `sso add`'s version of this message.
+            Effect.mapError(
+              (cause) =>
+                new SsoUpdateMetadataFileError({
+                  message: `${cause.message} Use --skip-url-validation to suppress this error.`,
+                  reason: "invalid_url",
+                }),
+            ),
+          );
         }
+        body.metadata_url = metadataUrl.value;
+      }
 
-        if (Option.isSome(attributeMappingFile)) {
-          const mapping = yield* readAttributeMapping(attributeMappingFile.value);
-          body.attribute_mapping = mapping;
-        }
+      if (Option.isSome(attributeMappingFile)) {
+        const mapping = yield* readAttributeMapping(attributeMappingFile.value);
+        body.attribute_mapping = mapping;
+      }
 
-        // `domains` is always recomputed and sent, even when no domain flag
-        // was passed; an empty merged set serializes as `"domains":[]`, never omitted.
-        const finalDomains =
-          domains.length > 0
-            ? [...domains]
-            : mergeDomains(existing.domains, addDomains, removeDomains);
-        body.domains = [...finalDomains];
+      // `domains` is always recomputed and sent, even when no domain flag
+      // was passed; an empty merged set serializes as `"domains":[]`, never omitted.
+      const finalDomains =
+        domains.length > 0
+          ? [...domains]
+          : mergeDomains(existing.domains, addDomains, removeDomains);
+      body.domains = [...finalDomains];
 
-        if (Option.isSome(nameIdFormat)) {
-          const format = toNameIdFormat(nameIdFormat.value);
-          if (format !== undefined) body.name_id_format = format;
-        }
+      if (Option.isSome(nameIdFormat)) {
+        const format = toNameIdFormat(nameIdFormat.value);
+        if (format !== undefined) body.name_id_format = format;
+      }
 
-        return { existing, body, finalDomains };
-      }),
-    );
-    yield* ux.requireHostedMutationConsent({
-      action: `Update SSO provider ${providerId}`,
-      details: [
-        ...(Option.isSome(metadataFile) ? ["Metadata: from a file"] : []),
-        ...(Option.isSome(metadataUrl) ? ["Metadata: from a URL"] : []),
-        ...(Option.isSome(attributeMappingFile) ? ["Attribute mapping: replaced"] : []),
-        ...(Option.isSome(nameIdFormat) ? [`Name ID format: ${nameIdFormat.value}`] : []),
-        `Domains: ${finalDomains.join(", ") || "(none)"}`,
-      ],
-    });
-
-    // `executeRaw` keeps the response body intact so structured output emits it as the API
-    // returned it; the typed schema decodes a copy for the table view.
-    const { rawBody, provider } = yield* ux.task(
-      "Updating SSO provider...",
-      Effect.gen(function* () {
-        const response = yield* api
-          .executeRaw(
-            operationDefinitions.v1UpdateASsoProvider,
-            { ref, provider_id: providerId, ...body },
-            { ...requestOptions, retry: { requestTimeoutMs: Number.POSITIVE_INFINITY } },
-          )
-          .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
-        const json = yield* response.json;
-        const provider = yield* decodeProvider(json);
-        return { rawBody: yield* Schema.decodeUnknownEffect(Schema.JsonObject)(json), provider };
-      }).pipe(Effect.catch(mapPutStatusOrNetwork)),
-    );
-
-    // PUT omits immutable dedicated_scope. Only the text view inherits it from GET.
-    return {
-      payload: rawBody,
-      ref,
-      provider: {
-        ...provider,
-        saml:
-          provider.saml === undefined
-            ? undefined
-            : { ...provider.saml, dedicated_scope: existing.saml?.dedicated_scope },
-      },
-    };
-  }).pipe(
-    // Linked-project cache fill GETs `/v1/projects/{ref}` through the
-    // reconciled host, never the config layer's.
-    Effect.ensuring(
-      // Resolved inside `ensuring` so the memoized token read doesn't run
-      // before the handler body.
-      Effect.flatMap(reconciledTokenForAux, (token) =>
-        project.cache(ref, undefined, Option.getOrUndefined(profileApiUrl), token),
-      ),
-    ),
+      return { existing, body, finalDomains };
+    }),
   );
+  yield* ux.requireHostedMutationConsent({
+    action: `Update SSO provider ${providerId}`,
+    details: [
+      ...(Option.isSome(metadataFile) ? ["Metadata: from a file"] : []),
+      ...(Option.isSome(metadataUrl) ? ["Metadata: from a URL"] : []),
+      ...(Option.isSome(attributeMappingFile) ? ["Attribute mapping: replaced"] : []),
+      ...(Option.isSome(nameIdFormat) ? [`Name ID format: ${nameIdFormat.value}`] : []),
+      `Domains: ${finalDomains.join(", ") || "(none)"}`,
+    ],
+  });
+
+  // `executeRaw` keeps the response body intact so structured output emits it as the API
+  // returned it; the typed schema decodes a copy for the table view.
+  const { rawBody, provider } = yield* ux.task(
+    "Updating SSO provider...",
+    Effect.gen(function* () {
+      const response = yield* api
+        .executeRaw(
+          operationDefinitions.v1UpdateASsoProvider,
+          { ref, provider_id: providerId, ...body },
+          { ...requestOptions, retry: { requestTimeoutMs: Number.POSITIVE_INFINITY } },
+        )
+        .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
+      const json = yield* response.json;
+      const provider = yield* decodeProvider(json);
+      return { rawBody: yield* Schema.decodeUnknownEffect(Schema.JsonObject)(json), provider };
+    }).pipe(Effect.catch(mapPutStatusOrNetwork)),
+  );
+
+  // PUT omits immutable dedicated_scope. Only the text view inherits it from GET.
+  return {
+    payload: rawBody,
+    ref,
+    provider: {
+      ...provider,
+      saml:
+        provider.saml === undefined
+          ? undefined
+          : { ...provider.saml, dedicated_scope: existing.saml?.dedicated_scope },
+    },
+  };
 });

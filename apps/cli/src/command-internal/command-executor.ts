@@ -304,13 +304,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         const tracking = declared ? Option.none() : yield* Effect.serviceOption(CommandProject);
         const cacheRegisteredProject = Option.match(tracking, {
           onNone: () => Effect.void,
-          onSome: (project) =>
-            project.take.pipe(
-              Effect.flatMap((ref) =>
-                ref === undefined ? Effect.void : cacheProject(project, ref),
-              ),
-              Effect.uninterruptible,
-            ),
+          onSome: (project) => Effect.uninterruptible(bestEffort(project.drain)),
         });
         beforeFailure = cacheRegisteredProject;
         finalize = declared ? cacheProject(declared.cache, declared.ref) : cacheRegisteredProject;

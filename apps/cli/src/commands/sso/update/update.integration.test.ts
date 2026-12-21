@@ -45,6 +45,7 @@ import {
 import { rootCommandForFeatures } from "../../../cli/root.ts";
 import { ProfileFlag, YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { Output } from "../../../shared/output/output.service.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { prepareCliArgs } from "../../../shared/cli/run.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
@@ -131,6 +132,7 @@ const providerRequestUrls = (requests: ReadonlyArray<{ readonly url: string }>) 
     .filter((url) => url.includes("/config/auth/sso/providers/"));
 
 interface SetupOpts {
+  readonly onCache?: Effect.Effect<void>;
   format?: "text" | "json" | "stream-json";
   outputFlag?: "env" | "pretty" | "json" | "toml" | "yaml";
   getStatus?: number;
@@ -174,7 +176,7 @@ function setup(opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const analytics = mockAnalytics();
   const telemetry = mockTelemetryStateTracked();
-  const cache = mockLinkedProjectCacheTracked();
+  const cache = mockLinkedProjectCacheTracked(opts.onCache);
 
   const getStatus = opts.getStatus ?? 200;
   const getBody = opts.getBody ?? EXISTING_PROVIDER;
@@ -287,6 +289,25 @@ function cliArgsFor(flags: SsoUpdateFlags): ReadonlyArray<string> {
 }
 
 describe("sso update integration", () => {
+  it.effect("delivers PUT success before interruption during cache fill", () => {
+    const started = Promise.withResolvers<void>();
+    const { layer, out, cache } = setup({
+      format: "json",
+      onCache: Effect.sync(started.resolve).pipe(
+        Effect.andThen(Effect.interruptible(Effect.never)),
+      ),
+    });
+    return Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(ssoUpdate(defaultFlags));
+      yield* Effect.promise(() => started.promise);
+      const delivered = out.stdoutText;
+      yield* Fiber.interrupt(fiber);
+      expect(delivered).toContain(RESPONSE_PROVIDER.id);
+      expect(out.stdoutText).toBe(delivered);
+      expect(cache.cacheCount).toBe(1);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("rejects bad UUID", () => {
     const { layer } = setup();
     return Effect.gen(function* () {
@@ -1645,7 +1666,11 @@ describe("sso update integration", () => {
           expect(api.requests.some((r) => r.url.startsWith("http://first.example/"))).toBe(false);
           expect(get?.headers["authorization"]).toMatch(/^Bearer sbp_/);
           expect(put?.headers["authorization"]).toMatch(/^Bearer sbp_/);
+          expect(cache.cacheCount).toBe(1);
           expect(cache.cachedApiUrl).toBe("http://second.example");
+          expect(
+            `Bearer ${Redacted.value(Option.getOrThrow(cache.cachedAccessToken ?? Option.none()))}`,
+          ).toBe(put?.headers["authorization"]);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.provide(Platform.layer)),
   );
@@ -1654,7 +1679,12 @@ describe("sso update integration", () => {
     Effect.gen(function* () {
       const first = yield* writeProfileYaml("first-notoken.yml", "http://first.example");
       const second = yield* writeProfileYaml("second-notoken.yml", "http://second.example");
-      const { layer, api } = setup({
+      const order: string[] = [];
+      const { layer, api, cache } = setup({
+        format: "json",
+        onCache: Effect.sync(() => {
+          order.push("cache");
+        }),
         accessToken: Option.none(),
         cliArgs: [
           "sso",
@@ -1670,7 +1700,17 @@ describe("sso update integration", () => {
         profileFlag: first,
       });
       return yield* Effect.gen(function* () {
-        const exit = yield* Effect.exit(ssoUpdate({ ...defaultFlags, addDomains: ["new.com"] }));
+        const exit = yield* ssoUpdate({ ...defaultFlags, addDomains: ["new.com"] }).pipe(
+          Effect.updateService(Output, (writer) => ({
+            ...writer,
+            fail: (error) =>
+              Effect.sync(() => order.push("error")).pipe(Effect.andThen(writer.fail(error))),
+          })),
+          Effect.exit,
+        );
+        expect(order).toEqual(["cache", "error"]);
+        expect(cache.cacheCount).toBe(1);
+        expect(cache.cachedAccessToken).toEqual(Option.none());
         expect(Exit.isFailure(exit)).toBe(true);
         if (Exit.isFailure(exit)) {
           const dump = Cause.pretty(exit.cause);

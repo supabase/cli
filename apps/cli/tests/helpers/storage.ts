@@ -133,13 +133,7 @@ export const withStorageProjectCompletion =
   (flags: F) =>
     Effect.gen(function* () {
       const project = yield* CommandProject;
-      return yield* handler(flags).pipe(
-        Effect.ensuring(
-          Effect.flatMap(project.take, (ref) =>
-            ref === undefined ? Effect.void : project.cache(ref),
-          ),
-        ),
-      );
+      return yield* handler(flags).pipe(Effect.ensuring(project.drain));
     }).pipe(Effect.provide(commandProjectLayer));
 
 const STORAGE_STACK_ID = "e".repeat(64);
