@@ -17,6 +17,7 @@ import { branchesSelector, branchesSelectorFailures } from "./branches-selector.
 import { networkRestrictions } from "./network-restrictions.scenario.ts";
 import { postgresConfig, postgresConfigMixedFailures } from "./postgres-config.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
+import { sso } from "./sso.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
@@ -226,6 +227,11 @@ for (const scenario of scenarios) {
               /^(get|update|delete)\/(json|stream-json)\/mixed-denied(\/(json|toml|env))?$/.test(
                 testCase.name,
               )) ||
+            (scenario === sso &&
+              (/^(list|show|add|update|remove)\/(json|stream-json)\/mixed-denied$/.test(
+                testCase.name,
+              ) ||
+                /^show\/(json|stream-json)\/env$/.test(testCase.name))) ||
             (scenario === sslEnforcement &&
               /^(get|update)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             (scenario === networkBansGet &&

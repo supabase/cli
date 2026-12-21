@@ -48,8 +48,21 @@ import { TargetPolicy } from "../../../command-internal/target/target-policy.ts"
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { prepareCliArgs } from "../../../shared/cli/run.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import type { SsoUpdateFlags } from "./update.command.ts";
-import { ssoUpdate } from "./update.handler.ts";
+import { ssoUpdateDelivery, type SsoUpdateFlags } from "./update.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoUpdate = (flags: SsoUpdateFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoUpdateDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "update"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const VALID_PROVIDER_ID = "b5ae62f9-ef1d-4f11-a02b-731c8bbb11e8";
 
@@ -1436,13 +1449,27 @@ describe("sso update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("--output=json encodes response verbatim", () => {
-    const { layer, out } = setup({ outputFlag: "json" });
-    return Effect.gen(function* () {
-      yield* ssoUpdate(defaultFlags);
-      expect(out.stdoutText).toContain(VALID_PROVIDER_ID);
-    }).pipe(Effect.provide(layer));
-  });
+  for (const mode of ["--output", "--output-format"] as const) {
+    it.effect(
+      `${mode}=json returns the PUT data without inheriting dedicated_scope from GET`,
+      () => {
+        const { layer, out } = setup({
+          ...(mode === "--output" ? { outputFlag: "json" } : { format: "json" }),
+          getBody: {
+            ...EXISTING_PROVIDER,
+            saml: { ...EXISTING_PROVIDER.saml, dedicated_scope: true },
+          },
+          putBody: RESPONSE_PROVIDER,
+        });
+        return Effect.gen(function* () {
+          yield* ssoUpdate(defaultFlags);
+          expect(yield* decodeJson(out.stdoutText)).toEqual(
+            mode === "--output" ? RESPONSE_PROVIDER : { ...RESPONSE_PROVIDER, message: "" },
+          );
+        }).pipe(Effect.provide(layer));
+      },
+    );
+  }
 
   it.effect("Go --output=json keeps response keys outside the OpenAPI schema", () => {
     const { layer, out } = setup({
@@ -1459,7 +1486,10 @@ describe("sso update integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* ssoUpdate(defaultFlags);
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        message: "",
+        id: expect.any(String),
+      });
     }).pipe(Effect.provide(layer));
   });
 

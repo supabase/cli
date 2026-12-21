@@ -129,6 +129,13 @@ selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the
 only the leading `target` field to be added to the historical error. Plain-text errors and errors
 before target resolution remain unchanged.
 
+## Approved SSO Failure Difference (CLI-3417)
+
+The `sso` scenario covers all six commands. For JSON and stream-JSON, the five `mixed-denied`
+cases and `show` with `-o env` gain only a leading `target` field after project resolution.
+The [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-4e4f143b)
+requires the remaining bytes, stderr, exit status and ordered requests to match the original captures.
+
 ## Approved `migration new` difference (CLI-3118)
 
 The historical `migration new` capture stays unchanged. For `json/invalid-name` and

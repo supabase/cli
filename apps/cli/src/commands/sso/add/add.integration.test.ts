@@ -39,8 +39,22 @@ import {
 import { ProfileFlag, YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import type { SsoAddFlags } from "./add.command.ts";
-import { ssoAdd } from "./add.handler.ts";
+import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts";
+import { ssoAddDelivery, type SsoAddFlags } from "./add.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoAdd = (flags: SsoAddFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoAddDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "add"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const OTHER_REF = "qrstuvwxyzabcdefghij";
 
@@ -468,7 +482,7 @@ describe("sso add integration", () => {
   it.effect(
     "required emulation: a bare --domains consuming --type fails the required-flag check, no POST",
     () => {
-      const { layer, api } = setup({
+      const { layer, api, analytics, telemetry } = setup({
         cliArgs: ["sso", "add", "--domains", "--type", "saml"],
       });
       return Effect.gen(function* () {
@@ -480,6 +494,10 @@ describe("sso add integration", () => {
           expect(dump).toContain('required flag(s) "type" not set');
         }
         expect(api.requests.length).toBe(0);
+        expect(
+          analytics.captured.filter(({ event }) => event === EventCommandExecuted),
+        ).toHaveLength(1);
+        expect(telemetry.flushed).toBe(true);
       }).pipe(Effect.provide(layer));
     },
   );
@@ -1012,7 +1030,10 @@ describe("sso add integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* ssoAdd(defaultFlags);
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        message: "",
+        id: expect.any(String),
+      });
     }).pipe(Effect.provide(layer));
   });
 
