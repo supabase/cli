@@ -30,7 +30,7 @@ jobs:
 
       - name: Regenerate API package
         id: generate
-        # A stale override guard still opens the sync PR with the new snapshot, where the unit tests fail.
+        # A failed regeneration still opens the sync PR with the new snapshot, where the checks fail.
         continue-on-error: true
         run: bun run scripts/generate.ts
         working-directory: packages/api
@@ -81,6 +81,6 @@ jobs:
 
             Changes were detected in the upstream OpenAPI documents exposed by `https://api.supabase.com/api/v1-json` and `https://api.supabase.com/api/v2-json`.
 
-            ${{ steps.generate.outcome == 'failure' && '**Regeneration failed**: the spec overrides no longer apply to the new upstream snapshot. The unit tests on this PR show why.' || '' }}
+            ${{ steps.generate.outcome == 'failure' && format('**Regeneration failed**: see the [workflow run]({0}/{1}/actions/runs/{2}) and the failing checks on this PR.', github.server_url, github.repository, github.run_id) || '' }}
           branch: sync/api-package
           base: develop

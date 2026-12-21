@@ -1,3 +1,5 @@
+import { basename } from "node:path";
+
 import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { describe, expect, test } from "vitest";
@@ -238,7 +240,7 @@ describe("download-openapi", () => {
     );
 
     const files = Object.fromEntries(
-      [...written].map(([path, data]) => [path.split("/").at(-1), JSON.parse(data)]),
+      [...written].map(([path, data]) => [basename(path), JSON.parse(data)]),
     );
     expect(Object.keys(files).sort()).toEqual(["openapi-source.json", "openapi-upstream.json"]);
     expect(files["openapi-source.json"]).toEqual({ baseUrl: "https://api.test" });

@@ -123,9 +123,10 @@ The spec is built in two steps, so the only network access is the download:
 The committed snapshot, the overrides, and the generated files are checked against each other
 offline in ordinary test runs: `scripts/generated-output-sync.unit.test.ts` re-renders every
 generated file, including `openapi.json` rebuilt from the snapshot and overrides, and requires
-byte equality, and `src/generated-contract-sync.unit.test.ts` asserts the operation-level
-bijection. Hand edits to `src/generated` fail both, and so does an override whose `test` guard no
-longer matches the snapshot.
+byte equality, so hand edits to `src/generated` fail it, and so does an override whose `test`
+guard no longer matches the snapshot. `src/generated-contract-sync.unit.test.ts` asserts the
+operation-level bijection between the generated `openapi.json` and the generated contracts and
+versioned client.
 
 The base URL is resolved in this order:
 
