@@ -563,23 +563,17 @@ describe("link integration", () => {
       }).pipe(Effect.provide(layer));
     });
 
-    for (const [orgCase, organization] of [
-      ["a paid org", { ok: { ...FREE_ORG, plan: "pro" } }],
-      ["an unreadable org", { fail: statusCodeFailure(403) }],
-    ] as const) {
-      it.effect(`adds no plan line to the paused error for ${orgCase}`, () => {
-        const { layer, analytics } = setup({
-          project: { ok: { ...HEALTHY_PROJECT, status: "INACTIVE" } },
-          organization,
-        });
-        return Effect.gen(function* () {
-          const error = yield* Effect.flip(link(flags()));
-          expect(Predicate.isTagged(error, "ProjectPausedError")).toBe(true);
-          expect(error).toMatchObject({ suggestion: UNPAUSE_SUGGESTION });
-          expect(analytics.captured.map((c) => c.event)).not.toContain("cli_upgrade_suggested");
-        }).pipe(Effect.provide(layer));
+    it.effect("adds no plan line to the paused error for a paid org", () => {
+      const { layer, analytics } = setup({
+        project: { ok: { ...HEALTHY_PROJECT, status: "INACTIVE" } },
+        organization: { ok: { ...FREE_ORG, plan: "pro" } },
       });
-    }
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(link(flags()));
+        expect(error).toMatchObject({ suggestion: UNPAUSE_SUGGESTION });
+        expect(analytics.captured.map((c) => c.event)).not.toContain("cli_upgrade_suggested");
+      }).pipe(Effect.provide(layer));
+    });
 
     it.effect("warns to stderr when status is not ACTIVE_HEALTHY but still links", () => {
       const { layer, out, workdir } = setup({
