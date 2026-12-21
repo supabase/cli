@@ -37,7 +37,7 @@ export const serviceImagesDockerfile = [
   "",
   "FROM supabase/gotrue:v2.200.0 AS gotrue",
   "",
-  "FROM supabase/realtime:v2.193.1 AS realtime",
+  "FROM supabase/realtime:v2.193.2 AS realtime",
   "",
   "FROM supabase/storage-api:v1.112.20 AS storage",
   "",
