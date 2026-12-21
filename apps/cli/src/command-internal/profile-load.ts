@@ -113,21 +113,16 @@ export function loadProfile(
 
     let parsed = yield* Effect.try({
       try: (): unknown => parseYaml(content),
-      catch: (cause) =>
-        new ProfileLoadError({
-          message: `failed to read profile: invalid config file: ${parseDetail(cause)}`,
-          suggestion: YAML_SUGGESTION,
-        }),
+      catch: (cause) => readError(`invalid config file: ${parseDetail(cause)}`, YAML_SUGGESTION),
     });
     if (parsed === null || parsed === undefined) {
       parsed = {};
     }
     if (typeof parsed !== "object" || Array.isArray(parsed)) {
-      return yield* new ProfileLoadError({
-        message:
-          "failed to read profile: invalid config file: expected a YAML mapping at the top level",
-        suggestion: YAML_SUGGESTION,
-      });
+      return yield* readError(
+        "invalid config file: expected a YAML mapping at the top level",
+        YAML_SUGGESTION,
+      );
     }
     // Configuration keys are lowercased before decoding, so `API_URL:`/`Name:` behave like
     // their lowercase spellings, and unknown-key errors report the lowercased form. A
@@ -227,12 +222,16 @@ export const loadProfileFrom = (
 
 const fail = (message: string) => Effect.fail(new ProfileLoadError({ message }));
 
-const readError = (detail: string) =>
-  new ProfileLoadError({ message: `failed to read profile: ${detail}` });
+const readError = (detail: string, suggestion?: string) =>
+  new ProfileLoadError({
+    message: `failed to read profile: ${detail}`,
+    ...(suggestion === undefined ? {} : { suggestion }),
+  });
 
 const failRead = (detail: string) => Effect.fail(readError(detail));
 
-const YAML_SUGGESTION = "Profile files are read as YAML, whatever their file extension.";
+const YAML_SUGGESTION =
+  "Profile files must contain YAML, even when they end in another supported extension such as .json.";
 
 const BUILTIN_LIST = BUILTIN_PROFILE_NAMES.join(", ");
 

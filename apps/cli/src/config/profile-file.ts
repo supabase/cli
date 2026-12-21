@@ -25,6 +25,29 @@ export class ProfileSaveError extends Data.TaggedError("ProfileSaveError")<{
   }
 }
 
+/**
+ * The profile value to save for a profile token: a built-in name as given, or a profile file path
+ * made absolute so later commands find it from any folder.
+ *
+ * A relative path is joined to the working directory without normalizing `..`, which
+ * `path.resolve` would collapse lexically: through a symlink, that can name a different file than
+ * the one just loaded. On Windows, a drive-relative path (`C:profiles\dev.yaml`) or a path rooted
+ * on the current drive (`\profiles\dev.yaml`) has no fixed meaning on its own, so it is resolved
+ * against the working directory instead.
+ */
+export const profileValueToSave = (
+  path: Path.Path,
+  cwd: string,
+  token: string,
+  isBuiltin: boolean,
+): string => {
+  if (isBuiltin) return token;
+  if (path.sep === "\\" && (/^[A-Za-z]:(?![\\/])/.test(token) || /^[\\/](?![\\/])/.test(token))) {
+    return path.resolve(cwd, token);
+  }
+  return path.isAbsolute(token) ? token : `${cwd}${path.sep}${token}`;
+};
+
 /** Writes the profile value (a built-in name or an absolute profile file path). Fatal on failure. */
 export const saveProfileName = (
   fs: FileSystem.FileSystem,
