@@ -15,8 +15,7 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import { vanitySubdomainsCommand } from "./vanity-subdomains.command.ts";
 
-// See postgres-config.experimental-gate.integration.test.ts: this proves `--experimental`
-// gates the command pipeline before `managementApiRuntimeLayer`'s eager access-token resolution.
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 
 const tempRoot = useTempWorkdir("supabase-vanity-subdomains-experimental-int-");
 
@@ -40,9 +39,10 @@ function setup() {
   });
   const layer = Layer.mergeAll(
     runtime,
+    commandExecutorLayer,
     CliOutput.layer(textCliOutputFormatter()),
     // Wipes ambient SUPABASE_ACCESS_TOKEN/SUPABASE_EXPERIMENTAL/keyring so the "gate open"
-    // case's real `managementApiRuntimeLayer` can't pick up host state.
+    // case's real credentials layer can't pick up host state.
     processEnvLayer({ SUPABASE_NO_KEYRING: "1" }),
     Layer.succeed(
       TelemetryRuntime,
