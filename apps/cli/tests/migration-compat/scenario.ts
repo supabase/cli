@@ -35,6 +35,8 @@ export interface ScenarioCase {
   readonly routes: Readonly<Record<string, Route>>;
   readonly jsonSequence?: boolean;
   readonly withoutAccessToken?: boolean;
+  /** The profile's `dashboard_url`. Defaults to production, which the recorded links expect. */
+  readonly dashboardUrl?: string;
   readonly stack?: boolean;
   readonly localStorage?: boolean;
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
@@ -108,11 +110,12 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     );
     const origin = server.url.origin;
     const profile = join(home, "profile.yaml");
-    // The dashboard is only linked in output, never requested, so it keeps the production URL
-    // the recorded baselines expect.
+    // The dashboard is only linked in output, never requested, so by default it keeps the
+    // production URL the recorded baselines expect.
+    const dashboardUrl = testCase.dashboardUrl ?? "https://supabase.com/dashboard";
     yield* fs.writeFileString(
       profile,
-      `name: migration-compat\napi_url: ${origin}\ndashboard_url: https://supabase.com/dashboard\nproject_host: example.invalid\n`,
+      `name: migration-compat\napi_url: ${origin}\ndashboard_url: ${dashboardUrl}\nproject_host: example.invalid\n`,
     );
     const workdir = scenario.argv.includes("<workdir>") ? join(home, "workspace") : home;
     if (workdir !== home) yield* fs.makeDirectory(workdir);

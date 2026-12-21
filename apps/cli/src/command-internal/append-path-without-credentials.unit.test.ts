@@ -47,7 +47,19 @@ describe("appendPathWithoutCredentials", () => {
       appendPathWithoutCredentials("https://example.com/dash?session_id=old&org=x", "cli/login", {
         session_id: "new",
       }),
-    ).toBe("https://example.com/dash/cli/login?session_id=new&org=x");
+    ).toBe("https://example.com/dash/cli/login?org=x&session_id=new");
+  });
+
+  it("keeps the original text of other base query entries", () => {
+    expect(
+      appendPathWithoutCredentials(
+        "https://example.com/dash?label=hello%20world&flag",
+        "cli/login",
+        {
+          session_id: "s",
+        },
+      ),
+    ).toBe("https://example.com/dash/cli/login?label=hello%20world&flag&session_id=s");
   });
 
   it("joins a base that is not a URL as plain text", () => {
