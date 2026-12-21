@@ -1111,9 +1111,10 @@ describe("functions deploy", () => {
 
             expect(out.stderrText).toContain("WARN: Skipping import path outside source root:");
             expect(out.stderrText).toContain("leak.txt");
-            expect(uploaded.map((file) => file.name)).not.toContain(
-              "supabase/functions/hello-world/leak.txt",
-            );
+            expect(uploaded.map((file) => file.name).toSorted()).toEqual([
+              "supabase/functions/hello-world/deno.json",
+              "supabase/functions/hello-world/index.ts",
+            ]);
             const contents = yield* Effect.promise(() =>
               Promise.all(uploaded.map((file) => file.text())),
             );
