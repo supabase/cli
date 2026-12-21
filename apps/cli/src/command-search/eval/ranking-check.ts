@@ -43,24 +43,31 @@ export interface SetScore {
   readonly queries: ReadonlyArray<QueryScore>;
 }
 
+/** Whether a match is the command an id names, showing the flag and choice the id names, if any. */
+const shows = (
+  { entry, flags }: ScoredMatch,
+  { path, flag, value }: ReturnType<typeof parseExpectedId>,
+): boolean =>
+  entry.path.join(" ") === path &&
+  (flag === undefined ||
+    flags.some(
+      (shown) => shown.flag.name === flag && (value === undefined || shown.value === value),
+    ));
+
 /**
  * The 1-based position of the first match that answers the query, or 0. A flag id is answered
- * only when that flag is shown under its command, with the choice it names when it names one.
+ * only when that flag is shown under its command, with the choice it names when it names one. A
+ * match that shows a rejected flag answers nothing.
  */
 export const groupedRank = (
   matches: ScoredRun["matches"],
   expect: ReadonlyArray<string>,
+  reject: ReadonlyArray<string> = [],
 ): number => {
   const expected = expect.map(parseExpectedId);
-  const at = matches.findIndex(({ entry, flags }) =>
-    expected.some(
-      ({ path, flag, value }) =>
-        entry.path.join(" ") === path &&
-        (flag === undefined ||
-          flags.some(
-            (shown) => shown.flag.name === flag && (value === undefined || shown.value === value),
-          )),
-    ),
+  const rejected = reject.map(parseExpectedId);
+  const at = matches.findIndex(
+    (match) => expected.some((id) => shows(match, id)) && !rejected.some((id) => shows(match, id)),
   );
   return at + 1;
 };
@@ -94,7 +101,7 @@ export const scoreSet = (set: QuerySet, run: (query: string) => ScoredRun): SetS
       : [
           {
             kind: query.kind,
-            rank: groupedRank(outcome.matches, query.expect),
+            rank: groupedRank(outcome.matches, query.expect, query.reject),
             confident: outcome.confident,
           },
         ],
@@ -110,7 +117,7 @@ export const scoreSet = (set: QuerySet, run: (query: string) => ScoredRun): SetS
         ? { q: query.q, confident: outcome.confident }
         : {
             q: query.q,
-            rank: groupedRank(outcome.matches, query.expect),
+            rank: groupedRank(outcome.matches, query.expect, query.reject),
             confident: outcome.confident,
           },
     ),

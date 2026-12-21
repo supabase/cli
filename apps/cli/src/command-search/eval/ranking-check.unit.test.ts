@@ -76,4 +76,16 @@ describe("command search ranking check", () => {
       groupedRank([shown("gen types", "lang=swift"), shown("gen types", "lang=python")], expected),
     ).toBe(2);
   });
+
+  it("counts a match that shows a rejected flag as not answering the query", () => {
+    const expected = ["db schema declarative sync --no-apply"];
+    const rejected = ["db schema declarative sync --apply"];
+    const sync = "db schema declarative sync";
+
+    expect(groupedRank([shown(sync, "no-apply")], expected, rejected)).toBe(1);
+    expect(groupedRank([shown(sync, "no-apply", "apply")], expected, rejected)).toBe(0);
+    expect(groupedRank([shown(sync, "apply", "no-apply")], expected, rejected)).toBe(0);
+    expect(groupedRank([shown(sync, "apply")], ["db schema declarative sync"], rejected)).toBe(0);
+    expect(groupedRank([shown(sync)], ["db schema declarative sync"], rejected)).toBe(1);
+  });
 });

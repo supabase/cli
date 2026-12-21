@@ -16,7 +16,7 @@ import expectedRankingJson from "./expected-ranking.json";
 import { basicQueries } from "./queries/basic.ts";
 import { coverageQueries } from "./queries/coverage.ts";
 import { paraphraseQueries } from "./queries/paraphrase.ts";
-import { isNegative, parseExpectedId, type QuerySet } from "./query-set.ts";
+import { isNegative, parseExpectedId, type ExpectedId, type QuerySet } from "./query-set.ts";
 import { scoreSet } from "./ranking-check.ts";
 
 const SliceScore = Schema.Struct({
@@ -62,7 +62,7 @@ const shards = Effect.runSync(
 );
 
 describe("command search eval queries", () => {
-  it("every expected id names a command, flag or choice in the committed surface", () => {
+  it("every expected and rejected id names a command, flag or choice in the committed surface", () => {
     const flagsByPath = new Map<string, Map<string, ReadonlyArray<string>>>();
     for (const { entries } of shards) {
       for (const { path, flags } of entries) {
@@ -77,20 +77,27 @@ describe("command search eval queries", () => {
         if (isNegative(query)) return [];
         const parsed = query.expect.map(parseExpectedId);
         const kind = parsed.some(({ flag }) => flag !== undefined) ? "flag" : "command";
-        return [
-          ...(kind === query.kind ? [] : [`${id}: "${query.q}" is labelled ${query.kind}`]),
-          ...parsed.flatMap(({ path, flag, value }) => {
+        const unknown = (verb: string, ids: ReadonlyArray<ExpectedId>) =>
+          ids.flatMap(({ path, flag, value }) => {
             const flags = flagsByPath.get(path);
-            if (flags === undefined) return [`${id}: "${query.q}" expects unknown command ${path}`];
+            if (flags === undefined) return [`${id}: "${query.q}" ${verb} unknown command ${path}`];
             if (flag === undefined) return [];
             const choices = flags.get(flag);
             if (choices === undefined) {
-              return [`${id}: "${query.q}" expects unknown flag --${flag} on ${path}`];
+              return [`${id}: "${query.q}" ${verb} unknown flag --${flag} on ${path}`];
             }
             return value === undefined || choices.includes(value)
               ? []
-              : [`${id}: "${query.q}" expects --${flag}=${value}, which is not a choice`];
-          }),
+              : [`${id}: "${query.q}" ${verb} --${flag}=${value}, which is not a choice`];
+          });
+        const rejected = (query.reject ?? []).map(parseExpectedId);
+        return [
+          ...(kind === query.kind ? [] : [`${id}: "${query.q}" is labelled ${query.kind}`]),
+          ...unknown("expects", parsed),
+          ...unknown("rejects", rejected),
+          ...rejected.flatMap(({ path, flag }) =>
+            flag === undefined ? [`${id}: "${query.q}" rejects ${path} without naming a flag`] : [],
+          ),
         ];
       }),
     );

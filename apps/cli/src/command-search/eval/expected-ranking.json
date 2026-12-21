@@ -146,28 +146,28 @@
     "set": "coverage",
     "backend": "legacy",
     "overall": {
-      "positives": 48,
-      "top1": 33,
-      "top3": 40,
-      "recall10": 47,
-      "confidentWrong": 5,
-      "mrr": 0.7853
+      "positives": 57,
+      "top1": 34,
+      "top3": 41,
+      "recall10": 48,
+      "confidentWrong": 11,
+      "mrr": 0.6788
     },
     "command": {
-      "positives": 31,
-      "top1": 22,
-      "top3": 24,
-      "recall10": 30,
-      "confidentWrong": 3,
-      "mrr": 0.7777
+      "positives": 39,
+      "top1": 23,
+      "top3": 25,
+      "recall10": 31,
+      "confidentWrong": 8,
+      "mrr": 0.6438
     },
     "flag": {
-      "positives": 17,
+      "positives": 18,
       "top1": 11,
       "top3": 16,
       "recall10": 17,
-      "confidentWrong": 2,
-      "mrr": 0.799
+      "confidentWrong": 3,
+      "mrr": 0.7546
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -213,7 +213,24 @@
         "rank": 1,
         "confident": true
       },
-      { "q": "sync declarative schema without applying it", "rank": 1, "confident": true },
+      { "q": "sync declarative schema without applying it", "rank": 0, "confident": true },
+      { "q": "deploy function with jwt verification", "rank": 1, "confident": true },
+      { "q": "deploy function without jwt verification", "rank": 1, "confident": true },
+      {
+        "q": "deploy function with jwt verification and no import map",
+        "rank": 0,
+        "confident": true
+      },
+      {
+        "q": "serve functions with jwt verification but skip the import map",
+        "rank": 0,
+        "confident": true
+      },
+      { "q": "dump the database without data", "rank": 0, "confident": true },
+      { "q": "dump schema only not data", "rank": 0, "confident": true },
+      { "q": "push migrations without seed data", "rank": 0, "confident": true },
+      { "q": "stop, do not skip the backup", "rank": 0, "confident": false },
+      { "q": "stop without deleting data, keep the backup", "rank": 0, "confident": false },
       { "q": "turn on ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "turn off ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "stop the local stack", "rank": 1, "confident": true },
@@ -385,28 +402,28 @@
     "set": "coverage",
     "backend": "stack",
     "overall": {
-      "positives": 48,
-      "top1": 32,
-      "top3": 40,
-      "recall10": 47,
-      "confidentWrong": 5,
-      "mrr": 0.7759
+      "positives": 57,
+      "top1": 33,
+      "top3": 43,
+      "recall10": 50,
+      "confidentWrong": 11,
+      "mrr": 0.6855
     },
     "command": {
-      "positives": 31,
-      "top1": 21,
-      "top3": 24,
-      "recall10": 30,
-      "confidentWrong": 3,
-      "mrr": 0.7632
+      "positives": 39,
+      "top1": 22,
+      "top3": 27,
+      "recall10": 33,
+      "confidentWrong": 8,
+      "mrr": 0.6537
     },
     "flag": {
-      "positives": 17,
+      "positives": 18,
       "top1": 11,
       "top3": 16,
       "recall10": 17,
-      "confidentWrong": 2,
-      "mrr": 0.799
+      "confidentWrong": 3,
+      "mrr": 0.7546
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -452,7 +469,24 @@
         "rank": 1,
         "confident": true
       },
-      { "q": "sync declarative schema without applying it", "rank": 1, "confident": true },
+      { "q": "sync declarative schema without applying it", "rank": 0, "confident": true },
+      { "q": "deploy function with jwt verification", "rank": 1, "confident": true },
+      { "q": "deploy function without jwt verification", "rank": 1, "confident": true },
+      {
+        "q": "deploy function with jwt verification and no import map",
+        "rank": 0,
+        "confident": true
+      },
+      {
+        "q": "serve functions with jwt verification but skip the import map",
+        "rank": 0,
+        "confident": true
+      },
+      { "q": "dump the database without data", "rank": 0, "confident": true },
+      { "q": "dump schema only not data", "rank": 0, "confident": true },
+      { "q": "push migrations without seed data", "rank": 0, "confident": true },
+      { "q": "stop, do not skip the backup", "rank": 3, "confident": false },
+      { "q": "stop without deleting data, keep the backup", "rank": 2, "confident": false },
       { "q": "turn on ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "turn off ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "stop the local stack", "rank": 2, "confident": false },

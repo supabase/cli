@@ -71,7 +71,61 @@ export const coverageQueries = {
     {
       q: "sync declarative schema without applying it",
       expect: ["db schema declarative sync --no-apply"],
+      reject: ["db schema declarative sync --apply"],
       kind: "flag",
+    },
+    {
+      q: "deploy function with jwt verification",
+      expect: ["functions deploy"],
+      reject: ["functions deploy --no-verify-jwt"],
+      kind: "command",
+    },
+    {
+      q: "deploy function without jwt verification",
+      expect: ["functions deploy --no-verify-jwt"],
+      kind: "flag",
+    },
+    {
+      q: "deploy function with jwt verification and no import map",
+      expect: ["functions deploy"],
+      reject: ["functions deploy --no-verify-jwt", "functions deploy --import-map"],
+      kind: "command",
+    },
+    {
+      q: "serve functions with jwt verification but skip the import map",
+      expect: ["functions serve"],
+      reject: ["functions serve --no-verify-jwt", "functions serve --import-map"],
+      kind: "command",
+    },
+    {
+      q: "dump the database without data",
+      expect: ["db dump"],
+      reject: ["db dump --data-only"],
+      kind: "command",
+    },
+    {
+      q: "dump schema only not data",
+      expect: ["db dump"],
+      reject: ["db dump --data-only"],
+      kind: "command",
+    },
+    {
+      q: "push migrations without seed data",
+      expect: ["db push"],
+      reject: ["db push --include-seed"],
+      kind: "command",
+    },
+    {
+      q: "stop, do not skip the backup",
+      expect: ["stop"],
+      reject: ["stop --no-backup"],
+      kind: "command",
+    },
+    {
+      q: "stop without deleting data, keep the backup",
+      expect: ["stop"],
+      reject: ["stop --no-backup"],
+      kind: "command",
     },
     {
       q: "turn on ssl enforcement for the database",

@@ -5,6 +5,11 @@ interface AnswerableQuery {
   readonly q: string;
   readonly expect: ReadonlyArray<string>;
   readonly kind: QueryKind;
+  /**
+   * Flags that do the opposite of what the query asks, as `path --flag` ids: a match that shows one
+   * of them under its command does not answer the query.
+   */
+  readonly reject?: ReadonlyArray<string>;
 }
 
 /** A task the CLI cannot do: search should not be confident about any match. */
