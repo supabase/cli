@@ -25,7 +25,7 @@ export const serviceImagesDockerfile = [
   "",
   "FROM supabase/postgres-meta:v1.1.2 AS pgmeta",
   "",
-  "FROM supabase/studio:2026.12.14-sha-342e6e2 AS studio",
+  "FROM supabase/studio:2026.12.21-sha-0ceff90 AS studio",
   "",
   "FROM darthsim/imgproxy:v4.0.26 AS imgproxy",
   "",
