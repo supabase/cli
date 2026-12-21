@@ -12,7 +12,7 @@ export const serviceImagesDockerfile = [
   "# service-images-dockerfile.generated.ts, which embeds this file; a drift test fails until then.",
   "FROM supabase/postgres:17.12.0.010 AS pg",
   "",
-  "FROM supabase/postgres:15.20.0.010 AS pg15",
+  "FROM supabase/postgres:15.20.0.011 AS pg15",
   "",
   "# New always-on service alias: extend SERVICE_IMAGE_ALIASES in",
   "# shared/services/services.shared.ts and DOCKERFILE_ALIAS_BY_SERVICE in",
