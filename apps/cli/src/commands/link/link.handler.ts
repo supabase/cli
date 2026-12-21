@@ -24,7 +24,6 @@ import {
   type CachedLinkedProject,
   parseCachedLinkedProject,
 } from "../../shared/config/link-snapshot.ts";
-import { dashboardUrl } from "../../command-internal/profile.ts";
 import { mapTenantApiKeysError } from "../../command-internal/get-tenant-api-keys.ts";
 import { normalizeUpgradeUrl, sanitizeInlineName } from "../../command-internal/http-errors.ts";
 import { fetchPoolerUrl, linkServicesCore } from "../../command-internal/link-services-core.ts";
@@ -298,7 +297,7 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
   if (Option.isSome(project)) {
     const status = project.value.status;
     if (status === "INACTIVE") {
-      const dashboard = dashboardUrl(cliSettings.profile);
+      const dashboard = cliSettings.dashboardUrl;
       const unpause = `An admin must unpause it from the Supabase dashboard at ${dashboard}/project/${ref}`;
       const { organization_id, organization_slug } = project.value;
       const plansUrl = yield* freeOrgPlansUrl({ organizationSlug: organization_slug, dashboard });
