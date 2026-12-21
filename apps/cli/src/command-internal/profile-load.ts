@@ -30,15 +30,7 @@ export class ProfileLoadError extends Data.TaggedError("ProfileLoadError")<{
   }
 }
 
-/**
- * Resolves a profile token to its endpoint set, or fails with the CLI's established error
- * text for each deterministic failure class (config-file-not-found, unsupported extension,
- * unreadable file, unknown keys, missing/malformed required fields) — checked before the
- * workdir check, the required-flag check, the mutex check, and any API request. A token that
- * case-insensitively matches a built-in profile name resolves directly; any other non-empty value
- * with no file extension and no `/` or `\` is an unknown profile name; anything else is read as a
- * YAML config-file path.
- */
+/** A loaded profile: a built-in, or a profile file that passed validation. */
 export interface LoadedProfile {
   readonly apiUrl: string;
   /**
@@ -56,6 +48,15 @@ export interface LoadedProfile {
   readonly source: "builtin" | "file";
 }
 
+/**
+ * Resolves a profile token to its endpoint set, or fails with the CLI's established error
+ * text for each deterministic failure class (config-file-not-found, unsupported extension,
+ * unreadable file, unknown keys, missing/malformed required fields) — checked before the
+ * workdir check, the required-flag check, the mutex check, and any API request. A token that
+ * case-insensitively matches a built-in profile name resolves directly; any other non-empty value
+ * with no file extension and no `/` or `\` is an unknown profile name; anything else is read as a
+ * YAML config-file path.
+ */
 export function loadProfile(
   token: string,
   fs: FileSystem.FileSystem,

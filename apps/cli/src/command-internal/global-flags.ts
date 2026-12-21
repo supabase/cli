@@ -14,6 +14,7 @@ import {
   supabaseEnvBoolWithProjectFallback,
 } from "./supabase-env.ts";
 import { OFF_WORDS } from "./target/remote-vocabulary.ts";
+import { DEFAULT_PROFILE } from "./profile.ts";
 
 // `-o/--output` is tree-wide and can't vary per command, so it takes the union of every command's
 // values and each handler honors its subset.
@@ -56,7 +57,7 @@ export const ProfileFlag = GlobalFlag.Setting("profile")({
     Flag.withDescription(
       "Supabase Platform to use: a built-in profile name or a profile file path",
     ),
-    Flag.withDefault("supabase"),
+    Flag.withDefault(DEFAULT_PROFILE),
   ),
 });
 

@@ -240,6 +240,28 @@ describe("commandSettingsLayer", () => {
     }).pipe(Effect.provide(Platform.layer));
   });
 
+  it.effect("debug logs SUPABASE_PROFILE as the profile source", () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    return Effect.gen(function* () {
+      const config = yield* Effect.provide(
+        Effect.service(CommandSettings),
+        makeLayer({
+          home: path.join(tempRoot.current, "home"),
+          cwd: tempRoot.current,
+          debug: true,
+          env: { SUPABASE_PROFILE: "supabase-staging" },
+        }),
+      );
+      expect(config.profile).toBe("supabase-staging");
+      expect(stderr.mock.calls.map(([chunk]) => String(chunk)).join("")).toContain(
+        "Loading profile from SUPABASE_PROFILE: supabase-staging\n",
+      );
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => stderr.mockRestore())),
+      Effect.provide(Platform.layer),
+    );
+  });
+
   it.effect("debug logs the persisted profile file source", () => {
     const home = path.join(tempRoot.current, "home");
     const profilePath = path.join(home, ".supabase", "profile");

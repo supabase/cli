@@ -30,6 +30,7 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
+import { DEFAULT_PROFILE } from "../command-internal/profile.ts";
 
 /** A `SUPABASE_API_MAX_RETRIES` that is not a non-negative integer, rejected before any API request. */
 export class ApiMaxRetriesError extends Data.TaggedError("ApiMaxRetriesError")<{
@@ -60,15 +61,13 @@ function resolveProfile(
   return Effect.gen(function* () {
     let token: string;
     let source: ProfileSource;
-    if (explicitFlagValue !== undefined || flagValue !== "supabase") {
+    if (explicitFlagValue !== undefined || flagValue !== DEFAULT_PROFILE) {
       const flag = explicitFlagValue ?? flagValue;
       yield* debugLogger.debug(`Loading profile from flag: ${flag}`);
       token = flag;
       source = { kind: "flag" };
     } else if (Option.isSome(envValue) && envValue.value.length > 0) {
-      // Debug output can't distinguish an env value from an explicitly set flag; both log
-      // the same message.
-      yield* debugLogger.debug(`Loading profile from flag: ${envValue.value}`);
+      yield* debugLogger.debug(`Loading profile from SUPABASE_PROFILE: ${envValue.value}`);
       token = envValue.value;
       source = { kind: "env" };
     } else {
@@ -87,10 +86,10 @@ function resolveProfile(
         ),
       );
       token = Option.match(content, {
-        onNone: () => "supabase",
+        onNone: () => DEFAULT_PROFILE,
         onSome: (value) => {
           const trimmed = value.trim();
-          return trimmed.length === 0 ? "supabase" : trimmed;
+          return trimmed.length === 0 ? DEFAULT_PROFILE : trimmed;
         },
       });
       source = { kind: "file", path: filePath };

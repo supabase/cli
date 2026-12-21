@@ -18,7 +18,7 @@ import { currentShellPlatform, shellQuoteArgument } from "../../command-internal
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { lastExplicitLongFlagValue } from "../../shared/cli/flag-groups.ts";
 import { ProfileFlag } from "../../command-internal/global-flags.ts";
-import { isBuiltinProfileName } from "../../command-internal/profile.ts";
+import { DEFAULT_PROFILE, isBuiltinProfileName } from "../../command-internal/profile.ts";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
@@ -60,7 +60,7 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
   const profileToken =
     explicitProfileFlag !== undefined
       ? explicitProfileFlag
-      : profileFlag !== "supabase"
+      : profileFlag !== DEFAULT_PROFILE
         ? profileFlag
         : Option.isSome(commandSettings.profileEnvValue) &&
             commandSettings.profileEnvValue.value.length > 0
@@ -87,7 +87,7 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
           );
           // Production is the expected state, so only a non-default profile is announced, and
           // only in text output: JSON and stream-json keep stderr free of extra lines.
-          if (output.format === "text" && savedProfile.toLowerCase() !== "supabase") {
+          if (output.format === "text" && savedProfile.toLowerCase() !== DEFAULT_PROFILE) {
             yield* output.info(
               `Saved profile ${JSON.stringify(savedProfile)} as the default for future commands.`,
             );

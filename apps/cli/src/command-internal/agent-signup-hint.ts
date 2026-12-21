@@ -7,7 +7,7 @@ import {
   readRelayLoginArm,
 } from "../shared/telemetry/relay-login-arm.service.ts";
 import { emitNudge } from "./nudge.ts";
-import { dashboardUrl } from "./profile.ts";
+import { DEFAULT_PROFILE, dashboardUrl } from "./profile.ts";
 
 const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
   "AccessTokenRequiredError",
@@ -58,7 +58,7 @@ export const resolveRelayArmForHint = Effect.fnUntraced(function* (options: {
 });
 
 const signUpUrl = (dashboard: string): string => {
-  const url = URL.canParse(dashboard) ? new URL(dashboard) : new URL(dashboardUrl("supabase"));
+  const url = URL.canParse(dashboard) ? new URL(dashboard) : new URL(dashboardUrl(DEFAULT_PROFILE));
   url.pathname = `${url.pathname.replace(/\/+$/, "")}/sign-up`;
   url.username = "";
   url.password = "";
@@ -77,7 +77,7 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
   const stamped = missingLoginError(error);
   const settings = Option.getOrUndefined(yield* Effect.serviceOption(CommandSettings));
   const profile =
-    typeof stamped?.profile === "string" ? stamped.profile : (settings?.profile ?? "supabase");
+    typeof stamped?.profile === "string" ? stamped.profile : (settings?.profile ?? DEFAULT_PROFILE);
   const source =
     typeof stamped?.profileSource === "string"
       ? stamped.profileSource
@@ -90,7 +90,7 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
   const login =
     source !== "builtin"
       ? "`supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`)"
-      : profile === "supabase" && !envNamesProfile
+      : profile === DEFAULT_PROFILE && !envNamesProfile
         ? "`supabase login`"
         : `\`supabase login --profile ${profile}\``;
   if (stamped?._tag === "LoginMissingTokenError") {
