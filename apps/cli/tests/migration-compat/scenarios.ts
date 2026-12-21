@@ -23,6 +23,13 @@ import {
 import { inspectDbHostedRef } from "./inspect-db-hosted-ref.scenario.ts";
 import { inspectDb } from "./inspect-db.scenario.ts";
 import { networkRestrictions } from "./network-restrictions.scenario.ts";
+import {
+  postgresConfig,
+  postgresConfigMissingToken,
+  postgresConfigMixedFailures,
+  postgresConfigStandalone,
+} from "./postgres-config.scenario.ts";
+import { encryption } from "./encryption.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
@@ -66,6 +73,11 @@ export const scenarios: readonly Scenario[] = [
   migrationNew,
   networkRestrictions,
   sslEnforcement,
+  postgresConfig,
+  postgresConfigMissingToken,
+  postgresConfigMixedFailures,
+  postgresConfigStandalone,
+  encryption,
   networkBansGet,
   networkBansRemove,
   orgsList,
