@@ -127,23 +127,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   database: definition(
     "postgres",
     {
-      upstreamVersion: "17.12.0.011",
+      upstreamVersion: "17.12.0.012",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/postgres:17.12.0.011-r0@sha256:96765cfd67aea7d6d6b69802364df16b311918d1662903b3beee6a4fa4f885ec",
-      upstreamImage: "supabase/postgres:17.12.0.011",
+        "ghcr.io/supabase/cli/postgres:17.12.0.012-r0@sha256:997626519a7e706114c382bf5e297a66e70d0c34a60325c494f81b7089906381",
+      upstreamImage: "supabase/postgres:17.12.0.012",
       natives: {
         "darwin-arm64": {
           archive: "25cf197e5f712ef606ec83a53b21972eb31942cdf363233dcc5a21d374a3f8f5",
-          manifest: "ab55353c17e6e3ed4a7b6fc534eba1d3476e8d68b7a374bb60dd3800020d6333",
+          manifest: "2f2906a402b361f7c597573cf7daf0b3c7eec2d18d93ba001a97245592f034eb",
         },
         "linux-amd64": {
           archive: "7965118a8dd40d45826fc68b5471e62a5dce82028442a66db489801e814881af",
-          manifest: "aecd5e697f5a2d71e0147d9e2a7ed3a6e4ef3fae02532e1f6c9c4ebca93e7738",
+          manifest: "ee4f5cda89271d81f2447b0c70b2c8d7707a0a0fa1ef23fe160d11c9eb122944",
         },
         "linux-arm64": {
-          archive: "15fa863e767d2594589d2cbedf7a63f94c687afb52a981eff2dc3ae32117de68",
-          manifest: "e5ce9c2428f57e3bcce1b5bd579097dea3195c1e13702010940d807e39f59845",
+          archive: "b11ca0ff1c1b4df57f525a5a544edb7bfc2186865cf4ccee97567d5eee739e91",
+          manifest: "3100015aa069f8ef299ff27280468ce82b615c160d707c3cbd4fda37ac41965e",
         },
       },
     },
