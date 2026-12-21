@@ -421,6 +421,7 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
                 : { ...provider.saml, dedicated_scope: existing.saml?.dedicated_scope },
           },
           ref,
+          cliSettings.projectHost,
         ),
       );
     }).pipe(

@@ -6,6 +6,7 @@ import { resolveProjectTarget } from "../../../command-internal/target/resolve-p
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { requireHostedMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { Output } from "../../../shared/output/output.service.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
 import {
   encodeStructToml,
@@ -48,6 +49,7 @@ const handleRemoveError = (providerId: string, cause: SupabaseApiError) =>
 
 export const ssoRemove = Effect.fn("sso.remove")(function* (flags: SsoRemoveFlags) {
   const output = yield* Output;
+  const { projectHost } = yield* CommandSettings;
   const outputFlag = yield* OutputFlag;
   const api = yield* CommandPlatformApi;
   const linkedProjectCache = yield* LinkedProjectCache;
@@ -101,7 +103,7 @@ export const ssoRemove = Effect.fn("sso.remove")(function* (flags: SsoRemoveFlag
         return;
       }
 
-      yield* output.raw(renderSingleProvider(response, ref));
+      yield* output.raw(renderSingleProvider(response, ref, projectHost));
     }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
   }).pipe(Effect.ensuring(telemetryState.flush));
 });
