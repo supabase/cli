@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { type Effect, Layer, Schema } from "effect";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 

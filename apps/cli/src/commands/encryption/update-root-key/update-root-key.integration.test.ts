@@ -33,6 +33,7 @@ import {
 import { Output } from "../../../shared/output/output.service.ts";
 import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
 const encryptionUpdateRootKey = (flags: EncryptionUpdateRootKeyFlags) =>
   CommandExecutor.use((executor) =>
     executor.run(encryptionUpdateRootKeyDelivery, flags, Layer.empty),
@@ -188,14 +189,19 @@ describe("encryption update-root-key integration", () => {
   it.effect("does not cache or mutate when the password prompt is interrupted", () => {
     const { layer, api, linkedProjectCache, out } = setup({ stdinIsTty: true });
     return Effect.gen(function* () {
+      let prompts = 0;
       const exit = yield* encryptionUpdateRootKey(baseFlags).pipe(
         Effect.updateService(Output, (output) => ({
           ...output,
-          promptPassword: () => Effect.interrupt,
+          promptPassword: () => {
+            prompts++;
+            return Effect.interrupt;
+          },
         })),
         Effect.exit,
       );
-      expect(Exit.isFailure(exit)).toBe(true);
+      expect(prompts).toBe(1);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
       expect(linkedProjectCache.cached).toBe(false);
       expect(api.requests).toEqual([]);
       expect(out.stderrText).not.toContain("Finished");

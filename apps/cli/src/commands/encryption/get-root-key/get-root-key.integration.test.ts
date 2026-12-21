@@ -28,6 +28,7 @@ import {
   commandExecutorLayer,
 } from "../../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
 const encryptionGetRootKey = (flags: EncryptionGetRootKeyFlags) =>
   CommandExecutor.use((executor) =>
     executor.run(encryptionGetRootKeyDelivery, flags, Layer.empty),
