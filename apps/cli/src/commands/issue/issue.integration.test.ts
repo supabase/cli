@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
+import { CliOutput, Command } from "effect/cli";
 import { processEnvLayer } from "../../../tests/helpers/mocks.ts";
 import { buildIssueUrl, type IssueFormFields } from "../../shared/issue/issue-url.ts";
 import { Output } from "../../shared/output/output.service.ts";
@@ -8,6 +9,8 @@ import { Browser } from "../../shared/runtime/browser.service.ts";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { TelemetryRuntime } from "../../shared/telemetry/runtime.service.ts";
 import { makeTelemetryIdentity } from "../../shared/telemetry/identity.ts";
+import * as Platform from "../../shared/runtime/platform.ts";
+import { issueBugConfig } from "./issue.command.ts";
 import { issueBug, issueDocs, issueFeature } from "./issue.handler.ts";
 
 type IssueOutputMessage = {
@@ -201,6 +204,38 @@ describe("issue", () => {
         expect.objectContaining({ type: "info", message: "GitHub issue form URL:" }),
       );
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("maps dropdown flags to form labels and keeps them in a long URL", () => {
+    const { layer, out } = issueSetup();
+    const silentFormatter: CliOutput.Formatter = {
+      formatCliError: () => "",
+      formatError: () => "",
+      formatErrors: () => "",
+      formatHelpDoc: () => "",
+      formatVersion: () => "",
+    };
+    const command = Command.make("bug", issueBugConfig).pipe(Command.withHandler(issueBug));
+
+    return Effect.gen(function* () {
+      yield* Command.runWith(command, { version: "0.0.0-test" })([
+        "--impact",
+        "slow",
+        "--found-how",
+        "reading-code",
+        "--actual-output",
+        "🔴".repeat(1_000),
+        "--no-browser",
+      ]);
+
+      const url = out.stdoutText.split("\n")[0] ?? "";
+      expect(url.length).toBeLessThanOrEqual(8_000);
+      const params = issueParams(url);
+      expect(params.get("impact")).toBe("Slows me down");
+      expect(params.get("found-how")).toBe("Reading the code, fuzzing, or benchmarking");
+    }).pipe(
+      Effect.provide(Layer.mergeAll(layer, Platform.layer, CliOutput.layer(silentFormatter))),
+    );
   });
 
   it.effect("opens feature form with matching issue form field IDs", () => {

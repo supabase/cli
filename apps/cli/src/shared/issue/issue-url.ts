@@ -144,8 +144,15 @@ function appendField(params: URLSearchParams, id: string, value: string | undefi
 
 export function buildIssueUrl<F extends IssueForm>(form: F, fields: IssueFormFields<F>): string {
   const params = new URLSearchParams();
-  params.set("template", issueTemplateContract[form].template);
-  for (const [id, value] of Object.entries<string | undefined>(fields)) {
+  const contract = issueTemplateContract[form];
+  params.set("template", contract.template);
+  // Dropdown values are short and GitHub drops a truncated one, so add them before free text can use up the URL budget.
+  const entries = Object.entries<string | undefined>(fields);
+  const isDropdown = ([id]: [string, unknown]) => Object.hasOwn(contract.optionValues, id);
+  for (const [id, value] of [
+    ...entries.filter(isDropdown),
+    ...entries.filter((e) => !isDropdown(e)),
+  ]) {
     appendField(params, id, value);
   }
   return issueUrl(params);

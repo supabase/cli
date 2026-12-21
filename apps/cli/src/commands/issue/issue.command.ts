@@ -24,7 +24,7 @@ const issueCommonContextFlag = issueOptionalTextFlag(
   "Extra context to prefill on the issue form.",
 );
 
-const issueBugConfig = {
+export const issueBugConfig = {
   area: issueOptionalTextFlag("area", "Affected CLI area."),
   command: issueOptionalTextFlag("command", "Command that failed."),
   actualOutput: issueOptionalTextFlag("actual-output", "Actual output or error text."),
