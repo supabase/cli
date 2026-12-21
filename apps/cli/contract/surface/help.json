@@ -1,0 +1,79 @@
+{
+  "formatVersion": 1,
+  "noun": "help",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "help"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Get help with commands",
+      "description": "Get help with Supabase CLI commands.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "get help using the CLI",
+          "find my way around the commands"
+        ],
+        "keywords": [
+          "usage",
+          "guide"
+        ]
+      }
+    },
+    {
+      "path": [
+        "help",
+        "search"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Find the command for a task",
+      "description": "Find the command for a task described in your own words. Matches list the command, its target and the flags that fit the task. Experimental: the ranking and the result fields may change.",
+      "examples": [
+        {
+          "command": "supabase help search create a preview branch",
+          "description": "List the commands that create a preview branch"
+        },
+        {
+          "command": "supabase help search --limit 2 deploy an edge function --output-format json",
+          "description": "Return the two best matches as JSON"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "task",
+          "description": "What you want to do, in your own words."
+        }
+      ],
+      "flags": [
+        {
+          "name": "limit",
+          "description": "How many matches to return, from 1 to 10."
+        }
+      ],
+      "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find which command does a task",
+          "look up a command by describing what I want",
+          "discover the right CLI command without knowing its name"
+        ],
+        "keywords": [
+          "find command",
+          "lookup",
+          "discover",
+          "which command"
+        ]
+      }
+    }
+  ]
+}

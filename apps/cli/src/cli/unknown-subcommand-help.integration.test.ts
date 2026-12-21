@@ -66,6 +66,29 @@ const run = (args: ReadonlyArray<string>, options: OptInOptions = {}) =>
     return { failed: true, message: normalizeCause(exit.cause, context).message, printed };
   });
 
+describe("the help group", () => {
+  for (const args of [
+    ["help", "db"],
+    ["help", "db", "reset"],
+  ]) {
+    it.effect(`\`${args.join(" ")}\` fails as an unknown subcommand of help`, () =>
+      Effect.gen(function* () {
+        const result = yield* run(args);
+        expect(result.failed).toBe(true);
+        expect(result.message).toContain('Unknown subcommand "db" for "supabase help"');
+      }),
+    );
+  }
+
+  it.effect("`help search` without task words fails as a missing argument", () =>
+    Effect.gen(function* () {
+      const result = yield* run(["help", "search"]);
+      expect(result.failed).toBe(true);
+      expect(result.message).toContain("Missing required argument: task");
+    }),
+  );
+});
+
 describe("unknown subcommand with --help", () => {
   for (const args of [
     ["bogus", "--help"],

@@ -1,0 +1,59 @@
+import { Effect, Option } from "effect";
+
+import { CommandUX } from "../../../command-internal/command-executor.ts";
+import { CommandSearch } from "../../../command-search/command-search.service.ts";
+import type { SearchOutcome } from "../../../command-search/engine/engine.ts";
+import type { HelpSearchFlags } from "./search.command.ts";
+import type { ExperimentalFeature } from "../../../shared/config/experimental-feature.ts";
+import { resolveSearchAvailability } from "./search.availability.ts";
+import type { HelpSearchMatch, HelpSearchResult } from "./search.result.ts";
+
+const toMatch = (
+  { entry, flags }: SearchOutcome["matches"][number],
+  availability: (feature: ExperimentalFeature | undefined) => HelpSearchMatch["availability"],
+): HelpSearchMatch => ({
+  path: entry.path,
+  command: ["supabase", ...entry.path].join(" "),
+  summary: entry.summary,
+  runnable: entry.runnable,
+  target: entry.runnable ? (entry.target ?? null) : null,
+  stability: entry.stability,
+  availability: availability(entry.gate),
+  flags: flags.map(({ flag, value }) => ({
+    name: flag.name,
+    summary: flag.description ?? "",
+    ...(value === undefined ? {} : { value }),
+  })),
+});
+
+/** Finds the commands that fit the task words; the executor delivers the result in every format. */
+export const helpSearch = Effect.fn("help.search")(function* (flags: HelpSearchFlags) {
+  const ux = yield* CommandUX;
+  const availability = yield* resolveSearchAvailability;
+  const outcome = yield* (yield* CommandSearch).search(flags.task.join(" "), {
+    limit: flags.limit,
+    selection: availability.selection,
+  });
+  const gates = outcome.matches.flatMap(({ entry }) =>
+    entry.gate === undefined ? [] : [entry.gate],
+  );
+  const describe = yield* availability.describe(gates);
+  const output: HelpSearchResult = {
+    matches: outcome.matches.map((match) => toMatch(match, describe)),
+    confident: outcome.confident,
+  };
+  yield* Effect.annotateCurrentSpan({
+    "search.limit": flags.limit,
+    "search.result_count": output.matches.length,
+    "search.gated_count": output.matches.filter((match) => !match.availability.enabled).length,
+    "search.confident": output.confident,
+  });
+  // Only a gated match is affected when the settings cannot be read, so only then is it worth a warning.
+  if (Option.isSome(availability.unresolved) && gates.length > 0) {
+    yield* ux.writeStderrLine(
+      `Warning: experimental commands show as not enabled, because ${availability.unresolved.value}`,
+      { suppressInMachineMode: true },
+    );
+  }
+  return { output };
+});

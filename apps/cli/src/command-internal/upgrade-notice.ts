@@ -26,6 +26,7 @@ import {
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import {
+  extractCommandPath,
   hasRootHelpOrVersionFlag,
   lastGlobalFlagValue,
   rootFlagTokens,
@@ -285,6 +286,9 @@ export const runUpgradeNotice = Effect.fnUntraced(function* (
   FileSystem.FileSystem | Path.Path | Stdio.Stdio
 > {
   if (updateNotifierDisabled(deps.env["SUPABASE_NO_UPDATE_NOTIFIER"])) return;
+  // `help search` makes no network request, so it never looks up the latest release.
+  const [command, subcommand] = extractCommandPath(deps.args, deps.isValueTakingFlagToken);
+  if (command === "help" && subcommand === "search") return;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 

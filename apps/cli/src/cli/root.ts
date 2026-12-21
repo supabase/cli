@@ -37,6 +37,7 @@ import { computeCommand } from "../commands/experimental/compute/compute.command
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
 import { genCommand } from "../commands/gen/gen.command.ts";
+import { helpCommand } from "../commands/help/help.command.ts";
 import { initCommand } from "../commands/init/init.command.ts";
 import { inspectCommand } from "../commands/inspect/inspect.command.ts";
 import { issuesCommand } from "../commands/issues/issues.command.ts";
@@ -166,6 +167,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           feedbackCommand,
           functionsCommand,
           genCommand,
+          helpCommand,
           initCommand,
           inspectCommand,
           issueCommand,
