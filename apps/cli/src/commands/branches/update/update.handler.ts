@@ -4,7 +4,6 @@ import { Effect, Option } from "effect";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { mapHttpError } from "../../../command-internal/http-errors.ts";
-import { Output } from "../../../shared/output/output.service.ts";
 import {
   BranchesUpdateNetworkError,
   BranchesUpdateUnexpectedStatusError,
@@ -29,11 +28,6 @@ export const branchesUpdate = Effect.fn("branches.update")(function* (
   const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
   yield* Effect.annotateCurrentSpan("project.ref", ref);
-
-  if (Option.isSome(flags.status)) {
-    const output = yield* Output;
-    yield* output.warn("branches update ignores --status; remove it from your scripts.");
-  }
 
   const branchInput = yield* promptBranchId(flags.branchId, ref);
   const branchRef = yield* resolveBranchProjectRef(branchInput, ref);

@@ -27,6 +27,7 @@ import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { branchesUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { warnTarget } from "../../../command-internal/target/remote-resolution.ts";
 import { branchesParentTarget } from "../branches.target.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -107,6 +108,11 @@ export const branchesUpdateDeclaration = {
   },
 };
 
+const warnStatusIgnored = Effect.fnUntraced(function* (flags: BranchesUpdateFlags) {
+  if (Option.isNone(flags.status)) return;
+  yield* warnTarget("branches update ignores --status; remove it from your scripts.");
+});
+
 export const branchesUpdateCommand = Command.make("update", config).pipe(
   withSearchHints({
     intents: [
@@ -135,5 +141,7 @@ export const branchesUpdateCommand = Command.make("update", config).pipe(
     ...branchesUpdateDeclaration,
     runtime: managementApiRuntime(["branches", "update"]),
   }),
+  // Outermost, so it runs before the management API runtime resolves the access token.
+  Command.provideEffectDiscard((flags) => warnStatusIgnored(flags)),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );
