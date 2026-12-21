@@ -2,6 +2,7 @@ import { Layer, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../../../command-internal/command-permissions/model.ts";
 import {
@@ -142,4 +143,5 @@ export const envSetCommand = Command.make("set", config).pipe(
       new EnvSetOutputFlagUnsupportedError({ message: unsupportedOutputFlagMessage("env set") }),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );
