@@ -10,6 +10,7 @@ import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { issueBug, issueDocs, issueFeature } from "./issue.handler.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
+import { issueFoundHowChoices, issueImpactChoices } from "../../shared/issue/issue-url.ts";
 
 const issueNoBrowserFlag = Flag.Boolean("no-browser").pipe(
   Flag.withDescription("Print the issue form URL without opening a browser."),
@@ -24,12 +25,20 @@ const issueCommonContextFlag = issueOptionalTextFlag(
   "Extra context to prefill on the issue form.",
 );
 
-const issueBugConfig = {
+export const issueBugConfig = {
   area: issueOptionalTextFlag("area", "Affected CLI area."),
   command: issueOptionalTextFlag("command", "Command that failed."),
   actualOutput: issueOptionalTextFlag("actual-output", "Actual output or error text."),
   expectedBehavior: issueOptionalTextFlag("expected-behavior", "Expected behavior."),
   reproduce: issueOptionalTextFlag("reproduce", "Steps to reproduce."),
+  impact: Flag.ChoiceWithValue("impact", issueImpactChoices).pipe(
+    Flag.withDescription("How much the bug affects your work."),
+    Flag.optional,
+  ),
+  foundHow: Flag.ChoiceWithValue("found-how", issueFoundHowChoices).pipe(
+    Flag.withDescription("How you found the bug."),
+    Flag.optional,
+  ),
   crashReportId: issueOptionalTextFlag(
     "crash-report-id",
     "Crash report or support ticket ID, if you have one.",
@@ -97,6 +106,8 @@ const issueBugCommand = Command.make("bug", issueBugConfig).pipe(
       "actual-output",
       "expected-behavior",
       "reproduce",
+      "impact",
+      "found-how",
       "crash-report-id",
       "docker-services",
       "additional-context",
