@@ -27,6 +27,8 @@ const tempRoot = useTempWorkdir("supabase-sso-info-int-");
 interface SetupOpts {
   format?: "text" | "json" | "stream-json";
   outputFlag?: "env" | "pretty" | "json" | "toml" | "yaml";
+  /** The loaded profile's project host. */
+  projectHost?: string;
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -35,7 +37,10 @@ function setup(opts: SetupOpts = {}) {
   const telemetry = mockTelemetryStateTracked();
   const cache = mockLinkedProjectCacheTracked();
   const api = mockCommandPlatformApi();
-  const cliSettings = mockCommandSettings({ workdir: tempRoot.current });
+  const cliSettings = mockCommandSettings({
+    workdir: tempRoot.current,
+    ...(opts.projectHost === undefined ? {} : { projectHost: opts.projectHost }),
+  });
 
   const layer = buildTestRuntime({
     out,
@@ -65,6 +70,19 @@ describe("sso info integration", () => {
       expect(out.stdoutText).toContain(expectedAcsUrl);
       expect(out.stdoutText).toContain(expectedEntityId);
       expect(out.stdoutText).toContain(expectedRelayState);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("builds the URLs on the profile's project host", () => {
+    const { layer, out } = setup({ format: "json", projectHost: "supabase.red" });
+    return Effect.gen(function* () {
+      yield* ssoInfo({ remote: Option.none(), projectRef: Option.none() });
+      const success = out.messages.find((m) => m.type === "success");
+      expect(success?.data).toEqual({
+        acs_url: `https://${VALID_REF}.supabase.red/auth/v1/sso/saml/acs`,
+        entity_id: `https://${VALID_REF}.supabase.red/auth/v1/sso/saml/metadata`,
+        relay_state: `https://${VALID_REF}.supabase.red`,
+      });
     }).pipe(Effect.provide(layer));
   });
 

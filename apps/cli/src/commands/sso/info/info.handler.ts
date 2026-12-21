@@ -3,6 +3,7 @@ import { Effect, Option } from "effect";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
 import {
   encodeEnv,
   encodeSortedJson,
@@ -19,12 +20,13 @@ export const ssoInfo = Effect.fn("sso.info")(function* (flags: SsoInfoFlags) {
   const outputFlag = yield* OutputFlag;
   const linkedProjectCache = yield* LinkedProjectCache;
   const telemetryState = yield* TelemetryState;
+  const { projectHost } = yield* CommandSettings;
 
   yield* Effect.gen(function* () {
     const ref = yield* resolveProjectTarget(flags);
 
     yield* Effect.gen(function* () {
-      const payload = buildInfoPayload(ref);
+      const payload = buildInfoPayload(ref, projectHost);
       const outputFlagFormat = Option.getOrUndefined(outputFlag);
 
       if (outputFlagFormat === "env") {
@@ -49,7 +51,7 @@ export const ssoInfo = Effect.fn("sso.info")(function* (flags: SsoInfoFlags) {
         return;
       }
 
-      yield* output.raw(renderInfoMarkdown(ref));
+      yield* output.raw(renderInfoMarkdown(ref, projectHost));
     }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
   }).pipe(Effect.ensuring(telemetryState.flush));
 });

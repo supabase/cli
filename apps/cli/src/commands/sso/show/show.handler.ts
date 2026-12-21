@@ -5,6 +5,7 @@ import { CommandPlatformApi } from "../../../auth/command-platform-api.service.t
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
 import {
   encodeStructToml,
@@ -48,6 +49,7 @@ const handleShowError = (providerId: string, cause: SupabaseApiError) =>
 
 export const ssoShow = Effect.fn("sso.show")(function* (flags: SsoShowFlags) {
   const output = yield* Output;
+  const { projectHost } = yield* CommandSettings;
   const outputFlag = yield* OutputFlag;
   const api = yield* CommandPlatformApi;
   const linkedProjectCache = yield* LinkedProjectCache;
@@ -109,7 +111,7 @@ export const ssoShow = Effect.fn("sso.show")(function* (flags: SsoShowFlags) {
         return;
       }
 
-      yield* output.raw(renderSingleProvider(response, ref));
+      yield* output.raw(renderSingleProvider(response, ref, projectHost));
     }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
   }).pipe(Effect.ensuring(telemetryState.flush));
 });
