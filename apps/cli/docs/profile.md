@@ -40,6 +40,9 @@ The first match wins:
 
 ## Built-in Profiles
 
+The CLI ships with these profiles. Pick one by name, such as `--profile supabase-staging`. The
+columns use the same keys as a profile file.
+
 | Name               | `api_url`                    | `dashboard_url`                    | `project_host`  | `pooler_host`    |
 | ------------------ | ---------------------------- | ---------------------------------- | --------------- | ---------------- |
 | `supabase`         | `https://api.supabase.com`   | `https://supabase.com/dashboard`   | `supabase.co`   | `supabase.com`   |
