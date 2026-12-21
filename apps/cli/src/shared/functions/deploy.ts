@@ -1800,7 +1800,7 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   const sourceSha256 = yield* calculateSourceChecksum(metadata, files);
   if (!forceBundle && remote?.source_sha256 === sourceSha256) {
     yield* output.raw(`No change found in Function: ${config.slug}\n`, "stderr");
-    return;
+    return Option.none<DeployFunctionResponse>();
   }
 
   const response = yield* rateLimitedRequest(
@@ -1845,14 +1845,16 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   // A 201 whose body is not the expected JSON is an API-response problem, not a
   // transport failure — surface it via FunctionsApiStatusError so it classifies
   // as api_status rather than network.
-  return yield* decodeDeployFunctionResponse(body).pipe(
-    Effect.mapError(
-      (error) =>
-        new FunctionsApiStatusError({
-          status: response.status,
-          message: `failed to read deploy response: ${error.message}`,
-          decode: true,
-        }),
+  return Option.some(
+    yield* decodeDeployFunctionResponse(body).pipe(
+      Effect.mapError(
+        (error) =>
+          new FunctionsApiStatusError({
+            status: response.status,
+            message: `failed to read deploy response: ${error.message}`,
+            decode: true,
+          }),
+      ),
     ),
   );
 });
@@ -1879,7 +1881,6 @@ function bulkUpdateStatus(
 
 const toBulkUpdateItem = Effect.fnUntraced(function* (
   remote: RemoteFunction | DeployFunctionResponse,
-  sourceSha256?: string,
 ) {
   const status = yield* bulkUpdateStatus(remote.slug, remote.status);
   return {
@@ -1894,7 +1895,7 @@ const toBulkUpdateItem = Effect.fnUntraced(function* (
     ...(remote.entrypoint_path == null ? {} : { entrypoint_path: remote.entrypoint_path }),
     ...(remote.import_map_path == null ? {} : { import_map_path: remote.import_map_path }),
     ...(remote.ezbr_sha256 == null ? {} : { ezbr_sha256: remote.ezbr_sha256 }),
-    ...(sourceSha256 === undefined ? {} : { source_sha256: sourceSha256 }),
+    ...(remote.source_sha256 === undefined ? {} : { source_sha256: remote.source_sha256 }),
   } satisfies BulkUpdateFunction;
 });
 
@@ -2318,7 +2319,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     (config) =>
       Effect.gen(function* () {
         yield* output.raw(`Deploying Function: ${config.slug}\n`, "stderr");
-        const uploaded = yield* uploadFunctionSource(
+        return yield* uploadFunctionSource(
           api,
           projectRef,
           sourceRoot,
@@ -2329,9 +2330,14 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
           apiMaxRetries,
           false,
           remoteBySlug.get(config.slug),
+        ).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeed(Option.none<BulkUpdateFunction>()),
+              onSome: (uploaded) => toBulkUpdateItem(uploaded).pipe(Effect.map(Option.some)),
+            }),
+          ),
         );
-        /* bundleOnly leaves the stored source hash stale, which can make the API skip a revert. */
-        return yield* toBulkUpdateItem(uploaded, uploaded.source_sha256);
       }).pipe(
         Effect.map((value) => ({ success: true as const, value })),
         Effect.catch((error) => Effect.succeed({ success: false as const, error })),
@@ -2344,7 +2350,9 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
   const causes: Array<Extract<(typeof results)[number], { readonly success: false }>["error"]> = [];
   for (const result of results) {
     if (result.success) {
-      deployed.push(result.value);
+      if (Option.isSome(result.value)) {
+        deployed.push(result.value.value);
+      }
     } else {
       messages.push(result.error.message);
       causes.push(result.error);
@@ -2352,7 +2360,10 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
   }
 
   if (deployed.length === 0) {
-    return yield* Effect.fail(new FunctionsDeployFailedError(causes, messages.join("\n")));
+    if (causes.length > 0) {
+      return yield* Effect.fail(new FunctionsDeployFailedError(causes, messages.join("\n")));
+    }
+    return;
   }
 
   const updated = yield* bulkUpdateRemoteFunctions(api, projectRef, deployed, apiMaxRetries).pipe(
