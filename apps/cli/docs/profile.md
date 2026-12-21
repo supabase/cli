@@ -60,13 +60,13 @@ project_host: example.test
 pooler_host: example.test
 ```
 
-| Key             | Required | Format      | Meaning                                                                         |
-| --------------- | -------- | ----------- | ------------------------------------------------------------------------------- |
-| `name`          | yes      | any string  | Name for this profile. Login tokens saved in the OS keyring are stored under it |
-| `api_url`       | yes      | http(s) URL | Management API address                                                          |
-| `dashboard_url` | yes      | http(s) URL | Dashboard address, used in links                                                |
-| `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`                           |
-| `pooler_host`   | no       | hostname    | Registrable domain of pooler hosts. Leave out to skip the check                 |
+| Key             | Required | Format      | Meaning                                                                           |
+| --------------- | -------- | ----------- | --------------------------------------------------------------------------------- |
+| `name`          | yes      | any string  | Name for this profile. Login tokens saved in the OS keyring are stored under it   |
+| `api_url`       | yes      | http(s) URL | Management API address                                                            |
+| `dashboard_url` | yes      | http(s) URL | Dashboard address, used in links. Links leave out any username and password in it |
+| `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`                             |
+| `pooler_host`   | no       | hostname    | Registrable domain of pooler hosts. Leave out to skip the check                   |
 
 `pooler_host` is the registrable domain, not the full pooler host: `supabase.com` covers
 `aws-0-us-east-1.pooler.supabase.com`.

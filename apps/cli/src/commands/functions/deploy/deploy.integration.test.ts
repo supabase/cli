@@ -1992,8 +1992,8 @@ describe("functions deploy", () => {
       const { out, layer } = setupPrune({
         yes: true,
         format: "json",
-        // A custom profile dashboard URL, so the link must come from the loaded profile.
-        dashboardUrl: "https://dashboard.example.test/dash",
+        // A profile's dashboard URL: the link uses its host and path but never its credentials.
+        dashboardUrl: "https://user:secret@dashboard.example.test/dash/",
         handler: (request, recorded) => {
           if (request.method === "DELETE") messagesWhenDeleting = out.stdoutText.length;
           return pruneApiHandler(request, recorded);

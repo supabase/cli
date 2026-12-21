@@ -9,6 +9,7 @@
 import { isIPv6 } from "node:net";
 
 import { aqua } from "./colors.ts";
+import { appendPathWithoutCredentials } from "./append-path-without-credentials.ts";
 
 /**
  * Command-agnostic hint shown when a direct connection fails because the host is IPv6-only,
@@ -93,7 +94,7 @@ export const SUGGEST_NETWORK_RESTRICTIONS =
  * and the non-local `ECONNREFUSED`/`connection refused` branch in `connectSuggestion`.
  */
 export function suggestNetworkRestrictions(dashboardUrl: string): string {
-  return `${SUGGEST_NETWORK_RESTRICTIONS}\n${dashboardUrl}/project/_/database/settings`;
+  return `${SUGGEST_NETWORK_RESTRICTIONS}\n${appendPathWithoutCredentials(dashboardUrl, "project/_/database/settings")}`;
 }
 
 /** Context the connect-suggestion needs but cannot derive from the error alone. */
