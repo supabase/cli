@@ -38,8 +38,7 @@ export const vanitySubdomains: Scenario = {
           args: [
             leaf,
             `--remote=${ref}`,
-            "--output-format",
-            format,
+            ...(format === "text" && legacy ? [] : ["--output-format", format]),
             ...(gate ? [] : ["--experimental"]),
             ...(consent ? [] : ["--yes"]),
             ...(desired && !missing ? ["--desired-subdomain", domain] : []),
@@ -68,7 +67,15 @@ export const vanitySubdomains: Scenario = {
         run("ok"),
         ...(leaf === "activate" || leaf === "delete" ? [run("no-consent")] : []),
       ];
-      if (format === "text") return common;
+      if (format === "text") {
+        return [
+          ...common,
+          ...(leaf === "get"
+            ? [run("standalone-yaml", "yaml"), run("standalone-denied", "yaml")]
+            : []),
+          ...(leaf === "delete" ? [run("standalone-json", "json")] : []),
+        ];
+      }
       return [
         ...common,
         run("denied"),

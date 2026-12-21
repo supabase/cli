@@ -197,6 +197,24 @@
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
     },
+    "get/text/standalone-yaml": {
+      "exitCode": 0,
+      "stdout": "customdomain: example.com\nstatus: custom-domain-used\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/standalone-denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected vanity subdomain status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
     "check-availability/json/ok": {
       "exitCode": 0,
       "stdout": "{\"available\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
@@ -787,6 +805,15 @@
       "stdout": "",
       "stderr": "Target: project abcdefghijklmnopqrst\nConfirmation required: Delete the vanity subdomain (target: project abcdefghijklmnopqrst). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
       "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "delete/text/standalone-json": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }

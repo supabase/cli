@@ -3,7 +3,7 @@ import {
   V1CheckVanitySubdomainAvailabilityOutput,
   V1GetVanitySubdomainConfigOutput,
 } from "@supabase/api/effect";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema, Struct } from "effect";
 import type {
   ResultReadyContext,
   V3ResultEncodeContext,
@@ -24,7 +24,7 @@ import {
   shapeStruct,
 } from "../../command-internal/struct-output.encoders.ts";
 
-export function vanityRuntime(leaf: string) {
+export function vanityRuntime(leaf: "get" | "check-availability" | "activate" | "delete") {
   const runtime = managementApiRuntime(["vanity-subdomains", leaf]);
   return {
     // In v3, raw -o formats report failures through the outer CLI without a target.
@@ -44,11 +44,12 @@ export function vanityRuntime(leaf: string) {
 }
 
 function encodeResource(
-  response: Readonly<Record<string, unknown>>,
+  output: typeof getOutput.Type | typeof checkOutput.Type | typeof activateOutput.Type,
   shape: OutputShape,
   { outputFlag, format }: V3ResultEncodeContext,
   text: () => string,
 ) {
+  const response = Struct.omit(output, ["message"]);
   switch (outputFlag) {
     case "json":
       return encodeSortedJson(response);
@@ -78,16 +79,16 @@ export const getDelivery = {
   output: getOutput,
   hooks: {
     onV3ResultEncode: (
-      { output: { status, custom_domain } }: { output: typeof getOutput.Type },
+      { output }: { output: typeof getOutput.Type },
       context: V3ResultEncodeContext,
     ) =>
       encodeResource(
-        custom_domain === undefined ? { status } : { status, custom_domain },
+        output,
         getShape,
         context,
         () =>
-          `Status: ${status}\n` +
-          (custom_domain === undefined ? "" : `Vanity subdomain: ${custom_domain}\n`),
+          `Status: ${output.status}\n` +
+          (output.custom_domain === undefined ? "" : `Vanity subdomain: ${output.custom_domain}\n`),
       ),
   },
 };
@@ -97,16 +98,16 @@ export const checkDelivery = {
   hooks: {
     onV3ResultEncode: (
       {
-        output: { available },
+        output,
         hookData,
       }: { output: typeof checkOutput.Type; hookData: { desiredSubdomain: string } },
       context: V3ResultEncodeContext,
     ) =>
       encodeResource(
-        { available },
+        output,
         availabilityShape,
         context,
-        () => `Subdomain ${hookData.desiredSubdomain} available: ${available}\n`,
+        () => `Subdomain ${hookData.desiredSubdomain} available: ${output.available}\n`,
       ),
   },
 };
@@ -115,14 +116,14 @@ export const activateDelivery = {
   output: activateOutput,
   hooks: {
     onV3ResultEncode: (
-      { output: { custom_domain } }: { output: typeof activateOutput.Type },
+      { output }: { output: typeof activateOutput.Type },
       context: V3ResultEncodeContext,
     ) =>
       encodeResource(
-        { custom_domain },
+        output,
         activateShape,
         context,
-        () => `Activated vanity subdomain at ${custom_domain}\n`,
+        () => `Activated vanity subdomain at ${output.custom_domain}\n`,
       ),
   },
 };
