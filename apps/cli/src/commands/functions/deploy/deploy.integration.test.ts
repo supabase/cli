@@ -1856,6 +1856,7 @@ describe("functions deploy", () => {
       readonly confirmResponses?: ReadonlyArray<boolean>;
       readonly format?: "text" | "json";
       readonly handler?: ApiHandler;
+      readonly dashboardUrl?: string;
     }) => {
       const out = mockOutput({
         format: opts.format ?? "text",
@@ -1870,7 +1871,10 @@ describe("functions deploy", () => {
         buildTestRuntime({
           out,
           api,
-          cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+          cliSettings: mockCommandSettings({
+            workdir: tempRoot.current,
+            dashboardUrl: opts.dashboardUrl,
+          }),
           runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
           tty: mockTty({
             stdinIsTty: opts.interactive ?? false,
@@ -1988,6 +1992,8 @@ describe("functions deploy", () => {
       const { out, layer } = setupPrune({
         yes: true,
         format: "json",
+        // A profile's dashboard URL: the link uses its host and path but never its credentials.
+        dashboardUrl: "https://user:secret@dashboard.example.test/dash/",
         handler: (request, recorded) => {
           if (request.method === "DELETE") messagesWhenDeleting = out.stdoutText.length;
           return pruneApiHandler(request, recorded);
@@ -2004,7 +2010,7 @@ describe("functions deploy", () => {
         expect(yield* decodeJson(out.stdoutText)).toEqual({
           project_ref: VALID_REF,
           functions: ["hello-world"],
-          dashboard_url: `https://supabase.com/dashboard/project/${VALID_REF}/functions`,
+          dashboard_url: `https://dashboard.example.test/dash/project/${VALID_REF}/functions`,
           message: "Deployed Functions.",
         });
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
@@ -2152,8 +2158,10 @@ describe("functions deploy", () => {
     function setupBulkDeploy(opts: {
       readonly deployStatuses: ReadonlyArray<number>;
       readonly deployBodies?: ReadonlyArray<unknown>;
+      readonly listedFunctions?: ReadonlyArray<unknown>;
       readonly bulkStatuses?: ReadonlyArray<number>;
       readonly functionStatuses?: Readonly<Record<string, string>>;
+      readonly sourceHashes?: Readonly<Record<string, string | null>>;
       readonly apiMaxRetries?: Option.Option<number>;
     }) {
       const out = mockOutput({ format: "text" });
@@ -2162,7 +2170,7 @@ describe("functions deploy", () => {
       const api = mockCommandPlatformApi({
         handler: (request, recorded) => {
           if (request.method === "GET") {
-            return Effect.succeed(jsonResponse(request, 200, []));
+            return Effect.succeed(jsonResponse(request, 200, opts.listedFunctions ?? []));
           }
           if (request.method === "POST") {
             const status = opts.deployStatuses[deployCalls] ?? 201;
@@ -2189,6 +2197,7 @@ describe("functions deploy", () => {
                 import_map: true,
                 entrypoint_path: `functions/${slug}/index.ts`,
                 import_map_path: `functions/${slug}/deno.json`,
+                source_sha256: opts.sourceHashes?.[slug],
               }),
             );
           }
@@ -2254,6 +2263,33 @@ describe("functions deploy", () => {
           activeFlags: apiPathFlags,
           requests: api.requests,
         });
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    it.effect("sends each upload's source hash in the bulk update", () => {
+      const { api, layer } = setupBulkDeploy({
+        deployStatuses: [201, 201],
+        sourceHashes: { "hello-world": "hello-world-source-sha", "bye-world": null },
+        listedFunctions: [
+          { ...deployedFunction("hello-world"), source_sha256: "stale-source-sha" },
+          { ...deployedFunction("bye-world"), source_sha256: "stale-source-sha" },
+          { ...deployedFunction("other"), source_sha256: null },
+        ],
+      });
+
+      return Effect.gen(function* () {
+        yield* writeCliConfig(tempRoot.current);
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        yield* writeLocalFunction(tempRoot.current, "bye-world");
+
+        yield* functionsDeploy({ ...baseFlags, functionNames: ["hello-world", "bye-world"] });
+
+        const bulkUpdate = api.requests.find((request) => request.method === "PUT");
+        expect(bulkUpdate?.body).toMatchObject([
+          { slug: "hello-world", source_sha256: "hello-world-source-sha" },
+          { slug: "bye-world" },
+        ]);
+        expect(bulkUpdate?.body).not.toHaveProperty("1.source_sha256");
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 

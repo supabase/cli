@@ -22,7 +22,7 @@ FROM postgrest/postgrest:v16.8 AS postgrest
 
 FROM supabase/postgres-meta:v1.1.2 AS pgmeta
 
-FROM supabase/studio:2026.12.14-sha-342e6e2 AS studio
+FROM supabase/studio:2026.12.21-sha-0ceff90 AS studio
 
 FROM darthsim/imgproxy:v4.0.26 AS imgproxy
 
@@ -34,9 +34,9 @@ FROM supabase/supavisor:2.10.6 AS supavisor
 
 FROM supabase/gotrue:v2.200.0 AS gotrue
 
-FROM supabase/realtime:v2.192.3 AS realtime
+FROM supabase/realtime:v2.193.3 AS realtime
 
-FROM supabase/storage-api:v1.112.9 AS storage
+FROM supabase/storage-api:v1.112.22 AS storage
 
 FROM supabase/logflare:1.50.15 AS logflare
 # One-shot job images (not started as long-running containers); differ's alias

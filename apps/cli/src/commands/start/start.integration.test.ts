@@ -6710,6 +6710,29 @@ content_path = "./supabase/templates/custom_notice.html"
       ).pipe(Effect.provide(Platform.layer)),
     );
 
+    it.effect(
+      "honors [auth.mfa.recovery_codes] enroll_enabled and SUPABASE_AUTH_MFA_RECOVERY_CODES_VERIFY_ENABLED",
+      () =>
+        withEnvVar(
+          "SUPABASE_AUTH_MFA_RECOVERY_CODES_VERIFY_ENABLED",
+          "true",
+          Effect.gen(function* () {
+            const { layer, child } = yield* setup({
+              configContents:
+                'project_id = "demo"\n[auth.mfa.recovery_codes]\nenroll_enabled = true\n',
+            });
+
+            yield* start(flags()).pipe(Effect.provide(layer));
+            const gotrueCreate = child.spawned.find(
+              (s) =>
+                s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
+            );
+            expect(gotrueCreate?.env["GOTRUE_MFA_RECOVERY_CODES_ENROLL_ENABLED"]).toBe("true");
+            expect(gotrueCreate?.env["GOTRUE_MFA_RECOVERY_CODES_VERIFY_ENABLED"]).toBe("true");
+          }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
+        ).pipe(Effect.provide(Platform.layer)),
+    );
+
     it.effect("honors SUPABASE_AUTH_RATE_LIMIT_SMS_SENT", () =>
       withEnvVar(
         "SUPABASE_AUTH_RATE_LIMIT_SMS_SENT",

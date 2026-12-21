@@ -17,6 +17,7 @@ import { RELAY_LINK_MESSAGE } from "../../command-internal/relay-login.ts";
 import { loginRuntimeLayer } from "./login.layers.ts";
 import { login } from "./login.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../command-internal/command-permissions/model.ts";
 import { loginProfile } from "../../command-internal/login-api.layer.ts";
@@ -122,4 +123,5 @@ export const loginCommand = Command.make("login", config).pipe(
     consent: "none",
     consentExemptReason: "mints the caller's own access token",
   }),
+  withImpact("write"),
 );

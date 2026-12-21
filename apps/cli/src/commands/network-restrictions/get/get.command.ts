@@ -19,6 +19,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { networkRestrictionsGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -67,4 +68,5 @@ export const networkRestrictionsGetCommand = Command.make("get", config).pipe(
   requiredExperimentalAccess.enforce,
   Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

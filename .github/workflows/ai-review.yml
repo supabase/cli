@@ -19,7 +19,7 @@ on:
   # A `/ai-review` comment on a pull request starts a review. The resolve job checks who
   # commented, and the one job that can write to the pull request runs code from the default
   # branch only, never from the pull request.
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   issue_comment:
     types:
       - created
@@ -147,7 +147,7 @@ jobs:
         timeout-minutes: 2
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          version: 2026.11.14
+          version: 2026.12.14
           install_args: node bun pnpm
 
       - name: Install locked collector dependencies
@@ -293,7 +293,7 @@ jobs:
       # 2.1.280 is the first release that accepts claude-opus-5-5. The CLI is installed on its
       # own, not through the repository's lockfile, so nothing in the pull request's checkout
       # can change what gets installed.
-      # jactionlint ignore=adhoc-packages
+      # arbitre ignore=adhoc-packages
       - name: Install Claude Code CLI
         working-directory: trusted
         run: |

@@ -16,6 +16,7 @@ import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { backupsRestore } from "./restore.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -83,4 +84,5 @@ export const backupsRestoreCommand = Command.make("restore", config).pipe(
     runtime: managementApiRuntime(["backups", "restore"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );

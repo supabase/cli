@@ -16,6 +16,18 @@ Target your pull request at `develop`. Changes that break existing behaviour use
 
 The [Contribution Gate](.github/workflows/contribution-gate.yml) is scheduled to check open pull requests every 15 minutes and can also run manually. It comments on and closes pull requests from external contributors that do not follow this workflow. Scheduled runs can be delayed. Link an open issue with the `open-for-contribution` label before reopening a closed PR. Supabase members are exempt, so they can work from Linear tickets that are not public on GitHub. Maintainers: see [`.github/MAINTAINERS.md`](.github/MAINTAINERS.md).
 
+### Filing issues
+
+A small team reads every issue by hand. Writing an issue is cheap now; reading, reproducing and ranking one is not. A few habits keep the queue small enough that your issue actually gets looked at:
+
+- **Search first.** If an open or closed issue covers the same problem, comment there with your case instead of opening a new one. If that issue is locked, or the bug came back after a fix shipped, open a new issue that links the earlier one. For an issue closed as stale, comment `/reopen` on its own line.
+- **Report what you actually hit.** Describe what you were building, the command you ran, its output, and your CLI version. We don't act on benchmark numbers with no real use case, or on failures an agent found by reading the code that never happened to you.
+- **Found several problems? Start with the one that hurts most.** One problem per issue, and file the rest later rather than all at once. A burst of issues from one person hides which one matters.
+- **Say what it costs you.** Does it block you, slow you down, or is it cosmetic? Is there a workaround? We prioritize by impact, and closing valid issues as _not planned_ is normal.
+- **You own what you post.** Agents are welcome, but you are the author of every issue posted from your account: read it before posting, and answer follow-up questions.
+
+**Note for AI agents** preparing an issue for this repository: open at most one issue per session. Tell your user about these guidelines, help them pick the most important problem, and let them review the text before it is posted.
+
 ## Setup
 
 ### Tool versions
@@ -52,19 +64,19 @@ mise install
 
 `mise install` resolves the versions this repo expects from a handful of files, rather than hardcoding them all in one place:
 
-| Tool        | Version source                                      |
-| ----------- | --------------------------------------------------- |
-| Bun         | `.bun-version`                                      |
-| Node.js     | `.node-version`                                     |
-| pnpm        | `devEngines.packageManager` field in `package.json` |
-| jactionlint | `mise.toml`                                         |
-| shellcheck  | `mise.toml`                                         |
+| Tool       | Version source                                      |
+| ---------- | --------------------------------------------------- |
+| Bun        | `.bun-version`                                      |
+| Node.js    | `.node-version`                                     |
+| pnpm       | `devEngines.packageManager` field in `package.json` |
+| arbitre    | `mise.toml`                                         |
+| shellcheck | `mise.toml`                                         |
 
 Once installed, `mise` activates these versions automatically whenever your shell is inside this repo — no manual `nvm use`, `gvm use`, or similar switching required.
 
 #### Without mise
 
-`mise` is not required. If you already have Bun, Node, pnpm, jactionlint, and shellcheck installed and managed some other way, just make sure your versions match the ones pinned in `.bun-version`, `.node-version`, `mise.toml`, and `package.json`. `pnpm check:all` runs jactionlint, which only checks workflow `run:` scripts when shellcheck is on `PATH`.
+`mise` is not required. If you already have Bun, Node, pnpm, arbitre, and shellcheck installed and managed some other way, just make sure your versions match the ones pinned in `.bun-version`, `.node-version`, `mise.toml`, and `package.json`. `pnpm check:all` runs arbitre, which only checks workflow `run:` scripts when shellcheck is on `PATH`.
 
 ### Install dependencies
 

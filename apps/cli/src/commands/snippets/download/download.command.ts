@@ -13,6 +13,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { snippetsDownload } from "./download.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -54,4 +55,5 @@ export const snippetsDownloadCommand = Command.make("download", config).pipe(
   ),
   Command.provide(managementApiRuntimeLayer(["snippets", "download"])),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

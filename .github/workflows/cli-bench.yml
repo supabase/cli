@@ -33,7 +33,7 @@ on:
       - ".github/scripts/cli-bench/**"
   # `/bench` and `/bench full` run default branch code only: they never check out or run pull
   # request code.
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   issue_comment:
     types:
       - created

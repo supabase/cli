@@ -23,6 +23,7 @@ import { dbDiffRuntimeLayer } from "./diff.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -149,6 +150,13 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
     group: "selectable",
     consent: "none",
     consentExemptReason: "reads the target and writes only local migration files",
+  }),
+  withImpact({
+    default: "read",
+    when: [
+      { flag: "output", impact: "destructive" },
+      { flag: "file", impact: "write" },
+    ],
   }),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(

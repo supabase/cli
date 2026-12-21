@@ -20,6 +20,7 @@ import { commandProjectLayer } from "../../command-internal/command-project.serv
 import { managementApiRuntime } from "../../command-internal/management-api-runtime.layer.ts";
 import { link } from "./link.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
@@ -161,4 +162,5 @@ export const linkCommand = Command.make("link", config).pipe(
   Command.provideEffectDiscard((flags) => warnPasswordIgnored(flags)),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("write"),
 );

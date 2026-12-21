@@ -14,6 +14,7 @@ import { projectRefPicker } from "../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
 import { branchResolution } from "../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
@@ -176,6 +177,7 @@ export const logsCommandFor = () =>
       consent: "none",
       consentExemptReason: "Reads logs without mutating the selected target.",
     }),
+    withImpact("read"),
     Command.withSubcommands([
       Command.make("sources", sourcesConfig).pipe(
         withSearchHints({
@@ -215,6 +217,7 @@ export const logsCommandFor = () =>
           consent: "none",
           consentExemptReason: "Lists log capabilities without mutating the selected target.",
         }),
+        withImpact("read"),
       ),
     ]),
   );

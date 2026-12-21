@@ -7,6 +7,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { CompletionNoDescriptionsFlagDef } from "../completion.flags.ts";
 import { completionPowershell } from "./powershell.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -38,4 +39,5 @@ export const completionPowershellCommand = Command.make("powershell", config).pi
   ),
   Command.provide(commandRuntimeLayer(["completion", "powershell"])),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );
