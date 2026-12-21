@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { vanitySubdomainsActivate } from "./activate.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -87,4 +88,5 @@ export const vanitySubdomainsActivateCommand = Command.make("activate", config).
   ),
   requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

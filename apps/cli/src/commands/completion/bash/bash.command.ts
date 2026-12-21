@@ -7,6 +7,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { CompletionNoDescriptionsFlagDef } from "../completion.flags.ts";
 import { completionBash } from "./bash.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -41,4 +42,5 @@ export const completionBashCommand = Command.make("bash", config).pipe(
   ),
   Command.provide(commandRuntimeLayer(["completion", "bash"])),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

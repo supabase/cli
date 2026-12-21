@@ -21,6 +21,7 @@ import { managementApiRuntimeLayer } from "../../../../command-internal/manageme
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { computePush } from "./push.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
 import { Effect, Option } from "effect";
@@ -155,6 +156,7 @@ export const computePushCommand = Command.make("push", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
   Command.validate(({ secretsScope, secretsScopeCustom }) =>
     Option.isSome(secretsScope) && Option.isSome(secretsScopeCustom)
       ? Effect.fail(

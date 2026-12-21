@@ -5,6 +5,7 @@ import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.lay
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { telemetryStatus } from "./status.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -24,4 +25,5 @@ export const telemetryStatusCommand = Command.make("status", config).pipe(
   ),
   Command.provide(commandRuntimeLayer(["telemetry", "status"])),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

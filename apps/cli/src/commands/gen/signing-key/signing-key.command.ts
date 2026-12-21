@@ -12,6 +12,7 @@ import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.t
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { genSigningKey } from "./signing-key.handler.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -80,4 +81,5 @@ export const genSigningKeyCommand = Command.make("signing-key", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "destructive", when: [{ flag: "append", impact: "write" }] }),
 );

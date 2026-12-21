@@ -11,6 +11,7 @@ import { commandFeedbackClientLayer, feedbackCliConfigLayer } from "../feedback.
 import { FEEDBACK_OUTPUT_FORMATS } from "../feedback-output.ts";
 import { feedbackAdd } from "./add.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -85,4 +86,5 @@ export const feedbackAddCommand = Command.make("add", config).pipe(
     consent: "none",
     consentExemptReason: "sending the message is the command's whole purpose",
   }),
+  withImpact("write"),
 );
