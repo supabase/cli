@@ -7,9 +7,9 @@
 # adjacent lines, and catalog PRs for neighbouring aliases are often open at the same time.
 # After any edit, including a Dependabot bump, run `pnpm run generate` in apps/cli to refresh
 # service-images-dockerfile.generated.ts, which embeds this file; a drift test fails until then.
-FROM supabase/postgres:17.12.0.010 AS pg
+FROM supabase/postgres:17.12.0.012 AS pg
 
-FROM supabase/postgres:15.20.0.010 AS pg15
+FROM supabase/postgres:15.20.0.012 AS pg15
 
 # New always-on service alias: extend SERVICE_IMAGE_ALIASES in
 # shared/services/services.shared.ts and DOCKERFILE_ALIAS_BY_SERVICE in

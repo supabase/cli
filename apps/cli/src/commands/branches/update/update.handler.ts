@@ -39,7 +39,6 @@ export const branchesUpdate = Effect.fn("branches.update")(function* (
       ...(Option.isSome(flags.name) ? [`Rename to: ${flags.name.value}`] : []),
       ...(Option.isSome(flags.gitBranch) ? [`Git branch: ${flags.gitBranch.value}`] : []),
       ...(Option.isSome(flags.persistent) ? [`Persistent: ${flags.persistent.value}`] : []),
-      ...(Option.isSome(flags.status) ? [`Status: ${flags.status.value}`] : []),
       ...(Option.isSome(flags.notifyUrl) ? [`Notify URL: ${flags.notifyUrl.value}`] : []),
     ],
   });
@@ -52,7 +51,6 @@ export const branchesUpdate = Effect.fn("branches.update")(function* (
         ...(Option.isSome(flags.name) ? { branch_name: flags.name.value } : {}),
         ...(Option.isSome(flags.gitBranch) ? { git_branch: flags.gitBranch.value } : {}),
         ...(Option.isSome(flags.persistent) ? { persistent: flags.persistent.value } : {}),
-        ...(Option.isSome(flags.status) ? { status: flags.status.value } : {}),
         ...(Option.isSome(flags.notifyUrl) ? { notify_url: flags.notifyUrl.value } : {}),
       }),
     )
