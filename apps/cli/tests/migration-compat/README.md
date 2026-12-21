@@ -107,6 +107,14 @@ For empty-list PATCH success in JSON and stream-JSON, `status` may move ahead of
 order of the timestamps. Legacy YAML still matches the historical bytes exactly. No other
 case in this scenario has an allowance.
 
+## Approved Postgres configuration failure difference (CLI-3413)
+
+For `postgres-config get`, `update`, and `delete`, the `mixed-denied` cases in `postgres-config`
+(`-o yaml`) and `postgres-config-mixed-failures` (`-o json|toml|env`) keep their historical
+captures. After project resolution, JSON and stream-JSON errors gain only the leading `target`
+field. The verifier checks the remaining bytes, exit status, and request order against the captures.
+See the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-a0718a6f).
+
 ## Approved SSL enforcement failure difference (CLI-3412)
 
 The four `ssl-enforcement` cases named `get|update/json|stream-json/mixed-denied` keep their historical captures. The verifier expects only a leading `target` field after project resolution, per the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-0dba8807). Other cases compare without this adjustment.

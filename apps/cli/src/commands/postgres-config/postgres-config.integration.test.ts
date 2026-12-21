@@ -1,3 +1,6 @@
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Option, FileSystem, Schema } from "effect";
 import { describeHostedConsent } from "../../../tests/helpers/hosted-consent.ts";
@@ -30,10 +33,49 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../tests/helpers/permission-real-layers.ts";
-import { postgresConfigDelete } from "./delete/delete.handler.ts";
-import { postgresConfigGet } from "./get/get.handler.ts";
+import {
+  postgresConfigDeleteDelivery,
+  type PostgresConfigDeleteFlags,
+} from "./delete/delete.command.ts";
+import { postgresConfigGetDelivery, type PostgresConfigGetFlags } from "./get/get.command.ts";
 import { postgresConfigRead, postgresConfigWrite } from "./postgres-config.shared.ts";
-import { postgresConfigUpdate } from "./update/update.handler.ts";
+import {
+  postgresConfigUpdateDelivery,
+  type PostgresConfigUpdateFlags,
+} from "./update/update.command.ts";
+
+const postgresConfigGet = (flags: PostgresConfigGetFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(postgresConfigGetDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["postgres-config", "get"]),
+    ]),
+  );
+
+const postgresConfigUpdate = (flags: PostgresConfigUpdateFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(postgresConfigUpdateDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["postgres-config", "update"]),
+    ]),
+  );
+
+const postgresConfigDelete = (flags: PostgresConfigDeleteFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(postgresConfigDeleteDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["postgres-config", "delete"]),
+    ]),
+  );
 
 type OutputFlagValue = "env" | "pretty" | "json" | "toml" | "yaml";
 
@@ -304,8 +346,7 @@ describe("postgres-config get", () => {
 
     return Effect.gen(function* () {
       yield* postgresConfigGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toEqual({ max_connections: 100 });
+      expect(yield* decodeJson(out.stdoutText)).toEqual({ max_connections: 100, message: "" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -319,7 +360,7 @@ describe("postgres-config get", () => {
     return Effect.gen(function* () {
       yield* postgresConfigGet({ remote: Option.none(), projectRef: Option.none() });
       expect(out.stdoutText).toBe("max_connections = 100.0\n");
-      expect(out.messages.some((message) => message.type === "success")).toBe(false);
+      expect(out.events).toHaveLength(0);
     }).pipe(Effect.provide(layer));
   });
 
@@ -350,8 +391,11 @@ describe("postgres-config get", () => {
 
     return Effect.gen(function* () {
       yield* postgresConfigGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toEqual({ max_connections: 100, stored_only_key: "x" });
+      expect(yield* decodeJson(out.stdoutText)).toEqual({
+        max_connections: 100,
+        stored_only_key: "x",
+        message: "",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -503,8 +547,7 @@ describe("postgres-config update", () => {
       expect(api.requests).toHaveLength(1);
       expect(api.requests[0]?.method).toBe("PUT");
       expect(api.requests[0]?.body).toEqual({ max_connections: 100 });
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toEqual({ max_connections: 100 });
+      expect(yield* decodeJson(out.stdoutText)).toEqual({ max_connections: 100, message: "" });
       assertPermissionDrift({
         command: "postgres-config update",
         activeFlags: { "replace-existing-overrides": true },
@@ -733,8 +776,11 @@ describe("postgres-config update", () => {
         replaceExistingOverrides: true,
         noRestart: false,
       });
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toEqual({ max_connections: 100, server_only_key: "x" });
+      expect(yield* decodeJson(out.stdoutText)).toEqual({
+        max_connections: 100,
+        server_only_key: "x",
+        message: "",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -1017,8 +1063,7 @@ describe("postgres-config delete", () => {
         config: ["max_connections"],
         noRestart: false,
       });
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toEqual({});
+      expect(out.events).toMatchObject([{ type: "result", data: { message: "" } }]);
     }).pipe(Effect.provide(layer));
   });
 
