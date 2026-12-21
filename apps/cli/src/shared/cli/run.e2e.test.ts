@@ -131,6 +131,50 @@ describe("CLI upgrade notice (#5853)", () => {
   );
 });
 
+/* chmod 0o555 stops writes only for a non-root user, and not at all on Windows. */
+describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "CLI with an unwritable SUPABASE_HOME (CLI-3555)",
+  () => {
+    it.live("prints the version and one warning instead of crashing", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-readonly-home-e2e-" });
+        yield* Effect.acquireRelease(fs.chmod(parent, 0o555), () =>
+          Effect.orDie(fs.chmod(parent, 0o755)),
+        );
+        const home = path.join(parent, "home");
+        const server = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            Bun.serve({
+              hostname: "127.0.0.1",
+              port: 0,
+              fetch: () => new Response(null, { status: 204 }),
+            }),
+          ),
+          (running) => Effect.promise(() => running.stop(true)),
+        );
+
+        const { exitCode, stdout, stderr } = yield* runSupabaseEffect(["--version"], {
+          env: {
+            SUPABASE_HOME: home,
+            SUPABASE_TELEMETRY_DISABLED: undefined,
+            DO_NOT_TRACK: undefined,
+            SUPABASE_TELEMETRY_POSTHOG_KEY: "phc_readonly_home_e2e",
+            SUPABASE_TELEMETRY_POSTHOG_HOST: server.url.origin,
+          },
+        });
+
+        expect(exitCode).toBe(0);
+        expect(stdout).toMatch(/^\d+\.\d+\.\d+\S*\n$/);
+        expect(stderr).toBe(
+          `Warning: could not save telemetry state in ${home}; set SUPABASE_TELEMETRY_DISABLED=1 to opt out\n`,
+        );
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
+    );
+  },
+);
+
 /** Only a real pipe whose reader has exited reproduces the broken-pipe write. */
 describe("CLI output to a closed pipe", () => {
   it.live.each(["text", "json"])("ends quietly with exit 0 in %s output", (format) =>
