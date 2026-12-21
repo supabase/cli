@@ -52,7 +52,10 @@ const FEEDBACK_BY_PROFILE: Readonly<Record<ProfileName, FeedbackEnvironment>> = 
   snap: FEEDBACK_PRODUCTION,
 };
 
-/** The feedback environment for a profile; production for a profile file. */
+/**
+ * The feedback environment for a profile name. Routing goes by name, so a profile file named like a
+ * built-in uses that built-in's environment; any other name uses production.
+ */
 export function feedbackEnvironment(profile: string): FeedbackEnvironment {
   return isBuiltinProfileName(profile) ? FEEDBACK_BY_PROFILE[profile] : FEEDBACK_PRODUCTION;
 }
