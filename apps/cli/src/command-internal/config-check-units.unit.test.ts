@@ -221,6 +221,11 @@ const cases: ReadonlyArray<Case> = [
     message: "Invalid MFA config: auth.mfa.totp.enroll_enabled requires verify_enabled",
   },
   {
+    name: "mfa recovery codes enroll without verify",
+    overrides: auth({ mfa: { recovery_codes: { enroll_enabled: true, verify_enabled: false } } }),
+    message: "Invalid MFA config: auth.mfa.recovery_codes.enroll_enabled requires verify_enabled",
+  },
+  {
     name: "firebase without project_id",
     overrides: auth({ third_party: { firebase: { enabled: true } } }),
     message: "Invalid config: auth.third_party.firebase is enabled but without a project_id.",
