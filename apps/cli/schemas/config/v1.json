@@ -829,6 +829,38 @@
               },
               "additionalProperties": false
             },
+            "recovery_codes": {
+              "type": "object",
+              "properties": {
+                "enroll_enabled": {
+                  "description": "Allow/disallow MFA recovery code enrollment for users.",
+                  "default": false,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^env\\((.*)\\)$"
+                    }
+                  ]
+                },
+                "verify_enabled": {
+                  "description": "Allow/disallow MFA recovery code verification for users.",
+                  "default": false,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^env\\((.*)\\)$"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
             "max_enrolled_factors": {
               "description": "The maximum number of MFA factors a user can enroll in.",
               "default": 10,
@@ -5979,6 +6011,38 @@
                               },
                               "verify_enabled": {
                                 "description": "Allow/disallow WebAuthn verification for users.",
+                                "default": false,
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^env\\((.*)\\)$"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "recovery_codes": {
+                            "type": "object",
+                            "properties": {
+                              "enroll_enabled": {
+                                "description": "Allow/disallow MFA recovery code enrollment for users.",
+                                "default": false,
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^env\\((.*)\\)$"
+                                  }
+                                ]
+                              },
+                              "verify_enabled": {
+                                "description": "Allow/disallow MFA recovery code verification for users.",
                                 "default": false,
                                 "anyOf": [
                                   {

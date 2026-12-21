@@ -13,6 +13,7 @@ import {
 } from "../../../command-internal/command-executor.ts";
 import { branchesDisable } from "./disable.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 
@@ -52,4 +53,5 @@ export const branchesDisableCommand = Command.make("disable", config).pipe(
     runtime: branchProvisioningRuntime("disable"),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );

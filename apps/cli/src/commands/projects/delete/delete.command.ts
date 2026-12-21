@@ -12,6 +12,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { projectsDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -72,4 +73,5 @@ export const projectsDeleteCommand = Command.make("delete", config).pipe(
     },
   }),
   withTargetPolicy({ group: "account", consent: "no" }),
+  withImpact("destructive"),
 );

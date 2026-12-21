@@ -1,8 +1,7 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import {
   buildIssueUrl,
   inferIssueInstallMethod,
-  issueTemplateContract,
   readIssueFlagValue,
   searchedExistingIssuesValue,
 } from "../../shared/issue/issue-url.ts";
@@ -28,52 +27,45 @@ export const issueBug = Effect.fn("issue.bug")(function* (flags: IssueBugFlags) 
   const runtimeInfo = yield* RuntimeInfo;
   const telemetryRuntime = yield* TelemetryRuntime;
 
-  const url = buildIssueUrl({
-    template: issueTemplateContract.bug.template,
-    fields: {
-      "affected-area": readIssueFlagValue(flags.area),
-      "cli-version": telemetryRuntime.cliVersion,
-      os: `${runtimeInfo.platform} ${runtimeInfo.arch}`,
-      "install-method": yield* inferIssueInstallMethod(runtimeInfo),
-      command: readIssueFlagValue(flags.command),
-      "actual-output": readIssueFlagValue(flags.actualOutput),
-      "expected-behavior": readIssueFlagValue(flags.expectedBehavior),
-      reproduce: readIssueFlagValue(flags.reproduce),
-      "ticket-id": readIssueFlagValue(flags.crashReportId),
-      "docker-services": readIssueFlagValue(flags.dockerServices),
-      "additional-context": readIssueFlagValue(flags.additionalContext),
-    },
+  const url = buildIssueUrl("bug", {
+    "affected-area": readIssueFlagValue(flags.area),
+    "cli-version": telemetryRuntime.cliVersion,
+    os: `${runtimeInfo.platform} ${runtimeInfo.arch}`,
+    "install-method": yield* inferIssueInstallMethod(runtimeInfo),
+    command: readIssueFlagValue(flags.command),
+    "actual-output": readIssueFlagValue(flags.actualOutput),
+    "expected-behavior": readIssueFlagValue(flags.expectedBehavior),
+    reproduce: readIssueFlagValue(flags.reproduce),
+    impact: Option.getOrUndefined(flags.impact),
+    "found-how": Option.getOrUndefined(flags.foundHow),
+    "ticket-id": readIssueFlagValue(flags.crashReportId),
+    "docker-services": readIssueFlagValue(flags.dockerServices),
+    "additional-context": readIssueFlagValue(flags.additionalContext),
   });
 
   yield* openIssueUrl(url, flags.noBrowser);
 });
 
 export const issueFeature = Effect.fn("issue.feature")(function* (flags: IssueFeatureFlags) {
-  const url = buildIssueUrl({
-    template: issueTemplateContract.feature.template,
-    fields: {
-      "existing-issues": flags.existingIssues ? searchedExistingIssuesValue : undefined,
-      "affected-area": readIssueFlagValue(flags.area),
-      problem: readIssueFlagValue(flags.problem),
-      "proposed-solution": readIssueFlagValue(flags.proposedSolution),
-      alternatives: readIssueFlagValue(flags.alternatives),
-      "additional-context": readIssueFlagValue(flags.additionalContext),
-    },
+  const url = buildIssueUrl("feature", {
+    "existing-issues": flags.existingIssues ? searchedExistingIssuesValue : undefined,
+    "affected-area": readIssueFlagValue(flags.area),
+    problem: readIssueFlagValue(flags.problem),
+    "proposed-solution": readIssueFlagValue(flags.proposedSolution),
+    alternatives: readIssueFlagValue(flags.alternatives),
+    "additional-context": readIssueFlagValue(flags.additionalContext),
   });
 
   yield* openIssueUrl(url, flags.noBrowser);
 });
 
 export const issueDocs = Effect.fn("issue.docs")(function* (flags: IssueDocsFlags) {
-  const url = buildIssueUrl({
-    template: issueTemplateContract.docs.template,
-    fields: {
-      link: readIssueFlagValue(flags.link),
-      "issue-type": readIssueFlagValue(flags.issueType),
-      problem: readIssueFlagValue(flags.problem),
-      improvement: readIssueFlagValue(flags.improvement),
-      "additional-context": readIssueFlagValue(flags.additionalContext),
-    },
+  const url = buildIssueUrl("docs", {
+    link: readIssueFlagValue(flags.link),
+    "issue-type": readIssueFlagValue(flags.issueType),
+    problem: readIssueFlagValue(flags.problem),
+    improvement: readIssueFlagValue(flags.improvement),
+    "additional-context": readIssueFlagValue(flags.additionalContext),
   });
 
   yield* openIssueUrl(url, flags.noBrowser);

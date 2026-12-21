@@ -7,6 +7,7 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { migrationNewRuntime } from "../migration.layers.ts";
 import { createdMessage, migrationNew } from "./new.handler.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -47,4 +48,5 @@ export const migrationNewCommand = Command.make("new", config).pipe(
     },
   }),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
 );

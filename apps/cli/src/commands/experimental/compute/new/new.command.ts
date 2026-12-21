@@ -19,6 +19,7 @@ import { telemetryStateLayer } from "../../../../telemetry/telemetry-state.layer
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { computeNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withFlagSearchHints, withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
@@ -160,6 +161,7 @@ export const computeNewCommand = Command.make("new", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
   Command.validate(({ secretsScope, secretsScopeCustom }) =>
     Option.isSome(secretsScope) && Option.isSome(secretsScopeCustom)
       ? Effect.fail(

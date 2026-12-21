@@ -1,0 +1,37 @@
+{
+  "revision": "963ccc9cf6201cdcb4247b483772eb4cf927b590",
+  "argv": [
+    "postgres-config"
+  ],
+  "cases": {
+    "get/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"max_connections\": 100,\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"max_connections\": 120,\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}
