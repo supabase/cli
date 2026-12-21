@@ -17,6 +17,21 @@ export const issueInstallMethodValues = [
   "Other",
 ] as const;
 
+// Short flag values for the bug form's dropdowns; each maps to the exact option label.
+export const issueImpactChoices = [
+  ["blocker", "Blocks me, no workaround"],
+  ["workaround", "Blocks me, but I have a workaround"],
+  ["slow", "Slows me down"],
+  ["minor", "Cosmetic or minor"],
+] as const;
+
+export const issueFoundHowChoices = [
+  ["using-cli", "While using or setting up the CLI"],
+  ["agent", "While an AI agent was using the CLI for me"],
+  ["reading-code", "Reading the code, fuzzing, or benchmarking"],
+  ["other", "Other (explain in Additional context)"],
+] as const;
+
 const issueInstallMethodValueSet = new Set<string>(issueInstallMethodValues);
 
 export const issueTemplateContract = {
@@ -50,6 +65,8 @@ export const issueTemplateContract = {
     ],
     optionValues: {
       "install-method": issueInstallMethodValues,
+      impact: issueImpactChoices.map(([, label]) => label),
+      "found-how": issueFoundHowChoices.map(([, label]) => label),
     },
   },
   feature: {
@@ -75,11 +92,11 @@ export const issueTemplateContract = {
   },
 } as const;
 
-type IssueTemplate = "bug-report.yml" | "feature-request.yml" | "docs.yml";
+type IssueForm = keyof typeof issueTemplateContract;
 
-export type IssueUrlInput = {
-  readonly template: IssueTemplate;
-  readonly fields: Readonly<Record<string, string | undefined>>;
+// Every form field is a required key, so a field added to the contract fails to compile until each caller handles it.
+export type IssueFormFields<F extends IssueForm> = {
+  readonly [K in (typeof issueTemplateContract)[F]["fields"][number]]: string | undefined;
 };
 
 export function readIssueFlagValue(value: Option.Option<string>): string | undefined {
@@ -125,10 +142,10 @@ function appendField(params: URLSearchParams, id: string, value: string | undefi
   }
 }
 
-export function buildIssueUrl(input: IssueUrlInput): string {
+export function buildIssueUrl<F extends IssueForm>(form: F, fields: IssueFormFields<F>): string {
   const params = new URLSearchParams();
-  params.set("template", input.template);
-  for (const [id, value] of Object.entries(input.fields)) {
+  params.set("template", issueTemplateContract[form].template);
+  for (const [id, value] of Object.entries<string | undefined>(fields)) {
     appendField(params, id, value);
   }
   return issueUrl(params);

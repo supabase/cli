@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { processEnvLayer } from "../../../tests/helpers/mocks.ts";
-import { buildIssueUrl } from "../../shared/issue/issue-url.ts";
+import { buildIssueUrl, type IssueFormFields } from "../../shared/issue/issue-url.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import type { OutputFormat } from "../../shared/output/types.ts";
 import { Browser } from "../../shared/runtime/browser.service.ts";
@@ -146,6 +146,8 @@ describe("issue", () => {
         actualOutput: Option.some("database failed to start"),
         expectedBehavior: Option.none(),
         reproduce: Option.some("Run supabase start in a fresh project"),
+        impact: Option.some("Slows me down"),
+        foundHow: Option.none(),
         crashReportId: Option.some("event-123"),
         dockerServices: Option.none(),
         additionalContext: Option.none(),
@@ -162,6 +164,8 @@ describe("issue", () => {
       expect(params.get("command")).toBe("supabase start");
       expect(params.get("actual-output")).toBe("database failed to start");
       expect(params.get("reproduce")).toBe("Run supabase start in a fresh project");
+      expect(params.get("impact")).toBe("Slows me down");
+      expect(params.has("found-how")).toBe(false);
       expect(params.get("ticket-id")).toBe("event-123");
       expect(out.stdoutText).toBe(`${browser.openedUrls[0]}\n`);
       expect(out.messages).toContainEqual(
@@ -182,6 +186,8 @@ describe("issue", () => {
         actualOutput: Option.none(),
         expectedBehavior: Option.none(),
         reproduce: Option.none(),
+        impact: Option.none(),
+        foundHow: Option.none(),
         crashReportId: Option.none(),
         dockerServices: Option.none(),
         additionalContext: Option.none(),
@@ -247,12 +253,7 @@ describe("issue", () => {
   it("truncates long fields before encoding the issue URL", () => {
     const longOutput = "x".repeat(2_000);
     const params = issueParams(
-      buildIssueUrl({
-        template: "bug-report.yml",
-        fields: {
-          "actual-output": longOutput,
-        },
-      }),
+      buildIssueUrl("bug", { "actual-output": longOutput } as IssueFormFields<"bug">),
     );
 
     const actualOutput = params.get("actual-output");
