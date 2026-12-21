@@ -74,7 +74,7 @@
     "@vercel/detect-agent": "^2.0.0",
     "@vitest/coverage-v8": "catalog:",
     "dotenv": "^18.0.10",
-    "eciesjs": "^0.5.1",
+    "eciesjs": "^0.5.2",
     "effect": "catalog:",
     "esbuild": "^0.28.2",
     "jose": "^6.3.1",
