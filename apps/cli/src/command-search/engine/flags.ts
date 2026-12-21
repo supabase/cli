@@ -102,7 +102,8 @@ const polarity = (
         fields.some((field) => FLAG_NAME_FIELDS.has(field) || field === "flagChoices")),
   );
   if (contradicts) return "dropped";
-  const matched = matches.map(([term]) => term);
+  // A negating word the query cancelled ("do not disable") says nothing about the flag.
+  const matched = matches.map(([term]) => term).filter((term) => !isNegating(term));
   if (!matched.some(turnsOff)) return "neutral";
   return matched.every((term) => off.all.has(term) || own.has(term)) ? "dropped" : "neutral";
 };

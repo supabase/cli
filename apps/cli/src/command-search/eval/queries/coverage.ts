@@ -98,6 +98,30 @@ export const coverageQueries = {
       kind: "command",
     },
     {
+      q: "push migrations without seed without roles",
+      expect: ["db push"],
+      reject: ["db push --include-seed", "db push --include-roles"],
+      kind: "command",
+    },
+    {
+      q: "push migrations no seed no roles",
+      expect: ["db push"],
+      reject: ["db push --include-seed", "db push --include-roles"],
+      kind: "command",
+    },
+    {
+      q: "deploy function without jwt verification without import map",
+      expect: ["functions deploy --no-verify-jwt"],
+      reject: ["functions deploy --import-map"],
+      kind: "flag",
+    },
+    {
+      q: "do not disable ssl enforcement",
+      expect: ["ssl-enforcement update --enable-db-ssl-enforcement"],
+      reject: ["ssl-enforcement update --disable-db-ssl-enforcement"],
+      kind: "flag",
+    },
+    {
       q: "dump the database without data",
       expect: ["db dump"],
       reject: ["db dump --data-only"],

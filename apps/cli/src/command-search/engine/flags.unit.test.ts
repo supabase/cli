@@ -364,6 +364,24 @@ describe("command search flags", () => {
       expect(flagNames(stop, query)).toEqual(names);
     });
 
+    it.each(["push migrations without seed without roles", "push migrations no seed no roles"])(
+      "reads each of several exclusions in one clause: %s",
+      (query) => {
+        const push = indexOf([
+          entry("db push", {
+            summary: "Push local migrations",
+            flags: [
+              { name: "include-seed", description: "Include seed data." },
+              { name: "include-roles", description: "Include custom roles." },
+              { name: "include-all", description: "Include all migrations." },
+            ],
+          }),
+        ]);
+
+        expect(flagNames(push, query)).toEqual(["include-all"]);
+      },
+    );
+
     it.each([
       ["stop without a backup", ["no-backup"]],
       // "not" negates "skip", so the backup stays on.
@@ -377,6 +395,8 @@ describe("command search flags", () => {
     it.each([
       ["turn on ssl enforcement", ["enable-db-ssl-enforcement"]],
       ["turn off ssl enforcement", ["disable-db-ssl-enforcement"]],
+      // "not" cancels "disable", so the query asks to keep enforcement on.
+      ["do not disable ssl enforcement", ["enable-db-ssl-enforcement"]],
     ])("reads a disable- or skip- flag as an off switch too: %s", (query, names) => {
       const index = indexOf([
         entry("ssl-enforcement update", {

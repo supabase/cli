@@ -146,28 +146,28 @@
     "set": "coverage",
     "backend": "legacy",
     "overall": {
-      "positives": 59,
-      "top1": 42,
-      "top3": 51,
-      "recall10": 58,
+      "positives": 63,
+      "top1": 46,
+      "top3": 55,
+      "recall10": 62,
       "confidentWrong": 5,
-      "mrr": 0.8027
+      "mrr": 0.8152
     },
     "command": {
-      "positives": 39,
-      "top1": 28,
-      "top3": 32,
-      "recall10": 38,
+      "positives": 41,
+      "top1": 30,
+      "top3": 34,
+      "recall10": 40,
       "confidentWrong": 3,
-      "mrr": 0.7891
+      "mrr": 0.7994
     },
     "flag": {
-      "positives": 20,
-      "top1": 14,
-      "top3": 19,
-      "recall10": 20,
+      "positives": 22,
+      "top1": 16,
+      "top3": 21,
+      "recall10": 22,
       "confidentWrong": 2,
-      "mrr": 0.8292
+      "mrr": 0.8447
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -226,6 +226,14 @@
         "rank": 1,
         "confident": true
       },
+      { "q": "push migrations without seed without roles", "rank": 1, "confident": true },
+      { "q": "push migrations no seed no roles", "rank": 1, "confident": true },
+      {
+        "q": "deploy function without jwt verification without import map",
+        "rank": 1,
+        "confident": true
+      },
+      { "q": "do not disable ssl enforcement", "rank": 1, "confident": true },
       { "q": "dump the database without data", "rank": 1, "confident": true },
       { "q": "dump schema only not data", "rank": 1, "confident": true },
       { "q": "push migrations without seed data", "rank": 1, "confident": true },
@@ -404,28 +412,28 @@
     "set": "coverage",
     "backend": "stack",
     "overall": {
-      "positives": 59,
-      "top1": 41,
-      "top3": 51,
-      "recall10": 58,
+      "positives": 63,
+      "top1": 45,
+      "top3": 55,
+      "recall10": 62,
       "confidentWrong": 5,
-      "mrr": 0.7979
+      "mrr": 0.8107
     },
     "command": {
-      "positives": 39,
-      "top1": 27,
-      "top3": 32,
-      "recall10": 38,
+      "positives": 41,
+      "top1": 29,
+      "top3": 34,
+      "recall10": 40,
       "confidentWrong": 3,
-      "mrr": 0.7819
+      "mrr": 0.7925
     },
     "flag": {
-      "positives": 20,
-      "top1": 14,
-      "top3": 19,
-      "recall10": 20,
+      "positives": 22,
+      "top1": 16,
+      "top3": 21,
+      "recall10": 22,
       "confidentWrong": 2,
-      "mrr": 0.8292
+      "mrr": 0.8447
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -484,6 +492,14 @@
         "rank": 1,
         "confident": true
       },
+      { "q": "push migrations without seed without roles", "rank": 1, "confident": true },
+      { "q": "push migrations no seed no roles", "rank": 1, "confident": true },
+      {
+        "q": "deploy function without jwt verification without import map",
+        "rank": 1,
+        "confident": true
+      },
+      { "q": "do not disable ssl enforcement", "rank": 1, "confident": true },
       { "q": "dump the database without data", "rank": 1, "confident": true },
       { "q": "dump schema only not data", "rank": 1, "confident": true },
       { "q": "push migrations without seed data", "rank": 1, "confident": true },

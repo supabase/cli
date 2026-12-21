@@ -14,7 +14,7 @@ const boundQuery = (query: string): string => {
 export interface QueryReading {
   /** The words of the query, in order, at most 32. */
   readonly terms: ReadonlyArray<string>;
-  /** Terms a negating word governs, up to a clause break; a second one turns the rest back on. */
+  /** The terms a negating word governs, up to a clause break. */
   readonly negated: ReadonlyArray<string>;
   /** The word given right after a flag the query spells out, by flag name: `--size large`. */
   readonly given: ReadonlyMap<string, string>;
@@ -42,19 +42,27 @@ const givenValues = (text: string, terms: ReadonlyArray<string>): ReadonlyMap<st
   return given;
 };
 
-/** Each word of a query, with whether a negating word earlier in its clause governs it. */
+/**
+ * Each word of a query, with whether a negating word earlier in its clause governs it. A negating
+ * word right after the one that started negation, stopwords aside, cancels it ("do not skip"); any
+ * other starts negation again ("without seed without roles").
+ */
 const queryWords = (text: string): ReadonlyArray<QueryWord> => {
   const words: Array<QueryWord> = [];
   let negating = false;
+  let justNegated = false;
   for (const token of text.toLowerCase().match(QUERY_TOKEN) ?? []) {
     if (isClauseBreak(token)) {
       negating = false;
+      justNegated = false;
       if (/[a-z]/.test(token)) words.push({ word: token, negated: false });
     } else if (isNegating(token)) {
       words.push({ word: token, negated: false });
-      negating = !negating;
+      negating = !justNegated;
+      justNegated = negating;
     } else {
       words.push({ word: token, negated: negating });
+      if (!isStopword(token)) justNegated = false;
     }
   }
   return words;
