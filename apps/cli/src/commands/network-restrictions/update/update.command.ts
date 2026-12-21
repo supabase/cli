@@ -22,6 +22,7 @@ import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts"
 import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { networkRestrictionsUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
@@ -105,4 +106,5 @@ export const networkRestrictionsUpdateCommand = Command.make("update", config).p
   requiredExperimentalAccess.enforce,
   Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

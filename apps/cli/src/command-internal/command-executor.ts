@@ -218,6 +218,12 @@ export class CommandExecutor extends Context.Service<CommandExecutor, CommandExe
 
 const isMachine = (output: Output["Service"]) => output.format !== "text";
 
+const hintMissingLogin = Effect.fnUntraced(function* (error: unknown) {
+  if (isMissingLoginError(error) && (yield* agentDetected)) {
+    yield* emitAgentSignupHint({ error });
+  }
+});
+
 // TODO(CLI-3186): Share stderr and task primitives with Output. Until then, delegate to
 // Output so messages pause the same spinner that legacy commands use.
 const commandUX = (output: Output["Service"]): CommandUXShape => {
@@ -285,6 +291,8 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         : Effect.succeed(
             yield* Layer.buildWithMemoMap(required, Layer.makeMemoMapUnsafe(), requiredScope).pipe(
               Effect.tapCause((cause) => recordFailureBeforeHandler(cause, telemetry)),
+              // Use the command's output layer for the hint before the root reports the error.
+              Effect.tapError(hintMissingLogin),
             ),
           );
     const output = yield* Output;
@@ -400,9 +408,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
             const typed = Cause.findErrorOption(cause);
             if (Option.isSome(typed)) {
               const error = typed.value;
-              if (isMissingLoginError(error) && (yield* agentDetected)) {
-                yield* emitAgentSignupHint({ error });
-              }
+              yield* hintMissingLogin(error);
               return yield* ignoreStdoutClosed(
                 writeTerminal(() => output.fail(normalizeCliError(error))),
               );

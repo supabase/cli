@@ -30,6 +30,9 @@ const defaultPhoneMaxFrequency = "5s";
 const defaultWebAuthn = {};
 const defaultWebAuthnEnrollEnabled = false;
 const defaultWebAuthnVerifyEnabled = false;
+const defaultRecoveryCodes = {};
+const defaultRecoveryCodesEnrollEnabled = false;
+const defaultRecoveryCodesVerifyEnabled = false;
 const defaultMaxEnrolledFactors = 10;
 
 export const mfa = Schema.Struct({
@@ -93,6 +96,20 @@ export const mfa = Schema.Struct({
       links: [links.mfa],
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultWebAuthnVerifyEnabled))),
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({ ...defaultWebAuthn }))),
+  recovery_codes: Schema.Struct({
+    enroll_enabled: Schema.Boolean.annotate({
+      default: defaultRecoveryCodesEnrollEnabled,
+      description: "Allow/disallow MFA recovery code enrollment for users.",
+      tags,
+      links: [links.mfa],
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultRecoveryCodesEnrollEnabled))),
+    verify_enabled: Schema.Boolean.annotate({
+      default: defaultRecoveryCodesVerifyEnabled,
+      description: "Allow/disallow MFA recovery code verification for users.",
+      tags,
+      links: [links.mfa],
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultRecoveryCodesVerifyEnabled))),
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({ ...defaultRecoveryCodes }))),
   max_enrolled_factors: Schema.Finite.annotate({
     default: defaultMaxEnrolledFactors,
     description: "The maximum number of MFA factors a user can enroll in.",

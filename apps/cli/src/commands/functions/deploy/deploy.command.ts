@@ -15,6 +15,7 @@ import { withManagedHandler } from "../../../command-internal/command-executor.t
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { functionsDeploy, resolveDeployProject } from "./deploy.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -188,4 +189,5 @@ export const functionsDeployCommand = Command.make("deploy", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact({ default: "write", when: [{ flag: "prune", impact: "destructive" }] }),
 );

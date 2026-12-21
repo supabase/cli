@@ -5,6 +5,7 @@ import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.lay
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { telemetryDisable } from "./disable.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -33,4 +34,5 @@ export const telemetryDisableCommand = Command.make("disable", config).pipe(
     consent: "none",
     consentExemptReason: "changes only the local telemetry preference",
   }),
+  withImpact("write"),
 );

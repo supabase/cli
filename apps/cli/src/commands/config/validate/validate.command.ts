@@ -6,6 +6,7 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
@@ -75,4 +76,5 @@ export const configValidateCommand = Command.make("validate", config).pipe(
   Command.provide(configValidateRuntimeLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

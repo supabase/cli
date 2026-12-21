@@ -8,6 +8,7 @@ import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackDestroy } from "./destroy.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
@@ -54,4 +55,5 @@ export const stackDestroyCommand = Command.make("destroy", config).pipe(
   // partly failed batch did destroy on the JSON/stream-json error envelope.
   Command.provide(Layer.mergeAll(stdinLayer, machineErrorContextLayer)),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("destructive"),
 );

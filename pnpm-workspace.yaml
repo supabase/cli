@@ -26,7 +26,7 @@ catalog:
   "oxfmt": "^0.82.0"
   "oxlint": "1.95.0"
   "semantic-release": "^26.0.2"
-  "tldts": "^7.6.6"
+  "tldts": "^7.6.7"
   "tsrs": "7.1.0-beta.tsrs5"
   "turbo": "2.11.14"
   "vitest": "^5.1.2"

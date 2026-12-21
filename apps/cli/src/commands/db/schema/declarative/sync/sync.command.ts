@@ -17,6 +17,7 @@ import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
 import { dbSchemaDeclarativeSyncRuntimeLayer } from "./sync.layers.ts";
 import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.layer.ts";
 import { pgDeltaAccess } from "../declarative.gate.ts";
+import { withImpact } from "../../../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAG_NAMES } from "../../../../../command-internal/stack-target.ts";
 import { withSearchHints } from "../../../../../command-internal/search-hints.ts";
@@ -140,4 +141,5 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   withCliConfigFlags(config),
   pgDeltaAccess.annotate,
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "destructive", when: [{ flag: "exit-code", impact: "read" }] }),
 );

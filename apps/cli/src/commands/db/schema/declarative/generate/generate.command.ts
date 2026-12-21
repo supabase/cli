@@ -26,6 +26,7 @@ import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.la
 import { branchResolution } from "../../../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../../../command-internal/target/target-flags.ts";
 import { pgDeltaAccess } from "../declarative.gate.ts";
+import { withImpact } from "../../../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
 import { withSearchHints } from "../../../../../command-internal/search-hints.ts";
 
@@ -144,4 +145,5 @@ export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", confi
     consent: "none",
     consentExemptReason: "reads the target and writes only local declarative files",
   }),
+  withImpact("destructive"),
 );
