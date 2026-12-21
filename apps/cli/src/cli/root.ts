@@ -149,9 +149,13 @@ const agentDefaultOutputFormatFor = (
   return "json";
 };
 
+/** The pointer root help gives to finding a command, below the build label. */
+export const ROOT_HELP_HINT =
+  "Find a command with `supabase help search <task words>`; see its details with `supabase <command> --help`.";
+
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
-    Command.withDescription(rootDescription(CLI_VERSION)),
+    Command.withDescription(`${rootDescription(CLI_VERSION)}\n\n${ROOT_HELP_HINT}`),
     Command.withSubcommands(
       withApiCommands(
         [
