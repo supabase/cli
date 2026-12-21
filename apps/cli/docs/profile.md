@@ -119,10 +119,10 @@ The CLI looks for a token in this order:
 
 ## Security Checks
 
-| Check             | Applies to                             | What it does                                                                                  |
-| ----------------- | -------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Pooler host check | Profiles with a `pooler_host`          | Ignores a saved pooler connection string whose host is off-domain                             |
-| TLS pinning       | `supabase`, `supabase-staging`, `snap` | Requires TLS on remote database connections and pins them to the bundled Supabase certificate |
+| Check             | Applies to                             | What it does                                                                                               |
+| ----------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Pooler host check | Profiles with a `pooler_host`          | Ignores a pooler connection string, saved or fetched from the API, whose host is off-domain                |
+| TLS pinning       | `supabase`, `supabase-staging`, `snap` | Requires TLS on remote database connections and verifies them against the bundled Supabase CA certificates |
 
 TLS pinning details:
 
@@ -158,16 +158,21 @@ download script, still uses `SUPABASE_API_URL`. To point the CLI at another API,
 | Use a mock or local API          | `SUPABASE_PROFILE=/abs/path/my-platform.yaml supabase projects list` |
 | See which profile is active      | `supabase projects list --debug`, then look for `Using profile:`     |
 
-- `Using profile: <name> (<project_host>)` is printed only by commands that call the Management
-  API, once a token is found.
+- `Using profile: <name> (<project_host>)` is printed only by commands that build the Management
+  API client (not `login`), once a token is found.
 - The E2E harness ([`harness.ts`](../../../packages/cli-test-helpers/src/harness.ts)) and
-  `bench-cli --api-url` write a temporary profile file and set `SUPABASE_PROFILE`.
+  `bench-cli --api-url` write a temporary profile file, set `SUPABASE_PROFILE`, and set
+  `SUPABASE_ACCESS_TOKEN` to a test token.
+- When you point the CLI at a mock API yourself, set a test token too, for example
+  `SUPABASE_ACCESS_TOKEN=sbp_0000000000000000000000000000000000000000`. Otherwise the CLI sends
+  whatever token it finds to the mock, which can be your production token.
 - If commands hit the wrong platform, check `$SUPABASE_HOME/profile` for a value saved by an old
   `login`.
 
 ## Known Gaps
 
-- These ignore profile files and always use production values:
+- These look up the built-in profile by name, so a profile file gets production values (or the
+  matching built-in's, if its `name:` is one):
   - the dashboard link from `functions deploy`
   - the "unpause your project" hint in `link`
   - the project host in `branches get`
