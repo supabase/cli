@@ -13,6 +13,7 @@ import { rejectIncludeRawOutput } from "../domains.removed-flag.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { domainsReverify } from "./reverify.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -76,4 +77,5 @@ export const domainsReverifyCommand = Command.make("reverify", config).pipe(
     consent: "none",
     consentExemptReason: "re-runs verification and changes no configuration",
   }),
+  withImpact("write"),
 );

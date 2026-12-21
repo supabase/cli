@@ -66,6 +66,7 @@ const baseEnvInput: BuildGotrueEnvInput = {
       max_frequency: "5s",
     },
     web_authn: { enroll_enabled: false, verify_enabled: false },
+    recovery_codes: { enroll_enabled: false, verify_enabled: false },
     max_enrolled_factors: 10,
   },
   rateLimit: {
@@ -103,6 +104,21 @@ describe("buildGotrueEnv", () => {
 
     expect(env["GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD"]).toBe("true");
     expect(env["GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION"]).toBe("false");
+  });
+
+  test("forwards each MFA recovery code switch to its own Auth env var", () => {
+    for (const recovery_codes of [
+      { enroll_enabled: true, verify_enabled: false },
+      { enroll_enabled: false, verify_enabled: true },
+      { enroll_enabled: true, verify_enabled: true },
+    ]) {
+      const env = buildGotrueEnv({ ...baseEnvInput, mfa: { ...baseEnvInput.mfa, recovery_codes } });
+
+      expect(env).toMatchObject({
+        GOTRUE_MFA_RECOVERY_CODES_ENROLL_ENABLED: String(recovery_codes.enroll_enabled),
+        GOTRUE_MFA_RECOVERY_CODES_VERIFY_ENABLED: String(recovery_codes.verify_enabled),
+      });
+    }
   });
 
   describe("TestBuildGotrueEnv parity", () => {

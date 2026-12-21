@@ -15,6 +15,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { SSO_NAME_ID_FORMATS } from "../sso.saml.ts";
 import { ssoUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 // All three domain flags are CSV string-slice flags; malformed CSV reports
@@ -126,4 +127,5 @@ export const ssoUpdateCommand = Command.make("update", config).pipe(
   ),
   Command.provide(managementApiRuntimeLayer(["sso", "update"])),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

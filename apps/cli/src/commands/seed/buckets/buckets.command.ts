@@ -15,6 +15,7 @@ import { stdinLayer } from "../../../shared/runtime/stdin.layer.ts";
 import { storagePermissions } from "../../../command-internal/storage-permissions.ts";
 import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-runtime.layer.ts";
 import { seedBuckets } from "./buckets.handler.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -43,4 +44,5 @@ export const bucketsCommand = Command.make("buckets").pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags({}),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact("destructive"),
 );

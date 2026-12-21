@@ -327,7 +327,7 @@ export const authMfa = syncUnit({
   id: "auth.mfa",
   scope: ["auth"],
   kind: "requirement",
-  entries: () => ["totp", "phone", "web_authn"],
+  entries: () => ["totp", "phone", "web_authn", "recovery_codes"],
   check: (view, factor) => {
     if (
       !authOn(view) ||

@@ -12,6 +12,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { notebookCreate, notebookRead, notebooksList } from "../notebooks.shared.ts";
 import { notebooksPull } from "./pull.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -78,4 +79,5 @@ export const notebooksPullCommand = Command.make("pull", config).pipe(
     consent: "none",
     consentExemptReason: "creates project notebooks only after an interactive reconcile choice",
   }),
+  withImpact("destructive"),
 );

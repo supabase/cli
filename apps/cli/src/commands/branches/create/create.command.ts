@@ -21,6 +21,7 @@ import { BRANCH_RESPONSE_SHAPE } from "../branches.response-shape.ts";
 import { renderBranchesListTable } from "../branches.format.ts";
 import { branchesCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -160,4 +161,5 @@ export const branchesCreateCommand = Command.make("create", config).pipe(
     runtime: branchProvisioningRuntime("create"),
   }),
   withTargetPolicy({ group: "hosted", consent: "yes" }),
+  withImpact("write"),
 );

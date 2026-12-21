@@ -26,17 +26,11 @@ import { renderBranchesListTable } from "../branches.format.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { branchesUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
+import { warnOnStderr } from "../../../shared/output/stderr-warning.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
-
-const BRANCH_STATUSES = [
-  "RUNNING_MIGRATIONS",
-  "MIGRATIONS_PASSED",
-  "MIGRATIONS_FAILED",
-  "FUNCTIONS_DEPLOYED",
-  "FUNCTIONS_FAILED",
-] as const;
 
 const config = {
   branchId: Argument.String("name").pipe(
@@ -55,9 +49,12 @@ const config = {
     Flag.withDescription("Switch between ephemeral and persistent branch."),
     Flag.optional,
   ),
-  status: Flag.Literals("status", BRANCH_STATUSES).pipe(
-    Flag.withDescription("Override the current branch status."),
+  // Kept parsed and hidden so existing scripts get a warning instead of an unknown-flag error;
+  // the Management API no longer applies a branch status sent on update.
+  status: Flag.String("status").pipe(
+    Flag.withDescription("Ignored: branch status can no longer be set."),
     Flag.optional,
+    Flag.withHidden,
   ),
   notifyUrl: Flag.String("notify-url").pipe(
     Flag.withDescription("URL to notify when branch is active healthy."),
@@ -112,6 +109,11 @@ export const branchesUpdateDeclaration = {
   },
 };
 
+const warnStatusIgnored = Effect.fnUntraced(function* (flags: BranchesUpdateFlags) {
+  if (Option.isNone(flags.status)) return;
+  yield* warnOnStderr("branches update ignores --status; remove it from your scripts.");
+});
+
 export const branchesUpdateCommand = Command.make("update", config).pipe(
   withSearchHints({
     intents: [
@@ -140,5 +142,8 @@ export const branchesUpdateCommand = Command.make("update", config).pipe(
     ...branchesUpdateDeclaration,
     runtime: managementApiRuntime(["branches", "update"]),
   }),
+  // Outermost, so it runs before the management API runtime resolves the access token.
+  Command.provideEffectDiscard((flags) => warnStatusIgnored(flags)),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

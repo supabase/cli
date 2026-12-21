@@ -4,6 +4,7 @@ import { withJsonErrorHandling } from "../../../../shared/output/json-error-hand
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const stackListCommand = Command.make("list").pipe(
@@ -20,4 +21,5 @@ export const stackListCommand = Command.make("list").pipe(
   withPermissions({ operations: [] }),
   Command.withHandler(() => stackList().pipe(withCommandTelemetry(), withJsonErrorHandling)),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

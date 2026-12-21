@@ -5,6 +5,7 @@ import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
@@ -58,4 +59,5 @@ export const skillDisplayCommand = Command.make("display", config).pipe(
   Command.withHandler(skillDisplayHandler),
   Command.provide(commandRuntimeLayer(["skill", "display"])),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

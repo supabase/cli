@@ -21,6 +21,7 @@ import { pull } from "./pull.handler.ts";
 import { pullRuntimeLayer } from "./pull.layers.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../command-internal/target/target-flags.ts";
 import { noStackSelectorFlags } from "../../command-internal/stack-target.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
@@ -135,4 +136,5 @@ export const pullCommand = Command.make("pull", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact({ default: "destructive", when: [{ flag: "dry-run", impact: "read" }] }),
 );

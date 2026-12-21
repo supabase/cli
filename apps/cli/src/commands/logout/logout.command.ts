@@ -9,6 +9,7 @@ import {
 import { logoutRuntimeLayer } from "./logout.layers.ts";
 import { logout } from "./logout.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
 
@@ -45,4 +46,5 @@ export const logoutCommand = Command.make("logout").pipe(
     runtime: { required: Layer.empty, completion: logoutRuntimeLayer },
   }),
   withTargetPolicy({ group: "account", consent: "none" }),
+  withImpact("write"),
 );
