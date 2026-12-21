@@ -10,13 +10,12 @@ const boundQuery = (query: string): string => {
   return lastSpace === -1 ? head : head.slice(0, lastSpace);
 };
 
-/** What the engine reads of a query. */
 export interface QueryReading {
   /** The words of the query, in order, at most 32. */
   readonly terms: ReadonlyArray<string>;
   /** The terms a negating word governs, up to a clause break. */
   readonly negated: ReadonlyArray<string>;
-  /** The word given right after a flag the query spells out, by flag name: `--size large`. */
+  /** The value given right after a flag the query spells out, by flag name: `--size large`. */
   readonly given: ReadonlyMap<string, string>;
   /** The flags the query spells out among the kept terms, by name: `--import-map`. */
   readonly spelled: ReadonlySet<string>;
@@ -25,6 +24,7 @@ export interface QueryReading {
 interface QueryWord {
   readonly word: string;
   readonly negated: boolean;
+  readonly at: number;
   /** The flag the word is part of, when the query spells it out. */
   readonly flag?: string;
 }
@@ -34,14 +34,14 @@ const QUERY_TOKEN = /--[a-z0-9][a-z0-9-]*|[a-z0-9]+|[.,;:()]/g;
 /** A flag spelled out with a value after it: `--size large`, `--level=log`. */
 const SPELLED_FLAG = /--([a-z0-9][a-z0-9-]*)(?:=|\s+)([a-z0-9][a-z0-9_.-]*)/gi;
 
-/** The value given after each flag the text spells out, when every word of it is a kept term. */
-const givenValues = (text: string, terms: ReadonlyArray<string>): ReadonlyMap<string, string> => {
-  const kept = new Set(terms);
+/** The value after each flag spelled out before `readUpTo`, as written, for matching to choices. */
+const givenValues = (text: string, readUpTo: number): ReadonlyMap<string, string> => {
   const given = new Map<string, string>();
-  for (const [, flag, value] of text.matchAll(SPELLED_FLAG)) {
-    if (flag === undefined || value === undefined || given.has(flag.toLowerCase())) continue;
-    if (tokenize(value).every((word) => kept.has(word)))
-      given.set(flag.toLowerCase(), value.toLowerCase());
+  for (const spelled of text.matchAll(SPELLED_FLAG)) {
+    const [whole, flag, value] = spelled;
+    if (flag === undefined || value === undefined || spelled.index + whole.length > readUpTo)
+      continue;
+    if (!given.has(flag.toLowerCase())) given.set(flag.toLowerCase(), value.toLowerCase());
   }
   return given;
 };
@@ -55,22 +55,22 @@ const queryWords = (text: string): ReadonlyArray<QueryWord> => {
   const words: Array<QueryWord> = [];
   let negating = false;
   let justNegated = false;
-  for (const token of text.toLowerCase().match(QUERY_TOKEN) ?? []) {
+  for (const { 0: token, index: at } of text.toLowerCase().matchAll(QUERY_TOKEN)) {
     if (token.startsWith("--")) {
       // A spelled flag is a name, not prose: the `no` of `--no-verify-jwt` negates nothing.
       const flag = token.slice(2);
-      for (const word of tokenize(flag)) words.push({ word, negated: false, flag });
+      for (const word of tokenize(flag)) words.push({ word, negated: false, at, flag });
       justNegated = false;
     } else if (isClauseBreak(token)) {
       negating = false;
       justNegated = false;
-      if (/[a-z]/.test(token)) words.push({ word: token, negated: false });
+      if (/[a-z]/.test(token)) words.push({ word: token, negated: false, at });
     } else if (isNegating(token)) {
-      words.push({ word: token, negated: false });
+      words.push({ word: token, negated: false, at });
       negating = !justNegated;
       justNegated = negating;
     } else {
-      words.push({ word: token, negated: negating });
+      words.push({ word: token, negated: negating, at });
       if (!isStopword(token)) justNegated = false;
     }
   }
@@ -97,14 +97,13 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
       joined.push(current);
     }
   }
-  const kept = joined
-    .filter(({ word }) => word.length >= 2 && !isStopword(word))
-    .slice(0, MAX_QUERY_TERMS);
-  const terms = kept.map(({ word }) => word);
+  const significant = joined.filter(({ word }) => word.length >= 2 && !isStopword(word));
+  const kept = significant.slice(0, MAX_QUERY_TERMS);
+  const readUpTo = significant[MAX_QUERY_TERMS]?.at ?? text.length;
   return {
-    terms,
+    terms: kept.map(({ word }) => word),
     negated: kept.filter(({ negated }) => negated).map(({ word }) => word),
-    given: givenValues(text, terms),
+    given: givenValues(text, readUpTo),
     spelled: new Set(kept.flatMap(({ flag }) => (flag === undefined ? [] : [flag]))),
   };
 };

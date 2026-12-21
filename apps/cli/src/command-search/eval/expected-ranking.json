@@ -146,12 +146,12 @@
     "set": "coverage",
     "backend": "legacy",
     "overall": {
-      "positives": 67,
-      "top1": 50,
-      "top3": 59,
-      "recall10": 66,
+      "positives": 69,
+      "top1": 52,
+      "top3": 61,
+      "recall10": 68,
       "confidentWrong": 5,
-      "mrr": 0.8263
+      "mrr": 0.8313
     },
     "command": {
       "positives": 42,
@@ -162,12 +162,12 @@
       "mrr": 0.8042
     },
     "flag": {
-      "positives": 25,
-      "top1": 19,
-      "top3": 24,
-      "recall10": 25,
+      "positives": 27,
+      "top1": 21,
+      "top3": 26,
+      "recall10": 27,
       "confidentWrong": 2,
-      "mrr": 0.8633
+      "mrr": 0.8735
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -256,6 +256,8 @@
       { "q": "filter logs by level", "rank": 2, "confident": true },
       { "q": "logs --level log", "rank": 1, "confident": true },
       { "q": "branches create --size large", "rank": 1, "confident": true },
+      { "q": "branches create --region eu-west-1", "rank": 1, "confident": true },
+      { "q": "functions serve --inspect-mode=run", "rank": 1, "confident": true },
       { "q": "db reset --last 1", "rank": 1, "confident": true },
       {
         "q": "functions deploy --no-verify-jwt --import-map deno.json",
@@ -420,12 +422,12 @@
     "set": "coverage",
     "backend": "stack",
     "overall": {
-      "positives": 67,
-      "top1": 49,
-      "top3": 59,
-      "recall10": 66,
+      "positives": 69,
+      "top1": 51,
+      "top3": 61,
+      "recall10": 68,
       "confidentWrong": 5,
-      "mrr": 0.822
+      "mrr": 0.8272
     },
     "command": {
       "positives": 42,
@@ -436,12 +438,12 @@
       "mrr": 0.7974
     },
     "flag": {
-      "positives": 25,
-      "top1": 19,
-      "top3": 24,
-      "recall10": 25,
+      "positives": 27,
+      "top1": 21,
+      "top3": 26,
+      "recall10": 27,
       "confidentWrong": 2,
-      "mrr": 0.8633
+      "mrr": 0.8735
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -530,6 +532,8 @@
       { "q": "filter logs by level", "rank": 2, "confident": true },
       { "q": "logs --level log", "rank": 1, "confident": true },
       { "q": "branches create --size large", "rank": 1, "confident": true },
+      { "q": "branches create --region eu-west-1", "rank": 1, "confident": true },
+      { "q": "functions serve --inspect-mode=run", "rank": 1, "confident": true },
       { "q": "db reset --last 1", "rank": 1, "confident": true },
       {
         "q": "functions deploy --no-verify-jwt --import-map deno.json",

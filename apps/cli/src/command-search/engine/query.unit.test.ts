@@ -70,7 +70,7 @@ describe("command search query terms", () => {
     expect(readQuery(query, new Set()).negated).toEqual(negated);
   });
 
-  it("reads the value given right after a flag the query spells out, among the kept terms", () => {
+  it("reads the value given right after a flag the query spells out, up to the 32nd term", () => {
     const given = (query: string) => [...readQuery(query, new Set()).given];
 
     expect(given("branches create --size large")).toEqual([["size", "large"]]);
@@ -78,6 +78,11 @@ describe("command search query terms", () => {
     expect(given("logs --level --size large")).toEqual([["size", "large"]]);
     expect(given("filter logs by level")).toEqual([]);
     expect(given(`${padding(31)}--size large`)).toEqual([]);
+    // Read as written: a digit segment or a stopword does not stop a value from being given.
+    expect(given("branches create --region eu-west-1")).toEqual([["region", "eu-west-1"]]);
+    expect(given("functions serve --inspect-mode=run")).toEqual([["inspect-mode", "run"]]);
+    // "log" is a kept term, but `--level=log` comes after the 32nd term.
+    expect(given(`logs log ${padding(30)}--level=log`)).toEqual([]);
   });
 
   it("reads the flags a query spells out among the kept terms", () => {

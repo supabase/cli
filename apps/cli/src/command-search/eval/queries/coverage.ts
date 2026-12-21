@@ -181,6 +181,16 @@ export const coverageQueries = {
     { q: "filter logs by level", expect: ["logs --level"], kind: "flag" },
     { q: "logs --level log", expect: ["logs --level=log"], kind: "flag" },
     { q: "branches create --size large", expect: ["branches create --size=large"], kind: "flag" },
+    {
+      q: "branches create --region eu-west-1",
+      expect: ["branches create --region=eu-west-1"],
+      kind: "flag",
+    },
+    {
+      q: "functions serve --inspect-mode=run",
+      expect: ["functions serve --inspect-mode=run"],
+      kind: "flag",
+    },
     { q: "db reset --last 1", expect: ["db reset --last"], kind: "flag" },
     {
       q: "functions deploy --no-verify-jwt --import-map deno.json",

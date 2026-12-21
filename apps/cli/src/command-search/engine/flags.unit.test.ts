@@ -231,12 +231,23 @@ describe("command search flags", () => {
     ["branches create --size large", "branches create", ["size", "large"]],
     // "log" is a word of the command's name, so the prose rules would not read it as a choice.
     ["logs --level log", "logs", ["level", "log"]],
+    // The digit segment of the value is not a query term.
+    ["branches create --region eu-west-1", "branches create", ["region", "eu-west-1"]],
+    // "run" is a stopword.
+    ["functions serve --inspect-mode=run", "functions serve", ["inspect-mode", "run"]],
   ])("gives a flag the choice spelled right after it: %s", (query, path, flag) => {
     const index = indexOf([
       entry("branches create", {
         summary: "Create a preview branch",
         hints: { intents: ["pick the region and size of a branch"], keywords: [] },
-        flags: [{ name: "size", description: "Compute size", choices: ["micro", "large"] }],
+        flags: [
+          { name: "size", description: "Compute size", choices: ["micro", "large"] },
+          { name: "region", description: "Where to deploy", choices: ["eu-west-1", "eu-west-2"] },
+        ],
+      }),
+      entry("functions serve", {
+        summary: "Serve Functions locally",
+        flags: [{ name: "inspect-mode", description: "Inspector", choices: ["run", "brk"] }],
       }),
       entry("logs", {
         summary: "Read the logs",
