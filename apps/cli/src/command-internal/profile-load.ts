@@ -233,11 +233,20 @@ const IGNORED_PROFILE_KEYS: ReadonlyArray<string> = [
 /** Extensions v4 keeps; every other config extension is deprecated, since all are read as YAML. */
 const KEPT_PROFILE_FILE_EXTS: ReadonlySet<string> = new Set(["yaml", "yml", "json"]);
 
+/** A profile path for a one-line warning, with control characters escaped as `\uXXXX`. */
+const displayPath = (file: string): string =>
+  Array.from(file, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f)
+      ? `\\u${code.toString(16).padStart(4, "0")}`
+      : char;
+  }).join("");
+
 /** The deprecation warning for a profile file extension v4 rejects, if any. */
 function extensionWarning(file: string, ext: string): ReadonlyArray<string> {
   if (KEPT_PROFILE_FILE_EXTS.has(ext)) return [];
   return [
-    `Profile file ${file}: the .${ext} extension will not be accepted in v4. Rename the file to ` +
+    `Profile file ${displayPath(file)}: the .${ext} extension will not be accepted in v4. Rename the file to ` +
       "end in .yaml, .yml, or .json.",
   ];
 }
@@ -247,7 +256,7 @@ function ignoredKeysWarning(file: string, keys: ReadonlyArray<string>): Readonly
   if (keys.length === 0) return [];
   const one = keys.length === 1;
   return [
-    `Profile file ${file}: ${keys.join(", ")} ${one ? "is" : "are"} ignored and will be ` +
+    `Profile file ${displayPath(file)}: ${keys.join(", ")} ${one ? "is" : "are"} ignored and will be ` +
       `removed in v4. Delete ${one ? "it" : "them"} from the file.`,
   ];
 }

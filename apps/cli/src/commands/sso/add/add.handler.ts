@@ -55,6 +55,7 @@ import {
   toNameIdFormat,
 } from "../sso.saml.ts";
 import type { SsoAddFlags } from "./add.command.ts";
+import { warnOnce } from "../../../config/command-settings.layer.ts";
 
 type SsoAddBody = Types.Mutable<
   Omit<Schema.Schema.Type<typeof operationDefinitions.v1CreateASsoProvider.inputSchema>, "ref">
@@ -151,6 +152,10 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
     // they agree this resolves to `none` and the config layer's apiUrl is
     // already correct.
     const reconciledProfile = yield* resolveArgvProfile(scan);
+    // Warn about the profile this command actually uses, which the settings layer may not have.
+    if (Option.isSome(reconciledProfile)) {
+      for (const warning of reconciledProfile.value.warnings) yield* warnOnce(output, warning);
+    }
     const profileApiUrl = Option.map(reconciledProfile, (profile) => profile.apiUrl);
     // Resolved once (memoized) so the token read happens after
     // required/mutex/workdir validation — a missing or invalid reconciled

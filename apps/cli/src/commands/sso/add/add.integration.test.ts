@@ -1428,6 +1428,28 @@ describe("sso add integration", () => {
       }).pipe(Effect.provide(Platform.layer)),
   );
 
+  it.effect("profile emulation: warns about the reconciled profile's ignored keys", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const first = yield* writeProfileYaml("first-warn.yml", "http://first.example");
+      const second = yield* writeProfileYaml("second-warn.yml", "http://second.example");
+      yield* fs.writeFileString(
+        second,
+        `${yield* fs.readFileString(second)}\nstudio_image: studio:latest\n`,
+      );
+      const { layer, out } = setup({
+        cliArgs: ["sso", "add", "--type", "saml", "--profile", first, "--profile", second],
+        profileFlag: first,
+      });
+      return yield* Effect.gen(function* () {
+        yield* ssoAdd(defaultFlags);
+        expect(out.stderrText).toContain(
+          `WARN: Profile file ${second}: studio_image is ignored and will be removed in v4.`,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
   /* Without `Effect.interruptible`, the cache fill waits on the Keychain read and this hangs. */
   it.effect(
     "profile emulation: Ctrl-C during the reconciled Keychain read skips the cache fill",

@@ -49,8 +49,11 @@ const API_URL_ENV_WARNING =
 // warning once per command, and a new command (or test) with its own `Output` starts fresh.
 const printedWarnings = new WeakMap<object, Set<string>>();
 
-// Writes to stderr in every output mode, so warnings never mix into a command's stdout payload.
-const warnOnce = (
+/**
+ * Prints a settings warning once per command. Writes to stderr in every output mode, so warnings
+ * never mix into a command's stdout payload.
+ */
+export const warnOnce = (
   output: { readonly raw: (text: string, stream?: "stdout" | "stderr") => Effect.Effect<void> },
   message: string,
 ) => {

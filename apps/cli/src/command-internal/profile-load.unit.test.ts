@@ -149,6 +149,24 @@ describe("loadProfile", () => {
     }).pipe(Effect.provide(Platform.layer)),
   );
 
+  it.effect("escapes control characters in the profile path a warning shows", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const file = yield* writeProfile(
+        "line\nbreak.toml",
+        [
+          "name: harness",
+          "api_url: http://127.0.0.1:44444",
+          "dashboard_url: http://127.0.0.1:44444/dashboard",
+          "project_host: supabase.co",
+        ].join("\n"),
+      );
+      const [warning] = (yield* loadProfile(file, fs)).warnings;
+      expect(warning).not.toContain("\n");
+      expect(warning).toContain("line\\u000abreak.toml");
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
   it.effect("accepts mixed-case keys case-insensitively", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
