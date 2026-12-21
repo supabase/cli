@@ -1844,6 +1844,7 @@ function bulkUpdateStatus(
 
 const toBulkUpdateItem = Effect.fnUntraced(function* (
   remote: RemoteFunction | DeployFunctionResponse,
+  sourceSha256?: string,
 ) {
   const status = yield* bulkUpdateStatus(remote.slug, remote.status);
   return {
@@ -1858,6 +1859,7 @@ const toBulkUpdateItem = Effect.fnUntraced(function* (
     ...(remote.entrypoint_path == null ? {} : { entrypoint_path: remote.entrypoint_path }),
     ...(remote.import_map_path == null ? {} : { import_map_path: remote.import_map_path }),
     ...(remote.ezbr_sha256 == null ? {} : { ezbr_sha256: remote.ezbr_sha256 }),
+    ...(sourceSha256 === undefined ? {} : { source_sha256: sourceSha256 }),
   } satisfies BulkUpdateFunction;
 });
 
@@ -2288,10 +2290,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
           apiMaxRetries,
         );
         /* bundleOnly leaves the stored source hash stale, which can make the API skip a revert. */
-        return {
-          ...(yield* toBulkUpdateItem(uploaded)),
-          ...(uploaded.source_sha256 == null ? {} : { source_sha256: uploaded.source_sha256 }),
-        };
+        return yield* toBulkUpdateItem(uploaded, uploaded.source_sha256);
       }).pipe(
         Effect.map((value) => ({ success: true as const, value })),
         Effect.catch((error) => Effect.succeed({ success: false as const, error })),
