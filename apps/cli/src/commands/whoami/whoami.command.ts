@@ -14,6 +14,7 @@ import { WhoamiOutputFlagUnsupportedError } from "./whoami.errors.ts";
 import { renderWhoamiTable } from "./whoami.format.ts";
 import { whoami } from "./whoami.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
 
@@ -63,4 +64,5 @@ export const whoamiCommand = Command.make("whoami", config).pipe(
       }),
   }),
   withTargetPolicy({ group: "account", consent: "none" }),
+  withImpact("read"),
 );

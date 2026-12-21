@@ -237,6 +237,20 @@ describe("branches update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("leaves --status out of the PATCH body", () => {
+    const { layer, api } = setup();
+    return Effect.gen(function* () {
+      yield* runBranchesUpdate({
+        ...baseFlags,
+        branchId: Option.some(BRANCH_UUID),
+        status: Option.some("MIGRATIONS_PASSED"),
+      });
+      const patch = api.requests.find((r) => r.method === "PATCH");
+      expect(patch?.body).toBeDefined();
+      expect(patch?.body).not.toHaveProperty("status");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("writes the updated branch and confirmation message as JSON", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {

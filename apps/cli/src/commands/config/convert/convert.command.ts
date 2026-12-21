@@ -8,6 +8,7 @@ import { commandSettingsLayer } from "../../../config/command-settings.layer.ts"
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
@@ -84,4 +85,5 @@ export const configConvertCommand = Command.make("convert", config).pipe(
   Command.withHandler(configConvertHandler),
   Command.provide(configConvertRuntimeLayer),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "write", when: [{ flag: "dry-run", impact: "read" }] }),
 );

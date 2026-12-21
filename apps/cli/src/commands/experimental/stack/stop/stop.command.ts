@@ -5,6 +5,7 @@ import { withJsonErrorHandling } from "../../../../shared/output/json-error-hand
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackStop } from "./stop.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import {
   withSearchHints,
   type SearchHintsInput,
@@ -50,4 +51,5 @@ export const stackStopCommand = Command.make("stop", config).pipe(
     stackStop(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
 );

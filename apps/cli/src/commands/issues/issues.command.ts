@@ -20,6 +20,7 @@ import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { branchResolution } from "../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withFlagSearchHints, withSearchHints } from "../../command-internal/search-hints.ts";
 
@@ -87,6 +88,7 @@ export const issuesCommand = Command.make("issues", config).pipe(
     consent: "none",
     consentExemptReason: "its transaction is always rolled back",
   }),
+  withImpact("read"),
   withPermissions(
     compose(
       {

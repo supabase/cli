@@ -6,6 +6,7 @@ import { stackOutdated } from "./outdated.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const stackOutdatedCommand = Command.make("outdated").pipe(
@@ -33,4 +34,5 @@ export const stackOutdatedCommand = Command.make("outdated").pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags({}),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

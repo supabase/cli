@@ -13,6 +13,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { encryptionUpdateRootKey } from "./update-root-key.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -57,4 +58,5 @@ export const encryptionUpdateRootKeyCommand = Command.make("update-root-key", co
   ),
   Command.provide(updateRuntime),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

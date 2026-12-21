@@ -16,6 +16,7 @@ import { stackApiLayer } from "../../../command-internal/stack-api.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
@@ -101,6 +102,7 @@ export const functionsServeCommand = Command.make("serve", commandConfig).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(commandConfig),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions({
     operations: [],

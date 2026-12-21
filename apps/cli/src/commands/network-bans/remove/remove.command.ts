@@ -20,6 +20,7 @@ import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts"
 import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { networkBansRemove } from "./remove.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
@@ -85,4 +86,5 @@ export const networkBansRemoveCommand = Command.make("remove", config).pipe(
   requiredExperimentalAccess.enforce,
   Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

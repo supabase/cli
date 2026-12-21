@@ -16,6 +16,7 @@ import { parseUintBase0 } from "../../../shared/config/parse-uint.ts";
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageCp } from "./cp.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 // Flags are declared before `src`/`dst` on purpose: Effect CLI validates flags before positional
@@ -114,4 +115,5 @@ export const storageCpCommand = Command.make("cp", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact({ default: "write", when: [{ flag: "recursive", impact: "destructive" }] }),
 );

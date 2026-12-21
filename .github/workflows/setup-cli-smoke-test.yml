@@ -175,7 +175,7 @@ jobs:
     container:
       # The image is pinned by tag, not by digest. It only hosts the installer smoke test, and
       # nothing would update a digest here automatically.
-      # jactionlint ignore=unpinned-images
+      # arbitre ignore=unpinned-images
       image: node:20-alpine
     env:
       VERSION: ${{ matrix.target.version }}

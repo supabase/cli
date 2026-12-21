@@ -28,6 +28,7 @@ import type * as CliCommand from "effect/cli/Command";
 import { services } from "./services.handler.ts";
 import { servicesRuntimeLayer } from "./services.layers.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {};
@@ -99,4 +100,5 @@ export const servicesCommand = Command.make("services", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

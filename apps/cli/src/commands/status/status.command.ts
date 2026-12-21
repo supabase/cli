@@ -22,6 +22,7 @@ import { status } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 
 // String-slice flags: each occurrence is CSV-split and accumulated across repeats,
@@ -113,4 +114,5 @@ export const statusCommand = Command.make("status", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );
