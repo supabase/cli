@@ -1100,16 +1100,22 @@ describe("functions deploy", () => {
     });
 
     const harnessRecordingUploads = () => {
-      const uploads: Array<{ importMapPath: string; fileNames: Array<string> }> = [];
+      const uploads: Array<{
+        importMapPath: string;
+        fileNames: Array<string>;
+        files: Array<File>;
+      }> = [];
       const harness = apiDeployHarness((request, recorded) => {
         if (Predicate.isTagged(request.body, "FormData")) {
           const metadata = request.body.formData.get("metadata");
           if (typeof metadata === "string") {
+            const files = request.body.formData
+              .getAll("file")
+              .flatMap((part) => (part instanceof File ? [part] : []));
             uploads.push({
               importMapPath: JSON.parse(metadata).import_map_path,
-              fileNames: request.body.formData
-                .getAll("file")
-                .flatMap((part) => (part instanceof File ? [part.name] : [])),
+              fileNames: files.map((file) => file.name),
+              files,
             });
           }
         }
@@ -1133,13 +1139,17 @@ describe("functions deploy", () => {
               `${functionDir("hello-world")}/${configName}`,
             );
           }
-          yield* fs.writeFileString(`${functionDir("hello-world")}/deno.lock`, '{"version":"5"}\n');
+          const lockContents = '{"version":"5","specifiers":{"jsr:@std/assert@1":"1.0.13"}}\n';
+          yield* fs.writeFileString(`${functionDir("hello-world")}/deno.lock`, lockContents);
 
           yield* functionsDeploy(baseFlags);
 
           expect(uploads).toHaveLength(1);
           expect(uploads[0]?.importMapPath).toBe(`supabase/functions/hello-world/${configName}`);
-          expect(uploads[0]?.fileNames).toContain("supabase/functions/hello-world/deno.lock");
+          const lockFile = uploads[0]?.files.find(
+            (file) => file.name === "supabase/functions/hello-world/deno.lock",
+          );
+          expect(yield* Effect.promise(async () => lockFile?.text())).toBe(lockContents);
           expect(out.stderrText).toContain(
             "Uploading asset (hello-world): supabase/functions/hello-world/deno.lock\n",
           );
