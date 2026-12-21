@@ -20,6 +20,8 @@ import {
 } from "../../../../tests/helpers/mocks.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
+import { StdoutClosedError } from "../../../shared/output/errors.ts";
+import { Output } from "../../../shared/output/output.service.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
 import type { ConvertReason } from "../../../telemetry/command-telemetry-attributes.ts";
 import { jsonSymlinkMessage } from "./convert-to-toml.format.ts";
@@ -233,6 +235,30 @@ describe("config convert --to toml integration", () => {
       expect(reasonsRecorded(recorded)).toEqual(["older-cli"]);
     }).pipe(Effect.provide(Platform.layer));
   });
+
+  for (const write of ["ok", "closed", "failed"] as const) {
+    it.effect(`records --reason only after a successful JSON write: ${write}`, () => {
+      const { layer, recorded } = setup({ format: "json" });
+      return Effect.gen(function* () {
+        yield* writeFile(["supabase", "config.jsonc"], SIMPLE_JSONC);
+        const exit = yield* run({ reason: "older-cli" }).pipe(
+          Effect.updateService(Output, (output) => ({
+            ...output,
+            result: (value) => {
+              if (write === "closed") return Effect.die(new StdoutClosedError());
+              if (write === "failed") return Effect.die(new Error("write failed"));
+              return output.result(value);
+            },
+          })),
+          Effect.provide(layer),
+          Effect.exit,
+        );
+        expect(exit._tag).toBe(write === "ok" ? "Success" : "Failure");
+        expect(recorded).toHaveLength(1);
+        expect(reasonsRecorded(recorded)).toEqual(write === "ok" ? ["older-cli"] : []);
+      }).pipe(Effect.provide(Platform.layer));
+    });
+  }
 
   it.effect("records the prompted reason on an interactive terminal", () => {
     const { layer, out, recorded } = setup({

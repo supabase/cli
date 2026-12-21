@@ -218,7 +218,7 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
       afterText: Effect.gen(function* () {
         const reason: ConvertReason | undefined = yield* reasonEffect;
         if (reason !== undefined) {
-          yield* recordCommandTelemetry({ [PropConvertReason]: reason });
+          yield* recordCommandTelemetry({ [PropConvertReason]: reason }, { when: "success" });
         }
       }),
     },

@@ -537,10 +537,18 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
 
         const stackBackend = yield* Effect.serviceOption(StackBackendContext);
         const attributes = yield* Ref.make<CommandTelemetryAttributeValues>({});
+        const successAttributes = yield* Ref.make<CommandTelemetryAttributeValues>({});
 
         const exit = yield* self.pipe(
           Effect.provideService(CommandTelemetryAttributes, {
-            record: (values) => Ref.update(attributes, (current) => ({ ...current, ...values })),
+            record: (...[values, timing]) =>
+              Ref.update(
+                timing?.when === "success" ? successAttributes : attributes,
+                (current) => ({
+                  ...current,
+                  ...values,
+                }),
+              ),
           }),
           withAnalyticsContext(analyticsContext),
           Effect.exit,
@@ -552,6 +560,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
           processControlledFailure,
           ...recordedAttributes
         } = yield* Ref.get(attributes);
+        const onSuccess = Exit.isSuccess(exit) ? yield* Ref.get(successAttributes) : undefined;
 
         // A command that resolves its own `--output` (e.g. `db query`, defaulting `table`/`json`
         // by agent mode) records it here; read optionally so commands that don't provide the
@@ -656,6 +665,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
               : resolveOutputFormatForTelemetry(args, output.format),
             ...(Option.isSome(stackBackend) ? { [PropStackBackend]: stackBackend.value.kind } : {}),
             ...recordedAttributes,
+            ...onSuccess,
             ...failureMetadata,
             ...(configKey !== undefined &&
             failureMetadata[PropErrorCategory] === CliErrorCategory.InvalidConfig

@@ -217,7 +217,7 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  describe("config_key", () => {
+  describe("command attributes", () => {
     const capturedEvent = (body: Effect.Effect<unknown, CliConfigValueError | DbDumpRunError>) => {
       const analytics = mockContextualAnalytics();
 
@@ -236,6 +236,27 @@ describe("withCommandTelemetry", () => {
         Effect.map((exit) => ({ exit, properties: analytics.captured[0]?.properties })),
       );
     };
+
+    for (const [outcome, finish, success] of [
+      ["success", Effect.void, true],
+      ["failure", Effect.fail(new DbDumpRunError({ message: "dump failed" })), false],
+      ["defect", Effect.die("write failed"), false],
+      ["closed stdout", Effect.die(new StdoutClosedError()), false],
+      ["interruption", Effect.interrupt, false],
+    ] as const) {
+      it.live(`merges success-only attributes on Effect success: ${outcome}`, () =>
+        Effect.gen(function* () {
+          const { properties } = yield* capturedEvent(
+            recordCommandTelemetry({ [PropOrioleDb]: true }, { when: "success" }).pipe(
+              Effect.andThen(recordCommandTelemetry({ [PropOrioleDb]: false })),
+              Effect.andThen(finish),
+            ),
+          );
+          expect(properties?.[PropOrioleDb]).toBe(success);
+          if (outcome === "closed stdout") expect(properties?.exit_code).toBe(0);
+        }),
+      );
+    }
 
     it.live("emits the recorded config key on an invalid_config failure", () =>
       Effect.gen(function* () {
