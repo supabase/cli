@@ -18,6 +18,7 @@ import {
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { orgsList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {};
@@ -59,4 +60,5 @@ export const orgsListCommand = Command.make("list", config).pipe(
     runtime: managementApiRuntime(["orgs", "list"]),
   }),
   withTargetPolicy({ group: "account", consent: "none" }),
+  withImpact("read"),
 );

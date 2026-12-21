@@ -17,6 +17,7 @@ import { cliConfigProviderLayer } from "../../shared/config/cli-config-provider.
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { bootstrapRuntimeLayer } from "./bootstrap.layers.ts";
 import { bootstrap } from "./bootstrap.handler.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
 
@@ -77,4 +78,5 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "account", consent: "yes" }),
+  withImpact("destructive"),
 );

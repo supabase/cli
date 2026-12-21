@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { vanitySubdomainsDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -65,4 +66,5 @@ export const vanitySubdomainsDeleteCommand = Command.make("delete", config).pipe
   ),
   requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );

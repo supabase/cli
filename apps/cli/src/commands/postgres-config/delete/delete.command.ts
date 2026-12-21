@@ -20,6 +20,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { postgresConfigDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
@@ -76,4 +77,5 @@ export const postgresConfigDeleteCommand = Command.make("delete", config).pipe(
   ),
   requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

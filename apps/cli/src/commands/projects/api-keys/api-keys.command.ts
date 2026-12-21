@@ -35,6 +35,7 @@ import {
 import { renderProjectApiKeysTable } from "../projects.format.ts";
 import { projectsApiKeys } from "./api-keys.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -129,4 +130,5 @@ export const projectsApiKeysCommand = Command.make("api-keys", config).pipe(
     },
   }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

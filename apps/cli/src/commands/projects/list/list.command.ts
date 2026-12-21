@@ -19,6 +19,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
 import { projectsList, PROJECTS_LIST_SHAPE, PROJECTS_TOML_WRAPPER_SHAPE } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {};
@@ -94,4 +95,5 @@ export const projectsListCommand = Command.make("list", config).pipe(
     runtime: managementApiRuntime(["projects", "list"]),
   }),
   withTargetPolicy({ group: "account", consent: "none" }),
+  withImpact("read"),
 );
