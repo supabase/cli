@@ -31,6 +31,11 @@ import type { SearchIndexLoadError } from "../../../command-search/errors.ts";
 import { entry, shardsOf } from "../../../command-search/engine/engine.test-helper.ts";
 import { makeCommandSearch } from "../../../command-search/make-command-search.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
+import {
+  EventCommandExecuted,
+  PropSearchConfident,
+  PropSearchResultCount,
+} from "../../../shared/telemetry/event-catalog.ts";
 import { helpSearchCommand } from "./search.command.ts";
 import { formatHelpSearch } from "./search.format.ts";
 import { HelpSearchResult } from "./search.result.ts";
@@ -84,6 +89,10 @@ const failureTag = (exit: Exit.Exit<unknown, unknown>) =>
         onSome: (error) => (Predicate.hasProperty(error, "_tag") ? error._tag : "untagged"),
       })
     : "success";
+
+const executedEvent = (analytics: {
+  readonly captured: ReadonlyArray<{ event: string; properties: Record<string, unknown> }>;
+}) => analytics.captured.find(({ event }) => event === EventCommandExecuted);
 
 const decodeResult = Schema.decodeUnknownEffect(Schema.fromJsonString(HelpSearchResult));
 const decodeData = Schema.decodeUnknownEffect(HelpSearchResult);
@@ -185,15 +194,21 @@ describe("help search", () => {
     { case: "no match", words: "bake a cake", matches: 0, confident: false },
     { case: "a match it is not confident of", words: "preview", matches: 1, confident: false },
     { case: "blank words", words: " ", matches: 0, confident: false },
-  ])("succeeds with the one result shape for $case", ({ words, matches, confident }) =>
-    Effect.gen(function* () {
-      const { exit, out } = yield* run(words);
+  ])(
+    "succeeds with the one result shape for $case, and records its outcome",
+    ({ words, matches, confident }) =>
+      Effect.gen(function* () {
+        const { exit, out, analytics } = yield* run(words);
 
-      expect(Exit.isSuccess(exit)).toBe(true);
-      const result = yield* decodeResult(out.stdoutText);
-      expect(result.matches).toHaveLength(matches);
-      expect(result.confident).toBe(confident);
-    }),
+        expect(Exit.isSuccess(exit)).toBe(true);
+        const result = yield* decodeResult(out.stdoutText);
+        expect(result.matches).toHaveLength(matches);
+        expect(result.confident).toBe(confident);
+        expect(executedEvent(analytics)?.properties).toMatchObject({
+          [PropSearchResultCount]: matches,
+          [PropSearchConfident]: confident,
+        });
+      }),
   );
 
   it.effect(
@@ -314,8 +329,20 @@ describe("help search", () => {
 
   it.effect("keeps the task words out of spans, telemetry, stderr and errors", () =>
     Effect.gen(function* () {
-      const searched = yield* run(`${CANARY} create a preview branch`, { format: "text" });
+      const searched = yield* run(`${CANARY} create a preview branch`, { format: "json" });
       const rejected = yield* run(`${CANARY} create a preview branch`, { limit: 11 });
+
+      // The executed event carries the search outcome only, and only once a search ran.
+      const result = yield* decodeResult(searched.out.stdoutText);
+      expect(result.matches.length).toBeGreaterThan(0);
+      expect(executedEvent(searched.analytics)?.properties).toMatchObject({
+        [PropSearchResultCount]: result.matches.length,
+        [PropSearchConfident]: result.confident,
+      });
+      const rejectedEvent = executedEvent(rejected.analytics);
+      expect(rejectedEvent).toBeDefined();
+      expect(rejectedEvent?.properties).not.toHaveProperty(PropSearchResultCount);
+      expect(rejectedEvent?.properties).not.toHaveProperty(PropSearchConfident);
 
       const handlerSpan = searched.spans.find((span) => span.name === "help.search");
       expect(Object.fromEntries(handlerSpan?.attributes ?? [])).toMatchObject({

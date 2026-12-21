@@ -7,6 +7,11 @@ import type { HelpSearchFlags } from "./search.command.ts";
 import type { ExperimentalFeature } from "../../../shared/config/experimental-feature.ts";
 import { resolveSearchAvailability } from "./search.availability.ts";
 import type { HelpSearchMatch, HelpSearchResult } from "./search.result.ts";
+import {
+  PropSearchConfident,
+  PropSearchResultCount,
+} from "../../../shared/telemetry/event-catalog.ts";
+import { recordCommandTelemetry } from "../../../telemetry/command-telemetry-attributes.ts";
 
 const toMatch = (
   { entry, flags }: SearchOutcome["matches"][number],
@@ -47,6 +52,11 @@ export const helpSearch = Effect.fn("help.search")(function* (flags: HelpSearchF
     "search.result_count": output.matches.length,
     "search.gated_count": output.matches.filter((match) => !match.availability.enabled).length,
     "search.confident": output.confident,
+  });
+  // The outcome only: the task words, matched terms and commands never reach telemetry.
+  yield* recordCommandTelemetry({
+    [PropSearchResultCount]: output.matches.length,
+    [PropSearchConfident]: output.confident,
   });
   // Only a gated match is affected when the settings cannot be read, so only then is it worth a warning.
   if (Option.isSome(availability.unresolved) && gates.length > 0) {
