@@ -183,7 +183,7 @@ export function describeHostedConsent(path: string, scenario: HostedConsentScena
         });
         expect(failureOf(exit)).toBeInstanceOf(HostedMutationDeclinedError);
         if (scenario.promptDetail !== undefined) {
-          expect(out.stderrText).toContain(`${scenario.promptDetail}\n`);
+          expect(out.stderrAtConfirm[0]).toContain(`${scenario.promptDetail}\n`);
         }
         if (scenario.typed !== true) {
           expect(out.promptConfirmCalls[0]?.opts?.defaultValue).toBe(policy.consent === "yes");

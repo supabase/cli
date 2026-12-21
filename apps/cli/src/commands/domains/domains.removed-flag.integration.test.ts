@@ -38,7 +38,7 @@ const SUBCOMMANDS = [
   ["delete"],
 ] as const;
 
-function runDomains(args: ReadonlyArray<string>, format: "text" | "json" = "text") {
+function runDomains(args: ReadonlyArray<string>, format: "text" | "json" = "text", token?: string) {
   const out = mockOutput({ format });
   const analytics = mockContextualAnalytics();
   const layer = Layer.mergeAll(
@@ -49,6 +49,7 @@ function runDomains(args: ReadonlyArray<string>, format: "text" | "json" = "text
       analytics,
       runtimeInfo: isolatedHomeLayer(tempRoot.current, {
         SUPABASE_HOME: tempRoot.current,
+        SUPABASE_ACCESS_TOKEN: token,
         SUPABASE_NO_KEYRING: "1",
       }),
     }),
@@ -64,7 +65,7 @@ function runDomains(args: ReadonlyArray<string>, format: "text" | "json" = "text
   );
 }
 
-describe("domains --include-raw-output through command dispatch", () => {
+describe("domains command dispatch", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
@@ -76,6 +77,51 @@ describe("domains --include-raw-output through command dispatch", () => {
   afterEach(() => {
     fetchSpy.mockRestore();
   });
+
+  it.live("resolves the CNAME before initializing the hostname through the managed runtime", () =>
+    Effect.gen(function* () {
+      const hostname = "shop.example.com";
+      const project = `https://api.supabase.com/v1/projects/${PROJECT_REF}`;
+      const dns = `GET https://1.1.1.1/dns-query?name=${hostname}&type=5`;
+      const initialize = `POST ${project}/custom-hostname/initialize`;
+      const requests: string[] = [];
+      let body: unknown;
+      fetchSpy.mockImplementation(async (...[input, init]: Parameters<typeof fetch>) => {
+        const request = input instanceof Request ? input : new Request(input.toString(), init);
+        const route = `${request.method} ${request.url}`;
+        requests.push(route);
+        if (route === dns)
+          return Response.json({ Answer: [{ type: 5, data: `${PROJECT_REF}.supabase.co.` }] });
+        if (route === initialize) {
+          body = await request.json();
+          return Response.json(
+            {
+              status: "2_initiated",
+              custom_hostname: hostname,
+              data: { success: true, errors: [], messages: [], result: { id: "id-1", hostname } },
+            },
+            { status: 201 },
+          );
+        }
+        if (route === `GET ${project}`)
+          return Response.json({ id: PROJECT_REF, ref: PROJECT_REF, name: "Fixture" });
+        throw new Error(`Unexpected request: ${route}`);
+      });
+      const { exit, out } = yield* runDomains(
+        ["domains", "create", "--custom-hostname", hostname, `--remote=${PROJECT_REF}`, "--yes"],
+        "json",
+        `sbp_${"0".repeat(40)}`,
+      );
+      if (Exit.isFailure(exit)) return yield* Effect.failCause(exit.cause);
+      expect(requests).toEqual([dns, initialize, `GET ${project}`]);
+      expect(body).toEqual({ custom_hostname: hostname });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        status: "2_initiated",
+        custom_hostname: hostname,
+        message: "",
+      });
+    }),
+  );
 
   it.live("needs credentials without the removed flag", () =>
     Effect.gen(function* () {

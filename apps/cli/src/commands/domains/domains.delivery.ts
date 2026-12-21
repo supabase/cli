@@ -126,9 +126,10 @@ const onFlagsParsed = (flags: {
     : Effect.void;
 
 export const hostnameResult = Effect.fnUntraced(function* (response: HostnameResponse) {
+  const normalized = normalizeHostnameResponse(response);
   return {
-    output: { ...normalizeHostnameResponse(response), message: "" } as const,
-    hookData: { response, raw: isMachineResourceFormat(yield* OutputFlag) },
+    output: { ...normalized, message: "" } as const,
+    hookData: { response, normalized, raw: isMachineResourceFormat(yield* OutputFlag) },
   };
 });
 
@@ -149,18 +150,18 @@ export const hostnameDelivery = {
         : ux.writeStderrLine(status.replace(/\n$/, ""), { suppressInMachineMode: true });
     },
     onV3ResultEncode: (
-      { hookData: { response } }: Result,
+      { hookData: { response, normalized } }: Result,
       { outputFlag }: V3ResultEncodeContext,
     ) => {
       switch (outputFlag) {
         case "json":
-          return encodeSortedJson(normalizeHostnameResponse(response));
+          return encodeSortedJson(normalized);
         case "yaml":
           return encodeStructYaml(response, HOSTNAME_RESPONSE_SHAPE);
         case "toml":
           return encodeStructToml(response, HOSTNAME_RESPONSE_SHAPE);
         case "env":
-          return encodeEnv(normalizeHostnameResponse(response)) + "\n";
+          return encodeEnv(normalized) + "\n";
         default:
           return undefined;
       }
