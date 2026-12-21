@@ -185,20 +185,49 @@ it.live("rewrites an exact-prefix request to the upstream prefix verbatim", () =
         route("storage-s3", "/storage/v1/s3", "/s3"),
         route("realtime-api", "/realtime/v1/api", "/api"),
       ]);
-      // A refused upstream connect shows up only as a 502; name the port the backend reported and
-      // the address it holds now, so a refusal tells a closed backend from a stale or wrong port.
+      // The proxy always dials the port the backend reported, so a 502 is a refused connect to a
+      // backend that is still listening. Dialing it again directly tells a transient refusal from a
+      // persistent one, and on Windows the port's sockets show what else holds it.
+      const diagnose = (path: string) =>
+        Effect.gen(function* () {
+          const direct = yield* Effect.callback<string>((resume) => {
+            const socket = new Socket();
+            socket.once("connect", () => {
+              socket.destroy();
+              resume(Effect.succeed("connected"));
+            });
+            socket.once("error", (cause: NodeJS.ErrnoException) =>
+              resume(Effect.succeed(`failed (${cause.code ?? cause.message})`)),
+            );
+            socket.connect(backendAddress.port, backendAddress.host);
+            return Effect.sync(() => socket.destroy());
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: "5 seconds",
+              orElse: () => Effect.succeed("timed out"),
+            }),
+          );
+          const sockets =
+            process.platform === "win32"
+              ? yield* runCommand("netstat", ["-ano", "-p", "TCP"]).pipe(
+                  Effect.map(({ stdout }) =>
+                    stdout
+                      .split(/\r?\n/u)
+                      .filter((line) => line.includes(`:${backendAddress.port} `))
+                      .map((line) => line.trim())
+                      .join("; "),
+                  ),
+                  Effect.orElseSucceed(() => "netstat unavailable"),
+                )
+              : undefined;
+          return yield* new HttpProxyTestError({
+            message: `${path} got 502 dialing backend ${backendAddress.host}:${backendAddress.port}; a direct dial right after ${direct}${sockets === undefined ? "" : `; sockets on the port: ${sockets || "none"}`}`,
+          });
+        });
       const send = (path: string) =>
         request(proxy.port, path, new Uint8Array()).pipe(
           Effect.provide(NodeHttpClient.layerNodeHttp),
-          Effect.tap(({ status }) =>
-            status === 502
-              ? Effect.fail(
-                  new HttpProxyTestError({
-                    message: `${path} got 502 from the proxy on port ${proxy.port}; the backend reported port ${backendAddress.port}, now listening=${backend.listening} at ${JSON.stringify(backend.address())}`,
-                  }),
-                )
-              : Effect.void,
-          ),
+          Effect.tap(({ status }) => (status === 502 ? diagnose(path) : Effect.void)),
         );
       expect(new TextDecoder().decode((yield* send("/mcp")).body)).toBe("/api/mcp");
       expect(new TextDecoder().decode((yield* send("/mcp?read_only=true")).body)).toBe(
