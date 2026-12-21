@@ -2806,8 +2806,14 @@ it.live(
           });
         });
         expect(reply).toMatch(/^HTTP\/1\.1 421 /u);
-        /* Bytes after the reply reach a closed connection, which resets it. */
-        socket.write("still here");
+        // The first write after FIN can succeed locally. Keep sending until the peer's reset arrives.
+        const send = () => {
+          if (!socket.destroyed)
+            socket.write("still here", (error) => {
+              if (!error) send();
+            });
+        };
+        send();
         yield* closed(socket).pipe(Effect.timeout("10 seconds"));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),

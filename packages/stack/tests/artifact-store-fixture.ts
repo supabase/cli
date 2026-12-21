@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, FileSystem, Layer } from "effect";
 import {
   makeArtifactStore,
@@ -91,4 +91,4 @@ const program = Effect.scoped(
   ),
 );
 
-await Effect.runPromise(program);
+NodeRuntime.runMain(program);

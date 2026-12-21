@@ -2,9 +2,13 @@ import { analyzeForShadow } from "@supabase/pg-delta/sql-order";
 import { CLI_VERSION } from "../../src/shared/cli/version.ts";
 import { Console, Context, Data, Effect, Schema } from "effect";
 
+const embeddedParser = Bun.embeddedFiles.find((file) => file.type === "application/wasm");
+if (!embeddedParser) throw new Error("libpg-query.wasm was not embedded in the executable");
+const wasmBytes = new Uint8Array(await embeddedParser.slice(0, 4).arrayBuffer());
+if (wasmBytes[0] !== 0 || wasmBytes[1] !== 0x61 || wasmBytes[2] !== 0x73 || wasmBytes[3] !== 0x6d)
+  throw new Error("the embedded libpg-query asset is not WebAssembly");
+
 const result = await analyzeForShadow([{ name: "0001_select.sql", sql: "select 1;" }]);
-if (result.files.length !== 1)
-  throw new Error("analyzeForShadow did not process the expected statement");
 
 class ProbeError extends Data.TaggedError("ProbeError")<{ readonly message: string }> {}
 class ProbeService extends Context.Service<ProbeService, { readonly value: string }>()(
@@ -42,6 +46,11 @@ const failure = Effect.gen(function* () {
   return "unexpected";
 }).pipe(Effect.catchTag("ProbeError", (error) => Effect.succeed(error.message)));
 
+const direct = Effect.gen(function* () {
+  const service = yield* ProbeService;
+  return yield* new ProbeError({ message: service.value });
+}).pipe(Effect.catchTag("ProbeError", (error) => Effect.succeed(error.message)));
+
 const output = await Effect.runPromise(
   Effect.gen(function* () {
     const { value: syncValue, diagnosticStack } = yield* readService();
@@ -49,10 +58,11 @@ const output = await Effect.runPromise(
     const failureValue = yield* failure;
     return {
       version: CLI_VERSION,
-      parserLoaded: true,
+      parserFiles: result.files.length,
       syncValue,
       asyncValue,
       failureValue,
+      directFailure: yield* direct,
       diagnosticStack,
     };
   }).pipe(Effect.provideService(ProbeService, { value: "service" }), Effect.scoped),

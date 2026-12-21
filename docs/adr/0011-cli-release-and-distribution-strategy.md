@@ -44,7 +44,7 @@ Most of the above is **already implemented and validated** in this repo (build p
 
 `bun build --compile` produces a single binary per target triple. The shared compile behavior is defined in [`apps/cli/scripts/compile-options.ts`](../../apps/cli/scripts/compile-options.ts). Bun 1.5 uses AOT only when the target matches the builder's platform, architecture, and libc. Release builders use Linux x64 glibc, so linux-x64 uses AOT and the other seven targets use trimmed depth-2 ESM bytecode. Local `pnpm build:binary` uses native AOT.
 
-The [native AOT plugin](../../apps/cli/scripts/effect-yields.ts) simplifies `yield*` to `yield` in synchronous Effect callbacks when the type checker resolves Effect’s own iterator. Effect’s `SingleShotGen` yields the object once and returns the value sent back by the runner. Recheck this contract when upgrading Effect.
+The [native AOT plugin](../../apps/cli/scripts/effect-yields.ts) simplifies `yield*` to `yield` in synchronous Effect callbacks when the type checker resolves Effect’s own iterator. Effect’s `SingleShotGen` yields the object once and returns the value sent back by the runner. This relies on the CLI and its dependencies preserving that iterator at runtime. The type checker cannot detect an override hidden behind a widened Effect type. Recheck this contract when upgrading Effect or introducing a custom yieldable.
 
 Type checking runs on the original TypeScript, where `yield*` preserves result inference. The plugin replaces each eligible asterisk with a space and uses Amaro’s strip-only mode to erase types in memory. Bun compiles the resulting JavaScript with the original line and column positions for stack traces.
 

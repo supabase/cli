@@ -9,67 +9,84 @@ const sharedOptions = {
   // Keeps the CLI command graph out of the startup of each native service supervisor and the stack
   // host, which the binary re-executes itself as.
   splitting: true,
+  // The CLI supplies its own gen types formatter and never calls the telemetry client's email renderer.
   external: ["oxfmt", "@react-email/render"],
 } as const satisfies Partial<Bun.BuildConfig>;
 
-/** Returns shared settings for native AOT and cross-target bytecode builds. */
+const binaryOptions = (outfile: string, target?: Bun.Build.CompileTarget) => ({
+  outfile,
+  ...(target === undefined ? {} : { target }),
+  // Preserve the Bun 1.4 executable defaults for projects relying on local environment and bunfig settings.
+  autoloadDotenv: true,
+  autoloadBunfig: true,
+});
+
+/** Compiles cross-target binaries with trimmed ESM bytecode. */
+export const bytecodeOptions = (outfile: string, target?: Bun.Build.CompileTarget) =>
+  ({
+    ...sharedOptions,
+    bytecode: true,
+    bytecodeDepth: 2,
+    format: "esm",
+    compile: { ...binaryOptions(outfile, target), trim: true },
+  }) as const satisfies Partial<Bun.BuildConfig>;
+
+/** Uses AOT only for a matching host runtime. */
 export const compileOptions = (outfile: string, target?: Bun.Build.CompileTarget) => {
-  const nativeTarget = target === undefined || isNativeTarget(target);
-  const nativeCompileOptions = {
-    aot: true,
-    functionSource: false,
-    trim: {
-      // Dynamic imports keep unused Bun APIs reachable unless they are listed explicitly.
-      remove: [
-        "bundler",
-        "test",
-        "webview",
-        "image",
-        "s3",
-        "redis",
-        "sql",
-        "html-rewriter",
-        "ffi",
-        "inspector",
-        "shell",
-        "profiler",
-        "password",
-        "interpreter",
-      ],
-    },
-  } satisfies Bun.CompileBuildOptions;
+  if (target !== undefined && !isNativeTarget(target)) return bytecodeOptions(outfile, target);
   return {
     ...sharedOptions,
+    plugins: [effectYieldsPlugin],
     compile: {
-      outfile,
-      ...(target === undefined ? {} : { target }),
-      ...(nativeTarget ? nativeCompileOptions : { trim: true }),
-      autoloadDotenv: true,
-      autoloadBunfig: true,
+      ...binaryOptions(outfile, target),
+      aot: true,
+      functionSource: false,
+      trim: {
+        // Dynamic imports keep unused Bun APIs reachable unless they are listed explicitly.
+        remove: [
+          "bundler",
+          "test",
+          "webview",
+          "image",
+          "s3",
+          "redis",
+          "sql",
+          "html-rewriter",
+          "ffi",
+          "inspector",
+          "shell",
+          "profiler",
+          "password",
+          "interpreter",
+        ],
+      },
     },
-    ...(nativeTarget
-      ? { plugins: [effectYieldsPlugin] }
-      : {
-          bytecode: true,
-          bytecodeDepth: 2 as const,
-          format: "esm" as const,
-        }),
   } satisfies Partial<Bun.BuildConfig>;
 };
 
 const isNativeTarget = (target: Bun.Build.CompileTarget) => {
-  const normalized = target
-    .replace(/^bun-/, "")
-    .replace(/-baseline(?=-|$)/, "")
-    .replace(/-musl$/, "");
   const platform = process.platform === "win32" ? "windows" : process.platform;
-  if (normalized !== `${platform}-${process.arch}`) return false;
-  if (platform !== "linux") return true;
+  const normalized = target.replace(/^bun-/, "").replace(/-baseline(?=-|$)/, "");
+  const host = `${platform}-${process.arch}`;
+  if (platform !== "linux") return normalized === host;
+  if (normalized !== host && normalized !== `${host}-musl`) return false;
   const report = process.report.getReport();
   const header = "header" in report ? report.header : undefined;
-  const isMusl =
-    typeof header !== "object" || header === null || !("glibcVersionRuntime" in header);
-  return target.endsWith("-musl") === isMusl;
+  if (typeof header !== "object" || header === null) return false;
+  if (
+    "glibcVersionRuntime" in header &&
+    typeof header.glibcVersionRuntime === "string" &&
+    header.glibcVersionRuntime.length > 0
+  )
+    return normalized === host;
+  return (
+    normalized === `${host}-musl` &&
+    "sharedObjects" in report &&
+    Array.isArray(report.sharedObjects) &&
+    report.sharedObjects.some(
+      (path: unknown) => typeof path === "string" && /\/ld-musl-[^/]+\.so\.1$/.test(path),
+    )
+  );
 };
 
 /**
