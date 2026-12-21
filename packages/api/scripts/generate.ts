@@ -8,6 +8,8 @@ import * as JsonSchema from "effect/JsonSchema";
 import * as Codegen from "effect/Codegen";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 
+import { buildOpenApiSpec } from "./openapi-spec.ts";
+
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
 type OpenApiHttpMethod = Lowercase<HttpMethod>;
 
@@ -1319,13 +1321,14 @@ ${rows.join("\n")}
 
 const encodePrettyJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
-export const renderOpenApiJson = (document: OpenApiDocument) =>
+export const renderOpenApiJson = (document: unknown) =>
   Effect.map(encodePrettyJson(document), (json) => `${json}\n`);
 
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const document = yield* loadSpec;
+  const specJson = yield* renderOpenApiJson(yield* buildOpenApiSpec());
+  const document = yield* generationStep(() => parseSpec(specJson));
   const operations = yield* generationStep(() => extractOperations(document));
 
   yield* fs.remove(generatedDir, { recursive: true, force: true });
@@ -1343,10 +1346,7 @@ const main = Effect.gen(function* () {
     path.join(generatedDir, "permissions.ts"),
     yield* generationStep(() => renderPermissions(document)),
   );
-  yield* fs.writeFileString(
-    path.join(generatedDir, "openapi.json"),
-    yield* renderOpenApiJson(document),
-  );
+  yield* fs.writeFileString(path.join(generatedDir, "openapi.json"), specJson);
 
   yield* Console.log(`Generated ${operations.length} API operations in ${generatedDir}`);
 });
@@ -1357,6 +1357,7 @@ if (import.meta.main) {
       /* Crash with the step's original error so the uncaught report names it, not the wrapper. */
       Effect.catchTags({
         GenerateError: (error) => Effect.die(error.cause),
+        OpenApiSpecError: (error) => Effect.die(error.cause ?? error),
         PlatformError: (error) => Effect.die(error.cause ?? error),
       }),
       Effect.provide(NodeServices.layer),

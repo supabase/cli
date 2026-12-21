@@ -22,11 +22,18 @@ jobs:
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
 
-      - name: Regenerate API package
-        run: pnpm generate
+      - name: Download upstream OpenAPI snapshot
+        run: pnpm run generate:spec
         working-directory: packages/api
         env:
           SUPABASE_API_URL: https://api.supabase.com
+
+      - name: Regenerate API package
+        id: generate
+        # A stale override guard still opens the sync PR with the new snapshot, where the unit tests fail.
+        continue-on-error: true
+        run: bun run scripts/generate.ts
+        working-directory: packages/api
 
       - name: Regenerate API commands
         # A spec the generator rejects still opens the sync PR, where api-commands:check fails.
@@ -44,7 +51,7 @@ jobs:
       - name: Check for generated changes
         id: check
         run: |
-          if git diff --ignore-space-at-eol --exit-code --quiet packages/api/src/generated packages/api/scripts/openapi-source.json apps/cli/src/commands/api/generated.ts apps/cli/src/commands/api/generated.md apps/cli/contract/surface; then
+          if git diff --ignore-space-at-eol --exit-code --quiet packages/api/src/generated packages/api/scripts/openapi-upstream.json packages/api/scripts/openapi-source.json apps/cli/src/commands/api/generated.ts apps/cli/src/commands/api/generated.md apps/cli/contract/surface; then
             echo "No generated changes detected."
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
           else
@@ -73,5 +80,7 @@ jobs:
             This PR was automatically created to sync the generated `@supabase/api` package with the latest Management API OpenAPI document.
 
             Changes were detected in the upstream OpenAPI documents exposed by `https://api.supabase.com/api/v1-json` and `https://api.supabase.com/api/v2-json`.
+
+            ${{ steps.generate.outcome == 'failure' && '**Regeneration failed**: the spec overrides no longer apply to the new upstream snapshot. The unit tests on this PR show why.' || '' }}
           branch: sync/api-package
           base: develop
