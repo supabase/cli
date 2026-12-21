@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import type { ConfigPullChangeSkipReason } from "../../command-internal/config-pull-run.ts";
 
 // Check the command shape without re-encoding structs: v3 preserves key order and optional fields.
 function ordered(shape: Schema.Constraint) {
@@ -26,6 +27,15 @@ const comparison = {
   unmanaged: paths,
 };
 const change = { path: strings, class: Schema.String, declared: Schema.Boolean };
+const pullSkipReasons = {
+  env_reference: "env_reference",
+  local_only: "local_only",
+  remote_env_reference: "remote_env_reference",
+  unwritable: "unwritable",
+  would_invalidate: "would_invalidate",
+  declined: "declined",
+  dry_run: "dry_run",
+} satisfies { [K in ConfigPullChangeSkipReason]: K };
 const counts = {
   update: Schema.Int,
   remote_only: Schema.Int,
@@ -101,7 +111,14 @@ export const configOutput = {
       destination: Schema.Struct({ scope: Schema.String, created: Schema.Boolean }),
       dry_run: Schema.Boolean,
       wrote: Schema.Boolean,
-      changes: Schema.Array(Schema.Struct({ ...change, written: Schema.Boolean })),
+      changes: Schema.Array(
+        Schema.Struct({
+          ...change,
+          written: Schema.Boolean,
+          skipped_reason: Schema.optionalKey(Schema.Literals(Object.values(pullSkipReasons))),
+          document_path: Schema.optionalKey(strings),
+        }),
+      ),
       warnings: Schema.Array(Schema.Struct({ kind: Schema.String })),
       counts: Schema.Struct({ ...counts, written: Schema.Int, skipped: Schema.Int }),
     }),

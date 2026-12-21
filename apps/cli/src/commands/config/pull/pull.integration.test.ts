@@ -2222,6 +2222,25 @@ describe("config pull integration", () => {
     },
   );
 
+  for (const dryRun of [true, false]) {
+    it.effect(
+      `withholds the entire ${dryRun ? "dry-run" : "no-change"} report if cleanup fails`,
+      () => {
+        const { layer, out } = setup({
+          toml: dryRun ? 'project_id = "test"\n[api]\nmax_rows = 500\n' : 'project_id = "test"\n',
+          ...(dryRun ? {} : { v2: { status: 200, body: {} } }),
+        });
+        const error = new Error("cleanup failed");
+        const required = Layer.effectDiscard(Effect.addFinalizer(() => Effect.die(error)));
+        return Effect.gen(function* () {
+          const exit = yield* Effect.exit(configPull({ ...noFlags, dryRun }, required));
+          expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(error);
+          expect(out.stdoutText).toBe("");
+        }).pipe(Effect.provide(layer));
+      },
+    );
+  }
+
   it.effect("--dry-run in text mode renders the full change-by-change preview", () => {
     const before = 'project_id = "test"\n[api]\nmax_rows = 500\n';
     const { layer, out } = setup({ toml: before, yes: true });

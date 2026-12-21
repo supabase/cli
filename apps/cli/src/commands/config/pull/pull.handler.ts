@@ -83,9 +83,8 @@ export const runConfigPull = Effect.fn("config.pull.run")(function* (input: Conf
     "config.write_count": finalPlan.writes.length,
   });
 
-  // The text one-line disposition drops the caveats (opts.withCaveats: false) since the
-  // change-by-change body above already rendered the same Note: lines; the machine-mode message
-  // keeps them.
+  // Only a write needs the preview before confirmation. Otherwise deliver the full report
+  // after cleanup. The body already includes the caveats, so omit them from the text summary.
   const outcomeResult = Effect.fnUntraced(function* (
     plan: ConfigPullPlan,
     outcome: ConfigPullOutcome,
@@ -94,17 +93,19 @@ export const runConfigPull = Effect.fn("config.pull.run")(function* (input: Conf
       configPullSummaryMessage(changeSet, scope, plan, outcome),
       yield* withAnnouncedTarget(configPullPayload(changeSet, scope, plan, context, outcome)),
       {
-        text: () =>
-          `${configPullSummaryMessage(changeSet, scope, plan, outcome, { withCaveats: false })}\n`,
+        text: () => {
+          const body =
+            outcome.dryRun || !runPlan.hasWork
+              ? renderConfigPullText(changeSet, scope, plan, ref, configFilePath)
+              : "";
+          return `${body}${configPullSummaryMessage(changeSet, scope, plan, outcome, { withCaveats: false })}\n`;
+        },
       },
     );
   });
   // --dry-run previews only: no git check, no prompt, no write. Checked before the hasWork
   // short-circuit below so a planner defect stays visible even on a run that would do nothing.
   if (input.dryRun) {
-    if (output.format === "text") {
-      yield* output.raw(renderConfigPullText(changeSet, scope, finalPlan, ref, configFilePath));
-    }
     return yield* outcomeResult(finalPlan, { dryRun: true, declined: false });
   }
 
@@ -112,9 +113,6 @@ export const runConfigPull = Effect.fn("config.pull.run")(function* (input: Conf
   // no prompt: a converged run never spawns `git status`, so an uncommitted-but-otherwise-clean
   // file never aborts a pull that wouldn't touch it.
   if (!runPlan.hasWork) {
-    if (output.format === "text") {
-      yield* output.raw(renderConfigPullText(changeSet, scope, finalPlan, ref, configFilePath));
-    }
     return yield* outcomeResult(finalPlan, { dryRun: false, declined: false });
   }
 

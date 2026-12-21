@@ -33,6 +33,32 @@ it("checks nested validation problems and preserves the original key order", () 
   expect(accepts({ ...payload, errors: [{ ...payload.errors[0], line: "1" }] })).toBe(false);
 });
 
+it("checks pull skip reasons and document paths", () => {
+  const accepts = (fields: Record<string, unknown>) =>
+    Schema.is(configOutput.pull)({
+      schema_version: 1,
+      message: "ok",
+      config_schema: "v1",
+      config_path: "supabase/config.toml",
+      format: "toml",
+      target: { project_ref: "ref", local_scope: "base" },
+      scope: { present: [], missing: [] },
+      masked: [],
+      unmanaged: [],
+      warnings: [],
+      destination: { scope: "base", created: false },
+      dry_run: true,
+      wrote: false,
+      changes: [{ path: ["api"], class: "update", declared: true, written: false, ...fields }],
+      counts: { update: 1, remote_only: 0, local_only: 0, total: 1, written: 0, skipped: 1 },
+    });
+  expect(accepts({ skipped_reason: "dry_run" })).toBe(true);
+  expect(accepts({ skipped_reason: "unknown" })).toBe(false);
+  expect(accepts({ skipped_reason: 7 })).toBe(false);
+  expect(accepts({ written: true, document_path: ["api"] })).toBe(true);
+  expect(accepts({ written: true, document_path: [42] })).toBe(false);
+});
+
 it("rejects an incomplete dry run instead of treating it as an already converted file", () => {
   const payload = { message: "ok", path: "supabase/config.jsonc", converted: false };
   expect(Schema.is(configOutput.convert)(payload)).toBe(true);

@@ -49,8 +49,11 @@ export const configDiff = (flags: Parameters<typeof configDiffDelivery.handler>[
     ]),
   );
 
-export const configPull = (flags: Parameters<typeof configPullDelivery.handler>[0]) =>
-  CommandExecutor.use((executor) => executor.run(configPullDelivery, flags, Layer.empty)).pipe(
+export const configPull = (
+  flags: Parameters<typeof configPullDelivery.handler>[0],
+  required = Layer.empty,
+) =>
+  CommandExecutor.use((executor) => executor.run(configPullDelivery, flags, required)).pipe(
     Effect.provide([
       commandExecutorLayer,
       runtime("pull"),

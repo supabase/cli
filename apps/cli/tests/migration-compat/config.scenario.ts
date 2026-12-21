@@ -15,6 +15,23 @@ const routes = {
   },
 };
 
+// The baseline was recorded on POSIX. Check the full PowerShell command independently
+// before substituting the recorded command, without reserializing the JSON payload.
+function normalizeWindowsUndo(name: string, stdout: string): string {
+  const toToml = name === "toml-preview" || name === "toml-write";
+  if (!toToml && name !== "convert-preview" && name !== "convert-write") return stdout;
+  const source = toToml ? "supabase/config.jsonc" : "supabase/config.toml";
+  const target = toToml ? "supabase/config.toml" : "supabase/config.jsonc";
+  const prefix = name.endsWith("-preview") ? "To undo after converting" : "To undo";
+  const windows = `${prefix}, run: Move-Item -LiteralPath ${source}.bak -Destination ${source}; if ($?) { Remove-Item -LiteralPath ${target} }"`;
+  if (!stdout.includes(windows))
+    throw new Error(`Missing expected PowerShell undo warning for ${name}`);
+  return stdout.replace(
+    windows,
+    `${prefix}, run: mv -- ${source}.bak ${source} && rm -- ${target}"`,
+  );
+}
+
 export const configOperations: Scenario = {
   name: "config",
   argv: ["config"],
@@ -31,9 +48,10 @@ export const configOperations: Scenario = {
       exitCode,
       files,
       routes: {},
-      normalizeStdout: (stdout, workdir) => {
+      normalizeStdout: (stdout, workdir, path) => {
         const root = JSON.stringify(workdir).slice(1, -1);
-        return stdout
+        const normalized = path.sep === "\\" ? normalizeWindowsUndo(name, stdout) : stdout;
+        return normalized
           .replaceAll(`/private${root}`, "<workdir>")
           .replaceAll(root, "<workdir>")
           .replaceAll("<workdir>\\\\supabase\\\\config.", "<workdir>/supabase/config.");
