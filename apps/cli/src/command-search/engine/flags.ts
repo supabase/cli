@@ -334,7 +334,7 @@ const classify = (
   flagHits: ReadonlyArray<FlagHit>,
   reading: QueryReading,
 ): ReadonlyArray<ClassifiedFlag> => {
-  const { terms } = reading;
+  const { terms, spelled } = reading;
   const variants = variantsOf(terms);
   const negatedWordOf = negationOf(reading);
   const own = new Set(
@@ -343,7 +343,10 @@ const classify = (
       .map(([term]) => term),
   );
   const analysed = flagHits.flatMap((flagHit) => {
-    const reading = polarity(flagHit, own, negatedWordOf);
+    // A flag the query spells out is what the user asked for, whatever the prose around it says.
+    const reading = spelled.has(flagHit.flag.name.toLowerCase())
+      ? "neutral"
+      : polarity(flagHit, own, negatedWordOf);
     return reading === "dropped"
       ? []
       : [{ ...analyse(flagHit, variants, terms), favoured: reading === "favoured" }];

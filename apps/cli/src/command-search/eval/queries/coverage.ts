@@ -181,6 +181,13 @@ export const coverageQueries = {
     { q: "filter logs by level", expect: ["logs --level"], kind: "flag" },
     { q: "logs --level log", expect: ["logs --level=log"], kind: "flag" },
     { q: "branches create --size large", expect: ["branches create --size=large"], kind: "flag" },
+    { q: "db reset --last 1", expect: ["db reset --last"], kind: "flag" },
+    {
+      q: "functions deploy --no-verify-jwt --import-map deno.json",
+      expect: ["functions deploy --import-map"],
+      kind: "flag",
+    },
+    { q: "logs --level=error, not debug", expect: ["logs --level=error"], kind: "flag" },
     { q: "send an email to my users", negative: true },
     { q: "how do I write a react component", negative: true },
     { q: "change my billing plan", negative: true },

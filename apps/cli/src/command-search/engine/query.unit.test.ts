@@ -60,7 +60,9 @@ describe("command search query terms", () => {
     ["reset but don't seed", ["seed"]],
     ["skipping the seed", ["seed"]],
     ["turn off ssl enforcement", ["ssl", "enforcement"]],
-    ["deploy --no-verify-jwt", ["verify", "jwt"]],
+    // A spelled flag is a name: its `no` negates nothing.
+    ["deploy --no-verify-jwt --import-map deno.json", []],
+    ["deploy no-verify-jwt", ["verify", "jwt"]],
     ["notify me when nothing changes", []],
     [`${padding(30)}without jwt`, ["jwt"]],
     [`${padding(32)}without jwt`, []],
@@ -76,5 +78,16 @@ describe("command search query terms", () => {
     expect(given("logs --level --size large")).toEqual([["size", "large"]]);
     expect(given("filter logs by level")).toEqual([]);
     expect(given(`${padding(31)}--size large`)).toEqual([]);
+  });
+
+  it("reads the flags a query spells out among the kept terms", () => {
+    const spelled = (query: string) => [...readQuery(query, new Set()).spelled];
+
+    expect(spelled("deploy --no-verify-jwt --import-map deno.json")).toEqual([
+      "no-verify-jwt",
+      "import-map",
+    ]);
+    expect(spelled("deploy no verify jwt")).toEqual([]);
+    expect(spelled(`${padding(32)}--import-map`)).toEqual([]);
   });
 });

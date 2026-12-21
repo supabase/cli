@@ -251,6 +251,43 @@ describe("command search flags", () => {
     expect(match?.flags.map(({ flag: shown, value }) => [shown.name, value])).toEqual([flag]);
   });
 
+  it.each([
+    // "skip the last n" puts last among what `--last` turns off.
+    ["db reset --last 1", "db reset", ["last"]],
+    // The `no` of `--no-verify-jwt` does not negate import map.
+    [
+      "functions deploy --no-verify-jwt --import-map deno.json",
+      "functions deploy",
+      ["no-verify-jwt", "import-map"],
+    ],
+    // "debug" is a choice of `--level`, but the query spells out the flag.
+    ["logs --level=error, not debug", "logs", ["level"]],
+  ])("keeps a flag the query spells out, whatever the prose says: %s", (query, path, names) => {
+    const index = indexOf([
+      entry("db reset", {
+        summary: "Reset the database",
+        flags: [{ name: "last", description: "Reset and skip the last n local migrations." }],
+      }),
+      entry("functions deploy", {
+        summary: "Deploy a Function",
+        flags: [
+          { name: "no-verify-jwt", description: "Disable JWT verification for the Function." },
+          { name: "import-map", description: "Path to import map file." },
+        ],
+      }),
+      entry("logs", {
+        summary: "Read the logs",
+        flags: [{ name: "level", description: "Lowest level", choices: ["error", "debug"] }],
+      }),
+    ]);
+
+    const match = searchIndex(index, query, { limit: 10 }).matches.find(
+      ({ entry: shown }) => shown.path.join(" ") === path,
+    );
+
+    expect(match?.flags.map(({ flag }) => flag.name)).toEqual(names);
+  });
+
   describe("off switches", () => {
     const flagNames = (index: ReturnType<typeof indexOf>, query: string) =>
       searchIndex(index, query, { limit: 10 }).matches[0]?.flags.map(({ flag }) => flag.name);

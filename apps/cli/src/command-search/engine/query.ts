@@ -18,14 +18,18 @@ export interface QueryReading {
   readonly negated: ReadonlyArray<string>;
   /** The word given right after a flag the query spells out, by flag name: `--size large`. */
   readonly given: ReadonlyMap<string, string>;
+  /** The flags the query spells out among the kept terms, by name: `--import-map`. */
+  readonly spelled: ReadonlySet<string>;
 }
 
 interface QueryWord {
   readonly word: string;
   readonly negated: boolean;
+  /** The flag the word is part of, when the query spells it out. */
+  readonly flag?: string;
 }
 
-const QUERY_TOKEN = /[a-z0-9]+|[.,;:()]/g;
+const QUERY_TOKEN = /--[a-z0-9][a-z0-9-]*|[a-z0-9]+|[.,;:()]/g;
 
 /** A flag spelled out with a value after it: `--size large`, `--level=log`. */
 const SPELLED_FLAG = /--([a-z0-9][a-z0-9-]*)(?:=|\s+)([a-z0-9][a-z0-9_.-]*)/gi;
@@ -52,7 +56,12 @@ const queryWords = (text: string): ReadonlyArray<QueryWord> => {
   let negating = false;
   let justNegated = false;
   for (const token of text.toLowerCase().match(QUERY_TOKEN) ?? []) {
-    if (isClauseBreak(token)) {
+    if (token.startsWith("--")) {
+      // A spelled flag is a name, not prose: the `no` of `--no-verify-jwt` negates nothing.
+      const flag = token.slice(2);
+      for (const word of tokenize(flag)) words.push({ word, negated: false, flag });
+      justNegated = false;
+    } else if (isClauseBreak(token)) {
       negating = false;
       justNegated = false;
       if (/[a-z]/.test(token)) words.push({ word: token, negated: false });
@@ -82,7 +91,7 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
     if (current === undefined) continue;
     const next = raw[at + 1];
     if (next !== undefined && vocabulary.has(stem(current.word + next.word))) {
-      joined.push({ word: current.word + next.word, negated: current.negated });
+      joined.push({ ...current, word: current.word + next.word });
       at += 1;
     } else {
       joined.push(current);
@@ -96,6 +105,7 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
     terms,
     negated: kept.filter(({ negated }) => negated).map(({ word }) => word),
     given: givenValues(text, terms),
+    spelled: new Set(kept.flatMap(({ flag }) => (flag === undefined ? [] : [flag]))),
   };
 };
 

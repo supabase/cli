@@ -146,12 +146,12 @@
     "set": "coverage",
     "backend": "legacy",
     "overall": {
-      "positives": 64,
-      "top1": 47,
-      "top3": 56,
-      "recall10": 63,
+      "positives": 67,
+      "top1": 50,
+      "top3": 59,
+      "recall10": 66,
       "confidentWrong": 5,
-      "mrr": 0.8181
+      "mrr": 0.8263
     },
     "command": {
       "positives": 42,
@@ -162,12 +162,12 @@
       "mrr": 0.8042
     },
     "flag": {
-      "positives": 22,
-      "top1": 16,
-      "top3": 21,
-      "recall10": 22,
+      "positives": 25,
+      "top1": 19,
+      "top3": 24,
+      "recall10": 25,
       "confidentWrong": 2,
-      "mrr": 0.8447
+      "mrr": 0.8633
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -256,6 +256,13 @@
       { "q": "filter logs by level", "rank": 2, "confident": true },
       { "q": "logs --level log", "rank": 1, "confident": true },
       { "q": "branches create --size large", "rank": 1, "confident": true },
+      { "q": "db reset --last 1", "rank": 1, "confident": true },
+      {
+        "q": "functions deploy --no-verify-jwt --import-map deno.json",
+        "rank": 1,
+        "confident": true
+      },
+      { "q": "logs --level=error, not debug", "rank": 1, "confident": true },
       { "q": "send an email to my users", "confident": true },
       { "q": "how do I write a react component", "confident": false },
       { "q": "change my billing plan", "confident": true },
@@ -413,12 +420,12 @@
     "set": "coverage",
     "backend": "stack",
     "overall": {
-      "positives": 64,
-      "top1": 46,
-      "top3": 56,
-      "recall10": 63,
+      "positives": 67,
+      "top1": 49,
+      "top3": 59,
+      "recall10": 66,
       "confidentWrong": 5,
-      "mrr": 0.8137
+      "mrr": 0.822
     },
     "command": {
       "positives": 42,
@@ -429,12 +436,12 @@
       "mrr": 0.7974
     },
     "flag": {
-      "positives": 22,
-      "top1": 16,
-      "top3": 21,
-      "recall10": 22,
+      "positives": 25,
+      "top1": 19,
+      "top3": 24,
+      "recall10": 25,
       "confidentWrong": 2,
-      "mrr": 0.8447
+      "mrr": 0.8633
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -523,6 +530,13 @@
       { "q": "filter logs by level", "rank": 2, "confident": true },
       { "q": "logs --level log", "rank": 1, "confident": true },
       { "q": "branches create --size large", "rank": 1, "confident": true },
+      { "q": "db reset --last 1", "rank": 1, "confident": true },
+      {
+        "q": "functions deploy --no-verify-jwt --import-map deno.json",
+        "rank": 1,
+        "confident": true
+      },
+      { "q": "logs --level=error, not debug", "rank": 1, "confident": true },
       { "q": "send an email to my users", "confident": true },
       { "q": "how do I write a react component", "confident": false },
       { "q": "change my billing plan", "confident": true },
