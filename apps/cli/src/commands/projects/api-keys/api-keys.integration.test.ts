@@ -43,6 +43,13 @@ const REVEALED_KEYS: ApiKeys = [
   { name: "service_role", api_key: "sb_secret_revealed" },
 ];
 
+const TYPED_KEYS: ApiKeys = [
+  { name: "anon", type: "legacy", api_key: "legacy-anon-value" },
+  { name: "service_role", type: "legacy", api_key: "legacy-service-role-value" },
+  { name: "default", type: "publishable", api_key: "sb_publishable_value" },
+  { name: "default", type: "secret", api_key: "sb_secret_value" },
+];
+
 const FLAG_REF = "qrstuvwxyzabcdefghij";
 const API = "https://api.supabase.com";
 
@@ -185,6 +192,47 @@ describe("projects api-keys integration", () => {
     return Effect.gen(function* () {
       yield* projectsApiKeys({ remote: Option.none(), projectRef: Option.none(), reveal: true });
       expect(out.stdoutText).toContain('"api_key": "sb_secret_revealed"');
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("masks secret keys in the text table without --reveal", () => {
+    const { layer, out } = setup({ response: TYPED_KEYS });
+    return Effect.gen(function* () {
+      yield* projectsApiKeys({ remote: Option.none(), projectRef: Option.none(), reveal: false });
+      expect(out.stdoutText).toContain("legacy-anon-value");
+      expect(out.stdoutText).toContain("sb_publishable_value");
+      expect(out.stdoutText).not.toContain("legacy-service-role-value");
+      expect(out.stdoutText).not.toContain("sb_secret_value");
+      expect(out.stdoutText).toContain("******");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("masks secret keys in the env map for --output env without --reveal", () => {
+    const { layer, out } = setup({ outputFlag: "env", response: TYPED_KEYS });
+    return Effect.gen(function* () {
+      yield* projectsApiKeys({ remote: Option.none(), projectRef: Option.none(), reveal: false });
+      expect(out.stdoutText).toContain('SUPABASE_ANON_KEY="legacy-anon-value"');
+      expect(out.stdoutText).toContain('SUPABASE_SERVICE_ROLE_KEY="******"');
+      expect(out.stdoutText).toContain('SUPABASE_PUBLISHABLE_KEY="sb_publishable_value"');
+      expect(out.stdoutText).toContain('SUPABASE_DEFAULT_KEY="******"');
+      expect(out.stdoutText).not.toContain("legacy-service-role-value");
+      expect(out.stdoutText).not.toContain("sb_secret_value");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("masks secret keys in the { keys } payload for --output-format json", () => {
+    const { layer, out } = setup({ format: "json", response: TYPED_KEYS });
+    return Effect.gen(function* () {
+      yield* projectsApiKeys({ remote: Option.none(), projectRef: Option.none(), reveal: false });
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        keys: [
+          { name: "anon", type: "legacy", api_key: "legacy-anon-value" },
+          { name: "service_role", type: "legacy", api_key: "******" },
+          { name: "default", type: "publishable", api_key: "sb_publishable_value" },
+          { name: "default", type: "secret", api_key: "******" },
+        ],
+        message: "",
+      });
     }).pipe(Effect.provide(layer));
   });
 
