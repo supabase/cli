@@ -57,5 +57,5 @@ export const inspectReportCommand = Command.make("report", config).pipe(
     consent: "none",
     consentExemptReason: "reads the target and writes only local report files",
   }),
-  withImpact("write"),
+  withImpact("destructive"),
 );

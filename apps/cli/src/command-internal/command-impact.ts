@@ -2,12 +2,15 @@ import { Context, Option } from "effect";
 import { Command } from "effect/cli";
 
 /**
- * What running a command does to state.
+ * What running a command does to state: the user's data and the project's configuration, local or
+ * hosted. Caches, telemetry, incidental diagnostic files and short-lived connection credentials
+ * don't count.
  *
  * - `read`: changes no state.
  * - `write`: creates or changes state. Whatever it replaces or removes can be set again or rebuilt
  *   from what remains.
- * - `destructive`: deletes or overwrites data that cannot be set again or rebuilt from what remains.
+ * - `destructive`: deletes or overwrites data that cannot be set again or rebuilt from what
+ *   remains.
  */
 export type ImpactLevel = "read" | "write" | "destructive";
 
@@ -26,8 +29,9 @@ export interface CommandImpact {
 export interface CommandImpactInput {
   readonly default: ImpactLevel;
   /**
-   * The first condition whose flag is set applies; a boolean flag counts only when it is true. A command with a `--dry-run` flag lists
-   * `dry-run` first with `read`, so no other flag can make a dry run change state.
+   * The first condition whose flag is set applies; a boolean flag counts only when it is true. A
+   * command with a `--dry-run` flag lists `dry-run` first with `read`, so no other flag can make a
+   * dry run change state.
    */
   readonly when?: ReadonlyArray<ImpactCondition>;
 }

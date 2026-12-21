@@ -126,5 +126,5 @@ export const configPushCommand = Command.make("push", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
-  withImpact("write"),
+  withImpact("destructive"),
 );

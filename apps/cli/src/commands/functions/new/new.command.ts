@@ -71,5 +71,5 @@ export const functionsNewCommand = Command.make("new", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
-  withImpact("write"),
+  withImpact("destructive"),
 );

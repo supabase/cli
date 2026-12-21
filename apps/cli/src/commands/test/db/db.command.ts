@@ -39,7 +39,7 @@ export const testDbCommand = Command.make("db", testDbConfig).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(testDbConfig),
   withTargetPolicy({ group: "selectable", consent: "no" }),
-  withImpact("write"),
+  withImpact("destructive"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose({ operations: [], noApiEffectFlags: ["jobs"] }, dbConfig, branchResolution),

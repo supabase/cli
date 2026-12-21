@@ -99,5 +99,5 @@ export const configPullCommand = Command.make("pull", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
-  withImpact({ default: "write", when: [{ flag: "dry-run", impact: "read" }] }),
+  withImpact({ default: "destructive", when: [{ flag: "dry-run", impact: "read" }] }),
 );

@@ -154,8 +154,8 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
   withImpact({
     default: "read",
     when: [
-      { flag: "file", impact: "write" },
       { flag: "output", impact: "destructive" },
+      { flag: "file", impact: "write" },
     ],
   }),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
