@@ -20,7 +20,7 @@ The [Contribution Gate](.github/workflows/contribution-gate.yml) is scheduled to
 
 A small team reads every issue by hand. Writing an issue is cheap now; reading, reproducing and ranking one is not. A few habits keep the queue small enough that your issue actually gets looked at:
 
-- **Search first.** If an open or closed issue covers the same problem, comment there with your case instead of opening a new one. If that issue is locked, or the bug came back after a fix shipped, open a new issue that links the earlier one. For an issue closed as stale, comment `/reopen` on it.
+- **Search first.** If an open or closed issue covers the same problem, comment there with your case instead of opening a new one. If that issue is locked, or the bug came back after a fix shipped, open a new issue that links the earlier one. For an issue closed as stale, comment `/reopen` on its own line.
 - **Report what you actually hit.** Describe what you were building, the command you ran, its output, and your CLI version. We don't act on benchmark numbers with no real use case, or on failures an agent found by reading the code that never happened to you.
 - **Found several problems? Start with the one that hurts most.** One problem per issue, and file the rest later rather than all at once. A burst of issues from one person hides which one matters.
 - **Say what it costs you.** Does it block you, slow you down, or is it cosmetic? Is there a workaround? We prioritize by impact, and closing valid issues as _not planned_ is normal.
