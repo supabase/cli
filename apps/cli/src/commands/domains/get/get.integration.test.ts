@@ -1,6 +1,6 @@
 import { type V1GetHostnameConfigOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 
 import { mockAnalytics, mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -20,7 +20,17 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { domainsGet } from "./get.handler.ts";
+import { domainsGetDelivery, type DomainsGetFlags } from "./get.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const domainsGet = (flags: DomainsGetFlags) =>
+  CommandExecutor.use((executor) => executor.run(domainsGetDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["domains", "get"])]),
+  );
 
 const HOSTNAME_RESPONSE: typeof V1GetHostnameConfigOutput.Type = {
   status: "1_not_started",
@@ -115,8 +125,8 @@ describe("domains get integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* domainsGet(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ custom_hostname: "shop.acme.dev" });
+      const result = yield* decodeJson(out.stdoutText);
+      expect(result).toMatchObject({ custom_hostname: "shop.acme.dev" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -124,7 +134,7 @@ describe("domains get integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* domainsGet(baseFlags);
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -165,6 +175,16 @@ describe("domains get integration", () => {
       expect(parsed.data.result.ssl.validation_records).toEqual([
         { txt_name: "_acme", txt_value: "" },
       ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("appends missing hostname fields after data in machine JSON", () => {
+    const { layer, out } = setup({ format: "json", response: { data: HOSTNAME_RESPONSE.data } });
+    return Effect.gen(function* () {
+      yield* domainsGet(baseFlags);
+      expect(out.stdoutText).toBe(
+        `${JSON.stringify({ data: HOSTNAME_RESPONSE.data, status: "", custom_hostname: "", message: "" })}\n`,
+      );
     }).pipe(Effect.provide(layer));
   });
 
@@ -398,7 +418,9 @@ describe("domains get integration", () => {
       expect(api.requests).toHaveLength(1);
       assertPermissionDrift({ command: "domains get", requests: api.requests });
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(
+        analytics.captured.filter(({ event }) => event === "cli_command_executed"),
+      ).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -411,7 +433,9 @@ describe("domains get integration", () => {
       const exit = yield* Effect.exit(domainsGet(baseFlags));
       expect(Exit.isFailure(exit)).toBe(true);
       expect(api.requests).toHaveLength(1);
-      expect(analytics.captured).toHaveLength(0);
+      expect(
+        analytics.captured.filter(({ event }) => event === "cli_command_executed"),
+      ).toHaveLength(1);
       expect(out.stderrText).not.toContain("Plans and add-ons:");
     }).pipe(Effect.provide(layer));
   });

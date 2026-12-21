@@ -3,6 +3,7 @@ import { Cause, Effect, Exit, Layer, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
 import { AccessTokenRequiredError } from "../../auth/errors.ts";
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
 import { RemovedSurfaceError } from "../../command-internal/removed-command.ts";
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
@@ -51,6 +52,7 @@ function runDomains(args: ReadonlyArray<string>, format: "text" | "json" = "text
         SUPABASE_NO_KEYRING: "1",
       }),
     }),
+    commandExecutorLayer,
     CliOutput.layer(textCliOutputFormatter()),
     mockTelemetryRuntime({ configDir: `${tempRoot.current}/.supabase` }),
     Stdio.layerTest({ args: Effect.succeed(args) }),
@@ -120,19 +122,22 @@ describe("domains --include-raw-output through command dispatch", () => {
     }
   }
 
-  it.live("reports the removal through the JSON error envelope", () =>
+  it.live("reports one JSON removal error and propagates the failure", () =>
     Effect.gen(function* () {
       const { exit, out } = yield* runDomains(
         ["domains", "get", "--project-ref", PROJECT_REF, "--include-raw-output"],
         "json",
       );
 
-      expect(Exit.isSuccess(exit)).toBe(true);
-      expect(out.failures).toHaveLength(1);
-      expect(out.failures[0]).toMatchObject({
-        code: "RemovedSurfaceError",
-        message: "--include-raw-output was removed.",
-      });
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit))
+        expect(Cause.squash(exit.cause)).toBeInstanceOf(RemovedSurfaceError);
+      expect(out.failures).toMatchObject([
+        {
+          code: "RemovedSurfaceError",
+          message: "--include-raw-output was removed.",
+        },
+      ]);
     }),
   );
 });

@@ -56,6 +56,8 @@ export interface HostedConsentScenario {
   readonly command?: Command.Command.Any;
   /** The leaf asks for a typed confirmation instead of a yes/no prompt. */
   readonly typed?: boolean;
+  /** A warning the user must see before deciding whether to proceed. */
+  readonly promptDetail?: string;
   /** The leaf reports a JSON-mode failure as an error envelope, so the run itself succeeds. */
   readonly envelopesErrors?: boolean;
   readonly api?: MockCommandPlatformApiOpts;
@@ -180,6 +182,9 @@ export function describeHostedConsent(path: string, scenario: HostedConsentScena
           textResponses: ["no"],
         });
         expect(failureOf(exit)).toBeInstanceOf(HostedMutationDeclinedError);
+        if (scenario.promptDetail !== undefined) {
+          expect(out.stderrText).toContain(`${scenario.promptDetail}\n`);
+        }
         if (scenario.typed !== true) {
           expect(out.promptConfirmCalls[0]?.opts?.defaultValue).toBe(policy.consent === "yes");
         }
