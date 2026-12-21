@@ -34,7 +34,9 @@ The first match wins:
 
 - A value that matches a built-in name (any case) uses that built-in.
 - Any other value is treated as a path to a profile file.
-- If the profile fails to load, the command fails. It never falls back to production.
+- If the selected profile fails to load, the command fails instead of falling back to production.
+  One exception: if `$SUPABASE_HOME/profile` exists but can't be read, the command uses `supabase`,
+  and `--debug` shows the read error.
 
 ## Built-in Profiles
 
@@ -52,7 +54,7 @@ name: my-platform
 api_url: https://api.example.test
 dashboard_url: https://dashboard.example.test
 project_host: example.test
-pooler_host: pooler.example.test
+pooler_host: example.test
 ```
 
 | Key             | Required | Format      | Meaning                                                                         |
@@ -61,7 +63,10 @@ pooler_host: pooler.example.test
 | `api_url`       | yes      | http(s) URL | Management API address                                                          |
 | `dashboard_url` | yes      | http(s) URL | Dashboard address, used in links                                                |
 | `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`                           |
-| `pooler_host`   | no       | hostname    | Domain that pooler hosts must be on. Leave out to skip the check                |
+| `pooler_host`   | no       | hostname    | Registrable domain of pooler hosts. Leave out to skip the check                 |
+
+`pooler_host` is the registrable domain, not the full pooler host: `supabase.com` covers
+`aws-0-us-east-1.pooler.supabase.com`.
 
 The CLI also accepts these keys but ignores them: `docs_url` (must be an http(s) URL), `client_id`
 (must be a lowercase UUID v4), `studio_image`, and `regions`.
@@ -106,8 +111,8 @@ The CLI looks for a token in this order:
 - `SUPABASE_NO_KEYRING=1` skips the keyring. Only the value `1` counts. WSL always skips it.
 - `logout` deletes the `$SUPABASE_HOME/access-token` file, the old shared keyring account, and the
   profile's keyring entry. If the profile's keyring entry existed, it then clears every other
-  `Supabase CLI` keyring entry too, including other profiles' tokens. In practice, `logout` logs you
-  out of every profile.
+  `Supabase CLI` keyring entry too: other profiles' tokens and saved project database passwords. If
+  it didn't exist, `logout` reports that you weren't logged in and leaves the other entries alone.
 
 ## Security Checks
 
@@ -148,8 +153,10 @@ download script, still uses `SUPABASE_API_URL`. To point the CLI at another API,
 | Switch back to production        | `supabase login --profile supabase`                                  |
 | Use staging for one command      | `SUPABASE_PROFILE=supabase-staging supabase projects list`           |
 | Use a mock or local API          | `SUPABASE_PROFILE=/abs/path/my-platform.yaml supabase projects list` |
-| See which profile is active      | Add `--debug` and look for `Using profile: <name>`                   |
+| See which profile is active      | `supabase projects list --debug`, then look for `Using profile:`     |
 
+- `Using profile: <name> (<project_host>)` is printed only by commands that call the Management
+  API, once a token is found.
 - The E2E harness ([`harness.ts`](../../../packages/cli-test-helpers/src/harness.ts)) and
   `bench-cli --api-url` write a temporary profile file and set `SUPABASE_PROFILE`.
 - If commands hit the wrong platform, check `$SUPABASE_HOME/profile` for a value saved by an old
@@ -163,5 +170,5 @@ download script, still uses `SUPABASE_API_URL`. To point the CLI at another API,
   - the project host in `branches get`
 - `login` changes the default profile for every later command, not just for the login.
 - Keyring tokens are stored by profile name, not by endpoints.
-- `logout` clears every profile's saved tokens, not just the active one.
+- When `logout` clears the keyring, it removes every profile's saved tokens, not just the active one.
 - The token file and the old keyring account are shared by all profiles.
