@@ -258,14 +258,69 @@ describe("command search flags", () => {
       }),
     ]);
 
-    it("shows the off switch before its positive form to a query that negates", () => {
+    it("shows the off switch and leaves out its positive form to a query that negates", () => {
       const query = "sync schema without applying";
 
       const [first] = searchFlags(sync, userTerms(query, sync.vocabulary));
 
       expect(first?.flag.name).toBe("apply");
-      expect(flagNames(sync, query)).toEqual(["no-apply", "apply"]);
+      expect(flagNames(sync, query)).toEqual(["no-apply"]);
       expect(flagNames(sync, "sync schema and apply")).toEqual(["apply"]);
+    });
+
+    it.each([
+      ["dump the database without data", ["schema"]],
+      ["dump schema only not data", ["schema"]],
+      ["dump only data", ["data-only", "schema"]],
+    ])("leaves out a flag whose name the query turns off: %s", (query, names) => {
+      const dump = indexOf([
+        entry("db dump", {
+          summary: "Dump data or schema from the database",
+          flags: [
+            { name: "data-only", description: "Dumps only data records." },
+            { name: "schema", description: "Schemas to include in the dump." },
+          ],
+        }),
+      ]);
+
+      expect(flagNames(dump, query)).toEqual(names);
+    });
+
+    it("suggests a flag whose description turns off what the query turns off", () => {
+      const push = indexOf([
+        entry("db push", {
+          summary: "Push local migrations",
+          flags: [
+            { name: "dry-run", description: "Print the migrations, but don't apply them." },
+            { name: "include-all", description: "Include all migrations." },
+          ],
+        }),
+      ]);
+
+      expect(flagNames(push, "push migrations without applying them")?.[0]).toBe("dry-run");
+      expect(flagNames(push, "push and apply migrations")).toEqual(["include-all"]);
+    });
+
+    const deployWithImportMap = indexOf([
+      entry("functions deploy", {
+        summary: "Deploy a Function",
+        flags: [
+          { name: "no-verify-jwt", description: "Disable JWT verification for the Function." },
+          { name: "import-map", description: "Path to import map file." },
+          { name: "use-api", description: "Use the Management API to bundle functions." },
+        ],
+      }),
+    ]);
+
+    it.each([
+      ["deploy function with jwt verification and no import map", ["use-api"]],
+      ["deploy function with jwt verification but skip the import map", ["use-api"]],
+      [
+        "deploy function without jwt verification, with an import map",
+        ["no-verify-jwt", "import-map"],
+      ],
+    ])("reads a negating word only in its own clause: %s", (query, names) => {
+      expect(flagNames(deployWithImportMap, query)).toEqual(names);
     });
 
     const stop = indexOf([
@@ -285,8 +340,18 @@ describe("command search flags", () => {
     });
 
     it.each([
+      ["stop without a backup", ["no-backup"]],
+      // "not" negates "skip", so the backup stays on.
+      ["stop, do not skip the backup", []],
+      // The query turns off what `--no-backup` does.
+      ["stop without deleting data, keep the backup", []],
+    ])("reads what the query turns off against what the off switch does: %s", (query, names) => {
+      expect(flagNames(stop, query)).toEqual(names);
+    });
+
+    it.each([
       ["turn on ssl enforcement", ["enable-db-ssl-enforcement"]],
-      ["turn off ssl enforcement", ["disable-db-ssl-enforcement", "enable-db-ssl-enforcement"]],
+      ["turn off ssl enforcement", ["disable-db-ssl-enforcement"]],
     ])("reads a disable- or skip- flag as an off switch too: %s", (query, names) => {
       const index = indexOf([
         entry("ssl-enforcement update", {

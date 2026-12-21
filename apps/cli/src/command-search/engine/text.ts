@@ -60,6 +60,16 @@ const NEGATING_WORDS: ReadonlySet<string> = new Set([
 
 export const isNegating = (word: string): boolean => NEGATING_WORDS.has(stem(word.toLowerCase()));
 
+/** A clause ends at punctuation or at a word that starts a new one. */
+const CLAUSE_BREAK = /[.,;:()]|\band\b|\bbut\b/i;
+const CLAUSE_BREAK_TOKEN = /^(?:[.,;:()]|and|but)$/i;
+
+/** Whether a word or a punctuation mark ends a clause. */
+export const isClauseBreak = (token: string): boolean => CLAUSE_BREAK_TOKEN.test(token);
+
+/** The clauses of a text, split where one ends. */
+export const clausesOf = (text: string): ReadonlyArray<string> => text.split(CLAUSE_BREAK);
+
 /** Strips `-ing`, `-ies` and a plural `-s`, so a query word and a command word meet on one form. */
 export const stem = (term: string): string => {
   let word = term;

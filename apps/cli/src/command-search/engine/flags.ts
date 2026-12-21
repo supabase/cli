@@ -10,9 +10,11 @@ import {
   FLAGS_PER_MATCH,
   GROUP_BOOST,
   MIN_DISTINCTIVE_VALUE_LENGTH,
+  PREFIX_MIN_LENGTH,
   SCORE_PRECISION,
 } from "./tuning.ts";
-import { indexTerm, isNegating, queryTerm, tokenize } from "./text.ts";
+import { clausesOf, indexTerm, isNegating, queryTerm, tokenize } from "./text.ts";
+import type { QueryReading } from "./query.ts";
 
 export interface MatchedFlag {
   readonly flag: SearchFlag;
@@ -44,7 +46,7 @@ interface ClassifiedFlag {
   readonly flag: SearchFlag;
   readonly role: FlagRole;
   readonly value?: string;
-  /** A switch that turns off what a negating query asks to turn off, shown before the rest of its role. */
+  /** A flag that turns off what the query asks to turn off, shown before the rest of its role. */
   readonly favoured: boolean;
 }
 
@@ -54,22 +56,19 @@ const OFF_SWITCH_WORDS: ReadonlySet<string> = new Set(["no", "skip", "disable"])
 const isOffSwitch = (flag: SearchFlag): boolean =>
   OFF_SWITCH_WORDS.has(tokenize(flag.name)[0] ?? "");
 
-/** A clause of a flag's text ends at punctuation or at a word that starts a new one. */
-const CLAUSE_BREAK = /[.,;:()]|\band\b|\bbut\b/i;
-
 /**
- * The indexed words of what an off switch turns off: its name after the first word, and every word
- * that follows a negating word in the same clause of its description or hints. For
- * `--no-verify-jwt`, "Disable JWT verification for the Function" turns off jwt, verification and
- * function.
+ * The indexed words of what a flag turns off: for an off switch, its name after the first word,
+ * and for any flag, every word that follows a negating word in the same clause of its description
+ * or hints. For `--no-verify-jwt`, "Disable JWT verification for the Function" turns off jwt,
+ * verification and function; for `--apply`, "… without prompting" turns off prompting.
  */
 const turnedOff = (
   flag: SearchFlag,
 ): { readonly named: ReadonlySet<string>; readonly all: ReadonlySet<string> } => {
-  const [, ...nameWords] = tokenize(flag.name);
+  const [, ...nameWords] = isOffSwitch(flag) ? tokenize(flag.name) : [];
   const texts = [flag.description ?? "", ...(flag.hints?.intents ?? [])];
   const governed = texts.flatMap((text) =>
-    text.split(CLAUSE_BREAK).flatMap((clause) => {
+    clausesOf(text).flatMap((clause) => {
       const words = tokenize(clause);
       const at = words.findIndex(isNegating);
       return at === -1 ? [] : words.slice(at + 1);
@@ -80,27 +79,47 @@ const turnedOff = (
 };
 
 /**
- * How an off switch reads against a query that names what it turns off: a word of its name, or
- * another word it turns off that the command itself did not match. Under a negating query it is
- * favoured. Otherwise it is dropped when every word it matched is one it turns off or one the
- * command matched: "deploy with jwt verification" asks for the opposite of `--no-verify-jwt`. One
- * that also matched a word saying what it does, such as "delete" for `stop --no-backup`, is kept,
- * and so is one the query does not name.
+ * How a flag reads against what the query turns on and off (`isNegated`). It is favoured when the
+ * query turns off what it turns off ("without jwt verification" and `--no-verify-jwt`). It is
+ * dropped when the query turns off its name or choice ("without data" and `--data-only`), or
+ * another word of it the command did not match ("without deleting data" and `--no-backup`), and
+ * when the query names what it turns off and it matched nothing else ("with jwt verification").
  */
 const polarity = (
   flagHit: FlagHit,
   own: ReadonlySet<string>,
-  negated: boolean,
+  isNegated: (term: string) => boolean,
 ): "favoured" | "dropped" | "neutral" => {
-  if (!isOffSwitch(flagHit.flag)) return "neutral";
   const off = turnedOff(flagHit.flag);
-  const matched = Object.keys(flagHit.match);
-  const named = matched.some(
-    (term) => off.named.has(term) || (off.all.has(term) && !own.has(term)),
+  const turnsOff = (term: string) => off.named.has(term) || (off.all.has(term) && !own.has(term));
+  const matches = Object.entries(flagHit.match);
+  const negatedHits = matches.filter(([term]) => isNegated(term));
+  if (negatedHits.some(([term]) => turnsOff(term))) return "favoured";
+  const contradicts = negatedHits.some(
+    ([term, fields]) =>
+      !off.all.has(term) &&
+      (!own.has(term) ||
+        fields.some((field) => FLAG_NAME_FIELDS.has(field) || field === "flagChoices")),
   );
-  if (!named) return "neutral";
-  if (negated) return "favoured";
+  if (contradicts) return "dropped";
+  const matched = matches.map(([term]) => term);
+  if (!matched.some(turnsOff)) return "neutral";
   return matched.every((term) => off.all.has(term) || own.has(term)) ? "dropped" : "neutral";
+};
+
+/**
+ * Whether a word a flag matched is one the query turns off: a variant of a negated term, or a word
+ * it is a prefix of, as the index matches prefixes. A word the query also turns on is not.
+ */
+const negationOf = ({ terms, negated }: QueryReading): ((term: string) => boolean) => {
+  const turnedOn = variantsOf(terms.filter((term) => !negated.includes(term)));
+  const negatedVariants = [...variantsOf(negated)].filter((term) => !turnedOn.has(term));
+  return (term) =>
+    !turnedOn.has(term) &&
+    negatedVariants.some(
+      (variant) =>
+        term === variant || (variant.length >= PREFIX_MIN_LENGTH && term.startsWith(variant)),
+    );
 };
 
 /** Best score first; equal scores by flag name, whatever order the flags came in. */
@@ -293,22 +312,23 @@ export const admittedCommands = (
  * one of its choices, comes first: the query said which flag the value is for. Failing that, a flag
  * that matched only by value: one with a distinctive value comes first, then one whose context the
  * query names, each in score order. The other flags that matched only by value are then left out,
- * and so is an off switch that a query without a negating word matched only on what it turns off.
+ * and so is a flag whose polarity the query contradicts (see `polarity`).
  */
 const classify = (
   hit: CommandHit,
   flagHits: ReadonlyArray<FlagHit>,
-  terms: ReadonlyArray<string>,
-  negated: boolean,
+  reading: QueryReading,
 ): ReadonlyArray<ClassifiedFlag> => {
+  const { terms } = reading;
   const variants = variantsOf(terms);
+  const isNegated = negationOf(reading);
   const own = new Set(
     Object.entries(hit.match)
       .filter(([, fields]) => fields.some((field) => COMMAND_OWN_FIELDS.has(field)))
       .map(([term]) => term),
   );
   const analysed = flagHits.flatMap((flagHit) => {
-    const reading = polarity(flagHit, own, negated);
+    const reading = polarity(flagHit, own, isNegated);
     return reading === "dropped"
       ? []
       : [{ ...analyse(flagHit, variants, terms), favoured: reading === "favoured" }];
@@ -349,15 +369,14 @@ const classify = (
 
 /**
  * The flags to show under a matched command, suggested first, then named, then the rest; within
- * each, a favoured off switch comes first. `negated` says whether the query has a negating word.
+ * each, a flag that turns off what the query turns off comes first.
  */
 export const attachFlags = (
   hit: CommandHit,
   flagHits: ReadonlyArray<FlagHit>,
-  terms: ReadonlyArray<string>,
-  negated: boolean,
+  reading: QueryReading,
 ): ReadonlyArray<MatchedFlag> =>
-  classify(hit, flagHits, terms, negated)
+  classify(hit, flagHits, reading)
     .toSorted(
       (a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || Number(b.favoured) - Number(a.favoured),
     )

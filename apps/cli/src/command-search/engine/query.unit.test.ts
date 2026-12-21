@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { entry, indexOf } from "./engine.test-helper.ts";
-import { negates, userTerms } from "./query.ts";
+import { readQuery, userTerms } from "./query.ts";
 import { matchCommands, shownCommands } from "./rank.ts";
 
 describe("command search query terms", () => {
@@ -46,16 +46,22 @@ describe("command search query terms", () => {
     ]);
   });
 
+  const padding = (count: number) => "zzzz ".repeat(count);
+
   it.each([
-    ["deploy function without jwt verification", true],
-    ["reset but don't seed", true],
-    ["skipping the seed", true],
-    ["turn off ssl enforcement", true],
-    ["deploy --no-verify-jwt", true],
-    ["deploy function with jwt verification", false],
-    ["notify me when nothing changes", false],
-    [`${"a".repeat(500)} without`, false],
-  ])("reads a negating word in the query: %s", (query, expected) => {
-    expect(negates(query)).toBe(expected);
+    ["deploy function without jwt verification", ["jwt", "verification"]],
+    ["deploy function with jwt verification", []],
+    ["deploy function with jwt verification and no import map", ["import", "map"]],
+    ["stop without deleting data, keep the backup", ["deleting", "data"]],
+    ["stop, do not skip the backup", []],
+    ["reset but don't seed", ["seed"]],
+    ["skipping the seed", ["seed"]],
+    ["turn off ssl enforcement", ["ssl", "enforcement"]],
+    ["deploy --no-verify-jwt", ["verify", "jwt"]],
+    ["notify me when nothing changes", []],
+    [`${padding(30)}without jwt`, ["jwt"]],
+    [`${padding(32)}without jwt`, []],
+  ])("reads the terms a negating word governs: %s", (query, negated) => {
+    expect(readQuery(query, new Set()).negated).toEqual(negated);
   });
 });
