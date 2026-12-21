@@ -233,6 +233,9 @@ describe("issue", () => {
       const params = issueParams(url);
       expect(params.get("impact")).toBe("Slows me down");
       expect(params.get("found-how")).toBe("Reading the code, fuzzing, or benchmarking");
+      const actualOutput = params.get("actual-output") ?? "";
+      expect(actualOutput.startsWith("🔴")).toBe(true);
+      expect(actualOutput.endsWith("[truncated by Supabase CLI]")).toBe(true);
     }).pipe(
       Effect.provide(Layer.mergeAll(layer, Platform.layer, CliOutput.layer(silentFormatter))),
     );
@@ -287,9 +290,22 @@ describe("issue", () => {
 
   it("truncates long fields before encoding the issue URL", () => {
     const longOutput = "x".repeat(2_000);
-    const params = issueParams(
-      buildIssueUrl("bug", { "actual-output": longOutput } as IssueFormFields<"bug">),
-    );
+    const fields: IssueFormFields<"bug"> = {
+      "affected-area": undefined,
+      "cli-version": undefined,
+      os: undefined,
+      "install-method": undefined,
+      command: undefined,
+      "actual-output": longOutput,
+      "expected-behavior": undefined,
+      reproduce: undefined,
+      impact: undefined,
+      "found-how": undefined,
+      "ticket-id": undefined,
+      "docker-services": undefined,
+      "additional-context": undefined,
+    };
+    const params = issueParams(buildIssueUrl("bug", fields));
 
     const actualOutput = params.get("actual-output");
     expect(actualOutput).toHaveLength(1_500);
