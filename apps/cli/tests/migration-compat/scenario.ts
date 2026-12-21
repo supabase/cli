@@ -192,7 +192,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     const normalizeFixture = (text: string) =>
       db ? text.replaceAll(db.socket, "<socket>").replaceAll(workdir, "<workdir>") : text;
     const stdout = normalizeFixture(decoder.decode(Buffer.concat(out)));
-    const stderr = normalizeFixture(decoder.decode(Buffer.concat(err)));
+    // The agent sign-up hint links to the fixture dashboard on an ephemeral port.
+    const stderr = normalizeFixture(decoder.decode(Buffer.concat(err))).replaceAll(
+      `${origin}/sign-up`,
+      "http://127.0.0.1:0/sign-up",
+    );
     const missing = Object.keys(testCase.routes).filter(
       (key) => testCase.routes[key]?.required && !requests.includes(key),
     );
