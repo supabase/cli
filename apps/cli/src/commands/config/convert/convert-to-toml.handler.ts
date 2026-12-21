@@ -1,3 +1,4 @@
+import { configResult } from "../config.delivery.ts";
 import { convertCliConfigJsoncToToml } from "@supabase/config/effect/convert";
 import { Effect, FileSystem, Option, Path } from "effect";
 
@@ -75,7 +76,6 @@ const promptForReason = Effect.fnUntraced(function* () {
 });
 
 export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigConvertFlags) {
-  const output = yield* Output;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const cliSettings = yield* CommandSettings;
@@ -88,12 +88,9 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
   const parsed = yield* readConfigDocument();
 
   if (parsed.format !== "json") {
-    if (output.format === "text") {
-      yield* output.raw(`${alreadyTomlMessage(parsed.path)}\n`);
-    } else {
-      yield* output.success(alreadyTomlMessage(parsed.path), alreadyTomlPayload());
-    }
-    return;
+    return configResult(alreadyTomlMessage(parsed.path), alreadyTomlPayload(), {
+      text: () => `${alreadyTomlMessage(parsed.path)}\n`,
+    });
   }
 
   const configDir = path.dirname(parsed.path);
@@ -145,35 +142,31 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
   );
 
   if (flags.dryRun) {
-    if (output.format === "text") {
-      yield* output.raw(outcome.text);
-      yield* output.raw(
-        `\n${toTomlReport(
-          {
-            dryRun: true,
-            jsonPath: parsed.path,
-            tomlPath,
-            backupPath,
-            undo,
-            moved: outcome.movedComments,
-          },
-          reportStyle(process.stderr),
-        )}`,
-        "stderr",
-      );
-    } else {
-      yield* output.success(
-        dryRunToTomlMessage(parsed.path, tomlPath, backupPath),
-        dryRunToTomlPayload({
-          schema: outcome.schemaRef,
-          backup,
-          moved: outcome.movedComments,
-          warnings: toTomlWarnings({ dryRun: true, undo, moved: outcome.movedComments }),
-          content: outcome.text,
-        }),
-      );
-    }
-    return;
+    return configResult(
+      dryRunToTomlMessage(parsed.path, tomlPath, backupPath),
+      dryRunToTomlPayload({
+        schema: outcome.schemaRef,
+        backup,
+        moved: outcome.movedComments,
+        warnings: toTomlWarnings({ dryRun: true, undo, moved: outcome.movedComments }),
+        content: outcome.text,
+      }),
+      {
+        text: () => outcome.text,
+        diagnostic: () =>
+          `\n${toTomlReport(
+            {
+              dryRun: true,
+              jsonPath: parsed.path,
+              tomlPath,
+              backupPath,
+              undo,
+              moved: outcome.movedComments,
+            },
+            reportStyle(process.stderr),
+          )}`,
+      },
+    );
   }
 
   yield* writeConversion({
@@ -200,36 +193,38 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
     },
   });
 
-  if (output.format === "text") {
-    yield* output.raw(
-      toTomlReport(
-        {
-          dryRun: false,
-          jsonPath: parsed.path,
-          tomlPath,
-          backupPath,
-          undo,
-          moved: outcome.movedComments,
-        },
-        reportStyle(process.stdout),
-      ),
-    );
-  } else {
-    yield* output.success(
-      convertedToTomlMessage(parsed.path, tomlPath),
-      convertToTomlPayload({
-        schema: outcome.schemaRef,
-        backup,
-        moved: outcome.movedComments,
-        warnings: toTomlWarnings({ dryRun: false, undo, moved: outcome.movedComments }),
-      }),
-    );
-  }
-
-  const reason: ConvertReason | undefined = Option.isSome(flags.reason)
-    ? flags.reason.value
-    : yield* promptForReason();
-  if (reason !== undefined) {
-    yield* recordCommandTelemetry({ [PropConvertReason]: reason });
-  }
+  const services = yield* Effect.context<
+    Output | TelemetryRuntime | Effect.Services<typeof canPrompt>
+  >();
+  return configResult(
+    convertedToTomlMessage(parsed.path, tomlPath),
+    convertToTomlPayload({
+      schema: outcome.schemaRef,
+      backup,
+      moved: outcome.movedComments,
+      warnings: toTomlWarnings({ dryRun: false, undo, moved: outcome.movedComments }),
+    }),
+    {
+      text: () =>
+        toTomlReport(
+          {
+            dryRun: false,
+            jsonPath: parsed.path,
+            tomlPath,
+            backupPath,
+            undo,
+            moved: outcome.movedComments,
+          },
+          reportStyle(process.stdout),
+        ),
+      afterText: Effect.gen(function* () {
+        const reason: ConvertReason | undefined = Option.isSome(flags.reason)
+          ? flags.reason.value
+          : yield* promptForReason();
+        if (reason !== undefined) {
+          yield* recordCommandTelemetry({ [PropConvertReason]: reason });
+        }
+      }).pipe(Effect.provide(services)),
+    },
+  );
 });

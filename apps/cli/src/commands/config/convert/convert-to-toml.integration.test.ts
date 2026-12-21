@@ -1,3 +1,7 @@
+import {
+  configTestOutput as mockOutput,
+  configConvert,
+} from "../../../../tests/helpers/config-execution.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
@@ -9,7 +13,7 @@ import {
   useTempWorkdir,
 } from "../../../../tests/helpers/command-mocks.ts";
 import {
-  mockOutput,
+  mockAnalytics,
   mockRuntimeInfo,
   mockTelemetryRuntime,
   mockTty,
@@ -17,12 +21,7 @@ import {
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
-import {
-  CommandTelemetryAttributes,
-  type CommandTelemetryAttributeValues,
-  type ConvertReason,
-} from "../../../telemetry/command-telemetry-attributes.ts";
-import { configConvert } from "./convert.handler.ts";
+import type { ConvertReason } from "../../../telemetry/command-telemetry-attributes.ts";
 import { jsonSymlinkMessage } from "./convert-to-toml.format.ts";
 
 const tempRoot = useTempWorkdir("supabase-config-convert-to-toml-");
@@ -61,7 +60,8 @@ function setup(opts: SetupOpts = {}) {
       : { promptSelectInterrupt: opts.promptSelectInterrupt }),
   });
   const telemetry = mockTelemetryStateTracked();
-  const recorded: Array<CommandTelemetryAttributeValues> = [];
+  const analytics = mockAnalytics();
+  const recorded = analytics.captured;
   const layer = Layer.mergeAll(
     out.layer,
     telemetry.layer,
@@ -74,9 +74,7 @@ function setup(opts: SetupOpts = {}) {
       isFirstRun: opts.firstRun ?? false,
       isTty: opts.interactive ?? false,
     }),
-    Layer.succeed(CommandTelemetryAttributes, {
-      record: (values) => Effect.sync(() => void recorded.push(values)),
-    }),
+    analytics.layer,
     Platform.layer,
   );
   return { layer, out, recorded };
@@ -122,8 +120,10 @@ const run = (opts: { readonly dryRun?: boolean; readonly reason?: ConvertReason 
     reason: Option.fromNullishOr(opts.reason),
   });
 
-const reasonsRecorded = (recorded: ReadonlyArray<CommandTelemetryAttributeValues>) =>
-  recorded.flatMap((values) => ("convert_reason" in values ? [values.convert_reason] : []));
+const reasonsRecorded = (recorded: ReturnType<typeof mockAnalytics>["captured"]) =>
+  recorded.flatMap(({ properties }) =>
+    "convert_reason" in properties ? [properties.convert_reason] : [],
+  );
 
 describe("config convert --to toml integration", () => {
   it.effect("writes config.toml and a backup, keeping the same config", () => {
@@ -146,9 +146,15 @@ describe("config convert --to toml integration", () => {
       expect(out.stdoutText).toContain(
         "mv -- supabase/config.jsonc.bak supabase/config.jsonc && rm -- supabase/config.toml",
       );
-      expect(recorded).toContainEqual({ convert_target: "toml" });
-      expect(recorded).toContainEqual({ convert_moved_comment_count: 0 });
-      expect(recorded).toContainEqual({ config_format: "jsonc" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "toml" }),
+      );
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_moved_comment_count: 0 }),
+      );
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ config_format: "jsonc" }),
+      );
     }).pipe(Effect.provide(Platform.layer));
   });
 
@@ -163,7 +169,9 @@ describe("config convert --to toml integration", () => {
         `${supabasePath("config.toml")} is already TOML. Nothing to convert.\n`,
       );
       expect(yield* readFile("supabase", "config.toml")).toBe('project_id = "demo"\n');
-      expect(recorded).toContainEqual({ convert_target: "toml" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "toml" }),
+      );
     }).pipe(Effect.provide(Platform.layer));
   });
 
@@ -288,7 +296,9 @@ describe("config convert --to toml integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
 
       expect(error._tag).toBe("ConfigConvertLoadConfigError");
-      expect(recorded).toContainEqual({ convert_target: "toml" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "toml" }),
+      );
     }).pipe(Effect.provide(Platform.layer));
   });
 
@@ -298,7 +308,9 @@ describe("config convert --to toml integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
 
       expect(error._tag).toBe("ConfigConvertLoadConfigError");
-      expect(recorded).toContainEqual({ convert_target: "toml" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "toml" }),
+      );
     }).pipe(Effect.provide(Platform.layer));
   });
 
@@ -310,14 +322,18 @@ describe("config convert --to toml integration", () => {
 
       const missing = yield* run().pipe(Effect.provide(layer), Effect.exit);
       expect(missing._tag).toBe("Failure");
-      expect(recorded).toContainEqual({ convert_target: "toml" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "toml" }),
+      );
 
       yield* fs.writeFileString(tempRoot.current, "not a directory");
       recorded.length = 0;
 
       const file = yield* run().pipe(Effect.provide(layer), Effect.exit);
       expect(file._tag).toBe("Failure");
-      expect(recorded).toContainEqual({ convert_target: "toml" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "toml" }),
+      );
       yield* fs.remove(tempRoot.current);
       yield* fs.makeDirectory(tempRoot.current);
     }).pipe(Effect.provide(Platform.layer));
@@ -419,7 +435,9 @@ describe("config convert --to toml integration", () => {
       expect(yield* readFile("supabase", "config.jsonc")).toBe(source);
       expect(yield* exists("supabase", "config.toml")).toBe(false);
       expect(yield* exists("supabase", "config.jsonc.bak")).toBe(false);
-      expect(recorded).toContainEqual({ convert_target: "toml" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "toml" }),
+      );
     }).pipe(Effect.provide(Platform.layer));
   });
 
@@ -472,7 +490,9 @@ describe("config convert --to toml integration", () => {
           data: { converted: false, path: "supabase/config.toml", format: "toml" },
         },
       ]);
-      expect(recorded).toContainEqual({ convert_target: "toml" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "toml" }),
+      );
     }).pipe(Effect.provide(Platform.layer));
   });
 

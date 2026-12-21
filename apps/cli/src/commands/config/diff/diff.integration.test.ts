@@ -1,3 +1,7 @@
+import {
+  configTestOutput as mockOutput,
+  configDiff,
+} from "../../../../tests/helpers/config-execution.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { type V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
@@ -7,7 +11,6 @@ import { cliConfigValuesTestLayer } from "../../../../tests/helpers/config-value
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import {
   mockContextualAnalytics,
-  mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
   mockTty,
@@ -32,9 +35,7 @@ import { resolveWorkdir } from "../../../config/command-settings.layer.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import type { RemoteValue } from "../../../command-internal/target/remote-value.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { configDiffHandler } from "./diff.command.ts";
 import { CONFIG_DIFF_PAYLOAD_VERSION } from "./diff.format.ts";
-import { configDiff } from "./diff.handler.ts";
 
 const tempRoot = useTempWorkdir("supabase-config-diff-int-");
 
@@ -1424,7 +1425,7 @@ describe("config diff --exit-code telemetry wiring", () => {
     const { layer } = setup({ toml: 'project_id = "test"\n[api]\nmax_rows = 500\n' });
     const analytics = mockContextualAnalytics();
     return Effect.gen(function* () {
-      yield* configDiffHandler({ ...noFlags, exitCode: true });
+      yield* configDiff({ ...noFlags, exitCode: true });
       expect(analytics.captured[0]?.properties.exit_code).toBe(2);
     }).pipe(
       Effect.provide(
@@ -1442,13 +1443,12 @@ describe("config diff --exit-code telemetry wiring", () => {
 });
 
 describe("config diff -o/--output wrapper wiring", () => {
-  // diff.command.ts's `outputFormats` override widens the flag's enum to the full choice list;
-  // without it, `-o table` would hit the wrapper's own generic rejection before reaching this
-  // command's specific one. Uses the real configDiffHandler wiring so this exercises that override.
+  // Exercise the handler with the full flag policy. The migration-compat diff-table cases
+  // verify that the registered command actually provides it.
   it.effect("-o table reaches this command's own message, not the wrapper's generic one", () => {
     const { layer, api } = setup({ toml: 'project_id = "test"\n', outputFlag: "table" });
     return Effect.gen(function* () {
-      const exit = yield* Effect.exit(configDiffHandler(noFlags));
+      const exit = yield* Effect.exit(configDiff(noFlags));
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
         const causeText = Cause.pretty(exit.cause);

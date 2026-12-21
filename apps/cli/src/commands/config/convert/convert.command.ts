@@ -1,3 +1,5 @@
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { configFlagValidation, configHooks, configOutput } from "../config.delivery.ts";
 import type * as CliCommand from "effect/cli/Command";
 import { Layer } from "effect";
 import { Command, Flag } from "effect/cli";
@@ -6,12 +8,9 @@ import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
-import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { CONVERT_REASONS } from "../../../telemetry/command-telemetry-attributes.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { configConvert } from "./convert.handler.ts";
@@ -46,12 +45,12 @@ const configConvertRuntimeLayer = Layer.mergeAll(
   commandRuntimeLayer(["config", "convert"]),
 );
 
-const configConvertHandler = (flags: ConfigConvertFlags) =>
-  configConvert(flags).pipe(
-    // The handler rejects `-o/--output` itself with a pointer to `--output-format`.
-    withCommandTelemetry({ flags, config, outputFormats: GLOBAL_OUTPUT_FORMATS }),
-    withJsonErrorHandling,
-  );
+export const configConvertDelivery = {
+  config,
+  handler: configConvert,
+  output: configOutput,
+  hooks: configHooks,
+};
 
 export const configConvertCommand = Command.make("convert", config).pipe(
   withSearchHints({
@@ -82,8 +81,11 @@ export const configConvertCommand = Command.make("convert", config).pipe(
     },
   ]),
   withPermissions({ operations: [], noApiEffectFlags: ["dry-run", "to", "reason"] }),
-  Command.withHandler(configConvertHandler),
-  Command.provide(configConvertRuntimeLayer),
+  withManagedHandler({
+    ...configConvertDelivery,
+    runtime: { required: Layer.empty, completion: configConvertRuntimeLayer },
+  }),
+  Command.provide(configFlagValidation, { local: true }),
   withTargetPolicy({ group: "local-only", consent: "none" }),
   withImpact({ default: "write", when: [{ flag: "dry-run", impact: "read" }] }),
 );

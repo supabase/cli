@@ -74,7 +74,7 @@ export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("sup
 export interface ResultReadyContext {
   readonly ux: Pick<
     CommandUXShape,
-    "writeStdout" | "writeStdoutLine" | "writeStderrLine" | "table"
+    "writeStdout" | "writeStdoutLine" | "writeStderr" | "writeStderrLine" | "table"
   >;
 }
 
@@ -111,15 +111,22 @@ export interface V3ResultEncodeContext {
   readonly outputFlag: (typeof GLOBAL_OUTPUT_FORMATS)[number] | undefined;
 }
 
-// Intersect with the defined values so an explicitly undefined reason adds no error.
-type DefinedReason<Reason> = Reason & ({} | null);
+/** Applied only after delivery. Report 1 counts as a process-controlled failure, 2 as drift.
+ * Failure raises the reason in text mode and sets status 1 without another machine record. */
+export type ManagedExit<Reason> =
+  | { readonly _tag: "Report"; readonly code: 1 | 2 }
+  | { readonly _tag: "Failure"; readonly reason: Reason };
+
+export const ManagedExit = {
+  report: (code: 1 | 2): ManagedExit<never> => ({ _tag: "Report", code }),
+  failure: <Reason>(reason: Reason): ManagedExit<Reason> => ({ _tag: "Failure", reason }),
+};
 
 type ResultSchema = Schema.Codec<unknown, unknown>;
 interface ManagedResult<S extends ResultSchema, Reason = unknown> {
   readonly output: S["Type"];
   readonly hookData?: unknown;
-  /** After delivery, fail with this reason in text mode or set exit code 1 in machine mode. */
-  readonly exitReason?: Reason | undefined;
+  readonly exit?: ManagedExit<Reason> | undefined;
 }
 
 type ProjectRef = string | Option.Option<string> | { readonly projectRef: string };
@@ -191,7 +198,7 @@ interface CommandExecutorShape {
   ) => Effect.Effect<
     void,
     | E
-    | DefinedReason<Reason>
+    | Reason
     | PE
     | LE
     | UnsupportedOutputFlagError
@@ -268,7 +275,12 @@ const flushTelemetry = bestEffort(TelemetryState.use((state) => state.flush));
 const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
-    const telemetry = { flags, config: declaration.config };
+    const appliedReportCode = yield* Ref.make<1 | 2 | undefined>(undefined);
+    const telemetry = {
+      flags,
+      config: declaration.config,
+      resultExitCode: Ref.get(appliedReportCode),
+    };
     // Acquire before instrumentation, as with Command.provide. Do not borrow a memoized scope
     // that could retain a required layer past the delivery boundary.
     const onFlagsParsed = declaration.hooks?.onFlagsParsed;
@@ -366,6 +378,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
             writeStdout: ux.writeStdout,
             table: ux.table,
             writeStdoutLine: ux.writeStdoutLine,
+            writeStderr: ux.writeStderr,
             writeStderrLine: ux.writeStderrLine,
           },
         });
@@ -383,9 +396,12 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         );
         yield* writeTerminal(() => output.result(encoded));
       }
-      const { exitReason } = result;
-      if (exitReason !== undefined) {
-        if (!isMachine(output)) return yield* Effect.fail(exitReason);
+      const { exit } = result;
+      if (exit?._tag === "Report") {
+        yield* (yield* ProcessControl).setExitCode(exit.code);
+        yield* Ref.set(appliedReportCode, exit.code);
+      } else if (exit?._tag === "Failure") {
+        if (!isMachine(output)) return yield* Effect.fail(exit.reason);
         yield* (yield* ProcessControl).setExitCode(1);
       }
     }).pipe(

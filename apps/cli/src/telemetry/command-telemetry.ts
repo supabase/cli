@@ -109,6 +109,8 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   readonly outputFormats?: ReadonlyArray<string>;
   /* Set by `--exit-code` commands: a process exit 2 on success means differences were found. */
   readonly exitCodeTwoIsResult?: boolean;
+  /** Read after execution, only populated for a delivered managed report. */
+  readonly resultExitCode?: Effect.Effect<1 | 2 | undefined>;
 }
 
 function orgSlugFromUpgradeUrl(upgradeUrl: string | undefined): string {
@@ -563,13 +565,13 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         // trigger so the machine payload on stdout stays intact. Treat a non-zero process exit
         // code as 1 even when the Effect succeeded; otherwise fall back to the Effect's own exit.
         //
-        // Commands that opt in with `exitCodeTwoIsResult` are the exception: `--exit-code` sets
-        // exit code 2 to signal drift without failing the Effect (0/1/2 convention — 2 means
-        // "drift found", not "command failed"), so its real exit code is recorded truthfully
-        // instead of collapsing into the process-controlled failure bucket below.
+        // Only a delivered drift report or a legacy opt-in makes status 2 a result.
         const processExitCode = yield* processControl.getExitCode;
         const isDriftSignal =
-          Exit.isSuccess(exit) && options?.exitCodeTwoIsResult === true && processExitCode === 2;
+          Exit.isSuccess(exit) &&
+          processExitCode === 2 &&
+          (options?.exitCodeTwoIsResult === true ||
+            (options?.resultExitCode !== undefined && (yield* options.resultExitCode) === 2));
         // A closed stdout alone ends the command with exit 0, as `runCli` reports it.
         const failureCause = Exit.isFailure(exit)
           ? failureBesideClosedStdout(exit.cause)

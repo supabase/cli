@@ -1,3 +1,7 @@
+import { Layer } from "effect";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { configFlagValidation, configHooks, configOutput } from "../config.delivery.ts";
 import type * as CliCommand from "effect/cli/Command";
 import { Command, Flag } from "effect/cli";
 
@@ -8,10 +12,7 @@ import { compose } from "../../../command-internal/command-permissions/model.ts"
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { configDiff } from "./diff.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
@@ -32,18 +33,13 @@ const config = {
 
 export type ConfigDiffFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-export const configDiffHandler = (flags: ConfigDiffFlags) =>
-  configDiff(flags).pipe(
-    withCommandTelemetry({
-      flags,
-      // This command rejects every `-o/--output` value itself with a message pointing at
-      // `--output-format`, so the wrapper must allow the full choice set through — otherwise its
-      // own generic enum-check message would fire first and the handler would never run.
-      outputFormats: GLOBAL_OUTPUT_FORMATS,
-      exitCodeTwoIsResult: true,
-    }),
-    withJsonErrorHandling,
-  );
+const runtime = managementApiRuntime(["config", "diff"]);
+export const configDiffDelivery = {
+  config,
+  handler: configDiff,
+  output: configOutput,
+  hooks: configHooks,
+};
 
 export const configDiffCommand = Command.make("diff", config).pipe(
   withSearchHints({
@@ -79,8 +75,14 @@ export const configDiffCommand = Command.make("diff", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler(configDiffHandler),
-  Command.provide(managementApiRuntimeLayer(["config", "diff"])),
+  withManagedHandler({
+    ...configDiffDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
+  Command.provide(configFlagValidation, { local: true }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),

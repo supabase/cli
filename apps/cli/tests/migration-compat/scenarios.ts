@@ -29,6 +29,7 @@ import {
   postgresConfigMixedFailures,
   postgresConfigStandalone,
 } from "./postgres-config.scenario.ts";
+import { configOperations } from "./config.scenario.ts";
 import { encryption } from "./encryption.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
@@ -50,6 +51,7 @@ import { login, logout, unlink } from "./association.scenario.ts";
 import { whoami } from "./whoami.scenario.ts";
 
 export const scenarios: readonly Scenario[] = [
+  configOperations,
   branchesDelete,
   branchesSelector,
   branchesSelectorFailures,
