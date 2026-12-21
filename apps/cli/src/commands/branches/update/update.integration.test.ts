@@ -237,6 +237,24 @@ describe("branches update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("warns that --status is ignored and leaves it out of the body", () => {
+    const { layer, out, api } = setup();
+    return Effect.gen(function* () {
+      yield* runBranchesUpdate({
+        ...baseFlags,
+        branchId: Option.some(BRANCH_UUID),
+        status: Option.some("MIGRATIONS_PASSED"),
+      });
+      expect(out.messages).toContainEqual({
+        type: "warn",
+        message: "branches update ignores --status; remove it from your scripts.",
+      });
+      const patch = api.requests.find((r) => r.method === "PATCH");
+      expect(patch?.body).toBeDefined();
+      expect(patch?.body).not.toHaveProperty("status");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("writes the updated branch and confirmation message as JSON", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {

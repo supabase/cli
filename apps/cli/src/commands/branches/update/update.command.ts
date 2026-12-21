@@ -30,14 +30,6 @@ import { projectTargetFlags } from "../../../command-internal/target/target-flag
 import { branchesParentTarget } from "../branches.target.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
-const BRANCH_STATUSES = [
-  "RUNNING_MIGRATIONS",
-  "MIGRATIONS_PASSED",
-  "MIGRATIONS_FAILED",
-  "FUNCTIONS_DEPLOYED",
-  "FUNCTIONS_FAILED",
-] as const;
-
 const config = {
   branchId: Argument.String("name").pipe(
     Argument.withDescription("Branch name or ID to update."),
@@ -55,9 +47,12 @@ const config = {
     Flag.withDescription("Switch between ephemeral and persistent branch."),
     Flag.optional,
   ),
-  status: Flag.Literals("status", BRANCH_STATUSES).pipe(
-    Flag.withDescription("Override the current branch status."),
+  // Kept parsed and hidden so existing scripts get a warning instead of an unknown-flag error;
+  // the Management API no longer applies a branch status sent on update.
+  status: Flag.String("status").pipe(
+    Flag.withDescription("Ignored: branch status can no longer be set."),
     Flag.optional,
+    Flag.withHidden,
   ),
   notifyUrl: Flag.String("notify-url").pipe(
     Flag.withDescription("URL to notify when branch is active healthy."),
