@@ -1144,6 +1144,7 @@ export const V1CreateAFunctionInput = Schema.Struct({
   import_map: Schema.optionalKey(Schema.Union([Schema.String, Schema.Boolean])),
   entrypoint_path: Schema.optionalKey(Schema.String),
   import_map_path: Schema.optionalKey(Schema.String),
+  source_sha256: Schema.optionalKey(Schema.String),
   ezbr_sha256: Schema.optionalKey(Schema.String),
   body: BinaryInput,
 });
@@ -8476,6 +8477,7 @@ export const V1UpdateAFunctionInput = Schema.Struct({
   import_map: Schema.optionalKey(Schema.Union([Schema.String, Schema.Boolean])),
   entrypoint_path: Schema.optionalKey(Schema.String),
   import_map_path: Schema.optionalKey(Schema.String),
+  source_sha256: Schema.optionalKey(Schema.String),
   ezbr_sha256: Schema.optionalKey(Schema.String),
   body: BinaryInput,
 });
@@ -23318,6 +23320,7 @@ export const operationDefinitions = {
       "import_map",
       "entrypoint_path",
       "import_map_path",
+      "source_sha256",
       "ezbr_sha256",
     ],
     headerParams: [],
@@ -25272,6 +25275,7 @@ export const operationDefinitions = {
       "import_map",
       "entrypoint_path",
       "import_map_path",
+      "source_sha256",
       "ezbr_sha256",
     ],
     headerParams: [],

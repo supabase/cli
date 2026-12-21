@@ -9095,6 +9095,15 @@
             }
           },
           {
+            "name": "source_sha256",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "44c691990518d25498f0fd80cf6631ecf2b58eb9c5eb2a087dd1688f2904dac7",
+              "type": "string"
+            }
+          },
+          {
             "name": "ezbr_sha256",
             "required": false,
             "in": "query",
@@ -9553,6 +9562,15 @@
             "in": "query",
             "schema": {
               "example": "import_map.json",
+              "type": "string"
+            }
+          },
+          {
+            "name": "source_sha256",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "44c691990518d25498f0fd80cf6631ecf2b58eb9c5eb2a087dd1688f2904dac7",
               "type": "string"
             }
           },
