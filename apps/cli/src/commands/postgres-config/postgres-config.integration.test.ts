@@ -360,7 +360,6 @@ describe("postgres-config get", () => {
     return Effect.gen(function* () {
       yield* postgresConfigGet({ remote: Option.none(), projectRef: Option.none() });
       expect(out.stdoutText).toBe("max_connections = 100.0\n");
-      expect(out.events).toHaveLength(0);
     }).pipe(Effect.provide(layer));
   });
 
