@@ -279,6 +279,7 @@ export const FunctionResponse_Output = Schema.Struct({
   entrypoint_path: Schema.optionalKey(Schema.String),
   import_map_path: Schema.optionalKey(Schema.String),
   ezbr_sha256: Schema.optionalKey(Schema.String),
+  source_sha256: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "FunctionResponse_Output" });
 export const OrganizationResponseV1_Output = Schema.Struct({
   id: Schema.String.annotate({ description: "Deprecated: Use `slug` instead." }),
@@ -868,6 +869,7 @@ export const V1BulkUpdateFunctionsInput = Schema.Struct({
       entrypoint_path: Schema.optionalKey(Schema.String),
       import_map_path: Schema.optionalKey(Schema.String),
       ezbr_sha256: Schema.optionalKey(Schema.String),
+      source_sha256: Schema.optionalKey(Schema.String),
     }),
   ),
 });
@@ -918,6 +920,7 @@ export const V1BulkUpdateFunctionsOutput = Schema.Struct({
       entrypoint_path: Schema.optionalKey(Schema.String),
       import_map_path: Schema.optionalKey(Schema.String),
       ezbr_sha256: Schema.optionalKey(Schema.String),
+      source_sha256: Schema.optionalKey(Schema.String),
     }),
   ),
 });
@@ -1189,6 +1192,7 @@ export const V1CreateAFunctionOutput = Schema.Struct({
   entrypoint_path: Schema.optionalKey(Schema.String),
   import_map_path: Schema.optionalKey(Schema.String),
   ezbr_sha256: Schema.optionalKey(Schema.String),
+  source_sha256: Schema.optionalKey(Schema.String),
 });
 export const V1CreateAProjectInput = Schema.Struct({
   db_pass: Schema.String.annotate({ description: "Database password" }),
@@ -2384,6 +2388,7 @@ export const V1DeployAFunctionOutput = Schema.Struct({
   entrypoint_path: Schema.optionalKey(Schema.String),
   import_map_path: Schema.optionalKey(Schema.String),
   ezbr_sha256: Schema.optionalKey(Schema.String),
+  source_sha256: Schema.optionalKey(Schema.String),
 });
 export const V1DiffABranchInput = Schema.Struct({
   branch_id_or_ref: Schema.Union([
@@ -2768,6 +2773,7 @@ export const V1GetAFunctionOutput = Schema.Struct({
   entrypoint_path: Schema.optionalKey(Schema.String),
   import_map_path: Schema.optionalKey(Schema.String),
   ezbr_sha256: Schema.optionalKey(Schema.String),
+  source_sha256: Schema.optionalKey(Schema.String),
 });
 export const V1GetAFunctionBodyInput = Schema.Struct({
   ref: Schema.String.check(
@@ -8518,6 +8524,7 @@ export const V1UpdateAFunctionOutput = Schema.Struct({
   entrypoint_path: Schema.optionalKey(Schema.String),
   import_map_path: Schema.optionalKey(Schema.String),
   ezbr_sha256: Schema.optionalKey(Schema.String),
+  source_sha256: Schema.optionalKey(Schema.String),
 });
 export const V1UpdateAProjectInput = Schema.Struct({
   ref: Schema.String.check(

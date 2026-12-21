@@ -170,6 +170,7 @@ const nullableOptionalFunctionListFields = new Set([
   "import_map",
   "entrypoint_path",
   "ezbr_sha256",
+  "source_sha256",
 ]);
 const nullableOptionalDeployFunctionFields = new Set([
   ...nullableOptionalFunctionListFields,
@@ -2276,18 +2277,21 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     (config) =>
       Effect.gen(function* () {
         yield* output.raw(`Deploying Function: ${config.slug}\n`, "stderr");
-        return yield* toBulkUpdateItem(
-          yield* uploadFunctionSource(
-            api,
-            projectRef,
-            sourceRoot,
-            projectRoot,
-            config,
-            createSourceMetadata(path, projectRoot, config, remoteBySlug.get(config.slug)),
-            true,
-            apiMaxRetries,
-          ),
+        const uploaded = yield* uploadFunctionSource(
+          api,
+          projectRef,
+          sourceRoot,
+          projectRoot,
+          config,
+          createSourceMetadata(path, projectRoot, config, remoteBySlug.get(config.slug)),
+          true,
+          apiMaxRetries,
         );
+        /* bundleOnly leaves the stored source hash stale, which can make the API skip a revert. */
+        return {
+          ...(yield* toBulkUpdateItem(uploaded)),
+          ...(uploaded.source_sha256 == null ? {} : { source_sha256: uploaded.source_sha256 }),
+        };
       }).pipe(
         Effect.map((value) => ({ success: true as const, value })),
         Effect.catch((error) => Effect.succeed({ success: false as const, error })),
