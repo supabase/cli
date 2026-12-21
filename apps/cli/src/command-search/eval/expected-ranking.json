@@ -146,12 +146,12 @@
     "set": "coverage",
     "backend": "legacy",
     "overall": {
-      "positives": 57,
-      "top1": 40,
-      "top3": 49,
-      "recall10": 56,
+      "positives": 59,
+      "top1": 42,
+      "top3": 51,
+      "recall10": 58,
       "confidentWrong": 5,
-      "mrr": 0.7958
+      "mrr": 0.8027
     },
     "command": {
       "positives": 39,
@@ -162,12 +162,12 @@
       "mrr": 0.7891
     },
     "flag": {
-      "positives": 18,
-      "top1": 12,
-      "top3": 17,
-      "recall10": 18,
+      "positives": 20,
+      "top1": 14,
+      "top3": 19,
+      "recall10": 20,
       "confidentWrong": 2,
-      "mrr": 0.8102
+      "mrr": 0.8292
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -245,6 +245,8 @@
       { "q": "download a deployed function", "rank": 1, "confident": true },
       { "q": "view logs", "rank": 1, "confident": true },
       { "q": "filter logs by level", "rank": 2, "confident": true },
+      { "q": "logs --level log", "rank": 1, "confident": true },
+      { "q": "branches create --size large", "rank": 1, "confident": true },
       { "q": "send an email to my users", "confident": true },
       { "q": "how do I write a react component", "confident": false },
       { "q": "change my billing plan", "confident": true },
@@ -402,12 +404,12 @@
     "set": "coverage",
     "backend": "stack",
     "overall": {
-      "positives": 57,
-      "top1": 39,
-      "top3": 49,
-      "recall10": 56,
+      "positives": 59,
+      "top1": 41,
+      "top3": 51,
+      "recall10": 58,
       "confidentWrong": 5,
-      "mrr": 0.7908
+      "mrr": 0.7979
     },
     "command": {
       "positives": 39,
@@ -418,12 +420,12 @@
       "mrr": 0.7819
     },
     "flag": {
-      "positives": 18,
-      "top1": 12,
-      "top3": 17,
-      "recall10": 18,
+      "positives": 20,
+      "top1": 14,
+      "top3": 19,
+      "recall10": 20,
       "confidentWrong": 2,
-      "mrr": 0.8102
+      "mrr": 0.8292
     },
     "negatives": 8,
     "negativesRejected": 6,
@@ -501,6 +503,8 @@
       { "q": "download a deployed function", "rank": 1, "confident": true },
       { "q": "view logs", "rank": 1, "confident": true },
       { "q": "filter logs by level", "rank": 2, "confident": true },
+      { "q": "logs --level log", "rank": 1, "confident": true },
+      { "q": "branches create --size large", "rank": 1, "confident": true },
       { "q": "send an email to my users", "confident": true },
       { "q": "how do I write a react component", "confident": false },
       { "q": "change my billing plan", "confident": true },

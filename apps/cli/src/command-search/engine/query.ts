@@ -1,5 +1,5 @@
 import { MAX_QUERY_LENGTH, MAX_QUERY_TERMS } from "./tuning.ts";
-import { isClauseBreak, isNegating, isStopword, stem } from "./text.ts";
+import { isClauseBreak, isNegating, isStopword, stem, tokenize } from "./text.ts";
 
 /** The part of a query that is read: at most 500 characters, cut at the last space so no word is split. */
 const boundQuery = (query: string): string => {
@@ -16,6 +16,8 @@ export interface QueryReading {
   readonly terms: ReadonlyArray<string>;
   /** Terms a negating word governs, up to a clause break; a second one turns the rest back on. */
   readonly negated: ReadonlyArray<string>;
+  /** The word given right after a flag the query spells out, by flag name: `--size large`. */
+  readonly given: ReadonlyMap<string, string>;
 }
 
 interface QueryWord {
@@ -24,6 +26,21 @@ interface QueryWord {
 }
 
 const QUERY_TOKEN = /[a-z0-9]+|[.,;:()]/g;
+
+/** A flag spelled out with a value after it: `--size large`, `--level=log`. */
+const SPELLED_FLAG = /--([a-z0-9][a-z0-9-]*)(?:=|\s+)([a-z0-9][a-z0-9_.-]*)/gi;
+
+/** The value given after each flag the text spells out, when every word of it is a kept term. */
+const givenValues = (text: string, terms: ReadonlyArray<string>): ReadonlyMap<string, string> => {
+  const kept = new Set(terms);
+  const given = new Map<string, string>();
+  for (const [, flag, value] of text.matchAll(SPELLED_FLAG)) {
+    if (flag === undefined || value === undefined || given.has(flag.toLowerCase())) continue;
+    if (tokenize(value).every((word) => kept.has(word)))
+      given.set(flag.toLowerCase(), value.toLowerCase());
+  }
+  return given;
+};
 
 /** Each word of a query, with whether a negating word earlier in its clause governs it. */
 const queryWords = (text: string): ReadonlyArray<QueryWord> => {
@@ -49,7 +66,8 @@ const queryWords = (text: string): ReadonlyArray<QueryWord> => {
  * dropped. A negating word only counts for the terms that are kept.
  */
 export const readQuery = (query: string, vocabulary: ReadonlySet<string>): QueryReading => {
-  const raw = queryWords(boundQuery(query));
+  const text = boundQuery(query);
+  const raw = queryWords(text);
   const joined: Array<QueryWord> = [];
   for (let at = 0; at < raw.length; at += 1) {
     const current = raw[at];
@@ -65,9 +83,11 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
   const kept = joined
     .filter(({ word }) => word.length >= 2 && !isStopword(word))
     .slice(0, MAX_QUERY_TERMS);
+  const terms = kept.map(({ word }) => word);
   return {
-    terms: kept.map(({ word }) => word),
+    terms,
     negated: kept.filter(({ negated }) => negated).map(({ word }) => word),
+    given: givenValues(text, terms),
   };
 };
 

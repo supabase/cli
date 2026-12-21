@@ -308,10 +308,11 @@ export const admittedCommands = (
 
 /**
  * Sorts a command's matching flags into the one suggested with a value, the ones the query names
- * outright, and the rest. At most one flag is suggested with a value. A flag the query names, with
- * one of its choices, comes first: the query said which flag the value is for. Failing that, a flag
- * that matched only by value: one with a distinctive value comes first, then one whose context the
- * query names, each in score order. The other flags that matched only by value are then left out,
+ * outright, and the rest. At most one flag is suggested with a value. A flag the query spells out
+ * with one of its choices after it comes first. Then a flag the query names, with one of its
+ * choices: the query said which flag the value is for. Failing that, a flag that matched only by
+ * value: one with a distinctive value comes first, then one whose context the query names, each
+ * in score order. The other flags that matched only by value are then left out,
  * and so is a flag whose polarity the query contradicts (see `polarity`).
  */
 const classify = (
@@ -352,8 +353,17 @@ const classify = (
       given.length > 0 ? resolveValue(flag.flagHit.flag.choices ?? [], given, terms) : undefined;
     return value === undefined ? [] : [{ flagHit: flag.flagHit, value }];
   });
+  // A choice given right after its flag, as on a command line ("--size large"), wins outright.
+  const [spelledChoice] = analysed.flatMap(({ flagHit }) => {
+    const given = reading.given.get(flagHit.flag.name.toLowerCase());
+    const value = flagHit.flag.choices?.find((choice) => choice.toLowerCase() === given);
+    return value === undefined ? [] : [{ flagHit, value }];
+  });
   const suggestion =
-    namedChoice ?? candidates.find(({ value }) => isDistinctiveValue(value)) ?? candidates[0];
+    spelledChoice ??
+    namedChoice ??
+    candidates.find(({ value }) => isDistinctiveValue(value)) ??
+    candidates[0];
 
   return analysed.flatMap((flag): Array<ClassifiedFlag> => {
     const { flagHit, valueOnly, favoured } = flag;

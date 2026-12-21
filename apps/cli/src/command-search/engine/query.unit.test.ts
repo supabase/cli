@@ -64,4 +64,14 @@ describe("command search query terms", () => {
   ])("reads the terms a negating word governs: %s", (query, negated) => {
     expect(readQuery(query, new Set()).negated).toEqual(negated);
   });
+
+  it("reads the value given right after a flag the query spells out, among the kept terms", () => {
+    const given = (query: string) => [...readQuery(query, new Set()).given];
+
+    expect(given("branches create --size large")).toEqual([["size", "large"]]);
+    expect(given("logs --level=log")).toEqual([["level", "log"]]);
+    expect(given("logs --level --size large")).toEqual([["size", "large"]]);
+    expect(given("filter logs by level")).toEqual([]);
+    expect(given(`${padding(31)}--size large`)).toEqual([]);
+  });
 });

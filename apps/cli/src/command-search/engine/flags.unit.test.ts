@@ -226,6 +226,31 @@ describe("command search flags", () => {
     ]);
   });
 
+  it.each([
+    // "size" is a word of the command's own hints, so the prose rules would not read it as naming the flag.
+    ["branches create --size large", "branches create", ["size", "large"]],
+    // "log" is a word of the command's name, so the prose rules would not read it as a choice.
+    ["logs --level log", "logs", ["level", "log"]],
+  ])("gives a flag the choice spelled right after it: %s", (query, path, flag) => {
+    const index = indexOf([
+      entry("branches create", {
+        summary: "Create a preview branch",
+        hints: { intents: ["pick the region and size of a branch"], keywords: [] },
+        flags: [{ name: "size", description: "Compute size", choices: ["micro", "large"] }],
+      }),
+      entry("logs", {
+        summary: "Read the logs",
+        flags: [{ name: "level", description: "Lowest level", choices: ["error", "log"] }],
+      }),
+    ]);
+
+    const match = searchIndex(index, query, { limit: 10 }).matches.find(
+      ({ entry: shown }) => shown.path.join(" ") === path,
+    );
+
+    expect(match?.flags.map(({ flag: shown, value }) => [shown.name, value])).toEqual([flag]);
+  });
+
   describe("off switches", () => {
     const flagNames = (index: ReturnType<typeof indexOf>, query: string) =>
       searchIndex(index, query, { limit: 10 }).matches[0]?.flags.map(({ flag }) => flag.name);
