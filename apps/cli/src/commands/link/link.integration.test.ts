@@ -171,6 +171,16 @@ function manyBranches(count: number): LinkBranches {
   }));
 }
 
+const FREE_ORG = {
+  id: "org_123",
+  name: "Acme",
+  plan: "free",
+  opt_in_tags: [],
+  allowed_release_channels: [],
+};
+
+const UNPAUSE_SUGGESTION = `An admin must unpause it from the Supabase dashboard at https://supabase.com/dashboard/project/${VALID_REF}`;
+
 interface V1StubResult {
   readonly ok?: unknown;
   readonly fail?: HttpClientError.HttpClientError;
@@ -179,6 +189,7 @@ interface V1StubResult {
 interface SetupOpts {
   format?: "text" | "json" | "stream-json";
   project?: V1StubResult;
+  organization?: V1StubResult;
   apiKeys?: V1StubResult;
   storageConfig?: V1StubResult;
   poolerConfig?: V1StubResult;
@@ -267,6 +278,7 @@ function setup(opts: SetupOpts = {}) {
   const apiMock = mockCommandPlatformApiService({
     v1: {
       getProject: stub(opts.project, HEALTHY_PROJECT),
+      getAnOrganization: stub(opts.organization, FREE_ORG),
       getProjectApiKeys: stub(opts.apiKeys, SERVICE_KEYS),
       getStorageConfig: stub(opts.storageConfig, { migrationVersion: "2026-01-01-000000" }),
       getPoolerConfig: stub(opts.poolerConfig, POOLER_PRIMARY),
@@ -529,7 +541,7 @@ describe("link integration", () => {
     );
 
     it.effect("fails with project-paused error + dashboard suggestion when INACTIVE", () => {
-      const { layer } = setup({
+      const { layer, analytics } = setup({
         project: { ok: { ...HEALTHY_PROJECT, status: "INACTIVE" } },
       });
       return Effect.gen(function* () {
@@ -537,12 +549,37 @@ describe("link integration", () => {
         expect(Predicate.isTagged(error, "ProjectPausedError")).toBe(true);
         expect(error).toMatchObject({
           message: expect.stringContaining("project is paused"),
-          suggestion: expect.stringContaining(
-            `An admin must unpause it from the Supabase dashboard at https://supabase.com/dashboard/project/${VALID_REF}`,
-          ),
+          suggestion: `${UNPAUSE_SUGGESTION}\nProjects on a paid plan are not paused for inactivity. Plans: https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli`,
         });
+        expect(analytics.captured.filter((c) => c.event === "cli_upgrade_suggested")).toEqual([
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              feature_key: "project_paused",
+              org_slug: "acme",
+              fix_kind: "plan",
+            }),
+          }),
+        ]);
       }).pipe(Effect.provide(layer));
     });
+
+    for (const [orgCase, organization] of [
+      ["a paid org", { ok: { ...FREE_ORG, plan: "pro" } }],
+      ["an unreadable org", { fail: statusCodeFailure(403) }],
+    ] as const) {
+      it.effect(`adds no plan line to the paused error for ${orgCase}`, () => {
+        const { layer, analytics } = setup({
+          project: { ok: { ...HEALTHY_PROJECT, status: "INACTIVE" } },
+          organization,
+        });
+        return Effect.gen(function* () {
+          const error = yield* Effect.flip(link(flags()));
+          expect(Predicate.isTagged(error, "ProjectPausedError")).toBe(true);
+          expect(error).toMatchObject({ suggestion: UNPAUSE_SUGGESTION });
+          expect(analytics.captured.map((c) => c.event)).not.toContain("cli_upgrade_suggested");
+        }).pipe(Effect.provide(layer));
+      });
+    }
 
     it.effect("warns to stderr when status is not ACTIVE_HEALTHY but still links", () => {
       const { layer, out, workdir } = setup({
@@ -1635,6 +1672,7 @@ describe("link permissions", () => {
       readonly selectResponses?: ReadonlyArray<string>;
       /* A project-scoped token without API Key Secrets read: `reveal=true` is refused. */
       readonly revealRefused?: boolean;
+      readonly paused?: boolean;
     } = {},
   ) {
     const out = mockOutput({ format: "text", promptSelectResponses: opts.selectResponses });
@@ -1648,6 +1686,9 @@ describe("link permissions", () => {
           if (pathname === "/v1/projects") {
             return jsonResponse(request, 200, [HEALTHY_PROJECT]);
           }
+          if (pathname === `/v1/organizations/${HEALTHY_PROJECT.organization_slug}`) {
+            return jsonResponse(request, 200, FREE_ORG);
+          }
           const match = /^\/v1\/projects\/([a-z]{20})(\/.*)?$/.exec(pathname);
           if (match === null) {
             // Tenant service probes: unreachable, which the link tolerates.
@@ -1657,7 +1698,12 @@ describe("link permissions", () => {
           if (rest === "") {
             return ref === BRANCH_PROJECT_REF
               ? jsonResponse(request, 404, { message: "not found" })
-              : jsonResponse(request, 200, { ...HEALTHY_PROJECT, id: ref, ref });
+              : jsonResponse(request, 200, {
+                  ...HEALTHY_PROJECT,
+                  id: ref,
+                  ref,
+                  ...(opts.paused === true ? { status: "INACTIVE" } : {}),
+                });
           }
           if (rest === "/branches") return jsonResponse(request, 200, [LINK_BRANCH]);
           if (rest === "/api-keys") {
@@ -1720,6 +1766,23 @@ describe("link permissions", () => {
         activeFlags: { "project-ref": VALID_REF, "skip-pooler": false },
         requests: api.requests,
         exact: true,
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reads the organization when the project is paused", () => {
+    const { layer, api } = setupRecording({ paused: true });
+    return Effect.gen(function* () {
+      yield* Effect.flip(link(flags()));
+
+      expect(managementCalls(api)).toEqual([
+        `GET /v1/projects/${VALID_REF}`,
+        `GET /v1/organizations/${HEALTHY_PROJECT.organization_slug}`,
+      ]);
+      assertPermissionDrift({
+        command: "link",
+        activeFlags: { "project-ref": VALID_REF, "skip-pooler": false },
+        requests: api.requests,
       });
     }).pipe(Effect.provide(layer));
   });

@@ -113,7 +113,7 @@ function readString(obj: unknown, key: string): string {
 }
 
 // The parsed `href` percent-encodes control and bidi characters, so the URL is safe to print.
-function normalizeUpgradeUrl(raw: string): string | undefined {
+export function normalizeUpgradeUrl(raw: string): string | undefined {
   if (raw.length > MAX_UPGRADE_URL_LEN || !URL.canParse(raw)) return undefined;
   const url = new URL(raw);
   const isWebUrl = url.protocol === "https:" || url.protocol === "http:";

@@ -126,6 +126,11 @@ export const linkCommand = Command.make("link", config).pipe(
           },
           { operationId: "v1-get-project", kind: "required" },
           {
+            operationId: "v1-get-an-organization",
+            kind: "best-effort",
+            context: "the project is paused",
+          },
+          {
             operationId: "v1-get-project-api-keys",
             kind: "best-effort",
             request: { query: { reveal: "true" } },

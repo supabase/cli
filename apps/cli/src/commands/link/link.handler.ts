@@ -12,7 +12,11 @@ import { withAnalyticsContext } from "../../shared/telemetry/analytics-context.t
 import { identifyProjectGroups } from "../../shared/telemetry/identify-project-groups.ts";
 import {
   EventProjectLinked,
+  EventUpgradeSuggested,
+  PropFeatureKey,
+  PropFixKind,
   PropLinkedVia,
+  PropOrgSlug,
   PropParentProjectRef,
 } from "../../shared/telemetry/event-catalog.ts";
 import { classifyProjectLookupError } from "../../command-internal/branch-target.ts";
@@ -22,7 +26,7 @@ import {
 } from "../../shared/config/link-snapshot.ts";
 import { dashboardUrl } from "../../command-internal/profile.ts";
 import { mapTenantApiKeysError } from "../../command-internal/get-tenant-api-keys.ts";
-import { sanitizeInlineName } from "../../command-internal/http-errors.ts";
+import { normalizeUpgradeUrl, sanitizeInlineName } from "../../command-internal/http-errors.ts";
 import { fetchPoolerUrl, linkServicesCore } from "../../command-internal/link-services-core.ts";
 import { currentProjectStateMode } from "../../shared/config/project-state-mode.ts";
 import {
@@ -76,6 +80,21 @@ const mapApiKeysError = mapTenantApiKeysError({
 // Bounds the best-effort cache-correlation lookup below so it can't silently stall for minutes
 // on the generated client's default 60s×5 retries.
 const LINK_CACHE_CORRELATION_TIMEOUT = Duration.seconds(5);
+
+const freeOrgPlansUrl = Effect.fn("link.freeOrgPlansUrl")(function* (input: {
+  readonly organizationSlug: string;
+  readonly dashboard: string;
+}) {
+  const api = yield* CommandPlatformApi;
+  const plan = yield* api.v1.getAnOrganization({ slug: input.organizationSlug }).pipe(
+    Effect.timeout(LINK_CACHE_CORRELATION_TIMEOUT),
+    Effect.map((organization) => organization.plan),
+    Effect.orElseSucceed(() => undefined),
+  );
+  yield* Effect.annotateCurrentSpan("link.paused_org_is_free", plan === "free");
+  if (plan !== "free") return undefined;
+  return normalizeUpgradeUrl(`${input.dashboard}/org/${input.organizationSlug}/billing`);
+});
 
 const encodeLinkedProjectCache = Schema.encodeEffect(
   Schema.fromJsonString(
@@ -279,11 +298,23 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
   if (Option.isSome(project)) {
     const status = project.value.status;
     if (status === "INACTIVE") {
+      const dashboard = dashboardUrl(cliSettings.profile);
+      const unpause = `An admin must unpause it from the Supabase dashboard at ${dashboard}/project/${ref}`;
+      const { organization_id, organization_slug } = project.value;
+      const plansUrl = yield* freeOrgPlansUrl({ organizationSlug: organization_slug, dashboard });
+      if (plansUrl === undefined) {
+        return yield* new ProjectPausedError({ message: "project is paused", suggestion: unpause });
+      }
+      yield* analytics
+        .capture(EventUpgradeSuggested, {
+          [PropFeatureKey]: "project_paused",
+          [PropOrgSlug]: organization_slug,
+          [PropFixKind]: "plan",
+        })
+        .pipe(withAnalyticsContext({ groups: { organization: organization_id, project: ref } }));
       return yield* new ProjectPausedError({
         message: "project is paused",
-        suggestion: `An admin must unpause it from the Supabase dashboard at ${dashboardUrl(
-          cliSettings.profile,
-        )}/project/${ref}`,
+        suggestion: `${unpause}\nProjects on a paid plan are not paused for inactivity. Plans: ${plansUrl}`,
       });
     }
     if (status !== "ACTIVE_HEALTHY") {
