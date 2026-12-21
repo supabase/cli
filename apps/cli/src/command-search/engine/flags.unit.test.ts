@@ -382,12 +382,28 @@ describe("command search flags", () => {
       },
     );
 
+    it("keeps a flag when as many negated words agree with it as contradict it", () => {
+      const deploy = indexOf([
+        entry("functions deploy", {
+          summary: "Deploy a Function",
+          flags: [
+            { name: "use-api", description: "Bundle functions server-side without using Docker." },
+          ],
+        }),
+      ]);
+
+      // "bundling" is what it does and "docker" is what it turns off.
+      expect(flagNames(deploy, "deploy without bundling in docker")).toEqual(["use-api"]);
+    });
+
     it.each([
       ["stop without a backup", ["no-backup"]],
       // "not" negates "skip", so the backup stays on.
       ["stop, do not skip the backup", []],
       // The query turns off what `--no-backup` does.
       ["stop without deleting data, keep the backup", []],
+      // "backups" is what it turns off, but "deleting" and "data" are what it does.
+      ["stop without deleting data or backups", []],
     ])("reads what the query turns off against what the off switch does: %s", (query, names) => {
       expect(flagNames(stop, query)).toEqual(names);
     });

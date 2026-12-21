@@ -152,6 +152,12 @@ export const coverageQueries = {
       kind: "command",
     },
     {
+      q: "stop without deleting data volumes or backups",
+      expect: ["stop"],
+      reject: ["stop --no-backup"],
+      kind: "command",
+    },
+    {
       q: "turn on ssl enforcement for the database",
       expect: ["ssl-enforcement update --enable-db-ssl-enforcement"],
       kind: "flag",

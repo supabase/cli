@@ -146,20 +146,20 @@
     "set": "coverage",
     "backend": "legacy",
     "overall": {
-      "positives": 63,
-      "top1": 46,
-      "top3": 55,
-      "recall10": 62,
+      "positives": 64,
+      "top1": 47,
+      "top3": 56,
+      "recall10": 63,
       "confidentWrong": 5,
-      "mrr": 0.8152
+      "mrr": 0.8181
     },
     "command": {
-      "positives": 41,
-      "top1": 30,
-      "top3": 34,
-      "recall10": 40,
+      "positives": 42,
+      "top1": 31,
+      "top3": 35,
+      "recall10": 41,
       "confidentWrong": 3,
-      "mrr": 0.7994
+      "mrr": 0.8042
     },
     "flag": {
       "positives": 22,
@@ -239,6 +239,7 @@
       { "q": "push migrations without seed data", "rank": 1, "confident": true },
       { "q": "stop, do not skip the backup", "rank": 3, "confident": false },
       { "q": "stop without deleting data, keep the backup", "rank": 3, "confident": false },
+      { "q": "stop without deleting data volumes or backups", "rank": 1, "confident": false },
       { "q": "turn on ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "turn off ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "stop the local stack", "rank": 1, "confident": true },
@@ -412,20 +413,20 @@
     "set": "coverage",
     "backend": "stack",
     "overall": {
-      "positives": 63,
-      "top1": 45,
-      "top3": 55,
-      "recall10": 62,
+      "positives": 64,
+      "top1": 46,
+      "top3": 56,
+      "recall10": 63,
       "confidentWrong": 5,
-      "mrr": 0.8107
+      "mrr": 0.8137
     },
     "command": {
-      "positives": 41,
-      "top1": 29,
-      "top3": 34,
-      "recall10": 40,
+      "positives": 42,
+      "top1": 30,
+      "top3": 35,
+      "recall10": 41,
       "confidentWrong": 3,
-      "mrr": 0.7925
+      "mrr": 0.7974
     },
     "flag": {
       "positives": 22,
@@ -505,6 +506,7 @@
       { "q": "push migrations without seed data", "rank": 1, "confident": true },
       { "q": "stop, do not skip the backup", "rank": 3, "confident": false },
       { "q": "stop without deleting data, keep the backup", "rank": 2, "confident": false },
+      { "q": "stop without deleting data volumes or backups", "rank": 1, "confident": false },
       { "q": "turn on ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "turn off ssl enforcement for the database", "rank": 1, "confident": true },
       { "q": "stop the local stack", "rank": 2, "confident": false },

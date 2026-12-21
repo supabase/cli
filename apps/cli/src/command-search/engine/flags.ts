@@ -79,29 +79,37 @@ const turnedOff = (
 };
 
 /**
- * How a flag reads against what the query turns on and off (`isNegated`). It is favoured when the
- * query turns off what it turns off ("without jwt verification" and `--no-verify-jwt`). It is
- * dropped when the query turns off its name or choice ("without data" and `--data-only`), or
- * another word of it the command did not match ("without deleting data" and `--no-backup`), and
- * when the query names what it turns off and it matched nothing else ("with jwt verification").
+ * How a flag reads against what the query turns on and off (`negatedWordOf`). The negated words that
+ * hit what it turns off agree with it ("without jwt verification" and `--no-verify-jwt`); those
+ * that hit its name or choice, or another word of it the command did not match, contradict it
+ * ("without deleting data" and `--no-backup`). More contradicting words drop it; otherwise any
+ * agreeing word favours it. With no negated hit, it is dropped when the query names what it turns
+ * off and it matched nothing else ("with jwt verification").
  */
 const polarity = (
   flagHit: FlagHit,
   own: ReadonlySet<string>,
-  isNegated: (term: string) => boolean,
+  negatedWordOf: (term: string) => string | undefined,
 ): "favoured" | "dropped" | "neutral" => {
   const off = turnedOff(flagHit.flag);
   const turnsOff = (term: string) => off.named.has(term) || (off.all.has(term) && !own.has(term));
+  const contradicts = ([term, fields]: readonly [string, ReadonlyArray<string>]) =>
+    !off.all.has(term) &&
+    (!own.has(term) ||
+      fields.some((field) => FLAG_NAME_FIELDS.has(field) || field === "flagChoices"));
   const matches = Object.entries(flagHit.match);
-  const negatedHits = matches.filter(([term]) => isNegated(term));
-  if (negatedHits.some(([term]) => turnsOff(term))) return "favoured";
-  const contradicts = negatedHits.some(
-    ([term, fields]) =>
-      !off.all.has(term) &&
-      (!own.has(term) ||
-        fields.some((field) => FLAG_NAME_FIELDS.has(field) || field === "flagChoices")),
-  );
-  if (contradicts) return "dropped";
+  // Each negated query word counts once, however many indexed words it matched.
+  const agreeing = new Set<string>();
+  const contradicting = new Set<string>();
+  for (const match of matches) {
+    const word = negatedWordOf(match[0]);
+    if (word === undefined) continue;
+    if (turnsOff(match[0])) agreeing.add(word);
+    else if (contradicts(match)) contradicting.add(word);
+  }
+  for (const word of agreeing) contradicting.delete(word);
+  if (contradicting.size > agreeing.size) return "dropped";
+  if (agreeing.size > 0) return "favoured";
   // A negating word the query cancelled ("do not disable") says nothing about the flag.
   const matched = matches.map(([term]) => term).filter((term) => !isNegating(term));
   if (!matched.some(turnsOff)) return "neutral";
@@ -109,18 +117,23 @@ const polarity = (
 };
 
 /**
- * Whether a word a flag matched is one the query turns off: a variant of a negated term, or a word
- * it is a prefix of, as the index matches prefixes. A word the query also turns on is not.
+ * The negated query word a word a flag matched comes from, if any: a variant of it, or a word it is
+ * a prefix of, as the index matches prefixes. A word the query also turns on comes from none.
  */
-const negationOf = ({ terms, negated }: QueryReading): ((term: string) => boolean) => {
+const negationOf = ({ terms, negated }: QueryReading): ((term: string) => string | undefined) => {
   const turnedOn = variantsOf(terms.filter((term) => !negated.includes(term)));
-  const negatedVariants = [...variantsOf(negated)].filter((term) => !turnedOn.has(term));
+  const variants = negated.flatMap((word) =>
+    [...variantsOf([word])]
+      .filter((variant) => !turnedOn.has(variant))
+      .map((variant) => ({ word, variant })),
+  );
   return (term) =>
-    !turnedOn.has(term) &&
-    negatedVariants.some(
-      (variant) =>
-        term === variant || (variant.length >= PREFIX_MIN_LENGTH && term.startsWith(variant)),
-    );
+    turnedOn.has(term)
+      ? undefined
+      : variants.find(
+          ({ variant }) =>
+            term === variant || (variant.length >= PREFIX_MIN_LENGTH && term.startsWith(variant)),
+        )?.word;
 };
 
 /** Best score first; equal scores by flag name, whatever order the flags came in. */
@@ -323,14 +336,14 @@ const classify = (
 ): ReadonlyArray<ClassifiedFlag> => {
   const { terms } = reading;
   const variants = variantsOf(terms);
-  const isNegated = negationOf(reading);
+  const negatedWordOf = negationOf(reading);
   const own = new Set(
     Object.entries(hit.match)
       .filter(([, fields]) => fields.some((field) => COMMAND_OWN_FIELDS.has(field)))
       .map(([term]) => term),
   );
   const analysed = flagHits.flatMap((flagHit) => {
-    const reading = polarity(flagHit, own, isNegated);
+    const reading = polarity(flagHit, own, negatedWordOf);
     return reading === "dropped"
       ? []
       : [{ ...analyse(flagHit, variants, terms), favoured: reading === "favoured" }];
