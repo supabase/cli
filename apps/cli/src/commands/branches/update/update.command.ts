@@ -27,7 +27,7 @@ import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { branchesUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
-import { warnTarget } from "../../../command-internal/target/remote-resolution.ts";
+import { warnOnStderr } from "../../../shared/output/stderr-warning.ts";
 import { branchesParentTarget } from "../branches.target.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -110,7 +110,7 @@ export const branchesUpdateDeclaration = {
 
 const warnStatusIgnored = Effect.fnUntraced(function* (flags: BranchesUpdateFlags) {
   if (Option.isNone(flags.status)) return;
-  yield* warnTarget("branches update ignores --status; remove it from your scripts.");
+  yield* warnOnStderr("branches update ignores --status; remove it from your scripts.");
 });
 
 export const branchesUpdateCommand = Command.make("update", config).pipe(
