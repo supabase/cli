@@ -75,7 +75,6 @@ ComputeProjectNotFoundError
 ComputeRouteNotFoundError
 ComputeSourceEscapingLinkError
 ComputeSourceMissingError
-ComputeStacksValidationError
 ComputeUnavailableError
 ComputeUploadFailedError
 ConfigConvertAlreadyJsonError
@@ -349,6 +348,7 @@ LoginCryptoError
 LoginDecryptError
 LoginFailedError
 LoginMissingTokenError
+LoginRelaySessionError
 LoginSaveTokenError
 LoginVerificationError
 LogoutCancelledError
@@ -579,6 +579,7 @@ StorageUnsupportedMoveError
 StorageUnsupportedOperationError
 StorageUrlParseError
 StorageWorkdirError
+SurfaceExtractionError
 TarFieldOutOfRangeError
 TarPathTooLongError
 TargetEmptyValueError
@@ -594,6 +595,12 @@ TestDbRunError
 TestNewFileExistsError
 TestNewInvalidNameError
 TestNewWriteError
+TracesInvalidTraceIdError
+TracesMissingTraceIdError
+TracesNetworkError
+TracesNotFoundError
+TracesOutputFlagUnsupportedError
+TracesUnexpectedStatusError
 UnknownComputeExposureError
 UnknownComputeRuntimeError
 UnknownComputeSecretsScopeError

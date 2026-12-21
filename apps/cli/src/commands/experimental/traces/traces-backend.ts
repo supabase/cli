@@ -1,0 +1,30 @@
+import { Effect, type FileSystem, type Path, type Stdio } from "effect";
+import {
+  ExperimentalFeatureFlagError,
+  readExperimentalFeatureConfig,
+  resolveExperimentalFeature,
+} from "../../../shared/config/experimental-feature.ts";
+import { routingArgsFor } from "../../../command-internal/routing-args.ts";
+
+export const resolveTracesEnabled = (input: {
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+}): Effect.Effect<
+  boolean,
+  ExperimentalFeatureFlagError,
+  FileSystem.FileSystem | Path.Path | Stdio.Stdio
+> =>
+  Effect.gen(function* () {
+    const routing = routingArgsFor(input.args);
+    if (routing === undefined) return false;
+    const { routingArgs, path } = routing;
+    if (path[0] !== undefined && path[0] !== "traces") return false;
+    return yield* resolveExperimentalFeature({
+      feature: "traces",
+      configValue: readExperimentalFeatureConfig({
+        feature: "traces",
+        ...input,
+        args: routingArgs,
+      }),
+    });
+  });

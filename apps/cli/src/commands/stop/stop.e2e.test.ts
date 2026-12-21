@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Data, Effect, Path, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -163,7 +163,7 @@ describe("supabase stop (e2e)", () => {
 
           expect(yield* remainingContainerIds(projectId)).toBe("");
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     STOP_TEST_TIMEOUT_MS,
   );
 
@@ -214,7 +214,7 @@ describe("supabase stop (e2e)", () => {
 
           expect(yield* remainingContainerIds(projectId)).toBe("");
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     STOP_TEST_TIMEOUT_MS,
   );
 });

@@ -136,11 +136,11 @@ function alwaysSucceed(stdout = "container-id-123\n") {
 
 describe("createContainer", () => {
   it.live(
-    "merges project + compose labels, provisions named volumes, then creates and starts",
+    "merges project + compose labels (Compose project supabase_-prefixed, lowercased), provisions named volumes, then creates and starts",
     () => {
       const mock = alwaysSucceed();
       return createContainer(mock.spawner, baseSpec, {
-        projectId: "proj",
+        projectId: "Proj",
         isBitbucketPipeline: false,
         workdir: workdir.current,
         extraHosts: [],
@@ -155,16 +155,19 @@ describe("createContainer", () => {
             "volume",
             "create",
             "--label",
-            "com.supabase.cli.project=proj",
+            "com.supabase.cli.project=Proj",
             "--label",
-            "com.docker.compose.project=proj",
+            "com.docker.compose.project=supabase_proj",
             "supabase_db_proj",
           ]);
 
           const create = mock.spawned.find((args) => args[0] === "create");
           expect(create).toContain("--label");
-          expect(create).toContain("com.supabase.cli.project=proj");
-          expect(create).toContain("com.docker.compose.project=proj");
+          expect(create).toContain("com.supabase.cli.project=Proj");
+          expect(create).toContain("com.docker.compose.project=supabase_proj");
+          expect(create).toContain("com.docker.compose.service=db");
+          expect(create).toContain("com.docker.compose.oneoff=False");
+          expect(create).toContain("com.docker.compose.config-hash=supabase-cli");
           expect(create).toContain("supabase_db_proj:/var/lib/postgresql/data");
           expect(create).toContain("/repo/backup.sql:/etc/backup.sql:ro");
           expect(create).toContain("--security-opt");
@@ -850,7 +853,7 @@ describe("probePostgresDataDir", () => {
   ] as const) {
     it.live(`reads major ${String(major)} from a PG_VERSION holding ${JSON.stringify(text)}`, () =>
       Effect.gen(function* () {
-        const stdout = yield* Effect.promise(() => containerArchiveBytes({ PG_VERSION: text }));
+        const stdout = yield* containerArchiveBytes({ PG_VERSION: text });
         const mock = mockSpawner(() => ({ exitCode: 0, stdout }));
         const probe = yield* probePostgresDataDir(mock.spawner, "container-id-pg");
         expect(probe).toEqual({ initialized: true, major });

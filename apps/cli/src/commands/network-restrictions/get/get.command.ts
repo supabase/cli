@@ -1,5 +1,9 @@
+import { V1GetNetworkRestrictionsOutput } from "@supabase/api/effect";
+import { encodeRestrictions } from "../network-restrictions.format.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { Effect } from "effect";
+import { Layer, Schema } from "effect";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -9,16 +13,13 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../../command-internal/output-formats.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import {
-  validateOutputFormat,
-  withCommandTelemetry,
-} from "../../../telemetry/command-telemetry.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { networkRestrictionsGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -26,7 +27,23 @@ const config = {
 
 export type NetworkRestrictionsGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const runtime = managementApiRuntime(["network-restrictions", "get"]);
+export const networkRestrictionsGetDelivery = {
+  config,
+  handler: networkRestrictionsGet,
+  output: Schema.Struct({ ...V1GetNetworkRestrictionsOutput.fields, message: Schema.Literal("") }),
+  hooks: { onV3ResultEncode: encodeRestrictions },
+};
+
 export const networkRestrictionsGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "see which IP ranges are allowed to connect to my database",
+      "show the current IP allow list",
+      "check if network restrictions are enabled",
+    ],
+    keywords: ["allowlist"],
+  }),
   withSidebar({ title: "Retrieve network restrictions" }),
   Command.withDescription("Get the current network restrictions."),
   Command.withShortDescription("Get the current network restrictions"),
@@ -40,21 +57,14 @@ export const networkRestrictionsGetCommand = Command.make("get", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      // Validate the -o value before the --experimental gate, so an invalid value is
-      // reported even without --experimental set.
-      yield* validateOutputFormat(RESOURCE_OUTPUT_FORMATS);
-      // managementApiRuntimeLayer eagerly resolves an access token, so it's provided here
-      // (after the gate) rather than via Command.provide, which would build it — and fail
-      // on a missing token — before this generator's first yield* runs.
-      yield* requiredExperimentalAccess.check;
-      return yield* networkRestrictionsGet(flags).pipe(
-        withCommandTelemetry({ flags }),
-        Effect.provide(managementApiRuntimeLayer(["network-restrictions", "get"])),
-      );
-    }).pipe(withJsonErrorHandling),
-  ),
-  requiredExperimentalAccess.annotate,
+  withManagedHandler({
+    ...networkRestrictionsGetDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
+  requiredExperimentalAccess.enforce,
+  Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "none" }),
 );

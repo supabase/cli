@@ -1,0 +1,798 @@
+{
+  "formatVersion": 1,
+  "noun": "db",
+  "category": "Database",
+  "entries": [
+    {
+      "path": [
+        "db"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage databases",
+      "description": "Manage Postgres databases.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "work with the Postgres database schema and data",
+          "change my tables and sync them with the hosted project",
+          "database tasks for local or remote Postgres"
+        ],
+        "keywords": [
+          "postgres",
+          "sql",
+          "schema"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "advisors"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Checks database for security and performance issues",
+      "description": "Checks database for security and performance issues.",
+      "flags": [
+        {
+          "name": "fail-on",
+          "description": "Issue level to exit with non-zero status: none, info, warn, error.",
+          "choices": [
+            "none",
+            "info",
+            "warn",
+            "error"
+          ],
+          "hints": {
+            "intents": [
+              "fail the CI build when issues are found"
+            ],
+            "keywords": [
+              "ci",
+              "exit code"
+            ]
+          }
+        },
+        {
+          "name": "level",
+          "description": "Minimum issue level to display: info, warn, error.",
+          "choices": [
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        {
+          "name": "type",
+          "description": "Type of advisors to check: all, security, performance.",
+          "choices": [
+            "all",
+            "security",
+            "performance"
+          ]
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check my database for security and performance problems",
+          "find missing row level security or indexes",
+          "list advisor findings by level"
+        ],
+        "keywords": [
+          "rls",
+          "audit",
+          "index"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "diff"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Diffs a database for schema changes",
+      "description": "Compares a shadow built from supabase/migrations with a live database (the local database by default, or the one --remote selects). Declarative files under supabase/schemas are not part of this baseline. Output is printed by default; in normal mode, -f names and saves the complete diff as a migration and does not filter objects. Explicit --from/--to output is flattened review SQL, not a portable apply script.",
+      "examples": [
+        {
+          "command": "supabase db diff -f add_profiles",
+          "description": "Save local schema changes as a new migration"
+        },
+        {
+          "command": "supabase db diff --schema public,extensions",
+          "description": "Diff only the public and extensions schemas"
+        }
+      ],
+      "flags": [
+        {
+          "name": "file",
+          "aliases": [
+            "f"
+          ],
+          "description": "In normal mode, names and saves the complete schema diff as a new migration; it does not filter objects. Ignored with --from/--to."
+        },
+        {
+          "name": "from",
+          "description": "Diff from local, migrations, remote (always the linked project), a project ref, a branch, or a Postgres URL."
+        },
+        {
+          "name": "output",
+          "aliases": [
+            "o"
+          ],
+          "description": "Write flattened explicit diff SQL to a file for review; this is not a portable apply script."
+        },
+        {
+          "name": "schema",
+          "aliases": [
+            "s"
+          ],
+          "description": "Comma separated list of schema to include."
+        },
+        {
+          "name": "strict-coverage",
+          "description": "Fail when bundled pg-delta finds schema objects it cannot manage instead of leaving them unmanaged."
+        },
+        {
+          "name": "to",
+          "description": "Diff to local, migrations, remote (always the linked project), a project ref, a branch, or a Postgres URL."
+        },
+        {
+          "name": "use-migra",
+          "description": "Use migra to generate schema diff."
+        },
+        {
+          "name": "use-pg-delta",
+          "description": "Use pg-delta to generate schema diff."
+        },
+        {
+          "name": "use-pgadmin",
+          "description": "Use pgAdmin to generate schema diff."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see what changed in my tables since the last migration",
+          "compare local schema to the remote database",
+          "generate migration sql from schema changes I made directly in the database"
+        ],
+        "keywords": [
+          "schema diff",
+          "migra",
+          "drift"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "dump"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Dumps data or schemas from a database",
+      "description": "Dumps data or schemas from a database.",
+      "examples": [
+        {
+          "command": "supabase db dump --data-only",
+          "description": "Dump data from the local database without schema definitions"
+        },
+        {
+          "command": "supabase db dump --role-only",
+          "description": "Dump custom roles from the local database"
+        }
+      ],
+      "flags": [
+        {
+          "name": "data-only",
+          "description": "Dumps only data records.",
+          "hints": {
+            "intents": [
+              "export rows without the table definitions",
+              "back up just the records"
+            ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "dry-run",
+          "description": "Prints the pg_dump script that would be executed."
+        },
+        {
+          "name": "exclude",
+          "aliases": [
+            "x"
+          ],
+          "description": "List of schema.tables to exclude from data-only dump."
+        },
+        {
+          "name": "file",
+          "aliases": [
+            "f"
+          ],
+          "description": "File path to save the dumped contents."
+        },
+        {
+          "name": "keep-comments",
+          "description": "Keeps commented lines from pg_dump output."
+        },
+        {
+          "name": "password",
+          "aliases": [
+            "p"
+          ],
+          "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
+        },
+        {
+          "name": "role-only",
+          "description": "Dumps only cluster roles.",
+          "hints": {
+            "intents": [
+              "export cluster roles only"
+            ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "schema",
+          "aliases": [
+            "s"
+          ],
+          "description": "Comma separated list of schema to include."
+        },
+        {
+          "name": "use-copy",
+          "description": "Use copy statements in place of inserts."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "export the database to a sql file",
+          "back up my data or schema with pg_dump",
+          "save roles or table rows to a file"
+        ],
+        "keywords": [
+          "pg_dump",
+          "export"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "lint"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Checks a database for typing error",
+      "description": "Checks a database for typing error.",
+      "examples": [
+        {
+          "command": "supabase db lint --schema public",
+          "description": "Lint only the public schema"
+        },
+        {
+          "command": "supabase db lint --fail-on warning",
+          "description": "Exit with a non-zero status if warnings or errors are found"
+        },
+        {
+          "command": "supabase db lint --fail-on error",
+          "description": "Exit with a non-zero status only if errors are found"
+        },
+        {
+          "command": "supabase db lint --ignore '42P01:pg_temp.' --fail-on error",
+          "description": "Ignore missing-relation errors whose message contains pg_temp."
+        },
+        {
+          "command": "supabase db lint --ignore '42P01:\"scratch_rows\"' --fail-on error",
+          "description": "Ignore a missing-relation error for an unqualified temp table by its quoted name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "fail-on",
+          "description": "Error level to exit with non-zero status.",
+          "choices": [
+            "none",
+            "warning",
+            "error"
+          ]
+        },
+        {
+          "name": "ignore",
+          "description": "Ignore issues with this SQLSTATE. Use <sqlstate>:<text> to ignore only issues whose message contains the text. Repeat --ignore to add more rules. With any rule set, each function is checked past its first error, so more issues can be reported."
+        },
+        {
+          "name": "level",
+          "description": "Error level to emit.",
+          "choices": [
+            "warning",
+            "error"
+          ]
+        },
+        {
+          "name": "schema",
+          "aliases": [
+            "s"
+          ],
+          "description": "Comma separated list of schema to include."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check my sql functions for errors",
+          "find type mistakes in plpgsql code",
+          "validate stored procedures and functions"
+        ],
+        "keywords": [
+          "plpgsql_check",
+          "plpgsql"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "pull"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Pull schema from a database",
+      "description": "Migration mode compares supabase/migrations with the selected live database (the local database by default, or the one --remote selects), writes the complete difference as migration files, and records them in that database's migration history; a hosted database asks for confirmation first, or needs --yes in a non-interactive run. --declarative instead replaces the declarative schema tree and does not create migrations or update migration history.",
+      "arguments": [
+        {
+          "name": "migration name",
+          "description": "Optional name for the migration file."
+        }
+      ],
+      "flags": [
+        {
+          "name": "declarative",
+          "description": "Replace the declarative schema tree from the selected database instead of creating a migration; migration history is not updated."
+        },
+        {
+          "name": "diff-engine",
+          "description": "Diff engine to use for migration-style db pull.",
+          "choices": [
+            "migra",
+            "pg-delta"
+          ]
+        },
+        {
+          "name": "password",
+          "aliases": [
+            "p"
+          ],
+          "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
+        },
+        {
+          "name": "schema",
+          "aliases": [
+            "s"
+          ],
+          "description": "Comma separated list of schema to include."
+        },
+        {
+          "name": "strict-coverage",
+          "description": "Fail when bundled pg-delta finds schema objects it cannot manage instead of leaving them unmanaged."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "download schema changes from the hosted database into a migration",
+          "sync remote database changes to my local migrations",
+          "capture changes made directly on the remote database as a migration file"
+        ],
+        "keywords": [
+          "remote schema"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "push"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Push new migrations to a database",
+      "description": "Push new migrations to a database. Vault secrets from the config file are updated before migrations unless --skip-vault is set.",
+      "examples": [
+        {
+          "command": "supabase db push --dry-run",
+          "description": "Preview changes to the local database without applying them"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "description": "Print the migrations that would be applied, but don't actually apply them.",
+          "hints": {
+            "intents": [
+              "preview which migrations would be applied"
+            ],
+            "keywords": [
+              "dry run"
+            ]
+          }
+        },
+        {
+          "name": "include-all",
+          "description": "Include all migrations not found in the migration history table.",
+          "hints": {
+            "intents": [
+              "apply migrations with older timestamps than the last one",
+              "push out-of-order migrations that were skipped"
+            ],
+            "keywords": [
+              "out-of-order",
+              "older timestamp",
+              "skipped"
+            ]
+          }
+        },
+        {
+          "name": "include-roles",
+          "description": "Include custom roles from supabase/roles.sql."
+        },
+        {
+          "name": "include-seed",
+          "description": "Include seed data from your config."
+        },
+        {
+          "name": "password",
+          "aliases": [
+            "p"
+          ],
+          "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
+        },
+        {
+          "name": "skip-vault",
+          "description": "Skip updating vault secrets from the config file."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "apply my local migrations to the hosted project",
+          "send migrations, roles and seed data to the remote database"
+        ],
+        "keywords": [
+          "migrate",
+          "apply",
+          "vault secrets",
+          "roles.sql"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "query"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Execute a SQL query against the database",
+      "description": "Execute a SQL query against the database.",
+      "arguments": [
+        {
+          "name": "sql",
+          "description": "SQL query to execute."
+        }
+      ],
+      "flags": [
+        {
+          "name": "file",
+          "aliases": [
+            "f"
+          ],
+          "description": "Path to a SQL file to execute."
+        },
+        {
+          "name": "read-only",
+          "description": "Runs the statement in a read-only transaction; a hosted target needs no confirmation."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "execute a sql statement from the terminal",
+          "select rows from a table",
+          "execute sql against local or remote database"
+        ],
+        "keywords": [
+          "select",
+          "adhoc sql"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "reset"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Resets a database to current migrations",
+      "description": "Resets a database to current migrations.",
+      "examples": [
+        {
+          "command": "supabase db reset --no-seed",
+          "description": "Reset the local database without running seed scripts"
+        },
+        {
+          "command": "supabase db reset --sql-paths seed.sql --sql-paths fixtures/test.sql",
+          "description": "Reset the local database using seed files relative to supabase/"
+        }
+      ],
+      "flags": [
+        {
+          "name": "last",
+          "description": "Reset the database and skip the last n local migrations."
+        },
+        {
+          "name": "no-seed",
+          "description": "Skip running the seed script after reset."
+        },
+        {
+          "name": "sql-paths",
+          "description": "Override db.seed.sql_paths for this reset. May be repeated; each value accepts a SQL file path or glob pattern relative to the supabase directory and force-enables seeding."
+        },
+        {
+          "name": "version",
+          "description": "Reset up to the specified version.",
+          "hints": {
+            "intents": [
+              "reset the database to a specific migration version"
+            ],
+            "keywords": []
+          }
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "wipe my local database and start fresh",
+          "rebuild the database from my migrations and seed data",
+          "get back to a clean state after local experiments"
+        ],
+        "keywords": [
+          "wipe",
+          "fresh",
+          "seed",
+          "recreate",
+          "drop schemas"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "schema"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage database schema",
+      "description": "Manage database schema.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "keep the schema as declarative sql files",
+          "define my database structure in schema files instead of migrations"
+        ],
+        "keywords": [
+          "declarative"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "schema",
+        "declarative"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage declarative database schemas",
+      "description": "Manage declarative database schemas.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "keep the desired database structure in declarative sql files",
+          "schema as code workflow"
+        ],
+        "keywords": [
+          "schema as code"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "schema",
+        "declarative",
+        "generate"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate declarative schema from a database",
+      "description": "Exports a live database into the complete declarative schema tree. This replaces declarative files only; it does not create migration files or update migration history. Use --output-dir to stage an export without changing the configured declarative path. Generates from the local database unless --remote selects another.",
+      "flags": [
+        {
+          "name": "no-cache",
+          "description": "Disable catalog cache and force fresh shadow database setup."
+        },
+        {
+          "name": "output-dir",
+          "description": "Write the generated declarative schema to this directory without changing the configured declarative schema path."
+        },
+        {
+          "name": "overwrite",
+          "description": "Overwrite declarative schema files without confirmation."
+        },
+        {
+          "name": "password",
+          "aliases": [
+            "p"
+          ],
+          "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
+        },
+        {
+          "name": "reset",
+          "description": "Reset local database before generating (local data will be lost)."
+        },
+        {
+          "name": "schema",
+          "aliases": [
+            "s"
+          ],
+          "description": "Comma separated list of schema to include."
+        },
+        {
+          "name": "strict-coverage",
+          "description": "Fail when bundled pg-delta finds schema objects it cannot manage instead of leaving them unmanaged."
+        }
+      ],
+      "target": "selectable",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "export my existing database into declarative schema files",
+          "start using declarative schemas from a current database",
+          "turn a live database into schema files"
+        ],
+        "keywords": [
+          "export schema"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "schema",
+        "declarative",
+        "sync"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate a new migration from declarative schema",
+      "description": "Compares the supabase/migrations baseline with the complete declarative schema tree and writes the difference as migration files. When a legacy export omits known implicit extensions, interactive sync can add declarations and re-plan before writing. Use --no-apply for non-interactive generation without changing the local database; --apply or global --yes applies locally and updates local migration history.",
+      "flags": [
+        {
+          "name": "apply",
+          "description": "Apply the generated migration to the local database without prompting."
+        },
+        {
+          "name": "exit-code",
+          "description": "Exit with status 2 when schema changes are found, without prompting, writing or applying a migration (errors keep exiting 1)."
+        },
+        {
+          "name": "fail-on-destructive",
+          "description": "Exit non-zero without writing a migration when sync warns about destructive changes, like DROP TABLE or DROP COLUMN."
+        },
+        {
+          "name": "file",
+          "aliases": [
+            "f"
+          ],
+          "description": "Saves schema diff to a new migration file."
+        },
+        {
+          "name": "name",
+          "description": "Name for the generated migration file."
+        },
+        {
+          "name": "no-apply",
+          "description": "Generate the migration file without prompting or applying it to the local database."
+        },
+        {
+          "name": "no-cache",
+          "description": "Disable catalog cache and force fresh shadow database setup."
+        },
+        {
+          "name": "schema",
+          "aliases": [
+            "s"
+          ],
+          "description": "Comma separated list of schema to include."
+        },
+        {
+          "name": "strict-coverage",
+          "description": "Fail when bundled pg-delta finds schema objects it cannot manage instead of leaving them unmanaged."
+        },
+        {
+          "name": "strict-function-bodies",
+          "description": "Fail when a function or procedure body in the declarative schema is invalid or cannot be validated, instead of warning."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "turn my declarative schema edits into a new migration",
+          "create a migration from changes to schema files",
+          "apply declarative schema changes to the local database"
+        ],
+        "keywords": [
+          "schema files"
+        ]
+      }
+    },
+    {
+      "path": [
+        "db",
+        "start"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Starts local Postgres database",
+      "description": "Starts local Postgres database.",
+      "flags": [
+        {
+          "name": "from-backup",
+          "description": "Path to a logical backup file."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "start only the local postgres without the other services",
+          "boot a standalone local database"
+        ],
+        "keywords": [
+          "standalone"
+        ]
+      }
+    }
+  ]
+}

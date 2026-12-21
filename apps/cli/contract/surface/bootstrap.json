@@ -1,0 +1,47 @@
+{
+  "formatVersion": 1,
+  "noun": "bootstrap",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "bootstrap"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Bootstrap a Supabase project from a starter template",
+      "description": "Bootstrap a Supabase project from a starter template.",
+      "arguments": [
+        {
+          "name": "template",
+          "description": "Name of the starter template to bootstrap from."
+        }
+      ],
+      "flags": [
+        {
+          "name": "password",
+          "aliases": [
+            "p"
+          ],
+          "description": "Password to your remote Postgres database."
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "start a new project from an example app template",
+          "quickstart a new project from an example app",
+          "clone a starter and set it up end to end"
+        ],
+        "keywords": [
+          "starter",
+          "template",
+          "quickstart",
+          "scaffold"
+        ]
+      }
+    }
+  ]
+}

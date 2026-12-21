@@ -1,10 +1,11 @@
-import { BunServices } from "@effect/platform-bun";
-import { describe, expect, it } from "@effect/vitest";
+import * as Platform from "../../../shared/runtime/platform.ts";
+import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   Cause,
   ConfigProvider,
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -15,6 +16,7 @@ import {
   Stdio,
 } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { vi } from "vitest";
 
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
@@ -33,6 +35,7 @@ import {
   mockCommandPlatformApi,
   mockTelemetryStateTracked,
   useTempWorkdir,
+  withEmptyConfigEnv,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import {
@@ -63,6 +66,47 @@ const RESPONSE_PROVIDER = {
 };
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+/* When set, Keychain reads wait for approval, like a pending macOS Keychain dialog. */
+let heldKeychain:
+  | {
+      reads: number;
+      signal?: AbortSignal;
+      readonly started: PromiseWithResolvers<void>;
+      readonly approved: PromiseWithResolvers<void>;
+    }
+  | undefined;
+
+vi.mock("@napi-rs/keyring", () => ({
+  AsyncEntry: class {
+    async getPassword(signal?: AbortSignal): Promise<string | null> {
+      if (heldKeychain === undefined) return null;
+      heldKeychain.reads++;
+      heldKeychain.signal = signal;
+      heldKeychain.started.resolve();
+      await heldKeychain.approved.promise;
+      return null;
+    }
+  },
+}));
+
+/* A timed-out held read must not leave later tests' Keychain reads waiting. */
+afterEach(() => {
+  heldKeychain?.approved.resolve();
+  heldKeychain = undefined;
+});
+
+/* Reports a non-WSL host, so the Keychain read runs on every host. */
+const nonWslFileSystem = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (real) =>
+    FileSystem.FileSystem.of({
+      ...real,
+      exists: (file) =>
+        file === "/proc/sys/kernel/osrelease" ? Effect.succeed(false) : real.exists(file),
+    }),
+  ),
+).pipe(Layer.provide(Platform.layer));
 
 const tempRoot = useTempWorkdir("supabase-sso-update-int-");
 
@@ -1296,7 +1340,7 @@ describe("sso update integration", () => {
         const putReq = api.requests.find((r) => r.method === "PUT");
         expect(putReq?.body).toHaveProperty("metadata_xml", expect.stringContaining("<md/>"));
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("preserves attribute_mapping `default` field in PUT body", () =>
@@ -1312,7 +1356,7 @@ describe("sso update integration", () => {
         const putReq = api.requests.find((r) => r.method === "PUT");
         expect(putReq?.body).toHaveProperty("attribute_mapping.keys.a.default", 3);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("PUT 200 → renders single-provider markdown in text mode", () => {
@@ -1375,7 +1419,8 @@ describe("sso update integration", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "auth.saml_2",
-          upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(api.requests.map(({ method }) => method)).toEqual(["GET", "PUT"]);
@@ -1496,7 +1541,7 @@ describe("sso update integration", () => {
           expect(Cause.pretty(exit.cause)).toContain("SsoUpdateAttributeMappingFileError");
         }
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("an attribute mapping with an unknown key fails before the PUT", () =>
@@ -1517,7 +1562,7 @@ describe("sso update integration", () => {
         }
         expect(api.requests.some((r) => r.method === "PUT")).toBe(false);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("--add-domains + --remove-domains combined apply remove then add", () => {
@@ -1572,7 +1617,7 @@ describe("sso update integration", () => {
           expect(put?.headers["authorization"]).toMatch(/^Bearer sbp_/);
           expect(cache.cachedApiUrl).toBe("http://second.example");
         }).pipe(Effect.provide(layer));
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("profile emulation: a reconciled profile with no resolvable token aborts", () =>
@@ -1604,7 +1649,48 @@ describe("sso update integration", () => {
         }
         expect(api.requests).toHaveLength(0);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  /* Without `Effect.interruptible`, the cache fill waits on the Keychain read and this hangs. */
+  it.effect(
+    "profile emulation: Ctrl-C during the reconciled Keychain read skips the cache fill",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* writeProfileYaml("first-ctrlc.yml", "http://first.example");
+        const second = yield* writeProfileYaml("second-ctrlc.yml", "http://second.example");
+        const { layer, api, cache } = setup({
+          accessToken: Option.none(),
+          cliArgs: ["sso", "update", VALID_PROVIDER_ID, "--profile", first, "--profile", second],
+          profileFlag: first,
+        });
+        const held: NonNullable<typeof heldKeychain> = {
+          reads: 0,
+          started: Promise.withResolvers<void>(),
+          approved: Promise.withResolvers<void>(),
+        };
+        heldKeychain = held;
+        return yield* Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(
+            withEmptyConfigEnv(ssoUpdate(defaultFlags)).pipe(Effect.provide(nonWslFileSystem)),
+          );
+          yield* Effect.promise(() => held.started.promise);
+          yield* Fiber.interrupt(fiber);
+          expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+          expect(held.signal?.aborted).toBe(true);
+          expect(held.reads).toBe(1);
+          expect(cache.cacheCount).toBe(0);
+          expect(api.requests).toHaveLength(0);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              held.approved.resolve();
+              heldKeychain = undefined;
+            }),
+          ),
+          Effect.provide(layer),
+        );
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("profile emulation: the missing-token gate fires AFTER the mutex check", () =>
@@ -1640,7 +1726,7 @@ describe("sso update integration", () => {
         }
         expect(api.requests).toHaveLength(0);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(

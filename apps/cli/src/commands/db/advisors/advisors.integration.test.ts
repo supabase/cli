@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option } from "effect";
 import { vi } from "vitest";
@@ -36,8 +36,24 @@ import {
   encodeAdvisorLints,
   scanAdvisorLintRow,
 } from "../../../command-internal/advisors/advisors.format.ts";
-import { dbAdvisors } from "./advisors.handler.ts";
-import type { DbAdvisorsFlags } from "./advisors.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { Output } from "../../../shared/output/output.service.ts";
+import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { mockAnalytics } from "../../../../tests/helpers/mocks.ts";
+import { dbAdvisorsDeclaration, type DbAdvisorsFlags } from "./advisors.command.ts";
+
+const dbAdvisors = (flags: DbAdvisorsFlags) =>
+  CommandExecutor.use((executor) => executor.run(dbAdvisorsDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["db", "advisors"]).pipe(Layer.provide(Platform.cryptoLayer)),
+      mockAnalytics().layer,
+    ]),
+  );
 
 const tempRoot = useTempWorkdir("supabase-db-advisors-int-");
 const setup = (opts?: AdvisorTestOptions) => setupAdvisors(tempRoot.current, opts);
@@ -101,7 +117,7 @@ describe("db advisors — local", () => {
         { kind: "query", sql: QUERY_SQL, params: undefined },
         { kind: "exec", sql: "rollback" },
       ]);
-    }).pipe(Effect.provide(Layer.mergeAll(layer, BunServices.layer)), provideEnv(env));
+    }).pipe(Effect.provide(Layer.mergeAll(layer, Platform.layer)), provideEnv(env));
   });
 
   it.effect("queries the local database and prints the pretty JSON array", () => {
@@ -170,7 +186,7 @@ describe("db advisors — local", () => {
           expect(Cause.pretty(exit.cause)).toContain("failed to prepare lint session");
         }
         expect(connection.execs).toEqual(["begin", "rollback"]);
-      }).pipe(Effect.provide(Layer.mergeAll(layer, BunServices.layer)), provideEnv(env));
+      }).pipe(Effect.provide(Layer.mergeAll(layer, Platform.layer)), provideEnv(env));
     },
   );
 
@@ -209,14 +225,14 @@ describe("db advisors — local", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a success envelope in json mode and writes nothing raw to stdout", () => {
+  it.effect("emits one JSON result without the text renderer", () => {
     const { layer, out } = setup({ format: "json", rows: [lintRow()] });
     return Effect.gen(function* () {
       yield* dbAdvisors(flags());
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "db advisors" }),
-      );
-      expect(out.stdoutText).toBe("");
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        results: [scanAdvisorLintRow(lintRow())],
+        message: "db advisors",
+      });
       expect(out.stderrText).toContain(
         "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.",
       );
@@ -305,7 +321,7 @@ describe("db advisors — linked", () => {
         });
       }).pipe(
         Effect.scoped,
-        Effect.provide(Layer.mergeAll(layer, BunServices.layer)),
+        Effect.provide(Layer.mergeAll(layer, Platform.layer)),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     },
@@ -336,7 +352,7 @@ describe("db advisors — linked", () => {
         });
       }).pipe(
         Effect.scoped,
-        Effect.provide(Layer.mergeAll(layer, BunServices.layer)),
+        Effect.provide(Layer.mergeAll(layer, Platform.layer)),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     },
@@ -534,20 +550,16 @@ describe("db advisors — linked", () => {
     });
     return Effect.gen(function* () {
       yield* dbAdvisors(linkedFlags({ type: Option.some("security") }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          data: {
-            results: [
-              expect.objectContaining({
-                name: "public_bucket_allows_listing",
-                categories: ["SECURITY", "COMPLIANCE"],
-                metadata: { name: "avatars", type: "bucket" },
-              }),
-            ],
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        message: "db advisors",
+        results: [
+          {
+            name: "public_bucket_allows_listing",
+            categories: ["SECURITY", "COMPLIANCE"],
+            metadata: { name: "avatars", type: "bucket" },
           },
-        }),
-      );
+        ],
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -563,16 +575,41 @@ describe("db advisors — linked", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a result event in stream-json mode", () => {
-    const { layer, out } = setup({
+  it.effect("caches the linked project before delivering the stream-json result", () => {
+    const { layer, out, cache } = setup({
       format: "stream-json",
       securityLints: [securityLint],
     });
     return Effect.gen(function* () {
-      yield* dbAdvisors(linkedFlags({ type: Option.some("security") }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "db advisors" }),
+      const output = yield* Output;
+      const linkedCache = yield* LinkedProjectCache;
+      const calls: Array<string> = [];
+      yield* dbAdvisors(linkedFlags({ type: Option.some("security") })).pipe(
+        Effect.provideService(LinkedProjectCache, {
+          cache: (ref) =>
+            Effect.sync(() => {
+              calls.push("cache");
+            }).pipe(Effect.andThen(linkedCache.cache(ref))),
+        }),
+        Effect.provideService(Output, {
+          ...output,
+          result: (data) =>
+            Effect.sync(() => {
+              calls.push("result");
+            }).pipe(Effect.andThen(output.result(data))),
+        }),
       );
+      expect(calls).toEqual(["cache", "result"]);
+      expect(cache.cachedRef).toBe(VALID_REF);
+      expect(out.events).toEqual([
+        expect.objectContaining({
+          type: "result",
+          data: {
+            results: [expect.objectContaining({ name: securityLint.name })],
+            message: "db advisors",
+          },
+        }),
+      ]);
     }).pipe(Effect.provide(layer));
   });
 });

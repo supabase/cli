@@ -93,9 +93,7 @@ export const readConfigDocument = Effect.fnUntraced(function* () {
       (cause) =>
         new ConfigConvertLoadConfigError({
           message:
-            cause instanceof CliConfigParseError
-              ? describeConfigParseError(cliSettings.workdir, cause)
-              : cause.message,
+            cause instanceof CliConfigParseError ? describeConfigParseError(cause) : cause.message,
         }),
     ),
     Effect.withSpan("config.convert.read"),

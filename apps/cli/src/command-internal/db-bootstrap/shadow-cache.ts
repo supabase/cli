@@ -32,6 +32,7 @@ import {
   START_ENABLE_DATABASE_WEBHOOKS_SQL,
   START_REVOKE_API_PRIVILEGES_SQL,
   type SetupDatabaseOptions,
+  type SetupDatabaseResult,
   resolveSetupWebhooksEnabled,
 } from "./db-setup.ts";
 import { START_INTERNAL_DB_NAME, START_INTERNAL_DB_PORT } from "./internal-db-connection.ts";
@@ -112,6 +113,10 @@ export interface ShadowCacheKeyInputs {
    */
   readonly storageTargetMigration: string;
   readonly dbSettings: CliConfig["db"]["settings"];
+  /** The stack backend's preload exclusions; absent when none, so default keys stay unchanged. */
+  readonly excludedPreloadLibraries?: ReadonlyArray<string>;
+  /** The stack backend's plpgsql_check placement; absent for the default shared placement. */
+  readonly plpgsqlCheckPreload?: "session";
   /**
    * `api.auto_expose_new_tables` as config carries it (tri-state). Hashed as the
    * effective two-state behavior — see {@link effectiveShadowApiGrantsKept}.
@@ -210,6 +215,12 @@ export function shadowCacheKey(inputs: ShadowCacheKeyInputs): string {
     `root_key=${quoted(inputs.rootKey)}`,
     `db_password=${quoted(inputs.dbPassword)}`,
     `db_settings=${canonicalJson(inputs.dbSettings)}`,
+    ...(inputs.excludedPreloadLibraries === undefined
+      ? []
+      : [`excluded_preload=${JSON.stringify([...inputs.excludedPreloadLibraries].sort())}`]),
+    ...(inputs.plpgsqlCheckPreload === undefined
+      ? []
+      : [`plpgsql_check_preload=${inputs.plpgsqlCheckPreload}`]),
     `api_grants_kept=${effectiveShadowApiGrantsKept(inputs.autoExposeNewTables)}`,
     `webhooks_enabled=${inputs.webhooksEnabled}`,
     `baseline_embedded_digest=${shadowBaselineEmbeddedDigest()}`,
@@ -591,6 +602,7 @@ const exportShadowBaseline = <E>(
   containerId: string,
   keyedRolesSql: string,
   skipIfPublished: boolean,
+  setup: SetupDatabaseResult,
 ): Effect.Effect<void, ShadowDbError, Output | DbConnection> =>
   Effect.gen(function* () {
     const exported = yield* Effect.result(
@@ -608,6 +620,15 @@ const exportShadowBaseline = <E>(
         if (rolesSqlNow !== keyedRolesSql) {
           return yield* Effect.fail(
             shadowCacheUnavailable("supabase/roles.sql changed during provisioning"),
+          );
+        }
+        // The key names the pinned images, but a fallback job built its schema from the bundled
+        // ones. Publishing would serve that baseline to runs once the pin is published.
+        if (setup.fellBack.length > 0) {
+          return yield* Effect.fail(
+            shadowCacheUnavailable(
+              `linked ${setup.fellBack.join(", ")} pin has no published image`,
+            ),
           );
         }
         yield* shadowContainerVerb(spawner, "stop", containerId);
@@ -727,7 +748,7 @@ const uncachedShadow = <E>(
       containerId,
       baselinePresent: false,
       snapshotRequired: false,
-      snapshotBaseline: Effect.void,
+      snapshotBaseline: () => Effect.void,
     })),
   );
 
@@ -755,15 +776,17 @@ const coldCachedShadow = <E>(
       snapshotKey: key,
       baselinePresent: false,
       snapshotRequired: true,
-      snapshotBaseline: exportShadowBaseline(
-        spawner,
-        input,
-        key,
-        tarPath,
-        containerId,
-        keyedRolesSql,
-        skipIfPublished,
-      ),
+      snapshotBaseline: (setup) =>
+        exportShadowBaseline(
+          spawner,
+          input,
+          key,
+          tarPath,
+          containerId,
+          keyedRolesSql,
+          skipIfPublished,
+          setup,
+        ),
     })),
   );
 
@@ -838,7 +861,7 @@ const warmShadow = <E>(
       snapshotKey: key,
       baselinePresent: true,
       snapshotRequired: false,
-      snapshotBaseline: Effect.void,
+      snapshotBaseline: () => Effect.void,
     } satisfies ShadowAcquiredHandle;
   }).pipe(Effect.withSpan("ShadowCache.restore"));
 

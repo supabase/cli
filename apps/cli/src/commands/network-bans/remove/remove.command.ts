@@ -1,4 +1,9 @@
-import { Effect } from "effect";
+import {
+  withManagedHandler,
+  type V3ResultEncodeContext,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -8,17 +13,14 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../../command-internal/output-formats.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts";
-import {
-  validateOutputFormat,
-  withCommandTelemetry,
-} from "../../../telemetry/command-telemetry.ts";
+import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { networkBansRemove } from "./remove.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * CSV-splits each occurrence (`--db-unban-ip=1.2.3.4,5.6.7.8` → two IPs) and appends across
@@ -37,7 +39,29 @@ const config = {
 
 export type NetworkBansRemoveFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const runtime = managementApiRuntime(["network-bans", "remove"]);
+export const networkBansRemoveDelivery = {
+  config,
+  handler: networkBansRemove,
+  output: Schema.Struct({ message: Schema.Literal("Successfully removed network bans.") }),
+  hooks: {
+    onV3ResultEncode: (
+      { output }: Effect.Success<ReturnType<typeof networkBansRemove>>,
+      { format, outputFlag }: V3ResultEncodeContext,
+    ) => {
+      return outputFlag || format === "text" ? `${output.message}\n` : undefined;
+    },
+  },
+};
 export const networkBansRemoveCommand = Command.make("remove", config).pipe(
+  withSearchHints({
+    intents: [
+      "unblock an IP address that was banned",
+      "let my IP connect to the database again",
+      "lift a ban after too many failed login attempts",
+    ],
+    keywords: ["unban"],
+  }),
   Command.withDescription("Remove a network ban."),
   Command.withShortDescription("Remove a network ban"),
   withPermissions(
@@ -51,21 +75,14 @@ export const networkBansRemoveCommand = Command.make("remove", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      // Validate the -o value before the --experimental gate, so an invalid value is
-      // reported even without --experimental set.
-      yield* validateOutputFormat(RESOURCE_OUTPUT_FORMATS);
-      // managementApiRuntimeLayer eagerly resolves an access token, so it's provided here
-      // (after the gate) rather than via Command.provide, which would build it — and fail
-      // on a missing token — before this generator's first yield* runs.
-      yield* requiredExperimentalAccess.check;
-      return yield* networkBansRemove(flags).pipe(
-        withCommandTelemetry({ flags }),
-        Effect.provide(managementApiRuntimeLayer(["network-bans", "remove"])),
-      );
-    }).pipe(withJsonErrorHandling),
-  ),
-  requiredExperimentalAccess.annotate,
+  withManagedHandler({
+    ...networkBansRemoveDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
+  requiredExperimentalAccess.enforce,
+  Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );

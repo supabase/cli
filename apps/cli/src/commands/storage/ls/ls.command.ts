@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -12,6 +11,7 @@ import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-ru
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageLs } from "./ls.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   path: Argument.String("path").pipe(
@@ -29,6 +29,14 @@ const config = {
 export type StorageLsFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const storageLsCommand = Command.make("ls", config).pipe(
+  withSearchHints({
+    intents: [
+      "list files in a storage bucket",
+      "browse buckets and folders",
+      "see what is stored in a bucket",
+    ],
+    keywords: ["list files", "dir", "bucket"],
+  }),
   Command.withDescription("List objects by path prefix."),
   Command.withShortDescription("List objects by path prefix"),
   Command.withExamples([
@@ -39,21 +47,11 @@ export const storageLsCommand = Command.make("ls", config).pipe(
   ]),
   withPermissions(STORAGE_PERMISSIONS),
   Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      yield* requiredExperimentalAccess.check;
-      return yield* storageLs(flags).pipe(
-        withCommandTelemetry({
-          flags,
-          config,
-          // Keep short forms out of the event, so per-flag counts stay comparable.
-          omitAliasesFor: ["recursive"],
-        }),
-      );
-    }).pipe(withJsonErrorHandling),
+    storageLs(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
+  requiredExperimentalAccess.enforce,
   Command.provide(storageGatewayRuntimeLayer(["storage", "ls"])),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
-  requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "selectable", consent: "none", consentExemptReason: "read-only" }),
 );

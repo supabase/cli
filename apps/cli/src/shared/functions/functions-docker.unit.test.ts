@@ -1,4 +1,4 @@
-import { BunPath } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -83,7 +83,7 @@ describe("toDockerPath", () => {
       expect(toDockerPath("/home/u/p/supabase/functions", path)).toBe(
         "/home/u/p/supabase/functions",
       );
-    }).pipe(Effect.provide(BunPath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
 
   it.effect("translates Windows drive paths with the Windows path service on every host", () =>
@@ -92,7 +92,7 @@ describe("toDockerPath", () => {
       const containerPath = toDockerPath("C:\\Users\\u\\p\\supabase\\functions", path);
       expect(containerPath).toBe("/Users/u/p/supabase/functions");
       expect(containerPath).not.toContain(":");
-    }).pipe(Effect.provide(BunPath.layerWin32)),
+    }).pipe(Effect.provide(Platform.win32PathLayer)),
   );
 
   it.effect.runIf(process.platform === "win32")(
@@ -107,7 +107,7 @@ describe("toDockerPath", () => {
         const containerPath = toDockerPath("C:\\Users\\u\\p\\supabase\\functions", path);
         expect(containerPath).toBe("/Users/u/p/supabase/functions");
         expect(containerPath).not.toContain(":");
-      }).pipe(Effect.provide(BunPath.layer));
+      }).pipe(Effect.provide(Platform.pathLayer));
     },
   );
 
@@ -116,7 +116,7 @@ describe("toDockerPath", () => {
       const path = yield* Path.Path;
       const containerPath = toDockerPath("/home/u/repo:with:colons/supabase/functions", path);
       expect(containerPath).toBe("/home/u/repo:with:colons/supabase/functions");
-    }).pipe(Effect.provide(BunPath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
 });
 
@@ -148,7 +148,7 @@ describe("buildFunctionsDockerRunArgs", () => {
       "--label",
       "com.supabase.cli.project=my-project",
       "--label",
-      "com.docker.compose.project=my-project",
+      "com.docker.compose.project=supabase_my-project",
       "supabase/edge-runtime:v1.2.3",
       "bundle",
       "--entrypoint",
@@ -240,7 +240,7 @@ describe("buildFunctionsDockerRunArgs", () => {
     ]);
   });
 
-  it("uses the exact projectId value in both labels, unsanitized", () => {
+  it("uses the exact projectId in the CLI label and a supabase_-prefixed lowercase one in the Compose label", () => {
     const args = buildFunctionsDockerRunArgs({
       image: "img",
       projectId: "My Weird/Project!!",
@@ -252,7 +252,7 @@ describe("buildFunctionsDockerRunArgs", () => {
 
     expect(args).toContain("--label");
     expect(args).toContain("com.supabase.cli.project=My Weird/Project!!");
-    expect(args).toContain("com.docker.compose.project=My Weird/Project!!");
+    expect(args).toContain("com.docker.compose.project=supabase_my weird/project!!");
   });
 });
 
@@ -268,24 +268,29 @@ describe("edgeRuntimeCacheVolume", () => {
 
 describe("containerArchiveBytes", () => {
   // Regular-file tar entries parsed straight from the ustar headers.
-  function tarRegularFileEntries(archive: Uint8Array): ReadonlyArray<[string, number]> {
+  function tarRegularFileEntries(
+    archive: Uint8Array,
+  ): ReadonlyArray<{ name: string; mode: number; content: string }> {
     const decoder = new TextDecoder();
     const parseOctal = (field: Uint8Array) =>
       Number.parseInt(decoder.decode(field).replaceAll("\0", "").trim() || "0", 8);
-    const entries: Array<[string, number]> = [];
+    const entries: Array<{ name: string; mode: number; content: string }> = [];
     let offset = 0;
 
     while (offset + 512 <= archive.byteLength) {
       const header = archive.subarray(offset, offset + 512);
       if (header.every((byte) => byte === 0)) break;
 
+      const size = parseOctal(header.subarray(124, 136));
       const type = header[156];
       if (type === 0 || type === 0x30) {
-        const name = decoder.decode(header.subarray(0, 100)).replaceAll("\0", "");
-        entries.push([name, parseOctal(header.subarray(100, 108))]);
+        entries.push({
+          name: decoder.decode(header.subarray(0, 100)).replaceAll("\0", ""),
+          mode: parseOctal(header.subarray(100, 108)),
+          content: decoder.decode(archive.subarray(offset + 512, offset + 512 + size)),
+        });
       }
 
-      const size = parseOctal(header.subarray(124, 136));
       offset += 512 + Math.ceil(size / 512) * 512;
     }
 
@@ -296,21 +301,10 @@ describe("containerArchiveBytes", () => {
     "strips leading slashes into root-relative tar entries with the contractual 0644 mode",
     () => {
       return Effect.gen(function* () {
-        const archive = yield* Effect.tryPromise({
-          try: () => containerArchiveBytes({ "/root/index.ts": "export const x = 1;\n" }),
-          catch: nativeFailure,
-        });
-        expect(tarRegularFileEntries(archive)).toEqual([["root/index.ts", 0o644]]);
-        const files = yield* Effect.tryPromise({
-          try: () => new Bun.Archive(archive).files(),
-          catch: nativeFailure,
-        });
-        expect(
-          yield* Effect.tryPromise({
-            try: () => Promise.resolve(files.get("root/index.ts")?.text()),
-            catch: nativeFailure,
-          }),
-        ).toBe("export const x = 1;\n");
+        const archive = yield* containerArchiveBytes({ "/root/index.ts": "export const x = 1;\n" });
+        expect(tarRegularFileEntries(archive)).toEqual([
+          { name: "root/index.ts", mode: 0o644, content: "export const x = 1;\n" },
+        ]);
       });
     },
   );
@@ -385,6 +379,20 @@ describe("resolveDockerNetworkMode", () => {
 });
 
 describe("runChildProcess", () => {
+  it.effect("flushes an incomplete trailing UTF-8 sequence as a replacement character", () =>
+    Effect.gen(function* () {
+      const stdoutTee: Array<string> = [];
+      const result = yield* runChildProcess("docker", ["logs"], {
+        onStdout: (chunk) => Effect.sync(() => stdoutTee.push(chunk)),
+      }).pipe(
+        Effect.provide(mockStreamingChildProcessLayer({ stdout: [new Uint8Array([0x61, 0xc3])] })),
+      );
+
+      expect(result.stdout).toBe("a\uFFFD");
+      expect(stdoutTee.join("")).toBe("a\uFFFD");
+    }),
+  );
+
   it.effect(
     "tees a multi-byte UTF-8 character split across a chunk boundary, decoding it correctly in both the live tee and the accumulated stdout, and never tees an empty string",
     () =>

@@ -2,27 +2,45 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import type * as CliCommand from "effect/cli/Command";
 import { Command } from "effect/cli";
 
-import { GLOBAL_OUTPUT_FORMATS } from "../../command-internal/global-flags.ts";
-import { managementApiRuntimeLayer } from "../../command-internal/management-api-runtime.layer.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
+import { withOutputFlagPolicy } from "../../command-internal/output-flag-policy.ts";
+import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
+import { managementApiRuntime } from "../../command-internal/management-api-runtime.layer.ts";
+import { Schema } from "effect";
+import {
+  type ResultReadyContext,
+  withManagedHandler,
+} from "../../command-internal/command-executor.ts";
+import { WhoamiOutputFlagUnsupportedError } from "./whoami.errors.ts";
+import { renderWhoamiTable } from "./whoami.format.ts";
 import { whoami } from "./whoami.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {};
 export type WhoamiFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-export const whoamiHandler = (flags: WhoamiFlags) =>
-  whoami(flags).pipe(
-    withCommandTelemetry({
-      flags,
-      outputFormats: GLOBAL_OUTPUT_FORMATS,
-    }),
-    withJsonErrorHandling,
-  );
+export const whoamiExecution = {
+  config,
+  handler: whoami,
+  output: Schema.Struct({ id: Schema.String, email: Schema.String, username: Schema.String }),
+  hooks: {
+    onResultReady: (
+      { profile }: { profile: Parameters<typeof renderWhoamiTable>[0] },
+      { ux }: ResultReadyContext,
+    ) => ux.writeStdoutLine(() => renderWhoamiTable(profile).replace(/\n$/, "")),
+  },
+};
 
 export const whoamiCommand = Command.make("whoami", config).pipe(
+  withSearchHints({
+    intents: [
+      "check which account I am logged in as",
+      "verify the CLI is authenticated",
+      "see current user email",
+    ],
+    keywords: ["current user", "logged in", "identity"],
+  }),
   withSidebar({ category: "general" }),
   Command.withDescription("Show information about the currently logged-in user."),
   Command.withShortDescription("Show the current user"),
@@ -37,7 +55,12 @@ export const whoamiCommand = Command.make("whoami", config).pipe(
     },
   ]),
   withPermissions({ operations: [{ operationId: "v1-get-profile", kind: "required" }] }),
-  Command.withHandler(whoamiHandler),
-  Command.provide(managementApiRuntimeLayer(["whoami"])),
+  withManagedHandler({ ...whoamiExecution, runtime: managementApiRuntime(["whoami"]) }),
+  withOutputFlagPolicy({
+    unsupported: () =>
+      new WhoamiOutputFlagUnsupportedError({
+        message: unsupportedOutputFlagMessage("whoami"),
+      }),
+  }),
   withTargetPolicy({ group: "account", consent: "none" }),
 );

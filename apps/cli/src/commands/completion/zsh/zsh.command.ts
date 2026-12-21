@@ -8,6 +8,7 @@ import { CompletionNoDescriptionsFlagDef } from "../completion.flags.ts";
 import { completionZsh } from "./zsh.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   noDescriptions: CompletionNoDescriptionsFlagDef,
@@ -15,6 +16,10 @@ const config = {
 export type CompletionZshFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const completionZshCommand = Command.make("zsh", config).pipe(
+  withSearchHints({
+    intents: ["enable tab completion in zsh", "add autocomplete to .zshrc"],
+    keywords: ["zshrc", "macos"],
+  }),
   withSidebar({ title: "Generate zsh script" }),
   Command.withDescription(
     "Generate the autocompletion script for the zsh shell.\n\n" +

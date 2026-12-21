@@ -1,0 +1,146 @@
+{
+  "revision": "5814bc5272c7e8299f10418273f98dbc47f2dab7",
+  "argv": ["--experimental", "--yes", "--output-format", "<format>", "storage"],
+  "cases": {
+    "ls/json/200": {
+      "exitCode": 0,
+      "stdout": "{\"paths\":[\"bucket/\"],\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["GET /storage/v1/bucket"]
+    },
+    "ls/json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["GET /storage/v1/bucket"]
+    },
+    "ls/stream-json/200": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"paths\":[\"bucket/\"],\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-09T16:45:18.914Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["GET /storage/v1/bucket"]
+    },
+    "ls/stream-json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"},\"timestamp\":\"2026-12-09T16:45:19.096Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["GET /storage/v1/bucket"]
+    },
+    "upload/json/200": {
+      "exitCode": 0,
+      "stdout": "{\"uploaded\":[{\"from\":\"<workdir>/input.txt\",\"to\":\"/bucket/key\"}],\"downloaded\":[],\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["POST /storage/v1/object/bucket/key"]
+    },
+    "upload/json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["POST /storage/v1/object/bucket/key"]
+    },
+    "upload/stream-json/200": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"uploaded\":[{\"from\":\"<workdir>/input.txt\",\"to\":\"/bucket/key\"}],\"downloaded\":[],\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-09T16:45:19.642Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["POST /storage/v1/object/bucket/key"]
+    },
+    "upload/stream-json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"},\"timestamp\":\"2026-12-09T16:45:19.814Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["POST /storage/v1/object/bucket/key"]
+    },
+    "download/json/200": {
+      "exitCode": 0,
+      "stdout": "{\"uploaded\":[],\"downloaded\":[{\"from\":\"/bucket/key\",\"to\":\"<workdir>/output.txt\"}],\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["GET /storage/v1/object/bucket/key"]
+    },
+    "download/json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["GET /storage/v1/object/bucket/key"]
+    },
+    "download/stream-json/200": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"uploaded\":[],\"downloaded\":[{\"from\":\"/bucket/key\",\"to\":\"<workdir>/output.txt\"}],\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-09T16:45:20.377Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["GET /storage/v1/object/bucket/key"]
+    },
+    "download/stream-json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"},\"timestamp\":\"2026-12-09T16:45:20.561Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\n",
+      "requests": ["GET /storage/v1/object/bucket/key"]
+    },
+    "mv/json/200": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nMoving object: /bucket/key => /bucket/new\nmoved\n",
+      "requests": ["POST /storage/v1/object/move"]
+    },
+    "mv/json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nMoving object: /bucket/key => /bucket/new\n",
+      "requests": ["POST /storage/v1/object/move"]
+    },
+    "mv/stream-json/200": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-09T16:45:21.112Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nMoving object: /bucket/key => /bucket/new\nmoved\n",
+      "requests": ["POST /storage/v1/object/move"]
+    },
+    "mv/stream-json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"},\"timestamp\":\"2026-12-09T16:45:21.287Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nMoving object: /bucket/key => /bucket/new\n",
+      "requests": ["POST /storage/v1/object/move"]
+    },
+    "rm/json/200": {
+      "exitCode": 0,
+      "stdout": "{\"deleted\":[\"key\"],\"buckets_deleted\":[],\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nConfirm deleting files in bucket bucket? [y/N] y\nDeleting objects: [key]\n",
+      "requests": ["DELETE /storage/v1/object/bucket"]
+    },
+    "rm/json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nConfirm deleting files in bucket bucket? [y/N] y\nDeleting objects: [key]\n",
+      "requests": ["DELETE /storage/v1/object/bucket"]
+    },
+    "rm/stream-json/200": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"deleted\":[\"key\"],\"buckets_deleted\":[],\"message\":\"\",\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-09T16:45:21.809Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nConfirm deleting files in bucket bucket? [y/N] y\nDeleting objects: [key]\n",
+      "requests": ["DELETE /storage/v1/object/bucket"]
+    },
+    "rm/stream-json/400": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"StorageGatewayStatusError\",\"message\":\"Error status 400: {\\\"error\\\":\\\"fixture\\\"}\"},\"timestamp\":\"2026-12-09T16:45:21.983Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nConfirm deleting files in bucket bucket? [y/N] y\nDeleting objects: [key]\n",
+      "requests": ["DELETE /storage/v1/object/bucket"]
+    },
+    "recursive-mv/json": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"\",\"moved\":1,\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nMoving object: /bucket/dir => /bucket/new\nMoving object: /bucket/dir/key => /bucket/new/key\n",
+      "requests": [
+        "POST /storage/v1/object/move",
+        "POST /storage/v1/object/list/bucket",
+        "POST /storage/v1/object/move"
+      ]
+    },
+    "recursive-mv/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"\",\"moved\":1,\"target\":{\"kind\":\"local\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-09T16:45:22.352Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\nTarget: local stack (127.0.0.1:0)\nMoving object: /bucket/dir => /bucket/new\nMoving object: /bucket/dir/key => /bucket/new/key\n",
+      "requests": [
+        "POST /storage/v1/object/move",
+        "POST /storage/v1/object/list/bucket",
+        "POST /storage/v1/object/move"
+      ]
+    }
+  }
+}

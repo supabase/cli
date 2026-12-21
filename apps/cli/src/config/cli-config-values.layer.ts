@@ -91,10 +91,10 @@ const deprecatedKeyLine = (deprecatedPath: string): string => {
 };
 
 const unrecognizedSchemaLine = (file: string, ref: string): string =>
-  `WARN: ${file} declares schema ${escapeControlCharacters(ref)}, which is not the Supabase CLI config schema, so it is read as v1. Set it to ${CLI_CONFIG_SCHEMA_URL} to remove this warning.\n`;
+  `WARN: ${escapeControlCharacters(file)} declares schema ${escapeControlCharacters(ref)}, which is not the Supabase CLI config schema, so it is read as v1. Set it to ${CLI_CONFIG_SCHEMA_URL} to remove this warning.\n`;
 
 const unknownKeysLine = (file: string, keys: ReadonlyArray<string>): string =>
-  `WARN: ${file} has keys this version of the Supabase CLI does not recognize and ignores: ${keys.map(escapeControlCharacters).join(", ")}. Check them for typos, remove keys older CLI versions used, or upgrade the CLI if they come from a newer version.\n`;
+  `WARN: ${escapeControlCharacters(file)} has keys this version of the Supabase CLI does not recognize and ignores: ${keys.map(escapeControlCharacters).join(", ")}. Check them for typos, remove keys older CLI versions used, or upgrade the CLI if they come from a newer version.\n`;
 
 const registryEnvNames = cliConfigRegistry.keys.flatMap((key) => key.env);
 
@@ -193,9 +193,7 @@ export const cliConfigValuesLayer = Layer.effect(
         yield* printOnce(deprecatedKeyLine(deprecatedPath));
       }
       if (parsed !== null) {
-        const displayPath = (filePath: string) =>
-          path.relative(target.workdir, filePath).replaceAll("\\", "/");
-        const used = displayPath(parsed.path);
+        const used = parsed.path;
         const declaration = parsed.schemaDeclaration;
         if (declaration !== undefined && declaration.version === undefined) {
           yield* printOnce(unrecognizedSchemaLine(used, declaration.ref));
@@ -207,9 +205,8 @@ export const cliConfigValuesLayer = Layer.effect(
           yield* printOnce(unknownKeysLine(used, unknownKeys));
         }
         for (const ignoredPath of parsed.ignoredPaths) {
-          const ignored = displayPath(ignoredPath);
           yield* warnOnce(
-            `Ignoring ${ignored} because ${used} takes precedence. Delete the file you don't use.`,
+            `Ignoring ${escapeControlCharacters(ignoredPath)} because ${escapeControlCharacters(used)} takes precedence. Delete the file you don't use.`,
           );
         }
       }

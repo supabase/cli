@@ -18,13 +18,16 @@ import {
   thrown,
   type CliConfigCheckUnit,
   type CliConfigUnitFinding,
+  type CliConfigUnitIo,
   type CliConfigView,
   type CountingCliConfigView,
   type Segments,
 } from "./config-check-core.ts";
 import {
   ConfigValidateError,
+  canCreateSigningKeys,
   CLERK_DOMAIN_PATTERN,
+  CREATE_SIGNING_KEYS_HELP,
   emailContentPathReadErrorMessage,
   fsErrorCause,
   HOOK_SECRET_PATTERN,
@@ -81,6 +84,22 @@ const SIGNING_KEYS_ISSUE = {
   reason: "signing keys file is missing, unreadable or invalid",
   help: "point signing_keys_path at a JSON array of JWKs, relative to the supabase/ directory",
 } as const;
+/** Suggests creating the file when the command can, otherwise describes the expected format. */
+const signingKeysHelp = (creatable: boolean) =>
+  creatable ? CREATE_SIGNING_KEYS_HELP : SIGNING_KEYS_ISSUE.help;
+const readSigningKeysForCheck = Effect.fnUntraced(function* (
+  view: CliConfigView,
+  signingKeysPath: string,
+  io: CliConfigUnitIo,
+) {
+  const path = yield* Path.Path;
+  const absolutePath = resolveSigningKeysPath(path, view.workdir, signingKeysPath);
+  const read = yield* readText(io, absolutePath);
+  const creatable = Result.isFailure(read)
+    ? yield* canCreateSigningKeys(absolutePath, signingKeysPath, read.failure, view.appliedRemote)
+    : false;
+  return { read, creatable };
+});
 
 export const authJwtSecret = syncUnit({
   id: "auth.jwt_secret",
@@ -112,18 +131,24 @@ export const authSigningKeys: CliConfigCheckUnit = {
     const signingKeysPath = nonEmpty(view.get(SIGNING_KEYS_PATH));
     if (signingKeysPath === undefined) return [];
     const result = yield* Effect.result(readSigningKeys(io, view.workdir, signingKeysPath));
-    return Result.isFailure(result)
-      ? [
-          finding(
-            SIGNING_KEYS_PATH,
-            "invalid_value",
-            result.failure.message,
-            SIGNING_KEYS_ISSUE.reason,
-            SIGNING_KEYS_ISSUE.help,
-            result.failure,
-          ),
-        ]
-      : [];
+    if (Result.isSuccess(result)) return [];
+    const { read, creatable } = yield* readSigningKeysForCheck(view, signingKeysPath, io);
+    const error =
+      creatable && Result.isFailure(read)
+        ? new ConfigValidateError(
+            signingKeysReadErrorMessage(io.readFailureCause(read.failure), true),
+          )
+        : result.failure;
+    return [
+      finding(
+        SIGNING_KEYS_PATH,
+        "invalid_value",
+        error.message,
+        SIGNING_KEYS_ISSUE.reason,
+        signingKeysHelp(creatable),
+        error,
+      ),
+    ];
   }),
 };
 
@@ -149,19 +174,18 @@ export const DB_SIGNING_KEYS_UNIT: CliConfigCheckUnit = {
     if (!authOn(view)) return [];
     const signingKeysPath = nonEmpty(view.get(SIGNING_KEYS_PATH));
     if (signingKeysPath === undefined) return [];
-    const path = yield* Path.Path;
-    const read = yield* readText(io, resolveSigningKeysPath(path, view.workdir, signingKeysPath));
+    const { read, creatable } = yield* readSigningKeysForCheck(view, signingKeysPath, io);
     const fail = (message: string) => [
       finding(
         SIGNING_KEYS_PATH,
         "invalid_value",
         message,
         SIGNING_KEYS_ISSUE.reason,
-        SIGNING_KEYS_ISSUE.help,
+        signingKeysHelp(creatable),
       ),
     ];
     if (Result.isFailure(read)) {
-      return fail(signingKeysReadErrorMessage(io.readFailureCause(read.failure)));
+      return fail(signingKeysReadErrorMessage(io.readFailureCause(read.failure), creatable));
     }
     const decodeError = signingKeysShapeError(read.success);
     return decodeError === undefined ? [] : fail(decodeError);

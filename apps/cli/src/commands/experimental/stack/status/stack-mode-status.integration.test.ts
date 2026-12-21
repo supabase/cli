@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -106,6 +106,7 @@ const stack: OpenedStack = {
     get: () => Effect.die("unused"),
     list: Effect.succeed([databaseInstance]),
   },
+  listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
   apiTls: { get: Effect.undefined },
   credentials: { get: Effect.succeed(credentials) },
   composition: {
@@ -245,12 +246,12 @@ const setup = (options: {
       mockCommandSettings({ workdir: root, supabaseHome: root, projectId: Option.none() }),
       projectStateModeLayer("stack"),
       cliConfigValuesTestLayer,
-      BunServices.layer,
-      BunCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       runtimeInfoLayer,
     );
     return { out, layer, stdio, processControl };
-  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 it.effect("text mode prints the linked block before the stack output", () =>
   Effect.gen(function* () {

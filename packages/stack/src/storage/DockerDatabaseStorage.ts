@@ -118,6 +118,16 @@ const errorFor = (operation: string, cause: unknown) =>
         })
       : new DockerDatabaseStorageError({ operation, message: failureMessage(cause), cause });
 
+/** Reads Docker's RFC 3339 or Podman's Go-default creation time as whole Unix seconds. */
+const createdEpochSeconds = (created: string): Option.Option<string> => {
+  const iso = created
+    .trim()
+    .replace(/\.\d+/u, "")
+    .replace(/^(\S+) (\S+) ([+-]\d{2})(\d{2})\b.*$/u, "$1T$2$3:$4");
+  const millis = Date.parse(iso);
+  return Number.isNaN(millis) ? Option.none() : Option.some(String(Math.floor(millis / 1000)));
+};
+
 const parseMajor = (version: string): number | undefined => {
   const major = Number(version.trim().split(".")[0]);
   return Number.isInteger(major) ? major : undefined;
@@ -391,6 +401,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 .spawn(
                   ChildProcess.make(options.target.engine, [...options.target.argv, ...args], {
                     stdin: "ignore",
+                    forceKillAfter: "5 seconds",
                   }),
                 )
                 .pipe(Effect.mapError((cause) => errorFor("engine", cause)));
@@ -425,6 +436,21 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 : stdout.trim();
             }),
           ).pipe(Effect.mapError((cause) => errorFor("engine", cause))),
+      );
+      /* A stalled daemon never answers `rm`, and every caller pins the owner while it waits, so
+         the wait is bounded. `timeoutOrElse` starts its source interruptible even inside the
+         uninterruptible cleanup regions that call this, so the engine child is killed on timeout. */
+      const removeContainer = Effect.fn("DockerDatabaseStorage.removeContainer")((name: string) =>
+        engineCommand(["rm", "-f", name]).pipe(
+          Effect.timeoutOrElse({
+            duration: "10 seconds",
+            orElse: () =>
+              Effect.fail(
+                errorFor("engine", `Container engine did not remove ${name} within 10 seconds`),
+              ),
+          }),
+          Effect.asVoid,
+        ),
       );
       const daemonIdentityRef = yield* Ref.make<ResolvedDaemon | undefined>(undefined);
       const encodeDaemonIdentity = Schema.encodeEffect(Schema.fromJsonString(DaemonIdentity));
@@ -696,10 +722,59 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
             return `helper state: ${state}\nhelper logs: ${logs.output || "(empty)"}`;
           },
         );
-        return yield* child.stdout.pipe(
-          Stream.decodeText,
-          Stream.splitLines,
-          Stream.runHead,
+        const firstLine = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+          stream.pipe(Stream.decodeText, Stream.splitLines, Stream.runHead);
+        const attachedLine = firstLine(child.stdout).pipe(
+          Effect.tap((line) =>
+            Option.contains(line, "supabase-helper-ready")
+              ? Effect.annotateCurrentSpan("helper.ready_source", "attach")
+              : Effect.void,
+          ),
+        );
+        /* The attach stream can drop the ready line, so the helper log is a second readiness
+           source. `logs --follow` only follows a running container, so it first waits for the
+           start event, which `events --since` replays even after the start. */
+        const loggedReady = Effect.scoped(
+          Effect.gen(function* () {
+            const created = createdEpochSeconds(
+              yield* engineCommand(["inspect", "--format", "{{.Created}}", name]),
+            );
+            if (Option.isNone(created)) return Option.none<string>();
+            const startEvents = yield* options.spawner.spawn(
+              ChildProcess.make(
+                options.target.engine,
+                [
+                  ...options.target.argv,
+                  "events",
+                  "--since",
+                  created.value,
+                  "--filter",
+                  `container=${name}`,
+                  "--filter",
+                  "event=start",
+                ],
+                { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
+              ),
+            );
+            if (Option.isNone(yield* firstLine(startEvents.stdout))) return Option.none<string>();
+            const follower = yield* options.spawner.spawn(
+              ChildProcess.make(
+                options.target.engine,
+                [...options.target.argv, "logs", "--follow", name],
+                { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
+              ),
+            );
+            return yield* firstLine(follower.stdout);
+          }),
+        ).pipe(
+          Effect.flatMap((line) =>
+            Option.contains(line, "supabase-helper-ready")
+              ? Effect.annotateCurrentSpan("helper.ready_source", "logs").pipe(Effect.as(line))
+              : Effect.never,
+          ),
+          Effect.catch(() => Effect.never),
+        );
+        return yield* Effect.raceFirst(attachedLine, loggedReady).pipe(
           Effect.timeout("30 seconds"),
           Effect.exit,
           Effect.flatMap((exit) =>
@@ -753,7 +828,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
             if (current !== undefined) {
               const helperScope = yield* Ref.get(helperScopeRef);
               // Keep the owned identity until the remote container is gone.
-              yield* engineCommand(["rm", "-f", current]).pipe(
+              yield* removeContainer(current).pipe(
                 Effect.catchTag("DockerDatabaseStorageError", (cause) =>
                   /no such container/iu.test(cause.message) ? Effect.void : Effect.fail(cause),
                 ),
@@ -824,7 +899,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 Effect.tapError(() =>
                   Scope.addFinalizer(
                     ownerScope,
-                    engineCommand(["rm", "-f", name]).pipe(
+                    removeContainer(name).pipe(
                       Effect.catchTag("DockerDatabaseStorageError", (cause) =>
                         missingContainer(cause.message) ? Effect.void : Effect.logError(cause),
                       ),
@@ -888,7 +963,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
           .join("\n")}`;
       };
       const closeSharedHelper = (id: string) =>
-        engineCommand(["rm", "-f", id]).pipe(
+        removeContainer(id).pipe(
           Effect.catchTag("DockerDatabaseStorageError", (cause) =>
             missingContainer(cause.message) ? Effect.void : Effect.fail(cause),
           ),

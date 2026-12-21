@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import { vi } from "vitest";
@@ -59,9 +59,12 @@ import {
 import { MigrationSeedError } from "../../../command-internal/seed.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { MigrationLastTooLargeError, MigrationLastZeroError } from "./down.errors.ts";
-import { migrationDown } from "./down.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationDownDeclaration } from "./down.command.ts";
 import type { MigrationDownFlags } from "./down.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationDown = testMigration("down", migrationDownDeclaration);
 
 const LIST_SQL = "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version";
 
@@ -212,12 +215,12 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(OutputFlag, Option.none()),
     Layer.succeed(CliArgs, { args: opts.args ?? [] }),
     commandRuntimeLayer(["migration", "down"]).pipe(
-      Layer.provide([BunServices.layer, BunCrypto.layer]),
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
     ),
     mockTty({ stdinIsTty: interactive, stdoutIsTty: interactive }),
     branchApi.layer,
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
   );
   return {
     layer,
@@ -351,13 +354,11 @@ describe("migration down", () => {
     return Effect.gen(function* () {
       yield* seed(tmp.current, "20240101000000_a.sql");
       yield* migrationDown(flags({ last: 1 }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "Migrations reverted",
-          data: { version: "20240101000000", last: 1 },
-        }),
-      );
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        version: "20240101000000",
+        last: 1,
+        message: "Migrations reverted",
+      });
     }).pipe(Effect.provide(layer));
   });
 

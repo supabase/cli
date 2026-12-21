@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -167,7 +167,7 @@ const fixture = (
             .makeTempDirectoryScoped({ prefix: "functions-serve-project-" })
             .pipe(Effect.flatMap((root) => fs.realPath(root))),
         ),
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
       ));
     let restartCount = 0;
     let destroyed = false;
@@ -338,6 +338,7 @@ const fixture = (
           >;
         },
       },
+      listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
       apiTls: {
         get: Effect.succeed(options.apiTls === true ? { cert: "saved-cert" } : undefined),
       },
@@ -391,8 +392,8 @@ const fixture = (
     const recorder = recordingFileSystem();
     const layer = Layer.mergeAll(
       cliConfigValuesTestLayer,
-      BunServices.layer,
-      BunCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       recorder.layer,
       api,
       mockCommandSettings({
@@ -441,7 +442,7 @@ describe("experimental Stack Functions serve", () => {
       expect(error.message).toBe('The local stack "feature" does not exist for this project.');
       expect(error.suggestion).toBe("Run supabase start --stack feature.");
       expect(state.createdFunctions).toBeUndefined();
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live(
@@ -482,7 +483,7 @@ describe("experimental Stack Functions serve", () => {
         yield* Deferred.succeed(state.signal, undefined);
         yield* Fiber.join(run);
         expect(state.destroyed).toBe(true);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("runs standalone Functions on the pin the project lock selects", () =>
@@ -517,7 +518,7 @@ describe("experimental Stack Functions serve", () => {
 
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live(
@@ -545,7 +546,7 @@ describe("experimental Stack Functions serve", () => {
 
         yield* Deferred.succeed(state.signal, undefined);
         yield* Fiber.join(run);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("creates standalone Functions with secrets and each function's own .env", () =>
@@ -580,7 +581,7 @@ describe("experimental Stack Functions serve", () => {
       );
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("creates standalone Functions with the explicit env file in place of .env files", () =>
@@ -611,7 +612,7 @@ describe("experimental Stack Functions serve", () => {
       expect(state.createdFunctions?.config.functions?.echo?.env).toBeUndefined();
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("serves standalone Functions on the API port a running Realtime holds", () =>
@@ -634,7 +635,7 @@ describe("experimental Stack Functions serve", () => {
       expect(state.createdFunctions?.config.hostApiUrl).toBeUndefined();
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("gives standalone Functions the stack's HTTPS host API origin under api.tls", () =>
@@ -660,7 +661,7 @@ describe("experimental Stack Functions serve", () => {
       expect(state.createdFunctions?.config.hostApiUrl).toBe("https://127.0.0.1:23849");
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("gives standalone Functions the HTTPS host API origin without an API member", () =>
@@ -681,7 +682,7 @@ describe("experimental Stack Functions serve", () => {
       expect(state.createdFunctions?.config.hostApiUrl).toBe("https://127.0.0.1:23850");
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("refreshes remote JWKS before creating standalone Functions", () =>
@@ -745,7 +746,7 @@ describe("experimental Stack Functions serve", () => {
 
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("keeps local signing keys and warns when remote JWKS refresh fails", () =>
@@ -804,7 +805,7 @@ describe("experimental Stack Functions serve", () => {
 
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("keeps local signing keys and names the custom issuer when its JWKS refresh fails", () =>
@@ -865,7 +866,7 @@ describe("experimental Stack Functions serve", () => {
 
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   /* Serves `/<realm>/.well-known/openid-configuration` and `/<realm>/jwks`; a realm without keys answers 503. */
@@ -927,7 +928,7 @@ describe("experimental Stack Functions serve", () => {
 
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("skips a custom issuer whose JWKS holds non-object keys and keeps the others", () =>
@@ -970,7 +971,7 @@ describe("experimental Stack Functions serve", () => {
 
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("fails before creating standalone Functions when two issuers publish one kid", () =>
@@ -1001,7 +1002,7 @@ describe("experimental Stack Functions serve", () => {
           text.includes("Unable to refresh third-party JWKS"),
         ),
       ).toBe(false);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("forwards Functions output written since serve started and reports lost output", () =>
@@ -1097,7 +1098,7 @@ describe("experimental Stack Functions serve", () => {
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
       expect(state.currentFunctions).toEqual({ ...functionsConfig(), ...saved });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("serves composed Functions from the stack's real project root through a symlink", () =>
@@ -1127,7 +1128,7 @@ describe("experimental Stack Functions serve", () => {
       expect(state.currentFunctions.functions?.echo?.entrypoint).toBe(entrypoint);
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("keeps composed Functions running when the project env files are unchanged", () =>
@@ -1157,7 +1158,7 @@ describe("experimental Stack Functions serve", () => {
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
       expect(state.restartCount).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("replaces stale per-function env a previous serve left on composed Functions", () =>
@@ -1189,7 +1190,7 @@ describe("experimental Stack Functions serve", () => {
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
       expect(state.currentFunctions).toEqual({ ...functionsConfig(), ...saved });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("rejects serving composed Functions once edge_runtime is disabled", () =>
@@ -1212,11 +1213,11 @@ describe("experimental Stack Functions serve", () => {
         expect(Option.isSome(failure)).toBe(true);
         if (Option.isSome(failure))
           expect(failure.value.message).toBe(
-            "Enable edge_runtime in supabase/config.toml before serving Functions.",
+            `Enable edge_runtime in ${yield* fs.realPath(root)}/supabase/config.toml before serving Functions.`,
           );
       }
       expect(state.restartCount).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("replaces the project env files with an explicit env file and restores on SIGINT", () =>
@@ -1249,7 +1250,7 @@ describe("experimental Stack Functions serve", () => {
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
       expect(state.currentFunctions).toEqual({ ...functionsConfig(), functionsRoot });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("runs composed Functions in debug mode for --debug and restores it on SIGINT", () =>
@@ -1356,7 +1357,7 @@ describe("experimental Stack Functions serve", () => {
       yield* Deferred.succeed(state.signal, undefined);
       yield* Fiber.join(run);
       expect(state.currentFunctions).toEqual(functionsConfig());
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("rejects a malformed env file before restarting Functions", () =>
@@ -1376,7 +1377,7 @@ describe("experimental Stack Functions serve", () => {
       );
       expect(state.currentFunctions).toEqual(functionsConfig());
       expect(state.restartCount).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("restores config when SIGINT arrives during an in-flight restart", () =>

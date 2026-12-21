@@ -1,12 +1,17 @@
-import { Cause, Clock, Effect, Exit, Option, Ref, Result, Stdio } from "effect";
+import { Cause, Clock, Context, Effect, Exit, Option, Ref, Result, Stdio } from "effect";
 import { Param } from "effect/cli";
+import type { Command } from "effect/cli/Command";
 import {
   CommandRuntime,
   getCommandRuntimeCommand,
   getCommandRuntimeSpanName,
 } from "../shared/runtime/command-runtime.service.ts";
 import { failureBesideClosedStdout } from "../shared/output/errors.ts";
-import { normalizeCause } from "../shared/output/normalize-error.ts";
+import {
+  addonProjectRefFromUpgradeUrl,
+  fixKindFromUpgradeUrl,
+  normalizeCause,
+} from "../shared/output/normalize-error.ts";
 import { Output } from "../shared/output/output.service.ts";
 import {
   CreateTicketFlag,
@@ -14,6 +19,11 @@ import {
   OutputFlag,
   globalFlagValues,
 } from "../command-internal/global-flags.ts";
+import { agentDetected } from "../command-internal/agent-mode.ts";
+import {
+  isMissingLoginError,
+  resolveRelayArmForHint,
+} from "../command-internal/agent-signup-hint.ts";
 import { removedFlag, type RemovedSurfaceError } from "../command-internal/removed-command.ts";
 import { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import {
@@ -39,6 +49,7 @@ import {
   PropErrorCategory,
   PropExitCode,
   PropFeatureKey,
+  PropFixKind,
   PropOrgSlug,
   PropOutputFormat,
   PropStackBackend,
@@ -52,6 +63,7 @@ import {
   InvalidOutputFormatError,
   invalidOutputFormatMessage,
 } from "../command-internal/output-formats.ts";
+import { OutputFlagPolicy } from "../command-internal/output-flag-policy.ts";
 import { TelemetryOutputFormat } from "./telemetry-output-format.service.ts";
 import { IdentityStitch } from "../command-internal/identity-stitch.ts";
 import { BOOLEAN_FLAG_VALUES } from "../shared/cli/agent-output.ts";
@@ -87,26 +99,20 @@ function processControlledFailureActionability(command: string): CliErrorActiona
 interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never> {
   readonly analytics?: boolean;
   readonly flags?: Flags;
-  // Flag names (kebab-case) whose values are safe to log verbatim. Boolean flag values are always
-  // passed through regardless of this list.
-  readonly safeFlags?: ReadonlyArray<string>;
   // Declarations supply canonical names, aliases, and choice disclosure. Arguments and values
   // outside this config do not supply flag values.
   // Telemetry records parsed choice values verbatim. Only use choices whose mapped values are safe to disclose.
   readonly config?: Readonly<Record<string, Param.Any>>;
-  // Canonical names whose shorthands are excluded to keep per-flag counts comparable.
-  readonly omitAliasesFor?: ReadonlyArray<string>;
-  // The `-o`/`--output` values this command accepts. Defaults to the resource-command set; `db
-  // query` overrides with `json|table|csv`. The shared global `OutputFlag` accepts the union of
-  // every command's values, so this re-validates against the command's own narrower set. See
-  // `output-formats.ts`.
+  // Parser config for alias recognition only. Does not change how parsed values are disclosed.
+  readonly aliasConfig?: Command.Config;
+  // Compatibility override for commands without a registered legacy output policy.
   readonly outputFormats?: ReadonlyArray<string>;
   /* Set by `--exit-code` commands: a process exit 2 on success means differences were found. */
   readonly exitCodeTwoIsResult?: boolean;
 }
 
-function orgSlugFromUpgradeUrl(upgradeUrl: string): string {
-  const match = /\/org\/([^/]+)/.exec(upgradeUrl);
+function orgSlugFromUpgradeUrl(upgradeUrl: string | undefined): string {
+  const match = /^[^?#]*?\/org\/([^/?#]+)/.exec(upgradeUrl ?? "");
   return match?.[1] ?? "";
 }
 
@@ -206,9 +212,14 @@ interface FlagOccurrence {
   readonly next?: string | undefined;
 }
 
+interface FlagAlias {
+  readonly name: string;
+  readonly takesValue: boolean;
+}
+
 function scanFlags(
   args: ReadonlyArray<string>,
-  aliases: Readonly<Record<string, string>> = {},
+  aliases?: ReadonlyMap<string, FlagAlias>,
 ): ReadonlyArray<FlagOccurrence> {
   const occurrences: Array<FlagOccurrence> = [];
   let skipNext = false;
@@ -234,37 +245,39 @@ function scanFlags(
       const flagName = eqIdx === -1 ? raw : raw.slice(0, eqIdx);
       const isBare = eqIdx === -1;
       if (flagName.length === 0) continue;
+      const alias = aliases?.get(flagName);
       occurrences.push({
-        name: flagName,
+        name: alias?.name ?? flagName,
         inline: isBare ? undefined : raw.slice(eqIdx + 1),
         next: isBare ? args[index + 1] : undefined,
       });
-      // A bare value-consuming flag's next token is its value (space-separated form) —
-      // skip it so only the flag name itself is recorded, not the value that follows.
-      if (isBare && VALUE_CONSUMING_LONG_FLAGS.has(flagName)) {
+      // A bare value-consuming flag's next token is its value (space-separated form).
+      if (isBare && (alias?.takesValue ?? VALUE_CONSUMING_LONG_FLAGS.has(flagName))) {
         skipNext = true;
       }
       continue;
     }
 
-    // Shorthand forms `-s`, `-s=value`, and `-svalue` all key off the first character after the
-    // single dash; map it to the canonical flag name. Only declared aliases are resolved —
-    // unknown shorthands are ignored.
-    if (arg.startsWith("-") && arg.length > 1) {
-      const short = arg[1];
-      if (short === undefined) continue;
-      const canonical = aliases[short];
-      if (canonical !== undefined) occurrences.push({ name: canonical });
-      // A bare short flag (`-s`, length 2) takes its value from the next token; attached forms
-      // (`-svalue`, `-s=value`) carry it inline, so no skip is needed there.
-      // Known aliases use their canonical flag because shorthand arity can differ between commands.
-      const consumesNext =
-        canonical === undefined
-          ? VALUE_CONSUMING_SHORT_FLAGS.has(short)
-          : VALUE_CONSUMING_LONG_FLAGS.has(canonical);
-      if (arg.length === 2 && consumesNext) {
-        skipNext = true;
-      }
+    if (!arg.startsWith("-") || arg.length < 2) continue;
+    if (aliases === undefined) {
+      // Keep the legacy scan used for removed globals and target values unchanged.
+      const short = arg.charAt(1);
+      skipNext = arg.length === 2 && VALUE_CONSUMING_SHORT_FLAGS.has(short);
+      continue;
+    }
+
+    // Effect lexes `-ab=value` as `-a` followed by `-b=value`.
+    const eqIdx = arg.indexOf("=");
+    const shorts = arg.slice(1, eqIdx === -1 ? undefined : eqIdx);
+    for (const short of shorts) {
+      const alias = aliases.get(short);
+      if (alias !== undefined) occurrences.push({ name: alias.name });
+    }
+    if (eqIdx === -1) {
+      const last = shorts.charAt(shorts.length - 1);
+      skipNext =
+        aliases.get(last)?.takesValue ??
+        (shorts.length === 1 && VALUE_CONSUMING_SHORT_FLAGS.has(last));
     }
   }
 
@@ -273,7 +286,7 @@ function scanFlags(
 
 function extractChangedFlagNames(
   args: ReadonlyArray<string>,
-  aliases: Readonly<Record<string, string>> = {},
+  aliases?: ReadonlyMap<string, FlagAlias>,
 ): ReadonlyArray<string> {
   const names = new Set(scanFlags(args, aliases).map(({ name }) => name));
   return [...names].sort((left, right) => left.localeCompare(right));
@@ -341,15 +354,27 @@ function flagDeclarations(config: Readonly<Record<string, Param.Any>>) {
   return declarations;
 }
 
-function shortAliases(
-  declarations: Iterable<Param.Single<Param.ParamKind, unknown>>,
-  omitAliasesFor: ReadonlyArray<string> = [],
-): Record<string, string> {
-  const aliases: Record<string, string> = {};
-  for (const flag of declarations) {
-    if (omitAliasesFor.includes(flag.name)) continue;
+export const RecordTelemetryValue = Context.Service<never, boolean>(
+  "supabase/RecordTelemetryValue",
+);
+
+function* parserFlags(config: unknown): Generator<Param.Single<Param.ParamKind, unknown>> {
+  if (Param.isParam(config)) {
+    const single = unwrapToSingleParam(config);
+    if (single?.kind === Param.flagKind) yield single;
+  } else if (typeof config === "object" && config !== null) {
+    for (const entry of Object.values(config)) yield* parserFlags(entry);
+  }
+}
+
+function flagAliases(config: Command.Config): Map<string, FlagAlias> {
+  const aliases = new Map<string, FlagAlias>();
+  for (const flag of parserFlags(config)) {
     for (const alias of flag.aliases) {
-      if (alias.length === 1) aliases[alias] = flag.name;
+      aliases.set(alias, {
+        name: flag.name,
+        takesValue: flag.primitiveType._tag !== "Boolean" && flag.optionalValue === undefined,
+      });
     }
   }
   return aliases;
@@ -358,7 +383,9 @@ function shortAliases(
 const globalDeclarations = flagDeclarations(
   Object.fromEntries(GLOBAL_FLAGS.map(({ id, flag }) => [id, flag])),
 );
-const GLOBAL_SHORT_ALIASES = shortAliases(globalDeclarations.values());
+const GLOBAL_FLAG_ALIASES = flagAliases(
+  Object.fromEntries(GLOBAL_FLAGS.map(({ id, flag }) => [id, flag])),
+);
 const GLOBAL_CHOICE_FLAG_NAMES = new Set(
   [...globalDeclarations.values()]
     .filter((flag) => flag.primitiveType._tag === "Choice")
@@ -461,12 +488,16 @@ function withCommandTracingImplementation() {
 function withCommandAnalyticsImplementation<Flags extends Record<string, unknown>>(
   options?: CommandTelemetryOptions<Flags>,
 ) {
-  const safeFlagSet = new Set(options?.safeFlags ?? []);
+  const safeFlagSet = new Set<string>();
   const declarations = options?.config === undefined ? undefined : flagDeclarations(options.config);
-  const aliases = {
-    ...GLOBAL_SHORT_ALIASES,
-    ...shortAliases(declarations?.values() ?? [], options?.omitAliasesFor),
-  };
+  for (const flag of declarations?.values() ?? []) {
+    if (Context.getOption(flag.annotations, RecordTelemetryValue).pipe(Option.contains(true)))
+      safeFlagSet.add(flag.name);
+  }
+  const aliases = new Map([
+    ...GLOBAL_FLAG_ALIASES,
+    ...flagAliases(options?.aliasConfig ?? options?.config ?? {}),
+  ]);
   return <A, E, R>(self: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const commandRuntime = yield* CommandRuntime;
@@ -558,8 +589,13 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
           const id = svc.stitchedDistinctId();
           return id === undefined ? Option.none() : Option.some(id);
         });
+        const entitlement =
+          failureCause !== undefined ? normalizeCause(failureCause).entitlement : undefined;
         const failedProjectRef =
-          failureCause === undefined ? undefined : failureProjectRef(failureCause);
+          failureCause === undefined
+            ? undefined
+            : (failureProjectRef(failureCause) ??
+              (entitlement && addonProjectRefFromUpgradeUrl(entitlement.upgrade_url)));
         const contextWithProject: AnalyticsContext =
           failedProjectRef === undefined
             ? analyticsContext
@@ -576,14 +612,29 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
                   processControlledFailure ?? processControlledFailureActionability(command),
                 )
               : {};
-        const entitlement =
-          failureCause !== undefined ? normalizeCause(failureCause).entitlement : undefined;
+
+        // Must run before the events below, so they carry the arm and the exposure event names
+        // this command.
+        const failedError =
+          failureCause === undefined
+            ? undefined
+            : Option.getOrUndefined(Cause.findErrorOption(failureCause));
+        if (isMissingLoginError(failedError) && (yield* agentDetected)) {
+          yield* resolveRelayArmForHint({ error: failedError }).pipe(
+            withAnalyticsContext(captureContext),
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              () => Effect.void,
+            ),
+          );
+        }
 
         if (entitlement !== undefined) {
           yield* analytics
             .capture(EventUpgradeSuggested, {
               [PropFeatureKey]: entitlement.feature,
               [PropOrgSlug]: orgSlugFromUpgradeUrl(entitlement.upgrade_url),
+              [PropFixKind]: fixKindFromUpgradeUrl(entitlement.upgrade_url),
             })
             .pipe(
               withAnalyticsContext(captureContext),
@@ -657,7 +708,15 @@ export function withCommandTelemetry<Flags extends Record<string, unknown>>(
 export function withCommandTelemetry<Flags extends Record<string, unknown>>(
   options?: CommandTelemetryOptions<Flags>,
 ) {
-  const allowed = options?.outputFormats ?? RESOURCE_OUTPUT_FORMATS;
+  const validate = Effect.gen(function* () {
+    const policy = yield* Effect.serviceOption(OutputFlagPolicy);
+    if (Option.isSome(policy)) {
+      // Unsupported output is delivered and recorded as a command failure by the executor.
+      if ("accepts" in policy.value) yield* validateOutputFormat(policy.value.accepts);
+    } else {
+      yield* validateOutputFormat(options?.outputFormats ?? RESOURCE_OUTPUT_FORMATS);
+    }
+  });
   const instrument =
     options?.analytics === false
       ? withCommandTracingImplementation()
@@ -665,8 +724,22 @@ export function withCommandTelemetry<Flags extends Record<string, unknown>>(
   return <A, E, R>(self: Effect.Effect<A, E, R>) =>
     // Validate the `-o` enum before instrumentation runs the handler, so a rejected flag fails
     // without emitting a `cli_command_executed` event.
-    Effect.andThen(
-      validateOutputFormat(allowed),
-      instrument(Effect.andThen(rejectRemovedGlobalFlags, self)),
-    );
+    Effect.andThen(validate, instrument(Effect.andThen(rejectRemovedGlobalFlags, self)));
 }
+
+/**
+ * Records a failure from before the handler ran, outside `withCommandTelemetry`, as the command's
+ * `cli_command_executed`. It never fails. Flag rejections are skipped: the event records `cause`.
+ * Sends nothing for `analytics: false`, as `withCommandTelemetry` does.
+ */
+export const recordFailureBeforeHandler = <E, Flags extends Record<string, unknown> = never>(
+  cause: Cause.Cause<E>,
+  options?: CommandTelemetryOptions<Flags>,
+) =>
+  options?.analytics === false
+    ? Effect.void
+    : Effect.failCause(cause).pipe(
+        withCommandAnalyticsImplementation(options),
+        Effect.exit,
+        Effect.asVoid,
+      );

@@ -25,6 +25,7 @@ import { START_EXCLUDABLE_KEYS } from "./start.exclude.ts";
 import { start } from "./start.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { noStackSelectorFlags } from "../../command-internal/stack-target.ts";
+import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 
 /**
  * A string-slice flag: CSV-splits each occurrence (`--exclude gotrue,realtime` -> two
@@ -90,7 +91,18 @@ const startRuntimeLayer = Layer.mergeAll(
   stdinLayer,
 );
 
+/** Shared with the stack backend's top-level `start` alias. */
+export const startSearchHints = {
+  intents: [
+    "boot the local development stack",
+    "spin up local postgres, auth, storage and studio",
+    "launch docker containers for local dev",
+  ],
+  keywords: ["docker", "localhost"],
+} satisfies SearchHintsInput;
+
 export const startCommand = Command.make("start", config).pipe(
+  withSearchHints(startSearchHints),
   withSidebar({ category: "general" }),
   Command.withDescription("Start containers for Supabase local development."),
   Command.withShortDescription("Start local Supabase stack"),
@@ -99,7 +111,7 @@ export const startCommand = Command.make("start", config).pipe(
     noApiEffectFlags: ["exclude", "ignore-health-check", "preview"],
   }),
   Command.withHandler((flags) =>
-    start(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
+    start(flags).pipe(withCommandTelemetry({ flags, aliasConfig: config }), withJsonErrorHandling),
   ),
   Command.provide(startRuntimeLayer),
   Command.provide(noStackSelectorFlags),

@@ -20,9 +20,16 @@ interface DenoErrorConstructors {
 interface DenoApi {
   readonly env: { get(name: string): string | undefined; toObject(): Record<string, string> };
   readonly errors: DenoErrorConstructors;
-  lstat(path: string): Promise<{ isDirectory: boolean; isFile: boolean; isSymlink: boolean }>;
+  lstat(path: string): Promise<{
+    isDirectory: boolean;
+    isFile: boolean;
+    isSymlink: boolean;
+    size: number;
+    mtime?: Date | null;
+  }>;
   realPath(path: string): Promise<string>;
   readDir(path: string): AsyncIterable<{ name: string }>;
+  readTextFile(path: string): Promise<string>;
   makeTempDirSync(options: { prefix: string }): string;
   readonly version: { deno: string };
   serve(options: {
@@ -40,6 +47,7 @@ interface EdgeRuntimeApi {
 }
 interface WorkerCreateOptions {
   readonly servicePath: string;
+  readonly poolKey?: string;
   readonly memoryLimitMb: number;
   readonly workerTimeoutMs: number;
   readonly noModuleCache: boolean;
@@ -63,6 +71,7 @@ import {
   isDenoConfigPath,
   packageJsonContainedFor,
   resolveFunctionConfig,
+  sourceTreeVersion,
   type FunctionConfig,
   type FunctionFileSystem,
   FunctionFileSystemError,
@@ -71,6 +80,8 @@ import {
 import * as jose from "jose";
 
 const EXCLUDED_ENVS = new Set(["HOME", "HOSTNAME", "PATH", "PWD"]);
+// edge-runtime's WebCrypto (v1.82.0) rejects P-521 keys, so ES512 is reported as unsupported.
+const ASYMMETRIC_JWT_ALGORITHMS = new Set(["RS256", "ES256", "ES384"]);
 const bootstrapConfig = Effect.runSync(
   Effect.gen(function* () {
     const read = <A>(config: Config.Config<A>) => config.pipe(Config.option);
@@ -87,6 +98,7 @@ const bootstrapConfig = Effect.runSync(
       functionsConfig: yield* read(Config.String("SUPABASE_INTERNAL_FUNCTIONS_CONFIG")),
       debug: yield* read(Config.String("SUPABASE_INTERNAL_DEBUG")),
       jwks: yield* read(Config.String("SUPABASE_JWKS")),
+      policy: yield* read(Config.String("EDGE_RUNTIME_POLICY")),
     };
   }).pipe(
     Effect.provideService(
@@ -135,13 +147,14 @@ const isWorkerAlreadyRetired = (error: unknown) => {
   return WorkerAlreadyRetired !== undefined && error instanceof WorkerAlreadyRetired;
 };
 
-export enum RequestErrors {
-  MissingAuthHeader = "UNAUTHORIZED_NO_AUTH_HEADER",
-  InvalidLegacyJWT = "UNAUTHORIZED_JWT",
-  InvalidAsymmetricJWT = "UNAUTHORIZED_ASYMMETRIC_JWT",
-  InvalidTokenFormat = "UNAUTHORIZED_INVALID_JWT_FORMAT",
-  UnsupportedTokenAlgorithm = "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
-}
+export const RequestErrors = {
+  MissingAuthHeader: "UNAUTHORIZED_NO_AUTH_HEADER",
+  InvalidLegacyJWT: "UNAUTHORIZED_JWT",
+  InvalidAsymmetricJWT: "UNAUTHORIZED_ASYMMETRIC_JWT",
+  InvalidTokenFormat: "UNAUTHORIZED_INVALID_JWT_FORMAT",
+  UnsupportedTokenAlgorithm: "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
+} as const;
+export type RequestErrors = (typeof RequestErrors)[keyof typeof RequestErrors];
 
 interface AuthFailure {
   readonly code: RequestErrors;
@@ -182,7 +195,8 @@ const parseConfig = (): FunctionOverrides =>
       ),
   });
 const configured: FunctionOverrides = parseConfig();
-if (Option.getOrUndefined(bootstrapConfig.debug) === "true") {
+const DEBUG = Option.getOrUndefined(bootstrapConfig.debug) === "true";
+if (DEBUG) {
   const debugConfig = Object.fromEntries(
     Object.entries(configured).map(([name, config]) => [
       name,
@@ -312,7 +326,7 @@ function verifyHybridJWT(
         Effect.as(Option.none<AuthFailure>()),
         Effect.orElseSucceed(() => Option.some({ code: RequestErrors.InvalidLegacyJWT })),
       );
-    if (algorithm === "ES256" || algorithm === "RS256") return yield* isValidAsymmetricJWT(jwt);
+    if (ASYMMETRIC_JWT_ALGORITHMS.has(algorithm)) return yield* isValidAsymmetricJWT(jwt);
     return Option.some({
       code: RequestErrors.UnsupportedTokenAlgorithm,
       message: `Unsupported JWT algorithm ${algorithm}`,
@@ -335,6 +349,8 @@ const denoFileSystem: FunctionFileSystem = {
         isDirectory: info.isDirectory,
         isFile: info.isFile,
         isSymbolicLink: info.isSymlink,
+        size: info.size,
+        ...(info.mtime ? { modifiedAtMs: info.mtime.getTime() } : {}),
       })),
     ),
   realPath: (path) =>
@@ -349,6 +365,10 @@ const denoFileSystem: FunctionFileSystem = {
       ).pipe(Stream.map((entry) => entry.name)),
     ).pipe(
       Stream.runCollect,
+      Effect.mapError((cause) => new FunctionFileSystemError({ cause })),
+    ),
+  readTextFile: (path) =>
+    foreign(() => Deno.readTextFile(path)).pipe(
       Effect.mapError((cause) => new FunctionFileSystemError({ cause })),
     ),
 };
@@ -378,6 +398,17 @@ const warnPlainDenoConfig = (slug: string, config: FunctionConfig): Effect.Effec
 const workerServicePath = createWorkerServicePathResolver(() =>
   Deno.makeTempDirSync({ prefix: "supabase-worker-" }),
 );
+
+/* `oneshot` retires a worker after one request; every other policy reuses it until the source changes. */
+const REUSES_WORKERS = valueOr(bootstrapConfig.policy, "per_worker") !== "oneshot";
+/* Walked per request, so a request sent after an edit never reaches a worker built before it. */
+const currentSourceVersion = (config: FunctionConfig) =>
+  sourceTreeVersion({
+    root: FUNCTIONS_ROOT,
+    filesRoot: valueOr(bootstrapConfig.filesRoot, FUNCTIONS_ROOT),
+    config,
+    fs: denoFileSystem,
+  });
 
 const shouldUsePackageJsonDiscovery = (config: FunctionConfig): Effect.Effect<boolean> =>
   config.importMapPath
@@ -464,10 +495,26 @@ Deno.serve({
           ([name]) => !EXCLUDED_ENVS.has(name) && !name.startsWith("SUPABASE_INTERNAL_"),
         );
         const noNpm = !(yield* shouldUsePackageJsonDiscovery(config));
+        const servicePath = workerServicePath(functionName, config);
+        /* A tree that cannot be read is not proven unchanged, so that request gets a fresh worker. */
+        /* After an edit the old key's worker is not retired, so it can keep its memory until its wall clock limit, if one is set. */
+        const poolKey = REUSES_WORKERS
+          ? yield* currentSourceVersion(config).pipe(
+              Effect.map((version) => `${servicePath}#${version}`),
+              Effect.catchTag("FunctionFileSystemError", ({ cause }) =>
+                DEBUG
+                  ? Console.log(
+                      `[functions] ${functionName}: cannot read its source, so this request gets a fresh worker: ${String(cause instanceof BootstrapOperationError ? cause.cause : cause)}`,
+                    ).pipe(Effect.as(undefined))
+                  : Effect.undefined,
+              ),
+            )
+          : undefined;
         const workerRequest = Effect.gen(function* () {
           const worker = yield* foreign(() =>
             EdgeRuntime.userWorkers.create({
-              servicePath: workerServicePath(functionName, config),
+              servicePath,
+              ...(poolKey === undefined ? {} : { poolKey }),
               memoryLimitMb: 256,
               workerTimeoutMs: Number.isFinite(WALLCLOCK_LIMIT_SEC)
                 ? WALLCLOCK_LIMIT_SEC * 1000
@@ -477,7 +524,7 @@ Deno.serve({
               noModuleCache: false,
               noNpm,
               envVars,
-              forceCreate: true,
+              forceCreate: poolKey === undefined,
               customModuleRoot: "",
               cpuTimeSoftLimitMs: 1000,
               cpuTimeHardLimitMs: 2000,

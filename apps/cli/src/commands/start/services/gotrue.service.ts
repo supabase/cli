@@ -425,8 +425,8 @@ export function buildGotrueEnv(input: BuildGotrueEnvInput): Record<string, strin
   env["GOTRUE_JWT_KEYS"] = JSON.stringify(signingKeys.map(orderGotrueSigningKey));
   // TODO: deprecate HS256 when it's no longer supported.
   // TODO: remove VALIDMETHODS after a while to avoid breaking changes.
-  env["GOTRUE_JWT_VALIDMETHODS"] = "HS256,RS256,ES256";
-  env["GOTRUE_JWT_VALID_METHODS"] = "HS256,RS256,ES256";
+  env["GOTRUE_JWT_VALIDMETHODS"] = "HS256,RS256,ES256,ES384,ES512";
+  env["GOTRUE_JWT_VALID_METHODS"] = "HS256,RS256,ES256,ES384,ES512";
 
   // SMTP, else Mailpit fallback.
   if (input.smtp !== undefined) {

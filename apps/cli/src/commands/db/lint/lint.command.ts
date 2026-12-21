@@ -1,23 +1,27 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { FlagDocumentation } from "../../../command-internal/flag-documentation.ts";
+import { Effect, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose, withCondition } from "../../../command-internal/command-permissions/model.ts";
 import { dbConfig } from "../../../command-internal/db-config.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
 import { parseSchemaFlags } from "../../../command-internal/schema-flags.ts";
-import { parseLintIgnoreRule } from "./lint.format.ts";
+import { encodeLintResults, LintResultSchema, parseLintIgnoreRule } from "./lint.format.ts";
 import { dbLint } from "./lint.handler.ts";
-import { dbLintRuntimeLayer } from "./lint.layers.ts";
+import { dbLintRuntime } from "./lint.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -54,7 +58,36 @@ const config = {
 
 export type DbLintFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+type DbLintReport = Effect.Success<ReturnType<typeof dbLint>>;
+
+export const dbLintDeclaration = {
+  config,
+  output: Schema.Struct({
+    results: Schema.Array(LintResultSchema),
+    message: Schema.Literal("db lint"),
+  }),
+  handler: dbLint,
+  hooks: {
+    onResultReady: (
+      { output: { results }, hookData }: DbLintReport,
+      { ux }: ResultReadyContext,
+    ) => {
+      if (hookData.rawEmpty) return ux.writeStderrLine("\nNo schema errors found");
+      return results.length > 0 ? ux.writeStdout(() => encodeLintResults(results)) : Effect.void;
+    },
+  },
+};
+
 export const dbLintCommand = Command.make("lint", config).pipe(
+  withSearchHints({
+    intents: [
+      "check my sql functions for errors",
+      "find type mistakes in plpgsql code",
+      "validate stored procedures and functions",
+    ],
+    keywords: ["plpgsql_check", "plpgsql"],
+  }),
+  withManagedHandler({ ...dbLintDeclaration, runtime: dbLintRuntime }),
   withSidebar({ title: "Lint local database" }),
   Command.withDescription("Checks a database for typing error."),
   Command.withShortDescription("Checks a database for typing error"),
@@ -81,10 +114,6 @@ export const dbLintCommand = Command.make("lint", config).pipe(
         "Ignore a missing-relation error for an unqualified temp table by its quoted name",
     },
   ]),
-  Command.withHandler((flags) =>
-    dbLint(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(dbLintRuntimeLayer),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({

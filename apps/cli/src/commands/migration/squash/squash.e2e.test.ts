@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 
@@ -16,7 +16,7 @@ const makeWorkdir = Effect.fnUntraced(function* (prefix: string) {
 });
 
 describe("supabase migration squash", () => {
-  // Exercises the real migrationSquashRuntimeLayer end to end without touching
+  // Exercises the real migrationSquashRuntime end to end without touching
   // Docker/Postgres. This is a validation error, not a cancellation, so the usual
   // --debug hint still follows it.
   it.live(
@@ -35,7 +35,7 @@ describe("supabase migration squash", () => {
         expect(text).toContain("invalid version number");
         expect(text).not.toContain("failed to parse");
         expect(text).toContain("Try rerunning the command with --debug to troubleshoot the error.");
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -65,7 +65,7 @@ describe("supabase migration squash", () => {
         expect(stripAnsi(stderr)).toContain(
           "Run supabase migration repair --status applied --remote to update your remote migration history table.",
         );
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 });

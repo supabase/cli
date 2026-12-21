@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import { vi } from "vitest";
@@ -50,9 +50,12 @@ import { DbExecError } from "../../../command-internal/db-connection.errors.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { TargetPasswordConflictError } from "../../../command-internal/target/target.errors.ts";
-import { migrationList } from "./list.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationListDeclaration } from "./list.command.ts";
 import type { MigrationListFlags } from "./list.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationList = testMigration("list", migrationListDeclaration);
 
 const LIST_SQL = "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version";
 
@@ -154,11 +157,11 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(DnsResolverFlag, "native"),
     Layer.succeed(CliArgs, { args: opts.args ?? [] }),
     commandRuntimeLayer(["migration", "list"]).pipe(
-      Layer.provide([BunServices.layer, BunCrypto.layer]),
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
     ),
     branchApi.layer,
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
   );
   return {
     layer,
@@ -259,19 +262,13 @@ describe("migration list", () => {
     return Effect.gen(function* () {
       yield* seedMigrations(tmp.current, ["20240103000000_c.sql"]);
       yield* migrationList(flags());
-      expect(out.stdoutText).toBe(""); // no glamour table on stdout in json mode
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "Migrations listed",
-          data: {
-            migrations: [
-              { local: "", remote: "20240102000000", time: "2024-01-02 00:00:00" },
-              { local: "20240103000000", remote: "", time: "2024-01-03 00:00:00" },
-            ],
-          },
-        }),
-      );
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        migrations: [
+          { local: "", remote: "20240102000000", time: "2024-01-02 00:00:00" },
+          { local: "20240103000000", remote: "", time: "2024-01-03 00:00:00" },
+        ],
+        message: "Migrations listed",
+      });
     }).pipe(Effect.provide(layer));
   });
 

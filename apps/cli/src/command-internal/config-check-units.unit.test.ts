@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { CliConfigSchema, type CliConfig } from "@supabase/config";
 import { cliConfigSmtpIssues, decodeCliConfigWithoutTableRules } from "@supabase/config/internal";
@@ -41,7 +41,7 @@ const firstMessage = (
       ),
     );
     return Result.isFailure(result) ? result.failure.message : undefined;
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
 
 const auth = (extra: Record<string, unknown>) => ({
   auth: { enabled: true, site_url: "http://localhost:3000", ...extra },
@@ -301,6 +301,7 @@ describe("config check units", () => {
         auth: { enabled: true, signing_keys_path: "./missing-keys.json" },
       });
       expect(message).toContain("failed to read signing keys");
+      expect(message).toContain("Run `supabase gen signing-key --append` to create it.");
     }),
   );
 });
@@ -324,6 +325,7 @@ const recordingView = (
   workdir: inner.workdir,
   configPath: inner.configPath,
   hasDocument: inner.hasDocument,
+  appliedRemote: inner.appliedRemote,
 });
 
 const withinScope = (scope: Segments, read: Read): boolean =>
@@ -473,7 +475,7 @@ describe("config check unit scopes", () => {
             commonPrefix(paths),
           );
         }
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 });
 
@@ -505,7 +507,7 @@ describe("counting units", () => {
       const findings = [];
       for (const entry of entries) findings.push(...(yield* unit.run(view, io, entry)));
       return findings;
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
 
   const twoProviders = decodeConfig({
     project_id: "test",
@@ -732,7 +734,7 @@ describe("switches that hold an unusable value", () => {
         id === "auth.external.required" ? "my_oidc" : undefined,
       );
       return { calls, findings };
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
 
   it.effect("defer the webauthn check instead of counting a bad passkey flag as off", () =>
     Effect.gen(function* () {

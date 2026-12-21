@@ -20,9 +20,6 @@
     "lint:actions:check": {
       "cache": false
     },
-    "vendor:effect:check": {
-      "cache": false
-    },
     "policy:check": {
       "cache": false
     },
@@ -33,6 +30,12 @@
       "cache": false
     },
     "api-commands:check": {
+      "cache": false
+    },
+    "surface:check": {
+      "cache": false
+    },
+    "surface:generate": {
       "cache": false
     },
     "knip:check": {
@@ -52,6 +55,10 @@
     "test:e2e:run": {
       "cache": false,
       "passThroughEnv": ["*"]
+    },
+    "supabase#types:check": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/cli-e2e/src/server/pg-mock.ts"]
     },
     "supabase#build": {
       "cache": true,
@@ -78,6 +85,14 @@
     "@supabase/stack#generate": {
       "cache": false,
       "outputs": ["src/functions/generated/**"]
+    },
+    "supabase#generate": {
+      "cache": false,
+      "outputs": [
+        "src/shared/compute/compute-stacks.generated.ts",
+        "src/shared/services/service-images-dockerfile.generated.ts",
+        "src/commands/skill/content/topic-bodies.generated.ts"
+      ]
     },
     "supabase#schemas:generate": {
       "cache": true,

@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { CliConfigSchema } from "@supabase/config";
 import { DEFAULT_POSTGRES_ROOT_KEY } from "@supabase/stack/defaults";
 import { describe, expect, it } from "@effect/vitest";
@@ -96,6 +96,15 @@ describe("config key registry", () => {
     );
     expect(CliConfigKeys.db.seed.enabled.env).toEqual(["SUPABASE_DB_SEED_ENABLED"]);
     expect(CliConfigKeys.db.seed.sqlPaths.path).toBe("db.seed.sql_paths");
+    expect(CliConfigKeys.experimental.stack.pgmeta.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
+    ]);
+    expect(CliConfigKeys.experimental.stack.storage.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_STORAGE_HEAP_MB",
+    ]);
+    expect(CliConfigKeys.experimental.stack.studio.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_STUDIO_HEAP_MB",
+    ]);
   });
 
   it("never derives a name the CLI reads for something else", () => {
@@ -276,7 +285,7 @@ describe("config key registry", () => {
 
       expect(mismatched).toEqual([]);
       expect(CliConfigKeys.db.rootKey.defaultValue(context)).toBe(DEFAULT_POSTGRES_ROOT_KEY);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it("keeps every schema leaf in the registry unless it is explicitly excluded", () => {

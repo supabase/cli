@@ -1,11 +1,13 @@
 import { Effect, FileSystem, Path, Predicate, Schema } from "effect";
 import { parseJsonc, updateJsonDocument } from "@supabase/config/internal";
 import { promptYesNo } from "../../command-internal/prompt-yes-no.ts";
+import { supabaseEnvBool } from "../../command-internal/supabase-env.ts";
 import { sanitizeProjectId } from "../config/project-id.ts";
 import { Output } from "../output/output.service.ts";
 import { Tty } from "../runtime/tty.service.ts";
 import {
   INIT_GITIGNORE_TEMPLATE,
+  INIT_README_TEMPLATE,
   INTELLIJ_DENO_TEMPLATE,
   VSCODE_EXTENSIONS_TEMPLATE,
   VSCODE_SCHEMA_TRUST_TEMPLATE,
@@ -53,7 +55,15 @@ export interface ProjectInitOptions {
   readonly withIntellijSettings: boolean;
   /** Persist `experimental.stack.enabled` and omit default stack listener ports. */
   readonly experimentalStack?: boolean;
+  /** Write `[db.migrations.checks]`; see {@link resolveInitMigrationChecks}. */
+  readonly migrationChecks?: boolean;
 }
+
+/**
+ * Shell-only opt-in that writes migration checks into new projects while the feature is
+ * dogfooded; it has no config key.
+ */
+export const resolveInitMigrationChecks = supabaseEnvBool("SUPABASE_EXPERIMENTAL_MIGRATION_CHECKS");
 
 // Files/directories are pinned to 0644/0755 explicitly rather than relying
 // on Node's umask-masked defaults, which only coincide under the common 022.
@@ -292,8 +302,22 @@ const ensureSupabaseGitignore = Effect.fnUntraced(function* (cwd: string) {
   yield* fs.writeFileString(gitignorePath, INIT_GITIGNORE_TEMPLATE, { mode: INIT_FILE_MODE });
 });
 
+const ensureSupabaseReadme = Effect.fn("Init.ensureReadme")(function* (supabaseDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  const readmePath = path.join(supabaseDir, "README.md");
+  const created = yield* fs
+    .writeFileString(readmePath, INIT_README_TEMPLATE, { flag: "wx", mode: INIT_FILE_MODE })
+    .pipe(
+      Effect.as(true),
+      Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.succeed(false)),
+    );
+  yield* Effect.annotateCurrentSpan("init.readme", created ? "created" : "kept");
+});
+
 /**
- * Scaffolds the local project files (config.jsonc, .gitignore, optional IDE
+ * Scaffolds the local project files (config.jsonc, .gitignore, README.md, optional IDE
  * settings). This owns the mechanical filesystem work only — it does not
  * decide how an already-initialized project is reported. When a
  * `config.json`, `config.jsonc` or `config.toml` already exists and `force` is
@@ -324,11 +348,16 @@ export const initProject = Effect.fnUntraced(function* (options: ProjectInitOpti
   const projectId = sanitizeProjectId(path.basename(options.cwd)) || "supabase";
 
   yield* fs.makeDirectory(supabaseDir, { recursive: true, mode: INIT_DIR_MODE });
+  // Runs before the config write, which marks the project initialized and makes a retry stop early.
+  yield* ensureSupabaseReadme(supabaseDir);
   // Replaces a symlinked config.jsonc instead of writing through to its target.
   yield* fs.remove(configJsoncPath, { force: true });
   yield* fs.writeFileString(
     configJsoncPath,
-    renderCliConfigTemplate(projectId, options.useOrioledb, options.experimentalStack === true),
+    renderCliConfigTemplate(projectId, options.useOrioledb, {
+      experimentalStack: options.experimentalStack,
+      migrationChecks: options.migrationChecks,
+    }),
     { mode: INIT_FILE_MODE },
   );
   for (const staleConfigPath of [configJsonPath, configTomlPath]) {

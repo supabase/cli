@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -191,6 +191,7 @@ function syncStackApi(workdir: string, port: number) {
           ? Effect.succeed(database)
           : Effect.fail(new StackError({ operation: "get", message: "unknown instance" })),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: unusedSync },
     composition: {
@@ -393,7 +394,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
                 ? undefined
                 : { ...opts.removals, extensions: remainingExtensions },
           };
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     }),
   );
   const recorder = recordingFileSystem();
@@ -436,12 +437,12 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(CommandPlatformApiFactory, {
       make: CommandPlatformApi.pipe(Effect.provide(platformApi.layer)),
     }),
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     recorder.layer,
-    // `child.layer` must be listed after `BunServices.layer` — `Layer.mergeAll` resolves a
-    // duplicate service tag to whichever layer is listed last, so this mock overrides Bun's
-    // real `ChildProcessSpawner` instead of the reverse.
+    // `child.layer` must be listed after `Platform.layer` — `Layer.mergeAll` resolves a
+    // duplicate service tag to whichever layer is listed last, so this mock overrides the real
+    // `NodeServices` `ChildProcessSpawner` instead of the reverse.
     child.layer,
     runtimeInfo,
     processControl.layer,
@@ -474,6 +475,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
 const flags = (over: Partial<DbSchemaDeclarativeSyncFlags> = {}): DbSchemaDeclarativeSyncFlags => ({
   noCache: over.noCache ?? false,
   strictCoverage: over.strictCoverage ?? false,
+  strictFunctionBodies: over.strictFunctionBodies ?? false,
   schema: over.schema ?? [],
   file: over.file ?? Option.none(),
   name: over.name ?? Option.none(),
@@ -1548,7 +1550,7 @@ describe("db schema declarative sync integration", () => {
           s.layer,
           analytics.layer,
           commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
-            Layer.provide([BunServices.layer, BunCrypto.layer]),
+            Layer.provide([Platform.layer, Platform.cryptoLayer]),
           ),
           Stdio.layerTest({ args: Effect.succeed(["db", "schema", "declarative", "sync"]) }),
         ),
@@ -1570,7 +1572,7 @@ describe("db schema declarative sync integration", () => {
           s.layer,
           analytics.layer,
           commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
-            Layer.provide([BunServices.layer, BunCrypto.layer]),
+            Layer.provide([Platform.layer, Platform.cryptoLayer]),
           ),
           Stdio.layerTest({ args: Effect.succeed(["db", "schema", "declarative", "sync"]) }),
         ),
@@ -1865,7 +1867,7 @@ describe("db schema declarative sync permissions through the real resolver", () 
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide([BunServices.layer, BunCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });

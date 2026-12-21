@@ -29,11 +29,12 @@ import {
 } from "effect";
 
 import { envValue } from "../config/env-option.ts";
+import { untilTerminating } from "../runtime/process-control.layer.ts";
 import { Tty } from "../runtime/tty.service.ts";
 import { CommandTarget } from "./command-target.service.ts";
 import { CONTEXT_CANCELED_MESSAGE, NonInteractiveError, StdoutClosedError } from "./errors.ts";
 import { MachineErrorContext } from "./machine-error-context.service.ts";
-import { type PlanGateEntitlement, upgradeHint } from "./normalize-error.ts";
+import { type PlanGateEntitlement, upgradeHint, withUpgradeSuggestion } from "./normalize-error.ts";
 import { Output } from "./output.service.ts";
 import type { OutputFormat, StreamEvent } from "./types.ts";
 
@@ -102,19 +103,42 @@ export const writeStdio = (
   Effect.suspend(() => {
     const errored = process[stream].errored;
     if (errored !== null) {
-      return Effect.fail(
-        PlatformError.systemError({
-          module: "Stdio",
-          method: stream,
-          _tag: "Unknown",
-          cause: errored,
-        }),
-      );
+      return Effect.fail(stdioError(stream, errored));
     }
+    // The fiber starts at once, so the sink writes before anything yields; a terminating run stops
+    // waiting for a stalled reader to take the chunk, in the sink's `drain` wait or `delivered`.
     return Stream.make(chunk).pipe(
       Stream.run(stream === "stderr" ? stdio.stderr() : stdio.stdout()),
+      Effect.andThen(delivered(stream)),
+      Effect.forkChild({ startImmediately: true }),
+      Effect.flatMap(
+        (fiber) =>
+          fiber.pollUnsafe() ??
+          untilTerminating(Fiber.join(fiber)).pipe(Effect.ensuring(Fiber.interrupt(fiber))),
+      ),
     );
   }).pipe(Effect.provideService(References.PreventSchedulerYield, true));
+
+const stdioError = (stream: "stdout" | "stderr", cause: unknown) =>
+  PlatformError.systemError({ module: "Stdio", method: stream, _tag: "Unknown", cause });
+
+/* Node can return from a write the pipe has not taken yet, and only the write's callback hears
+   whether it landed. Waiting on it lets a reader that closes meanwhile fail this write rather than
+   a later one that may never come. Bun leaves nothing queued, so this returns at once there. */
+const delivered = (stream: "stdout" | "stderr") =>
+  Effect.suspend(() =>
+    process[stream].writableLength === 0
+      ? Effect.void
+      : Effect.callback<void, PlatformError.PlatformError>((resume) => {
+          process[stream].write("", (error) =>
+            resume(
+              error
+                ? Effect.fail(stdioError(stream, process[stream].errored ?? error))
+                : Effect.void,
+            ),
+          );
+        }),
+  );
 
 /* Keyed by the Stdio service so output layers sharing one skip a stream any of them saw close.
    Layers on another Stdio (run.ts builds the final-error layer on its own) see it via `errored`. */
@@ -670,7 +694,11 @@ export const jsonOutputLayer = Layer.effect(
           const extra = yield* readMachineErrorContext();
           // `extra` spreads first so the envelope's own `_tag`/`error` can't
           // be clobbered by a same-named context field.
-          const json = yield* encodeJson({ ...extra, _tag: "Error", error: err });
+          const json = yield* encodeJson({
+            ...extra,
+            _tag: "Error",
+            error: withUpgradeSuggestion(err),
+          });
           yield* writeStdout(json + "\n");
         }),
       raw: (text: string, stream: "stdout" | "stderr" = "stdout") => write(text, stream),
@@ -769,7 +797,10 @@ export const streamJsonOutputLayer = Layer.effect(
           const extra = yield* readMachineErrorContext();
           // `extra` spreads first so the event's own `type`/`error`/`timestamp`
           // can't be clobbered by a same-named context field.
-          yield* emitEvent((timestamp) => ({ type: "error", error: err, timestamp }), extra);
+          yield* emitEvent(
+            (timestamp) => ({ type: "error", error: withUpgradeSuggestion(err), timestamp }),
+            extra,
+          );
         }),
       raw: (text: string, stream: "stdout" | "stderr" = "stdout") => write(text, stream),
       rawBytes: (bytes: Uint8Array, stream: "stdout" | "stderr" = "stdout") => write(bytes, stream),

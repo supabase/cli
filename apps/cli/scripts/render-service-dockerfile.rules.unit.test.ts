@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { renderDockerfile } from "./render-service-dockerfile.ts";
+import { dockerfileImageFor, renderDockerfile } from "./render-service-dockerfile.ts";
 
 // A minimal fixture catalog covering every slim-capable alias, so `renderDockerfile`'s
 // one-line-per-alias check is satisfied by default; each test only mutates what it's
@@ -99,6 +99,13 @@ describe("renderDockerfile: repository rule", () => {
         baseDockerfile({ imgproxy: "FROM some-other-org/imgproxy:v0.9.9 AS imgproxy" }),
       ),
     ).toThrow(/imgproxy.*REPOSITORY_OVERRIDES/i);
+  });
+
+  test("dockerfileImageFor names the image the Dockerfile pulls, not the pin, for imgproxy", () => {
+    expect(dockerfileImageFor("imgproxy", "ghcr.io/imgproxy/imgproxy:v3.27.0")).toBe(
+      "darthsim/imgproxy:v3.27.0",
+    );
+    expect(dockerfileImageFor("auth", "supabase/gotrue:v2.199.0")).toBe("supabase/gotrue:v2.199.0");
   });
 });
 

@@ -526,11 +526,13 @@ export const resolveLocalConfigValues = Effect.fnUntraced(function* (
   document?: Readonly<Record<string, unknown>>,
   /** The loaded config file's path, so messages name it; `undefined` reads as `config.toml`. */
   configPath?: string,
+  /** The `[remotes.<name>]` block merged into `config`, if any. */
+  appliedRemote?: string,
 ) {
   const io = yield* makeCliConfigUnitIo("local");
   yield* runConfigUnitsFirst(
     LOCAL_CHECK_ORDER,
-    untrackedCliConfigView({ config, document, workdir, configPath }),
+    untrackedCliConfigView({ config, document, workdir, configPath, appliedRemote }),
     io,
   );
 

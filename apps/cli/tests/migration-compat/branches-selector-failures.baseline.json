@@ -1,0 +1,260 @@
+{
+  "revision": "8daf7975c1f28ab6cc78f8198a49bade50599415",
+  "argv": [
+    "branches"
+  ],
+  "cases": {
+    "update/json/403/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/403/toml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/403/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/403/pretty": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/json/403/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/json/403/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/json/403/toml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/json/403/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/json/403/pretty": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/json/403/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/json/403/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/json/403/toml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/json/403/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/json/403/pretty": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/403/json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:51.466Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/403/toml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:51.594Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/403/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:51.730Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/403/pretty": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:51.854Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/stream-json/403/json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:51.975Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/stream-json/403/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:52.091Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/stream-json/403/toml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:52.208Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/stream-json/403/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:52.329Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/stream-json/403/pretty": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:52.449Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/stream-json/403/json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:52.571Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/stream-json/403/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:52.691Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/stream-json/403/toml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:52.834Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/stream-json/403/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:52.954Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/stream-json/403/pretty": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:42:53.072Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    }
+  }
+}

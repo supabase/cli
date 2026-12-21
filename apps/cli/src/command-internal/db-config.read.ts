@@ -356,7 +356,7 @@ const readDbConfigCore = Effect.fnUntraced(function* (
   const declarativeSchemaPath = nonEmptyString(pgDeltaConfig?.declarative_schema_path);
   const formatOptions = nonEmptyString(pgDeltaConfig?.format_options);
 
-  const configFile = configFileRefOf(path, workdir, resolvedConfig);
+  const configFile = configFileRefOf(resolvedConfig);
   const io = yield* makeCliConfigUnitIo("db").pipe(
     Effect.provideService(FileSystem.FileSystem, fs),
   );
@@ -367,6 +367,7 @@ const readDbConfigCore = Effect.fnUntraced(function* (
       document: declaredDocument,
       workdir,
       configPath: configFile.path,
+      appliedRemote: resolvedConfig.loaded.appliedRemote,
     }),
     io,
   ).pipe(

@@ -238,6 +238,19 @@ describe("CLI functions bootstrap bundle", () => {
     }),
   );
 
+  it.effect("explains how to fix an unknown function", () =>
+    Effect.gen(function* () {
+      const loaded = yield* load(yield* bundleServeMainTemplate(), baseEnv("{}"), okWorker);
+      const response = yield* Effect.promise(() =>
+        loaded.options.handler(new Request("http://localhost/hello")),
+      );
+      expect(response.status).toBe(404);
+      expect(yield* Effect.promise(() => response.text())).toBe(
+        "Function not found. Check that the function has a name and that it is enabled. If you added or enabled it after the Edge Runtime started, restart `supabase functions serve` if it is running, or run `supabase stop`, then `supabase start`.",
+      );
+    }),
+  );
+
   it.effect("retains non-abort handler failures", () =>
     Effect.gen(function* () {
       const bundle = yield* bundleServeMainTemplate();
@@ -655,6 +668,43 @@ describe("CLI functions bootstrap bundle", () => {
         expect(secondResponse.status).toBe(200);
         expect(fetchCalls).toBe(1);
       }
+    }),
+  );
+
+  it.effect("authenticates ES384 and reports ES512 as unsupported", () =>
+    Effect.gen(function* () {
+      const config = yield* encodeJson({
+        hello: {
+          entrypointPath: "hello/index.ts",
+          importMapPath: "",
+          staticFiles: [],
+          verifyJWT: true,
+        },
+      });
+      const bundle = yield* bundleServeMainTemplate();
+      const request = Effect.fn(function* (alg: "ES384" | "ES512") {
+        const { publicKey, privateKey } = yield* Effect.promise(() => generateKeyPair(alg));
+        const publicJwk = yield* Effect.promise(() => exportJWK(publicKey));
+        const token = yield* Effect.promise(() =>
+          new SignJWT({ sub: "test" }).setProtectedHeader({ alg, kid: alg }).sign(privateKey),
+        );
+        const keys = yield* encodeJson({ keys: [{ ...publicJwk, kid: alg, alg, use: "sig" }] });
+        const loaded = yield* load(bundle, { ...baseEnv(config), SUPABASE_JWKS: keys }, okWorker);
+        return yield* Effect.promise(() =>
+          loaded.options.handler(
+            new Request("http://localhost/hello", {
+              headers: { Authorization: `Bearer ${token}` },
+            }),
+          ),
+        );
+      });
+
+      expect((yield* request("ES384")).status).toBe(200);
+      const unsupported = yield* request("ES512");
+      expect(unsupported.status).toBe(401);
+      expect(yield* Effect.promise(() => unsupported.json())).toMatchObject({
+        code: "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
+      });
     }),
   );
 

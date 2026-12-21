@@ -47,7 +47,6 @@
     "apps/cli/src/commands/config/pull/pull.plan.ts": 2,
     "apps/cli/src/commands/config/push/push.cost-matrix.ts": 1,
     "apps/cli/src/commands/config/push/push.integration.test.ts": 1,
-    "apps/cli/src/commands/db/lint/lint.lint-sql.ts": 1,
     "apps/cli/src/commands/db/pull/pull.integration.test.ts": 2,
     "apps/cli/src/commands/db/query/query.format.ts": 2,
     "apps/cli/src/commands/db/reset/reset.integration.test.ts": 3,
@@ -158,7 +157,6 @@
     "apps/cli/src/shared/init/project-init.templates.unit.test.ts": 1
   },
   "comment-ratio": {
-    "apps/cli-e2e/src/server/pg-mock.ts": 1,
     "apps/cli-e2e/src/server/placeholder.ts": 1,
     "apps/cli/scripts/bench-pack.ts": 1,
     "apps/cli/src/auth/errors.ts": 1,
@@ -166,7 +164,6 @@
     "apps/cli/src/cli/boolean-flag-defaults.unit.test.ts": 1,
     "apps/cli/src/cli/complete.ts": 1,
     "apps/cli/src/command-internal/advisors/advisors.errors.ts": 1,
-    "apps/cli/src/command-internal/advisors/advisors.format.ts": 1,
     "apps/cli/src/command-internal/argv-flag-reconcile.ts": 1,
     "apps/cli/src/command-internal/branch-ref.resolver.ts": 1,
     "apps/cli/src/command-internal/branch-target.ts": 1,
@@ -236,7 +233,6 @@
     "apps/cli/src/commands/api/api-command.model.ts": 1,
     "apps/cli/src/commands/bootstrap/bootstrap.errors.ts": 1,
     "apps/cli/src/commands/bootstrap/bootstrap.pgconfig.ts": 1,
-    "apps/cli/src/commands/bootstrap/bootstrap.retry.ts": 1,
     "apps/cli/src/commands/config/config.format.ts": 1,
     "apps/cli/src/commands/config/diff/diff.format.ts": 1,
     "apps/cli/src/commands/config/pull/pull.errors.ts": 1,
@@ -283,12 +279,9 @@
     "apps/cli/src/commands/gen/bearer-jwt/bearer-jwt.flags.ts": 1,
     "apps/cli/src/commands/gen/bearer-jwt/bearer-jwt.signing-key.ts": 1,
     "apps/cli/src/commands/inspect/db/inspect-query.ts": 1,
-    "apps/cli/src/commands/inspect/inspect.layers.ts": 1,
     "apps/cli/src/commands/inspect/report/report.queries.ts": 1,
     "apps/cli/src/commands/link/link.errors.ts": 1,
     "apps/cli/src/commands/login/login.errors.ts": 1,
-    "apps/cli/src/commands/logout/logout.handler.ts": 1,
-    "apps/cli/src/commands/migration/migration.layers.ts": 1,
     "apps/cli/src/commands/migration/squash/squash.dump.ts": 1,
     "apps/cli/src/commands/network-restrictions/network-restrictions.cidr.ts": 1,
     "apps/cli/src/commands/notebooks/notebooks.output.ts": 1,
@@ -361,7 +354,6 @@
     "packages/stack/src/namespace/Paths.ts": 1,
     "packages/stack/src/namespace/drivers/Sqlite.ts": 1,
     "packages/stack/src/preparation/SlimRelease.ts": 1,
-    "packages/stack/tests/whole-stack/confinement.ts": 1,
-    "tools/oxlint/supabase-plugin.js": 1
+    "packages/stack/tests/whole-stack/confinement.ts": 1
   }
 }

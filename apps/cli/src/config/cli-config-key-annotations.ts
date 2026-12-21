@@ -13,6 +13,7 @@ import {
   commaListCodec,
   globListCodec,
   boolCodec,
+  heapMbCodec,
   literalCodec,
   positiveIntCodec,
   stringCodec,
@@ -52,6 +53,9 @@ export const CLI_CONFIG_CODEC_OVERRIDES: Readonly<Record<string, CliConfigCodec<
   "db.migrations.schema_paths": globListCodec,
   "edge_runtime.policy": literalCodec(["per_worker", "oneshot"]),
   "api.db_pool": positiveIntCodec,
+  "experimental.stack.pgmeta.heap_mb": heapMbCodec,
+  "experimental.stack.storage.heap_mb": heapMbCodec,
+  "experimental.stack.studio.heap_mb": heapMbCodec,
   "storage.file_size_limit": {
     ...stringCodec,
     fromConfig: (value) => Option.getOrUndefined(decodeStorageFileSizeLimit(value)),
@@ -97,9 +101,9 @@ export const CLI_CONFIG_ENV_NAME_PATHS: Readonly<Record<string, ReadonlyArray<st
   "experimental.compute.enabled": ["experimental.compute.enabled", "experimental.compute"],
 };
 
-/** Schema sections whose keys take no `SUPABASE_*` override, with the reason. */
-export const CLI_CONFIG_NO_ENV_SECTIONS: Readonly<Record<string, string>> = {
-  local:
+/** Schema tables (dotted paths) whose keys take no `SUPABASE_*` override, with the reason. */
+export const CLI_CONFIG_NO_ENV_TABLES: Readonly<Record<string, string>> = {
+  "local.services":
     "local stack service versions and container limits are set in the config file (versions also in supabase/supabase.lock) only",
 };
 
@@ -189,10 +193,19 @@ export const CLI_CONFIG_SECTION_ENV_EXEMPT: Readonly<Record<string, string>> = {
     "enabled defaults to true without the section, so the env rollback must apply while it is absent",
   "experimental.stack":
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
+  "experimental.stack.pgmeta":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.stack.storage":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.stack.studio":
+    "the heap override applies from env alone, so it must apply while the section is absent",
   "experimental.compute":
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
   "experimental.warehouse":
     "enabled is optional, so the env override must apply while the section is absent",
+  "experimental.traces":
+    "the feature is switched on by env alone, so the env override must apply while the section is absent",
+  local: "the listen address applies from env alone, so it must apply while the section is absent",
 };
 
 /** The optional section a key's env override requires, when its path sits under one. */
@@ -347,6 +360,8 @@ export const CLI_NON_CONFIG_ENV_NAMES: Readonly<Record<string, string>> = {
   SUPABASE_ENV: "dotenv file selector",
   SUPABASE_EVAL: "telemetry",
   SUPABASE_EXPERIMENTAL: "global flag",
+  SUPABASE_EXPERIMENTAL_MIGRATION_CHECKS: "init migration checks opt-in",
+  SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "relay login switch",
   SUPABASE_FOO_BAR: "documentation example",
   SUPABASE_FUNCTIONS_DIR: "functions deploy constant",
   SUPABASE_FUNCTIONS_SERVE_MAIN_TEMPLATE: "functions serve",

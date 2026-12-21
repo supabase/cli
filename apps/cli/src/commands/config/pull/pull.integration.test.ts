@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { type V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -312,7 +312,7 @@ function withConfirmSideEffect(
           ),
       };
     }),
-  ).pipe(Layer.provide(base), Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(base), Layer.provide(Platform.layer));
 }
 
 /**
@@ -403,7 +403,7 @@ function setup(opts: SetupOpts = {}) {
       opts.toml === undefined ? Effect.void : writeProjectFile("config.toml", opts.toml),
       opts.dotenv === undefined ? Effect.void : writeProjectFile(".env", opts.dotenv),
     ]),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
   const out = mockOutput({
     format: opts.format ?? "text",
     promptConfirmResponses: opts.confirm,
@@ -489,7 +489,7 @@ function setup(opts: SetupOpts = {}) {
     mockStdin(opts.stdinIsTty ?? false),
     Layer.succeed(YesFlag, opts.yes ?? false),
     // Listed after `buildTestRuntime` so it overrides the real spawner
-    // BunServices.layer provides (last-wins).
+    // Platform.layer provides (last-wins).
     gitStatus.layer,
     projectFiles,
     configValuesLayer({ output: outputLayer }),
@@ -774,7 +774,7 @@ describe("config pull integration", () => {
       expect(out.promptConfirmCalls).toHaveLength(1);
       // No [remotes.*] suffix for a root-bound write.
       expect(out.promptConfirmCalls[0]?.message).toBe(
-        `Apply 1 change(s) to ${path.join("supabase", "config.toml")}?`,
+        `Apply 1 change(s) to ${path.join(tempRoot.current, "supabase", "config.toml")}?`,
       );
       expect(out.stdoutText).toContain("not written (declined)");
     }).pipe(Effect.provide(layer));
@@ -918,7 +918,7 @@ describe("config pull integration", () => {
         }
         expect((yield* fs.stat(configPath)).mtime).toEqual(beforeStat.mtime);
         expect(yield* readConfig).toBe(beforeStat.contents);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -938,7 +938,7 @@ describe("config pull integration", () => {
         }
         expect(api.requests).toHaveLength(0);
         expect(yield* fs.exists(missing)).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1005,7 +1005,7 @@ describe("config pull integration", () => {
         const path = yield* Path.Path;
         yield* configPull({ ...noFlags, remote: branchRemote("staging") });
         expect(out.promptConfirmCalls[0]?.message).toBe(
-          `Apply 1 change(s) to ${path.join("supabase", "config.toml")} [remotes.prod]?`,
+          `Apply 1 change(s) to ${path.join(tempRoot.current, "supabase", "config.toml")} [remotes.prod]?`,
         );
       }).pipe(Effect.provide(layer));
     },
@@ -1986,7 +1986,7 @@ describe("config pull integration", () => {
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain(
-          `failed to parse ${path.join("supabase", "config.toml")}`,
+          `failed to parse ${path.join(tempRoot.current, "supabase", "config.toml")}`,
         );
       }
       expect(api.requests).toHaveLength(0);

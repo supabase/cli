@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import type { OperationOutput } from "@supabase/api/effect";
 import {
@@ -102,49 +102,94 @@ const statusBody = (state: string, statusError?: string) => ({
   },
 });
 
-const RICH_STATUS = {
+/** A spec-valid final read of `warehouse enable --wait`: the Warehouse setup status. */
+const SETUP_STATUS = {
   data: {
     type: "warehouse_setup",
     id: SEL,
     attributes: {
-      dns: { hostname: "wh.example.test", region: "us-east-1", status: "active" },
+      dns: { hostname: "wh.example.test", region: "us-east-1", status: "ready" },
       delete_data: false,
-      setup_status: "ready",
-      pipeline_id: 42,
+      setup_status: "complete",
+      pipeline_id: "pipeline-1",
       steps: [
-        { name: "create_pipeline", status: "succeeded" },
-        { name: "import_foreign_schema", status: "failed", message: "line one\nline two" },
+        { name: "warehouse_pipeline", status: "completed" },
+        { name: "warehouse_copy", status: "completed", message: "line one\nline two" },
       ],
       tables: [
         {
+          id: 16385,
           schema: "public",
           name: "orders",
-          state: "synced",
+          state: "live",
           lag_ms: 120,
           last_synced_at: "2026-01-01T00:00:00Z",
           copy_name: '"public"."orders"',
           replication_state: "streaming",
         },
         {
+          id: 16386,
           schema: "public",
           name: "users",
-          state: "copying",
+          state: "live",
           copy_name: '"public"."users"',
           warehouse_size_bytes: 2048,
-          replication_state: "copying",
+          replication_state: "streaming",
         },
       ],
-      fdw_status: {
-        extension_available: true,
-        extension_installed: true,
-        wrapper_installed: false,
-        server_configured: false,
-        schema_created: false,
-        foreign_schema_imported: false,
-      },
       status: "succeeded",
       replication_state: "streaming",
     },
+  },
+} satisfies OperationOutput<"v2GetWarehouseSetup">;
+
+const CONTEXT_ATTRIBUTES = {
+  project_ref: VALID_REF,
+  enabled: true,
+  status: "degraded",
+  configured_readiness: "not_ready",
+  query_connectivity: "not_checked",
+  observed_at: "2026-11-17T10:00:00Z",
+  compute: {
+    status: "available",
+    region: "us-east-1",
+    routing_status: "ready",
+    unavailable_reason: null,
+    observed_at: "2026-11-17T10:00:00Z",
+  },
+  lifecycle: null,
+  pipeline: null,
+  tables: {
+    status: "available",
+    unavailable_reason: null,
+    observed_at: "2026-11-17T10:00:00Z",
+    items: [],
+    progress: null,
+  },
+  replication: {
+    status: "unavailable",
+    unavailable_reason: "observation_unavailable",
+    observed_at: null,
+    apply_lag: null,
+  },
+  capabilities: {
+    context: true,
+    query_explain: false,
+    replication_add: false,
+    replication_remove: true,
+    replication_restart: true,
+    table_layout_read: true,
+    table_layout_update: false,
+    table_resync: false,
+    workload_metrics: true,
+  },
+} satisfies OperationOutput<"v2GetWarehouseStatus">["data"]["attributes"];
+/** A `warehouse status` response: the consolidated Warehouse context. */
+const CONTEXT_STATUS = {
+  data: {
+    type: "warehouse_context",
+    id: VALID_REF,
+    attributes: { ...CONTEXT_ATTRIBUTES, future_field: { retained: true } },
   },
 };
 
@@ -275,7 +320,7 @@ const tempRoot = useTempWorkdir("supabase-api-commands-int-");
 /** What the real root needs around a leaf that is not part of the command tree under test. */
 const cliServices = (workdir: string, args: ReadonlyArray<string>) =>
   Layer.mergeAll(
-    BunServices.layer,
+    Platform.layer,
     CliOutput.layer(textCliOutputFormatter()),
     Layer.succeed(ExperimentalFlag, false),
     mockTelemetryRuntime({ configDir: workdir }),
@@ -614,55 +659,6 @@ describe("generated warehouse commands", () => {
   });
 
   describe("consolidated warehouse status", () => {
-    const attributes = {
-      project_ref: VALID_REF,
-      enabled: true,
-      status: "degraded",
-      configured_readiness: "not_ready",
-      query_connectivity: "not_checked",
-      observed_at: "2026-11-17T10:00:00Z",
-      compute: {
-        status: "available",
-        region: "us-east-1",
-        routing_status: "ready",
-        unavailable_reason: null,
-        observed_at: "2026-11-17T10:00:00Z",
-      },
-      lifecycle: null,
-      pipeline: null,
-      tables: {
-        status: "available",
-        unavailable_reason: null,
-        observed_at: "2026-11-17T10:00:00Z",
-        items: [],
-        progress: null,
-      },
-      replication: {
-        status: "unavailable",
-        unavailable_reason: "observation_unavailable",
-        observed_at: null,
-        apply_lag: null,
-      },
-      capabilities: {
-        context: true,
-        query_explain: false,
-        replication_add: false,
-        replication_remove: true,
-        replication_restart: true,
-        table_layout_read: true,
-        table_layout_update: false,
-        table_resync: false,
-        workload_metrics: true,
-      },
-    } satisfies OperationOutput<"v2GetWarehouseStatus">["data"]["attributes"];
-    const body = {
-      data: {
-        type: "warehouse_context",
-        id: VALID_REF,
-        attributes: { ...attributes, future_field: { retained: true } },
-      },
-    };
-
     it.effect("escapes control characters in a non-JSON success body as text", () => {
       const { out, run } = setup(["warehouse", "status"], {
         route: ok("\u001b[31mred\nsecond\u0007 line\n"),
@@ -710,7 +706,10 @@ describe("generated warehouse commands", () => {
     });
 
     it.effect("labels configured readiness and unavailable observations in terminal output", () => {
-      const { out, run } = setup(["warehouse", "status"], { route: ok(body), stdoutIsTty: true });
+      const { out, run } = setup(["warehouse", "status"], {
+        route: ok(CONTEXT_STATUS),
+        stdoutIsTty: true,
+      });
       return Effect.gen(function* () {
         yield* run;
         expect(out.stdoutText).toMatch(/Enabled\s+yes/);
@@ -727,9 +726,9 @@ describe("generated warehouse commands", () => {
     it.effect("shows runtime diagnostics beside last-known table errors and progress", () => {
       const response = {
         data: {
-          ...body.data,
+          ...CONTEXT_STATUS.data,
           attributes: {
-            ...attributes,
+            ...CONTEXT_ATTRIBUTES,
             pipeline: {
               id: "pipeline-1",
               status: "failed",
@@ -737,11 +736,11 @@ describe("generated warehouse commands", () => {
                 code: "process_exited",
                 message: "The pipeline process exited unsuccessfully.",
               },
-              observed_at: attributes.observed_at,
+              observed_at: CONTEXT_ATTRIBUTES.observed_at,
               unavailable_reason: null,
             },
             tables: {
-              ...attributes.tables,
+              ...CONTEXT_ATTRIBUTES.tables,
               progress: {
                 observation: "last_known",
                 selected: 1,
@@ -808,8 +807,8 @@ describe("generated warehouse commands", () => {
       const { out, run } = setup(["warehouse", "status"], {
         route: ok({
           data: {
-            ...body.data,
-            attributes: { ...attributes, tables: { ...attributes.tables, items } },
+            ...CONTEXT_STATUS.data,
+            attributes: { ...CONTEXT_ATTRIBUTES, tables: { ...CONTEXT_ATTRIBUTES.tables, items } },
           },
         }),
         stdoutIsTty: true,
@@ -1195,7 +1194,7 @@ describe("generated warehouse commands", () => {
             },
           ]);
           expect(decodeJson(out.stdoutText)).toEqual(response);
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -1726,20 +1725,9 @@ describe("generated warehouse commands", () => {
   });
 
   describe("warehouse enable request", () => {
-    it.effect("maps a repeated --table to tables and keeps a false boolean", () => {
+    it.effect("maps repeated --table flags to the requested tables", () => {
       const { sent, run } = setup(
-        [
-          "warehouse",
-          "enable",
-          "--schema",
-          "public",
-          "--table",
-          "a",
-          "--table",
-          "b",
-          "--install-fdw",
-          "false",
-        ],
+        ["warehouse", "enable", "--schema", "public", "--table", "a", "--table", "b"],
         { yes: true, route: accepted },
       );
       return Effect.gen(function* () {
@@ -1748,7 +1736,7 @@ describe("generated warehouse commands", () => {
           {
             data: {
               type: "warehouse_setup",
-              attributes: { schema: "public", tables: ["a", "b"], install_fdw: false },
+              attributes: { schema: "public", tables: ["a", "b"] },
             },
           },
         ]);
@@ -1759,7 +1747,7 @@ describe("generated warehouse commands", () => {
       const body = encodeJson({
         data: {
           type: "warehouse_setup",
-          attributes: { schema: "from-body", install_fdw: true, tables: ["t1"] },
+          attributes: { schema: "from-body", tables: ["t1"] },
         },
       });
       const { sent, run } = setup(
@@ -1775,7 +1763,7 @@ describe("generated warehouse commands", () => {
           {
             data: {
               type: "warehouse_setup",
-              attributes: { schema: "from-flag", install_fdw: true, tables: ["t1"] },
+              attributes: { schema: "from-flag", tables: ["t1"] },
             },
           },
         ]);
@@ -1798,7 +1786,7 @@ describe("generated warehouse commands", () => {
         expect(bodiesOf(sent)).toEqual([
           { data: { type: "warehouse_setup", attributes: { schema: "file" } } },
         ]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("rejects an unknown key in --body as a usage error and sends nothing", () => {
@@ -1841,7 +1829,7 @@ describe("generated warehouse commands", () => {
     );
 
     it.effect("names the missing --schema flag and sends nothing", () => {
-      const { sent, run } = setup(["warehouse", "enable", "--install-fdw", "true"], {
+      const { sent, run } = setup(["warehouse", "enable", "--table", "orders"], {
         yes: true,
         route: accepted,
       });
@@ -1913,7 +1901,7 @@ describe("generated warehouse commands", () => {
               path.join(tempRoot.current, "supabase", ".temp", "linked-project.json"),
             ),
           ).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -2276,7 +2264,8 @@ describe("generated warehouse commands", () => {
           code: "ApiCommandStatusError",
           entitlement: {
             feature: "warehouse",
-            upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+            upgrade_url:
+              "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
           },
         });
         expect(analytics.captured.find((c) => c.event === EventUpgradeSuggested)).toMatchObject({
@@ -2772,83 +2761,118 @@ describe("generated warehouse commands", () => {
   });
 
   describe("text output", () => {
-    const STATUS_TEXT =
+    const CONTEXT_TEXT =
+      [
+        "Warehouse context",
+        "  ID                    abcdefghijklmnopqrst",
+        "  Project ref           abcdefghijklmnopqrst",
+        "  Enabled               yes",
+        "  Status                degraded",
+        "  Configured readiness  not_ready",
+        "  Query connectivity    not_checked",
+        "  Observed at           2026-11-17T10:00:00Z",
+        "  Compute",
+        "    Status              available",
+        "    Region              us-east-1",
+        "    Routing status      ready",
+        "    Unavailable reason  -",
+        "    Observed at         2026-11-17T10:00:00Z",
+        "  Lifecycle             -",
+        "  Pipeline              -",
+        "  Tables",
+        "    Status              available",
+        "    Unavailable reason  -",
+        "    Observed at         2026-11-17T10:00:00Z",
+        "    Items               -",
+        "    Progress            -",
+        "  Replication",
+        "    Status              unavailable",
+        "    Unavailable reason  observation_unavailable",
+        "    Observed at         -",
+        "    Apply lag           -",
+        "  Capabilities",
+        "    Context              yes",
+        "    Query explain        no",
+        "    Replication add      no",
+        "    Replication remove   yes",
+        "    Replication restart  yes",
+        "    Table layout read    yes",
+        "    Table layout update  no",
+        "    Table resync         no",
+        "    Workload metrics     yes",
+        "  Future field",
+        "    Retained  yes",
+      ].join("\n") + "\n";
+    const SETUP_TEXT =
       [
         "Warehouse setup",
         `  ID                 ${SEL}`,
         "  DNS",
         "    Hostname  wh.example.test",
         "    Region    us-east-1",
-        "    Status    active",
+        "    Status    ready",
         "  Delete data        no",
-        "  Setup status       ready",
-        "  Pipeline ID        42",
+        "  Setup status       complete",
+        "  Pipeline ID        pipeline-1",
         "  Steps",
-        "     NAME                  | STATUS    | MESSAGE                ",
-        "    -----------------------|-----------|------------------------",
-        "     create_pipeline       | succeeded | -                      ",
-        "     import_foreign_schema | failed    | line one\\u000aline two ",
+        "     NAME               | STATUS    | MESSAGE                ",
+        "    --------------------|-----------|------------------------",
+        "     warehouse_pipeline | completed | -                      ",
+        "     warehouse_copy     | completed | line one\\u000aline two ",
         "  Tables",
-        "     SCHEMA | NAME   | STATE   | LAG MS | LAST SYNCED AT       | COPY NAME         | REPLICATION STATE | WAREHOUSE SIZE BYTES ",
-        "    --------|--------|---------|--------|----------------------|-------------------|-------------------|----------------------",
-        '     public | orders | synced  | 120    | 2026-01-01T00:00:00Z | "public"."orders" | streaming         | -                    ',
-        '     public | users  | copying | -      | -                    | "public"."users"  | copying           | 2048                 ',
-        "  FDW status",
-        "    Extension available      yes",
-        "    Extension installed      yes",
-        "    Wrapper installed        no",
-        "    Server configured        no",
-        "    Schema created           no",
-        "    Foreign schema imported  no",
+        "     ID    | SCHEMA | NAME   | STATE | LAG MS | LAST SYNCED AT       | COPY NAME         | REPLICATION STATE | WAREHOUSE SIZE BYTES ",
+        "    -------|--------|--------|-------|--------|----------------------|-------------------|-------------------|----------------------",
+        '     16385 | public | orders | live  | 120    | 2026-01-01T00:00:00Z | "public"."orders" | streaming         | -                    ',
+        '     16386 | public | users  | live  | -      | -                    | "public"."users"  | streaming         | 2048                 ',
         "  Status             succeeded",
         "  Replication state  streaming",
       ].join("\n") + "\n";
 
     it.effect("renders the response as text on a terminal by default", () => {
       const { out, run } = setup(["warehouse", "status"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         stdoutIsTty: true,
       });
       return Effect.gen(function* () {
         yield* run;
-        expect(out.stdoutText).toBe(STATUS_TEXT);
+        expect(out.stdoutText).toBe(CONTEXT_TEXT);
       });
     });
 
     it.effect("renders text by default when stdout is piped and no format is requested", () => {
       const { out, run } = setup(["warehouse", "status"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         outputFormat: "text",
       });
       return Effect.gen(function* () {
         yield* run;
-        expect(out.stdoutText).toBe(STATUS_TEXT);
+        expect(out.stdoutText).toBe(CONTEXT_TEXT);
       });
     });
 
     it.effect("keeps the API bytes for json and shows no progress", () => {
       const { out, run } = setup(["warehouse", "status", "--output-format", "json"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         outputFormat: "json",
         stdoutIsTty: true,
       });
       return Effect.gen(function* () {
         yield* run;
-        expect(out.stdoutText).toBe(encodeJson(RICH_STATUS));
+        expect(out.stdoutText).toBe(encodeJson(CONTEXT_STATUS));
         expect(out.progressEvents).toEqual([]);
       });
     });
 
     it.effect("emits one result frame with the parsed response for stream-json", () => {
       const { out, run } = setup(["warehouse", "status", "--output-format", "stream-json"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         outputFormat: "stream-json",
       });
       return Effect.gen(function* () {
         yield* run;
         expect(out.stdoutText).toBe("");
         expect(out.events).toEqual([
-          { type: "result", data: RICH_STATUS, timestamp: expect.any(String) },
+          { type: "result", data: CONTEXT_STATUS, timestamp: expect.any(String) },
         ]);
       });
     });
@@ -2933,7 +2957,7 @@ describe("generated warehouse commands", () => {
 
     it.effect("shows the request as one task that is cleared when it succeeds", () => {
       const { out, run } = setup(["warehouse", "status"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         stdoutIsTty: true,
       });
       return Effect.gen(function* () {
@@ -2954,18 +2978,14 @@ describe("generated warehouse commands", () => {
           route: enableThenPoll([
             { status: 200, body: statusBody("running") },
             { status: 200, body: statusBody("running") },
-            { status: 200, body: statusBody("succeeded") },
+            { status: 200, body: SETUP_STATUS },
           ]),
         });
         return Effect.gen(function* () {
           const fiber = yield* run.pipe(Effect.forkChild({ startImmediately: true }));
           yield* driveClock(fiber);
           yield* Fiber.join(fiber);
-          expect(out.stdoutText).toBe(
-            ["Warehouse setup", `  Selection ID  ${SEL}`, "  Status        succeeded", ""].join(
-              "\n",
-            ),
-          );
+          expect(out.stdoutText).toBe(SETUP_TEXT);
           const polling = "Get Warehouse initial synchronization status";
           expect(out.progressEvents).toEqual([
             { type: "start", message: "Enable Warehouse replication" },
@@ -3166,7 +3186,7 @@ describe("generated warehouse commands", () => {
       args: ReadonlyArray<string> = ["warehouse"],
     ) =>
       withConfigEnv(env, resolveApiCommandFeatures({ args, cwd })).pipe(
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
       );
 
     const withConfig = (config: string) =>
@@ -3175,7 +3195,7 @@ describe("generated warehouse commands", () => {
         const path = yield* Path.Path;
         yield* fs.makeDirectory(path.join(tempRoot.current, "supabase"), { recursive: true });
         yield* fs.writeFileString(path.join(tempRoot.current, "supabase", "config.toml"), config);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
 
     it.effect("is off by default and absent from the tree and completion", () =>
       Effect.gen(function* () {

@@ -1,5 +1,5 @@
 import { unusedStackServices } from "../../tests/helpers/unused-stack.ts";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { CliConfigSchema, type CliConfig } from "@supabase/config";
 import { stringify as stringifyToml } from "smol-toml";
@@ -37,7 +37,7 @@ const withConfig = (content: string) =>
     yield* fs.makeDirectory(path.join(dir, "supabase"), { recursive: true });
     yield* fs.writeFileString(path.join(dir, "supabase", "config.toml"), content);
     return dir;
-  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 const readD = (workdir: string) =>
   Effect.gen(function* () {
@@ -45,7 +45,7 @@ const readD = (workdir: string) =>
     const path = yield* Path.Path;
     return yield* readDbConfig(fs, path, workdir);
   }).pipe(
-    Effect.provide(Layer.mergeAll(BunServices.layer, BunCrypto.layer, cliConfigValuesTestLayer)),
+    Effect.provide(Layer.mergeAll(Platform.layer, Platform.cryptoLayer, cliConfigValuesTestLayer)),
   );
 
 /** Drives D's real pipeline and asserts the failure message contains `message`. */
@@ -79,7 +79,7 @@ function failsWithL(
       resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document),
     );
     expect(error.message).toContain(message);
-  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 }
 
 interface ParityScenario {
@@ -377,7 +377,7 @@ describe("config check units cross-caller parity (D vs L)", () => {
         storage: { buckets: { avatars: { file_size_limit: "nonsense" } } },
       });
       yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR).pipe(
-        Effect.provide([BunServices.layer, BunCrypto.layer]),
+        Effect.provide([Platform.layer, Platform.cryptoLayer]),
       );
     }),
   );
@@ -412,7 +412,7 @@ const golden: ReadonlyArray<GoldenScenario> = [
     toml: ["[auth.passkey]", 'enabled = "maybe"'],
     overrides: { auth: MESSAGE_AUTH },
     document: { auth: { passkey: { enabled: "maybe" } } },
-    D: 'Invalid auth.passkey.enabled in supabase/config.toml: "maybe" is not true or false.',
+    D: 'Invalid auth.passkey.enabled in <workdir>/supabase/config.toml: "maybe" is not true or false.',
     L: 'Invalid config for auth.passkey.enabled: "maybe" is not a valid boolean',
   },
   {
@@ -496,14 +496,14 @@ const golden: ReadonlyArray<GoldenScenario> = [
     toml: ["[db]", "root_key = 5"],
     overrides: {},
     document: { db: { root_key: 5 } },
-    D: 'Invalid db.root_key in supabase/config.toml: "<redacted>" is not a string.',
+    D: 'Invalid db.root_key in <workdir>/supabase/config.toml: "<redacted>" is not a string.',
     L: "failed to parse config:\ndb.root_key: expected a table",
   },
   {
     name: "analytics.backend outside the enum",
     toml: ["[analytics]", 'backend = "nope"'],
     overrides: {},
-    D: 'Invalid analytics.backend in supabase/config.toml: "nope" is not one of "postgres", "bigquery".',
+    D: 'Invalid analytics.backend in <workdir>/supabase/config.toml: "nope" is not one of "postgres", "bigquery".',
     L: undefined,
   },
   {
@@ -569,7 +569,7 @@ const firstErrors = (scenario: GoldenScenario) =>
       yield* fs.writeFileString(path.join(dir, file), content);
     }
     const d = yield* Effect.flip(readD(dir)).pipe(
-      Effect.map((error) => error.message),
+      Effect.map((error) => error.message.replaceAll(dir, "<workdir>")),
       Effect.orElseSucceed(() => undefined),
     );
     const config = yield* Effect.try({
@@ -584,10 +584,10 @@ const firstErrors = (scenario: GoldenScenario) =>
             Effect.flip,
             Effect.map((error) => error.message.replaceAll(dir, "<workdir>")),
             Effect.orElseSucceed(() => undefined),
-            Effect.provide([BunServices.layer, BunCrypto.layer]),
+            Effect.provide([Platform.layer, Platform.cryptoLayer]),
           );
     return { d, l };
-  }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+  }).pipe(Effect.scoped, Effect.provide(Platform.layer));
 
 describe("config check units first-error text, pinned per pipeline", () => {
   for (const scenario of golden) {
@@ -629,7 +629,7 @@ describe("config check units first-error text, pinned per pipeline", () => {
 
       expect(d).toBe("Missing required field in config: db.port");
       expect(l).toBe(
-        "failed to read signing keys: ENOENT: no such file or directory, open '<workdir>/supabase/nope.json'",
+        "failed to read signing keys: ENOENT: no such file or directory, open '<workdir>/supabase/nope.json'. Run `supabase gen signing-key --append` to create it.",
       );
     }),
   );
@@ -663,8 +663,8 @@ describe("shared api + auth validation branches, cross-caller parity (S vs L)", 
           Layer.mergeAll(
             unusedStackServices,
             cliConfigValuesTestLayer,
-            BunServices.layer,
-            BunCrypto.layer,
+            Platform.layer,
+            Platform.cryptoLayer,
             runtimeInfoLayer,
             mockCommandSettings({ workdir: dir }),
             // Local-path parity only — the remote branch (and with it the

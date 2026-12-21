@@ -1,4 +1,11 @@
-import { Effect } from "effect";
+import {
+  V1UpdateNetworkRestrictionsOutput,
+  V1PatchNetworkRestrictionsOutput,
+} from "@supabase/api/effect";
+import { encodeRestrictions } from "../network-restrictions.format.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { Layer, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -8,17 +15,14 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../../command-internal/output-formats.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts";
-import {
-  validateOutputFormat,
-  withCommandTelemetry,
-} from "../../../telemetry/command-telemetry.ts";
+import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { networkRestrictionsUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * CSV-splits each occurrence (`--db-allow-cidr=1.2.3.0/24,5.6.7.0/24` → two CIDRs) and
@@ -34,10 +38,12 @@ const config = {
   ...projectTargetFlags(),
   dbAllowCidr: networkRestrictionsUpdateDbAllowCidrFlag,
   bypassCidrChecks: Flag.Boolean("bypass-cidr-checks").pipe(
+    withFlagSearchHints({ intents: ["allow private IP ranges in the allow list"], keywords: [] }),
     Flag.withDescription("Bypass some of the CIDR validation checks."),
     Flag.withDefault(false),
   ),
   append: Flag.Boolean("append").pipe(
+    withFlagSearchHints({ intents: ["add to the existing allow list instead of replacing it"] }),
     Flag.withDescription("Append to existing restrictions instead of replacing them."),
     Flag.withDefault(false),
   ),
@@ -45,7 +51,26 @@ const config = {
 
 export type NetworkRestrictionsUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const runtime = managementApiRuntime(["network-restrictions", "update"]);
+export const networkRestrictionsUpdateDelivery = {
+  config,
+  handler: networkRestrictionsUpdate,
+  output: Schema.Union([
+    Schema.Struct({ ...V1UpdateNetworkRestrictionsOutput.fields, message: Schema.Literal("") }),
+    Schema.Struct({ ...V1PatchNetworkRestrictionsOutput.fields, message: Schema.Literal("") }),
+  ]),
+  hooks: { onV3ResultEncode: encodeRestrictions },
+};
+
 export const networkRestrictionsUpdateCommand = Command.make("update", config).pipe(
+  withSearchHints({
+    intents: [
+      "allow only these IP addresses to reach the database",
+      "replace the IP ranges allowed to reach the database",
+      "change or replace the allowed CIDR list",
+    ],
+    keywords: ["whitelist", "allow ip"],
+  }),
   Command.withDescription("Update network restrictions."),
   Command.withShortDescription("Update network restrictions"),
   withPermissions(
@@ -70,22 +95,14 @@ export const networkRestrictionsUpdateCommand = Command.make("update", config).p
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      // Validate the -o value before the --experimental gate, so an invalid value is
-      // reported even without --experimental set.
-      yield* validateOutputFormat(RESOURCE_OUTPUT_FORMATS);
-      // The gate also runs before this command's own CIDR validation. managementApiRuntimeLayer
-      // eagerly resolves an access token, so it's provided here (after the gate) rather than
-      // via Command.provide, which would fail on a missing token before this generator's
-      // first yield* runs.
-      yield* requiredExperimentalAccess.check;
-      return yield* networkRestrictionsUpdate(flags).pipe(
-        withCommandTelemetry({ flags }),
-        Effect.provide(managementApiRuntimeLayer(["network-restrictions", "update"])),
-      );
-    }).pipe(withJsonErrorHandling),
-  ),
-  requiredExperimentalAccess.annotate,
+  withManagedHandler({
+    ...networkRestrictionsUpdateDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
+  requiredExperimentalAccess.enforce,
+  Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );

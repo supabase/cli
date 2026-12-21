@@ -8,6 +8,7 @@ import {
 } from "./db-bootstrap/shadow-cache.ts";
 import { resolveSetupWebhooksEnabled, type SetupDatabaseOptions } from "./db-bootstrap/db-setup.ts";
 import { supabaseEnvBoolWithProjectFallback } from "./supabase-env.ts";
+import { stackPreloadOptions } from "./stack-config.ts";
 
 const encodeKeyParts = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
@@ -65,6 +66,7 @@ export const stackShadowCacheEntry = Effect.fn("StackShadowCache.entry")(functio
     dbPassword: input.password,
     storageTargetMigration: "",
     dbSettings: input.db.settings,
+    ...stackPreloadOptions(input.context?.config),
     autoExposeNewTables: input.setup.apiAutoExposeNewTables,
     webhooksEnabled: resolveSetupWebhooksEnabled(webhooks, input.setup.webhooksEnabled),
     rolesSql,

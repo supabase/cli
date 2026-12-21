@@ -1,18 +1,21 @@
-import { BunServices } from "@effect/platform-bun";
-import { describe, expect, it } from "@effect/vitest";
+import * as Platform from "../../../shared/runtime/platform.ts";
+import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   Cause,
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
   Path,
   Predicate,
+  type Redacted,
   Schema,
   Stdio,
 } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { vi } from "vitest";
 
 import {
   buildTestRuntime,
@@ -23,6 +26,7 @@ import {
   mockCommandPlatformApi,
   mockTelemetryStateTracked,
   useTempWorkdir,
+  withEmptyConfigEnv,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
@@ -51,6 +55,47 @@ const RESPONSE_PROVIDER = {
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+/* When set, Keychain reads wait for approval, like a pending macOS Keychain dialog. */
+let heldKeychain:
+  | {
+      reads: number;
+      signal?: AbortSignal;
+      readonly started: PromiseWithResolvers<void>;
+      readonly approved: PromiseWithResolvers<void>;
+    }
+  | undefined;
+
+vi.mock("@napi-rs/keyring", () => ({
+  AsyncEntry: class {
+    async getPassword(signal?: AbortSignal): Promise<string | null> {
+      if (heldKeychain === undefined) return null;
+      heldKeychain.reads++;
+      heldKeychain.signal = signal;
+      heldKeychain.started.resolve();
+      await heldKeychain.approved.promise;
+      return null;
+    }
+  },
+}));
+
+/* A timed-out held read must not leave later tests' Keychain reads waiting. */
+afterEach(() => {
+  heldKeychain?.approved.resolve();
+  heldKeychain = undefined;
+});
+
+/* Reports a non-WSL host, so the Keychain read runs on every host. */
+const nonWslFileSystem = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (real) =>
+    FileSystem.FileSystem.of({
+      ...real,
+      exists: (file) =>
+        file === "/proc/sys/kernel/osrelease" ? Effect.succeed(false) : real.exists(file),
+    }),
+  ),
+).pipe(Layer.provide(Platform.layer));
+
 const tempRoot = useTempWorkdir("supabase-sso-add-int-");
 
 interface SetupOpts {
@@ -74,6 +119,8 @@ interface SetupOpts {
   profileFlag?: string;
   /** The `SUPABASE_PROFILE` value `CommandSettings` captured. */
   profileEnv?: string;
+  /** Overrides the env-shaped access token; `Option.none()` models no SUPABASE_ACCESS_TOKEN. */
+  accessToken?: Option.Option<Redacted.Redacted<string>>;
 }
 
 function jsonResponse(
@@ -133,6 +180,7 @@ function setup(opts: SetupOpts = {}) {
   const cliSettings = mockCommandSettings({
     workdir: tempRoot.current,
     profileEnvValue: Option.fromUndefinedOr(opts.profileEnv),
+    ...(opts.accessToken !== undefined ? { accessToken: opts.accessToken } : {}),
   });
   const layer = Layer.mergeAll(
     buildTestRuntime({
@@ -814,7 +862,7 @@ describe("sso add integration", () => {
         const req = api.requests.find((r) => r.method === "POST");
         expect(req?.body).toHaveProperty("metadata_xml", expect.stringContaining("<md/>"));
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects non-UTF8 metadata file", () =>
@@ -832,7 +880,7 @@ describe("sso add integration", () => {
           expect(Cause.pretty(exit.cause)).toContain("SsoAddMetadataFileError");
         }
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("sends metadata_url verbatim when --skip-url-validation", () => {
@@ -911,7 +959,7 @@ describe("sso add integration", () => {
         const req = api.requests.find((r) => r.method === "POST");
         expect(req?.body).toHaveProperty("attribute_mapping.keys.a.default", 3);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("sends domains array verbatim", () => {
@@ -1002,7 +1050,8 @@ describe("sso add integration", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "auth.saml_2",
-          upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(api.requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
@@ -1062,7 +1111,7 @@ describe("sso add integration", () => {
         const req = api.requests.find((r) => r.method === "POST");
         expect(req?.body).toHaveProperty("attribute_mapping.keys.a.default", 42);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("metadata URL fetch failure surfaces as add metadata file error", () => {
@@ -1203,7 +1252,7 @@ describe("sso add integration", () => {
           expect(Cause.pretty(exit.cause)).toContain("SsoAddAttributeMappingFileError");
         }
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("an attribute mapping with an unknown key fails before the POST", () =>
@@ -1224,7 +1273,7 @@ describe("sso add integration", () => {
         }
         expect(api.requests).toHaveLength(0);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("a transport failure surfaces as a network error naming the operation", () => {
@@ -1289,7 +1338,7 @@ describe("sso add integration", () => {
           expect(posts[0]?.body).toHaveProperty("domains", ["--profile"]);
           expect(cache.cachedApiUrl).toBe("http://reconciled.example");
         }).pipe(Effect.provide(layer));
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1340,7 +1389,48 @@ describe("sso add integration", () => {
           `http://second.example/v1/projects/${VALID_REF}/config/auth/sso/providers`,
         );
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  /* Without `Effect.interruptible`, the cache fill waits on the Keychain read and this hangs. */
+  it.effect(
+    "profile emulation: Ctrl-C during the reconciled Keychain read skips the cache fill",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* writeProfileYaml("first-ctrlc.yml", "http://first.example");
+        const second = yield* writeProfileYaml("second-ctrlc.yml", "http://second.example");
+        const { layer, api, cache } = setup({
+          accessToken: Option.none(),
+          cliArgs: ["sso", "add", "--type", "saml", "--profile", first, "--profile", second],
+          profileFlag: first,
+        });
+        const held: NonNullable<typeof heldKeychain> = {
+          reads: 0,
+          started: Promise.withResolvers<void>(),
+          approved: Promise.withResolvers<void>(),
+        };
+        heldKeychain = held;
+        return yield* Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(
+            withEmptyConfigEnv(ssoAdd(defaultFlags)).pipe(Effect.provide(nonWslFileSystem)),
+          );
+          yield* Effect.promise(() => held.started.promise);
+          yield* Fiber.interrupt(fiber);
+          expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+          expect(held.signal?.aborted).toBe(true);
+          expect(held.reads).toBe(1);
+          expect(cache.cacheCount).toBe(0);
+          expect(api.requests).toHaveLength(0);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              held.approved.resolve();
+              heldKeychain = undefined;
+            }),
+          ),
+          Effect.provide(layer),
+        );
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1409,7 +1499,7 @@ describe("sso add integration", () => {
             `${DEFAULT_API_URL}/v1/projects/${VALID_REF}/config/auth/sso/providers`,
           );
         }).pipe(Effect.provide(layer));
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 });
 

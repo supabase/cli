@@ -1,16 +1,18 @@
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 
 import { jsonResponse } from "../../../tests/helpers/command-mocks.ts";
 import { describeHostedTargetSelection } from "../../../tests/helpers/hosted-target-selection.ts";
 import { branchRow } from "../../../tests/helpers/remote-selection.ts";
-import { branchesCreate } from "./create/create.handler.ts";
+import { runBranchesCreate as branchesCreate } from "./create/create.test-helper.ts";
 import { runBranchesDelete } from "./delete/delete.test-helper.ts";
-import { branchesDisable } from "./disable/disable.handler.ts";
+import { runBranchesDisable as branchesDisable } from "./disable/disable.test-helper.ts";
 import { branchesGet } from "./get/get.handler.ts";
-import { branchesList } from "./list/list.handler.ts";
-import { branchesPause } from "./pause/pause.handler.ts";
-import { branchesUnpause } from "./unpause/unpause.handler.ts";
-import { branchesUpdate } from "./update/update.handler.ts";
+import { branchesListDelivery } from "./list/list.command.ts";
+import { runBranchesPause } from "./pause/pause.test-helper.ts";
+import { runBranchesUnpause } from "./unpause/unpause.test-helper.ts";
+import { runBranchesUpdate } from "./update/update.test-helper.ts";
 
 const BRANCH_UUID = "11111111-1111-4111-8111-111111111111";
 const BRANCH_PROJECT_REF = "cccccccccccccccccccc";
@@ -61,7 +63,10 @@ const respondWithBranch = (lookupRef: string) => (request: Parameters<typeof jso
 describeHostedTargetSelection("branches list", {
   mode: "parent",
   respond: respondWithBranch(BRANCH_PROJECT_REF),
-  run: (flags) => branchesList(flags),
+  run: (flags) =>
+    CommandExecutor.use((executor) => executor.run(branchesListDelivery, flags, Layer.empty)).pipe(
+      Effect.provide([commandExecutorLayer, commandRuntimeLayer(["branches", "list"])]),
+    ),
 });
 
 describeHostedTargetSelection("branches create", {
@@ -93,7 +98,7 @@ describeHostedTargetSelection("branches update", {
   operands: ["feat-x", "--persistent"],
   respond: respondWithBranch(BRANCH_UUID),
   run: (flags) =>
-    branchesUpdate({
+    runBranchesUpdate({
       ...flags,
       branchId: Option.some("feat-x"),
       name: Option.none(),
@@ -115,14 +120,14 @@ describeHostedTargetSelection("branches pause", {
   mode: "parent",
   operands: ["feat-x"],
   respond: respondWithBranch(BRANCH_PROJECT_REF),
-  run: (flags) => branchesPause({ ...flags, name: Option.some("feat-x") }),
+  run: (flags) => runBranchesPause({ ...flags, name: Option.some("feat-x") }),
 });
 
 describeHostedTargetSelection("branches unpause", {
   mode: "parent",
   operands: ["feat-x"],
   respond: respondWithBranch(BRANCH_PROJECT_REF),
-  run: (flags) => branchesUnpause({ ...flags, name: Option.some("feat-x") }),
+  run: (flags) => runBranchesUnpause({ ...flags, name: Option.some("feat-x") }),
 });
 
 describeHostedTargetSelection("branches disable", {

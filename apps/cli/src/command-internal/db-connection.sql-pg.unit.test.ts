@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -312,7 +312,7 @@ describe("tlsExplicitlyRequested (CLI-2366: --db-url TLS against a local target)
       );
       expect(conn?.sslmode).toBe("prefer");
       expect(tlsExplicitlyRequested(conn!)).toBe(false);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("still demands TLS when PGSSLMODE asks for verification", () =>
@@ -323,7 +323,7 @@ describe("tlsExplicitlyRequested (CLI-2366: --db-url TLS against a local target)
       );
       expect(conn?.sslmode).toBe("verify-full");
       expect(tlsExplicitlyRequested(conn!)).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it("is true when a root cert (file path or inline PEM) is set", () => {
@@ -377,6 +377,15 @@ describe("buildRawPgConfig", () => {
     expect(c.ssl).toBe(false);
   });
 
+  it("names the raw session from the connection string first, then PGAPPNAME", () => {
+    const appName = (cfg: PgConnInput, env: string | undefined) =>
+      buildRawPgConfig(cfg, "h", 5432, false, 2, env).application_name;
+    const named = { ...base, runtimeParams: { application_name: "url-probe" } };
+    expect(appName(named, "env-probe")).toBe("url-probe");
+    expect(appName(base, "env-probe")).toBe("env-probe");
+    expect(appName(base, undefined)).toBeUndefined();
+  });
+
   it("omits the ssl field entirely when the ssl option is undefined", () => {
     const c = buildRawPgConfig({ ...base }, "h", 5432, undefined, 5);
     expect("ssl" in c).toBe(false);
@@ -415,6 +424,17 @@ describe("buildPoolConfig", () => {
     expect(c.max).toBe(1);
     expect(c.application_name).toBe("@effect/sql-pg");
     expect(c).toMatchObject({ host: "db.example.com", connectionTimeoutMillis: 10_000 });
+  });
+
+  it("names the session from the connection string first, then PGAPPNAME", () => {
+    const appName = (cfg: PgConnInput, env: string | undefined) =>
+      buildPoolConfig(cfg, "h", 5432, false, 2, false, env).application_name;
+    const named = { ...base, runtimeParams: { application_name: "url-probe" } };
+    expect(appName(named, "env-probe")).toBe("url-probe");
+    expect(appName(base, "env-probe")).toBe("env-probe");
+    const empty = { ...base, runtimeParams: { application_name: "" } };
+    expect(appName(empty, "env-probe")).toBe("@effect/sql-pg");
+    expect(appName(base, "")).toBe("@effect/sql-pg");
   });
 
   it("disables idle reaping and pins one connection for a local (plaintext) config too", () => {

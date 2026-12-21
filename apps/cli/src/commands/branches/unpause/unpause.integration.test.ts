@@ -2,7 +2,6 @@ import { type V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Option, FileSystem, Schema } from "effect";
 
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
@@ -17,7 +16,7 @@ import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
 import type { BranchesUnpauseFlags } from "./unpause.command.ts";
-import { branchesUnpause } from "./unpause.handler.ts";
+import { runBranchesUnpause } from "./unpause.test-helper.ts";
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -104,7 +103,7 @@ describe("branches unpause integration", () => {
   it.effect("unpauses a branch given a project-ref pattern", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
-      yield* branchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) });
+      yield* runBranchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) });
       expect(api.requests.find((r) => r.method === "POST")?.url).toContain(
         `/v1/projects/${BRANCH_REF}/restore`,
       );
@@ -137,7 +136,7 @@ describe("branches unpause integration", () => {
       cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
     });
     return Effect.gen(function* () {
-      yield* branchesUnpause({ ...baseFlags, name: Option.some(BRANCH_UUID) });
+      yield* runBranchesUnpause({ ...baseFlags, name: Option.some(BRANCH_UUID) });
       expect(sequence(api.requests)).toEqual([
         `GET ${API}/v1/branches/${BRANCH_UUID}`,
         `POST ${API}/v1/projects/${BRANCH_REF}/restore`,
@@ -149,7 +148,7 @@ describe("branches unpause integration", () => {
   it.effect("is silent on stdout/stderr on success", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {
-      yield* branchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) });
+      yield* runBranchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) });
       expect(out.stdoutText).toBe("");
       expect(out.stderrText).toBe(unverifiedTargetBanner() + confirmed);
     }).pipe(Effect.provide(layer));
@@ -159,7 +158,7 @@ describe("branches unpause integration", () => {
     const { layer } = setup({ restoreStatus: 500 });
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        branchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) }),
+        runBranchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) }),
       );
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
@@ -189,13 +188,14 @@ describe("branches unpause integration", () => {
     const cliSettings = mockCommandSettings({ workdir: tempRoot.current });
     const layer = buildRuntime({ out, api, cliSettings });
     return Effect.gen(function* () {
-      yield* branchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) }).pipe(
-        withJsonErrorHandling,
-      );
+      yield* runBranchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) }).pipe(Effect.exit);
       expect(out.failures).toHaveLength(1);
       expect(out.failures[0]).toMatchObject({
         code: "BranchesUnpauseUnexpectedStatusError",
-        entitlement: { feature: "project_restore_size", upgrade_url: upgradeUrl },
+        entitlement: {
+          feature: "project_restore_size",
+          upgrade_url: `${upgradeUrl}?panel=subscriptionPlan&source=cli`,
+        },
       });
     }).pipe(Effect.provide(layer));
   });
@@ -250,7 +250,7 @@ describe("branches unpause integration", () => {
         const cachePath = `${tempRoot.current}/supabase/.temp/linked-project.json`;
         expect(yield* fs.exists(cachePath)).toBe(false);
 
-        yield* branchesUnpause(baseFlags);
+        yield* runBranchesUnpause(baseFlags);
 
         expect(sequence(api.requests)).toEqual([
           `GET ${API}/v1/projects`,
@@ -274,5 +274,5 @@ describe("branches unpause integration", () => {
 
 describeHostedConsent("branches unpause", {
   api: { response: { status: 200, body: null } },
-  invoke: () => ({ run: branchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) }) }),
+  invoke: () => ({ run: runBranchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) }) }),
 });

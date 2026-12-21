@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { V1UpdateAuthServiceConfigOutput } from "@supabase/api/effect";
 import {
@@ -92,7 +92,7 @@ type WorkdirSeed = Effect.Effect<
 const workdirFilesLayer = (toml: string, seed: WorkdirSeed = Effect.void) =>
   Layer.effectDiscard(
     Effect.andThen(writeWorkdirFile(["supabase", "config.toml"], toml), seed),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 
 const jsonText = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJsonText = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -260,7 +260,7 @@ interface SetupOptions {
   readonly v2?: { status: number; body: unknown } | { status: 200; malformedJson: true } | "fail";
   readonly addons?: { status: number; body: unknown };
   readonly postgrestPatch?: { status: number; body: unknown } | "fail";
-  readonly postgresPut?: { status: number; body: unknown } | "fail";
+  readonly postgresPatch?: { status: number; body: unknown } | "fail";
   /** `V1UpdateStorageConfigOutput` is `Schema.Void` — the response body is never decoded, so any status/body pair proves the point. */
   readonly storagePatch?: { status: number; body: unknown } | "fail";
   /** Defaults to a schema-valid `authWriteResponseFixture()` — override the body/status to
@@ -304,7 +304,7 @@ type PushApiRoutes = Pick<
   | "v2"
   | "addons"
   | "postgrestPatch"
-  | "postgresPut"
+  | "postgresPatch"
   | "storagePatch"
   | "authPatch"
   | "project"
@@ -350,10 +350,10 @@ function pushApiHandler(
       return Effect.succeed(jsonResponse(request, p.status, p.body));
     }
     if (url.includes("/config/database/postgres")) {
-      if (opts.postgresPut === "fail") {
+      if (opts.postgresPatch === "fail") {
         return Effect.fail(transportFailure(request));
       }
-      const p = opts.postgresPut ?? { status: 200, body: {} };
+      const p = opts.postgresPatch ?? { status: 200, body: {} };
       return Effect.succeed(jsonResponse(request, p.status, p.body));
     }
     if (url.includes("/config/storage")) {
@@ -416,7 +416,7 @@ function pushApiHandler(
 
 /**
  * Real-client setup, routed by URL — for scenarios writing only `api` (PATCH /postgrest) and
- * `db.settings` (PUT /config/database/postgres), whose response schemas are simple enough to
+ * `db.settings` (PATCH /config/database/postgres), whose response schemas are simple enough to
  * satisfy without hand-decoding a ~200-field record. The v2 project-config read always goes
  * through this same mock.
  */
@@ -511,7 +511,7 @@ describe("config push integration", () => {
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to parse supabase/config.toml: Invalid TOML document: incomplete key-value: cannot find end of key (line 1, column 1)",
+        `failed to parse ${tempRoot.current}/supabase/config.toml: Invalid TOML document: incomplete key-value: cannot find end of key (line 1, column 1)`,
       );
       expect(api.requests).toHaveLength(0);
     }).pipe(Effect.provide(layer));
@@ -540,7 +540,7 @@ describe("config push integration", () => {
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to parse supabase/config.json: Invalid symbol (line 1, column 2)",
+        `failed to parse ${tempRoot.current}/supabase/config.json: Invalid symbol (line 1, column 2)`,
       );
       expect(api.requests).toHaveLength(0);
     }).pipe(Effect.provide(layer));
@@ -1033,7 +1033,7 @@ max_rows = 1000
         expect(api.requests.some((r) => r.method === "PATCH" || r.method === "PUT")).toBe(false);
         expect(api.requests).toHaveLength(0);
         expect(telemetry.flushed).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("a defaulted workdir with no project still points at supabase init", () => {
@@ -1089,7 +1089,7 @@ max_rows = 1000
           expect(causeText).toContain("failed to change workdir: chdir");
         }
         expect(api.requests).toHaveLength(0);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1117,7 +1117,7 @@ max_rows = 1000
         }
         expect(api.requests).toHaveLength(0);
         expect(telemetry.flushed).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("emits a structured summary in json mode with every payload field", () => {
@@ -1199,7 +1199,7 @@ max_rows = 1000
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.",
+        `failed to read supabase/config.toml, config.json or config.jsonc in ${tempRoot.current} or any parent directory: file not found. Run \`supabase init\` to create one.`,
       );
     }).pipe(Effect.provide(layer));
   });
@@ -1242,7 +1242,7 @@ max_rows = 1000
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("sends only the one differing db.settings key", () => {
+  it.effect("sends only the one differing db.settings key with PATCH", () => {
     const { layer, api } = setup({
       toml: `project_id = "test"
 [db.settings]
@@ -1270,11 +1270,9 @@ statement_timeout = "8s"
     });
     return Effect.gen(function* () {
       yield* configPush({ remote: Option.none(), projectRef: Option.none() });
-      const put = api.requests.find(
-        (r) => r.method === "PUT" && r.url.includes("/config/database/postgres"),
-      );
-      expect(put).toBeDefined();
-      expect(put?.body).toEqual({ statement_timeout: "8s" });
+      const writes = api.requests.filter((r) => r.url.includes("/config/database/postgres"));
+      expect(writes.map((r) => r.method)).toEqual(["PATCH"]);
+      expect(writes[0]?.body).toEqual({ statement_timeout: "8s" });
 
       assertPermissionDrift({ command: "config push", requests: api.requests, exact: true });
     }).pipe(Effect.provide(layer));
@@ -1794,7 +1792,7 @@ otp_expiry = 120
     return Effect.gen(function* () {
       yield* configPush({ remote: Option.none(), projectRef: Option.none() });
       expect(out.stderrText).toContain(
-        "Note: 1 remote property is not declared in supabase/config.toml and was left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).",
+        `Note: 1 remote property is not declared in ${tempRoot.current}/supabase/config.toml and was left unchanged (config push no longer resets undeclared properties to their defaults; run \`supabase config diff\` to inspect).`,
       );
       expect(
         api.requests.some((r) => r.method === "PATCH" || r.method === "PUT" || r.method === "POST"),
@@ -1976,7 +1974,7 @@ content_path = "./templates/invite.html"
       expect(update).toBeDefined();
       const input = yield* decodeJsonRecord(update?.input);
       expect(input["mailer_templates_invite_content"]).toBe("<h1>Nested invite</h1>");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -2150,7 +2148,7 @@ secret = "${DOTENVX_ENCRYPTED_VALUE}"
           Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
         );
         expect(message).toBe(
-          "auth.external.slack in supabase/config.toml is no longer supported. Use auth.external.slack_oidc instead.",
+          `auth.external.slack in ${tempRoot.current}/supabase/config.toml is no longer supported. Use auth.external.slack_oidc instead.`,
         );
         expect(api.requests).toHaveLength(0);
       }).pipe(Effect.provide(layer));
@@ -2710,12 +2708,12 @@ secret = "env(MISSING_CAPTCHA_SECRET)"
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("a db.settings PUT failure fails the push", () => {
+  it.effect("a db.settings PATCH failure fails the push", () => {
     const toml = `project_id = "test"\n[db.settings]\neffective_cache_size = "768MB"\n`;
     const { layer } = setupService({
       toml,
       yes: true,
-      v1: { updatePostgresConfig: () => v1TransportFailure("boom") },
+      v1: { patchPostgresConfig: () => v1TransportFailure("boom") },
     });
     return Effect.gen(function* () {
       const exit = yield* configPush({ remote: Option.none(), projectRef: Option.none() }).pipe(
@@ -4018,7 +4016,7 @@ describeHostedConsent("config push", {
         path.join(workdir, "supabase", "config.toml"),
         `project_id = "test"\n[api]\nmax_rows = 2000\n`,
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   invoke: () => ({
     run: configPush({ remote: Option.none(), projectRef: Option.none() }).pipe(
       Effect.provide(cliConfigValuesTestLayer),

@@ -7,6 +7,10 @@ import * as Publication from "./Publication.ts";
 import { removeEmptyDirectory } from "./drivers/FileSystem.ts";
 import { acquireLock, errcode, isBusy, isMissing, takeLock } from "./drivers/Sqlite.ts";
 
+/** The address a native stack's owner listeners bind; a container engine's always bind every interface. */
+export const ListenAddress = Schema.Literals(["127.0.0.1", "0.0.0.0"]);
+export type ListenAddress = Schema.Schema.Type<typeof ListenAddress>;
+
 /** What the current lease holder publishes: an owner's control endpoint, or a sweeper's marker. */
 export const LeaseHolder = Schema.Union([
   Schema.Struct({
@@ -17,6 +21,8 @@ export const LeaseHolder = Schema.Union([
     lifetime: Schema.Literals(["session", "detached"]),
     startedAt: Schema.String,
     secret: Schema.String,
+    /** The address this owner's listeners bind; absent is an owner from a release that bound its runtime's default. */
+    listenAddress: Schema.optionalKey(ListenAddress),
   }),
   Schema.Struct({ role: Schema.Literal("sweeper"), pid: Schema.Int, startedAt: Schema.String }),
 ]);

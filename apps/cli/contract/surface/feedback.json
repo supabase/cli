@@ -1,0 +1,120 @@
+{
+  "formatVersion": 1,
+  "noun": "feedback",
+  "category": "Feedback",
+  "entries": [
+    {
+      "path": [
+        "feedback"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Send feedback to the Supabase team",
+      "description": "Send feedback about the Supabase CLI to the Supabase team.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "tell the Supabase team what I think of the CLI",
+          "share a suggestion or complaint with the Supabase team",
+          "send a quick comment about the CLI"
+        ],
+        "keywords": [
+          "suggestion",
+          "complaint"
+        ]
+      }
+    },
+    {
+      "path": [
+        "feedback",
+        "add"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Send feedback to the Supabase team",
+      "description": "Send quick feedback about the Supabase CLI to the Supabase team.",
+      "examples": [
+        {
+          "command": "supabase feedback add \"when I run multiple stacks in parallel I get port conflicts\"",
+          "description": "Send quick feedback about a papercut in one line"
+        },
+        {
+          "command": "supabase feedback add -- \"--yes should be the default in CI\"",
+          "description": "Use -- when the message starts with a dash"
+        },
+        {
+          "command": "supabase feedback add --project-ref abcdefghijklmnopqrst \"branching is slow here\"",
+          "description": "Attribute the feedback to a project from an unlinked directory"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "message",
+          "description": "Freeform feedback. Bare words are joined with spaces. 1000 character limit."
+        }
+      ],
+      "flags": [
+        {
+          "name": "project-ref",
+          "description": "Project ref to attribute the feedback to (defaults to SUPABASE_PROJECT_ID, then the linked project)."
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "send a one-line note about the CLI to Supabase",
+          "report a papercut or annoyance in the CLI",
+          "give a quick suggestion from the terminal"
+        ],
+        "keywords": [
+          "papercut",
+          "suggestion"
+        ]
+      }
+    },
+    {
+      "path": [
+        "feedback",
+        "delete"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Delete previously submitted feedback",
+      "description": "Delete previously submitted feedback using its deletion token.",
+      "examples": [
+        {
+          "command": "supabase feedback delete 123e4567-e89b-12d3-a456-426614174000",
+          "description": "Delete feedback using the token printed when it was submitted"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "token",
+          "description": "Deletion token (UUID) printed when the feedback was submitted."
+        }
+      ],
+      "flags": [
+        {
+          "name": "project-ref",
+          "description": "Project ref of the Supabase project the feedback was submitted with."
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "remove feedback I sent earlier",
+          "retract a message I sent to the Supabase team",
+          "delete my feedback using the token"
+        ],
+        "keywords": [
+          "retract"
+        ]
+      }
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { legacyProjectStateLayer } from "../../shared/config/legacy-project-state.layer.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { catalogPins, orioledbVersions } from "@supabase/stack/internal/artifacts";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { CliOutput, Command } from "effect/cli";
 import {
   Cause,
@@ -40,9 +40,16 @@ import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
 import { processControlLayer } from "../../shared/runtime/process-control.layer.ts";
 import { TelemetryRuntime } from "../../shared/telemetry/runtime.service.ts";
 import { makeTelemetryIdentity } from "../../shared/telemetry/identity.ts";
-import { servicesCommand } from "./services.command.ts";
-import { services } from "./services.handler.ts";
+import { servicesCommand, servicesDelivery } from "./services.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-layer.ts";
+
+const services = (flags: Record<string, never>) =>
+  CommandExecutor.use((executor) =>
+    executor.run(servicesDelivery, flags, commandProjectLayer),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["services"])]));
 
 const LOCAL_POSTGRES_VERSION = dockerfileServiceImageRaw("pg").split(":")[1] ?? "";
 
@@ -104,8 +111,8 @@ function setup(
     cachedRefs,
     layer: Layer.mergeAll(
       cliConfigValuesTestLayer,
-      BunServices.layer,
-      legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
+      Platform.layer,
+      legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
       FetchHttpClient.layer,
       mockRuntimeInfo({
         cwd: opts.workdir ?? defaultWorkdir.current,
@@ -113,6 +120,9 @@ function setup(
       }),
       out.layer,
       telemetry.layer,
+      mockAnalytics().layer,
+      processControlLayer,
+      Platform.cryptoLayer,
       Layer.succeed(OutputFlag, opts.outputFlag ?? Option.none()),
       Layer.succeed(
         CommandSettings,
@@ -126,6 +136,7 @@ function setup(
           projectHost: "supabase.co",
           poolerHost: "supabase.com",
           dashboardUrl: "https://supabase.com/dashboard",
+          profileSource: "builtin",
           accessToken: Option.none(),
           projectId: Option.none(),
           workdir: opts.workdir ?? defaultWorkdir.current,
@@ -244,8 +255,8 @@ function expectFailureTag(exit: Exit.Exit<unknown, unknown>, tag: string) {
 }
 
 describe("services", () => {
-  it.effect("surfaces credential storage permission failures", () => {
-    const { layer } = setup({
+  it.effect("caches the linked ref once on credential storage permission failure", () => {
+    const { layer, cachedRefs } = setup({
       accessTokenFailure: PlatformError.systemError({
         _tag: "PermissionDenied",
         module: "FileSystem",
@@ -255,9 +266,12 @@ describe("services", () => {
     });
 
     return Effect.gen(function* () {
+      const ref = "abcdefghijklmnopqrst";
+      yield* writeTempFile(defaultWorkdir.current, "project-ref", ref);
       const exit = yield* services({}).pipe(Effect.provide(layer), Effect.exit);
       expectFailureTag(exit, "PlatformError");
-    });
+      expect(cachedRefs).toEqual([ref]);
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   // `it.live`: the command wiring drives real timeouts, so it needs the live clock.
@@ -270,13 +284,14 @@ describe("services", () => {
       const args = ["services"];
       const layer = Layer.mergeAll(
         cliConfigValuesTestLayer,
-        BunServices.layer,
-        BunCrypto.layer,
-        legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
+        Platform.layer,
+        Platform.cryptoLayer,
+        legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
         processControlLayer,
         CliOutput.layer(textCliOutputFormatter()),
         out.layer,
         analytics.layer,
+        commandExecutorLayer,
         processEnvLayer({ SUPABASE_HOME: workdir, SUPABASE_NO_KEYRING: "1" }),
         mockRuntimeInfo({ cwd: workdir, homeDir: workdir }),
         mockTty({ stdinIsTty: false, stdoutIsTty: false }),
@@ -304,7 +319,7 @@ describe("services", () => {
       expect(out.stdoutText).toContain("supabase/postgres");
       expect(out.stdoutText).toContain("supabase/gotrue");
       expect(out.stderrText).not.toContain("Access token not provided");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("prints the services table by default", () => {
@@ -349,7 +364,7 @@ describe("services", () => {
           local: postgresVersionForDbMajorVersion(15),
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("uses the stack artifact catalog when the stack backend is selected", () =>
@@ -381,7 +396,7 @@ describe("services", () => {
         }),
       );
       expect(rows.map((row) => row.name)).not.toContain("ghcr.io/supabase/cli/vector");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("applies the stack PostgreSQL environment override", () =>
@@ -404,7 +419,7 @@ describe("services", () => {
           local: catalogUpstreamVersion("postgres", { additional: true }),
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("reports the pinned OrioleDB build selected by SUPABASE_DB_ORIOLEDB_VERSION", () =>
@@ -428,7 +443,7 @@ describe("services", () => {
         }),
       );
       expect(out.stderrText).toBe("");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -457,7 +472,7 @@ describe("services", () => {
         );
         expect(out.stderrText).toContain("unsupported PostgreSQL major version: 16");
         expect(out.stderrText).toContain("using default stack catalog versions");
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("reports malformed config causes before falling back to the stack catalog", () =>
@@ -476,7 +491,7 @@ describe("services", () => {
       );
       expect(out.stderrText).toMatch(/^failed to read config:/);
       expect(out.stderrText).toContain("using default stack catalog versions");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("reports an invalid supabase.lock before falling back to the bundled versions", () =>
@@ -497,7 +512,7 @@ describe("services", () => {
       );
       expect(out.stderrText).toContain("supabase/supabase.lock");
       expect(out.stderrText).toContain("using default stack catalog versions");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("reads config.json over config.toml for local image selection", () =>
@@ -517,7 +532,7 @@ describe("services", () => {
           local: postgresVersionForDbMajorVersion(15),
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("applies linked-project remote config overrides when choosing the local image", () =>
@@ -544,7 +559,7 @@ major_version = 15
           local: postgresVersionForDbMajorVersion(15),
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("warns and skips the remote lookup for a malformed linked project ref", () =>
@@ -557,7 +572,7 @@ major_version = 15
 
       expect(out.stderrText).toContain(INVALID_PROJECT_REF_MESSAGE);
       expect(out.stdoutText).toContain("supabase/postgres");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   // A token present doesn't bypass the format guard (the warning is
@@ -573,7 +588,7 @@ major_version = 15
 
       expect(out.stderrText).toContain(INVALID_PROJECT_REF_MESSAGE);
       expect(out.stdoutText).toContain("supabase/postgres");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.live("fetches and merges remote versions for a valid ref when logged in", () =>
@@ -702,7 +717,7 @@ major_version = 15
         "Run supabase link to update services set to linked (the default) in supabase/supabase.lock",
       );
       expect(stack.out.stderrText).not.toContain("You are running different service versions");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("reports pinned legacy temp service versions", () =>
@@ -719,11 +734,12 @@ major_version = 15
       expect(rows).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ name: "supabase/postgres", local: "15.1.0.117" }),
-          expect.objectContaining({ name: "supabase/gotrue", local: "2.74.2" }),
+          // A bare pin shows the v-prefixed tag start runs.
+          expect.objectContaining({ name: "supabase/gotrue", local: "v2.74.2" }),
           expect.objectContaining({ name: "supabase/storage-api", local: "v1.28.0" }),
         ]),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("reports the Deno 1 edge-runtime image instead of the temp pin", () =>
@@ -741,7 +757,7 @@ major_version = 15
           local: "v1.68.4",
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([
@@ -773,7 +789,7 @@ major_version = 15
           expect(causeText).toContain("CliConfigValueError");
           expect(causeText).toContain('Invalid SUPABASE_API_PORT="notaport"');
         }
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("prints config load errors and falls back to the default matrix", () =>
@@ -787,7 +803,7 @@ major_version = 15
       expect(out.stdoutText).toContain("supabase/postgres");
       expect(out.stdoutText).not.toContain("v9.9.9");
       expect(out.stderrText).not.toBe("");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("emits structured JSON for --output pretty combined with --output-format json", () => {
@@ -798,8 +814,8 @@ major_version = 15
     return Effect.gen(function* () {
       yield* services({}).pipe(Effect.provide(layer));
 
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        message: "",
         services: expect.arrayContaining([
           expect.objectContaining({
             name: "supabase/postgres",
@@ -816,8 +832,9 @@ major_version = 15
     return Effect.gen(function* () {
       yield* services({}).pipe(Effect.provide(layer));
 
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
+      expect(out.events.find((event) => event.type === "result")?.data).toMatchObject({
+        message: "",
         services: expect.arrayContaining([
           expect.objectContaining({
             name: "supabase/postgres",
@@ -877,7 +894,7 @@ major_version = 15
 
       expect(out.stderrText).toContain("failed to load project ref: ");
       expect(out.stdoutText).toContain("supabase/postgres");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("flushes telemetry state after the command finishes", () => {

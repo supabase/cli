@@ -1,0 +1,58 @@
+{
+  "formatVersion": 1,
+  "noun": "link",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "link"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Link to a Supabase project",
+      "description": "Link to a Supabase project.",
+      "examples": [
+        {
+          "command": "supabase link abcdefghijklmnopqrst",
+          "description": "Link to a project by ref"
+        },
+        {
+          "command": "supabase link my-branch",
+          "description": "Link to a branch of the currently linked project by name"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "ref-or-branch",
+          "description": "Project ref, or the name (or UUID) of a branch of the currently linked project. Values that are exactly 20 lowercase letters are always treated as project refs."
+        }
+      ],
+      "flags": [
+        {
+          "name": "project-ref",
+          "description": "Project ref of the Supabase project, or the name of one of its branches."
+        },
+        {
+          "name": "skip-pooler",
+          "description": "Use direct connection instead of pooler."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "connect my local folder to a hosted project by ref",
+          "point my local project at one of its preview branches",
+          "choose which remote project later commands will use"
+        ],
+        "keywords": [
+          "project ref",
+          "hosted project",
+          "branch",
+          "pooler"
+        ]
+      }
+    }
+  ]
+}

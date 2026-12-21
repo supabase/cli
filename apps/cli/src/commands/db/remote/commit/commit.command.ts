@@ -41,7 +41,7 @@ export const dbRemoteCommitCommand = Command.make("commit", config).pipe(
   }),
   Command.withHandler(() =>
     removedCommand("Use `supabase db pull --remote` instead.").pipe(
-      withCommandTelemetry(),
+      withCommandTelemetry({ aliasConfig: config }),
       withJsonErrorHandling,
     ),
   ),

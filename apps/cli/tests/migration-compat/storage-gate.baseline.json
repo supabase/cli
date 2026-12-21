@@ -1,0 +1,30 @@
+{
+  "revision": "5814bc5272c7e8299f10418273f98dbc47f2dab7",
+  "argv": ["--output-format", "<format>", "storage"],
+  "cases": {
+    "mv/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "ls/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "mv/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-09T18:00:41.716Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "ls/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-09T18:00:41.877Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

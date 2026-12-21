@@ -5,7 +5,7 @@ import {
   inspectText,
   type InspectQuerySpec,
 } from "../inspect-query.ts";
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../../command-internal/supabase-managed.ts";
 
 // Ordinary tables only; materialized views and partitioned parents are out of scope.
 const SQL = `
@@ -38,7 +38,7 @@ ORDER BY pg_total_relation_size(main.reltoastrelid) DESC, name`;
 export const toastSizesSpec: InspectQuerySpec = {
   name: "toast-sizes",
   sql: SQL,
-  params: () => [likeEscapeSchema(INTERNAL_SCHEMAS)],
+  params: () => [MANAGED_SCHEMA_PATTERNS],
   headers: [
     "Table",
     "Total Size",

@@ -18,6 +18,7 @@ import { makeDockerImageResolver } from "../../command-internal/docker-image-res
 import { DENO1_EDGE_RUNTIME_VERSION } from "./functions.shared.ts";
 import { bitbucketCloneDir } from "../../command-internal/bitbucket-pipeline.ts";
 import { sanitizeProjectId } from "../config/project-id.ts";
+import { createTar } from "../compute/tar.ts";
 
 export function toSlash(pathname: string) {
   return pathname.replaceAll("\\", "/");
@@ -71,7 +72,19 @@ const dockerComposeProjectLabel = "com.docker.compose.project";
 export function dockerProjectLabels(projectId: string) {
   return {
     [dockerCliProjectLabel]: projectId,
-    [dockerComposeProjectLabel]: projectId,
+    /* Compose lowercases `-p`; the prefix keeps a user's own compose project, named after the
+       directory like project_id, from adopting or removing the stack. */
+    [dockerComposeProjectLabel]: `supabase_${projectId.toLowerCase()}`,
+  };
+}
+
+/* The rest of the label set Docker Desktop's group Stop (`docker compose -p <project> stop`)
+   selects on; Compose only checks that config-hash is present. */
+export function dockerComposeServiceLabels(service: string) {
+  return {
+    "com.docker.compose.service": service,
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.config-hash": "supabase-cli",
   };
 }
 
@@ -84,20 +97,17 @@ export function toDockerPath(hostPath: string, path: Pick<Path.Path, "resolve">)
  * In-memory tar bytes for `docker cp - <container>:/` delivery, which needs no
  * daemon-visible host path. Keys are absolute container paths; leading slashes
  * are stripped into the tar entry names since the archive extracts at the
- * container root. `Bun.Archive` exposes no per-entry mode option, so entries
- * carry its `0644` default.
+ * container root. Entries carry mode `0644`, so non-root container processes can
+ * read them. A path USTAR cannot represent fails with `TarPathTooLongError`.
  */
-export function containerArchiveBytes(
-  files: Readonly<Record<string, string>>,
-): Promise<Uint8Array> {
-  return new Bun.Archive(
-    Object.fromEntries(
-      Object.entries(files).map(([containerPath, content]) => [
-        containerPath.replace(/^\/+/, ""),
-        content,
-      ]),
-    ),
-  ).bytes();
+export function containerArchiveBytes(files: Readonly<Record<string, string>>) {
+  const encoder = new TextEncoder();
+  return createTar(
+    Object.entries(files).map(([containerPath, content]) => ({
+      path: containerPath.replace(/^\/+/, ""),
+      contents: encoder.encode(content),
+    })),
+  );
 }
 
 export interface FunctionsDockerRunSpec {
@@ -154,20 +164,13 @@ function collectByteStream<E>(
   stream: Stream.Stream<Uint8Array, E>,
   onChunk?: (chunk: string) => Effect.Effect<void>,
 ): Effect.Effect<string, E> {
-  return Effect.suspend(() => {
-    const decoder = new TextDecoder();
-    let text = "";
-    const append = (chunk: string) => {
-      text += chunk;
-      return chunk.length > 0 && onChunk !== undefined ? onChunk(chunk) : Effect.void;
-    };
-    return Stream.runForEach(stream, (bytes) =>
-      append(decoder.decode(bytes, { stream: true })),
-    ).pipe(
-      Effect.flatMap(() => append(decoder.decode())),
-      Effect.map(() => text),
-    );
-  });
+  return stream.pipe(
+    Stream.decodeText(),
+    Stream.tap((chunk) =>
+      chunk.length > 0 && onChunk !== undefined ? onChunk(chunk) : Effect.void,
+    ),
+    Stream.mkString,
+  );
 }
 
 // Falls back to `podman` on Docker-less hosts via `spawnContainerCli`.

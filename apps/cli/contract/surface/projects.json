@@ -1,0 +1,235 @@
+{
+  "formatVersion": 1,
+  "noun": "projects",
+  "category": "Projects",
+  "entries": [
+    {
+      "path": [
+        "projects"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage projects",
+      "description": "Manage Supabase projects.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "create, list or delete hosted projects",
+          "see all my projects"
+        ],
+        "keywords": []
+      }
+    },
+    {
+      "path": [
+        "projects",
+        "api-keys"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List API keys",
+      "description": "List all API keys for a Supabase project.",
+      "examples": [
+        {
+          "command": "supabase projects api-keys --remote=abcdefghijklmnopqrst",
+          "description": "List all API keys for a project"
+        },
+        {
+          "command": "supabase projects api-keys --reveal --output json",
+          "description": "List API keys with the secret keys revealed in full"
+        }
+      ],
+      "flags": [
+        {
+          "name": "reveal",
+          "description": "Reveal the secret API keys in full (e.g. sb_secret_...)."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "get anon or service role key for a project",
+          "find my publishable and secret keys",
+          "show my project's API keys"
+        ],
+        "keywords": [
+          "anon key",
+          "service_role",
+          "publishable",
+          "secret key"
+        ]
+      }
+    },
+    {
+      "path": [
+        "projects",
+        "create"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Create a project",
+      "description": "Create a project on Supabase.",
+      "examples": [
+        {
+          "command": "supabase projects create my-project --org-id cool-green-pqdr0qc --db-password ******** --region us-east-1",
+          "description": "Create a new project"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Name of the project to create."
+        }
+      ],
+      "flags": [
+        {
+          "name": "db-password",
+          "description": "Database password of the project."
+        },
+        {
+          "name": "high-availability",
+          "description": "Enable high availability for the project."
+        },
+        {
+          "name": "org-id",
+          "description": "Organization ID to create the project in."
+        },
+        {
+          "name": "region",
+          "description": "Select a region close to you for the best performance.",
+          "choices": [
+            "ap-east-1",
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-central-2",
+            "eu-north-1",
+            "eu-west-1",
+            "eu-west-2",
+            "eu-west-3",
+            "sa-east-1",
+            "us-east-1",
+            "us-east-2",
+            "us-west-1",
+            "us-west-2"
+          ]
+        },
+        {
+          "name": "size",
+          "description": "Select a desired instance size for your project.",
+          "choices": [
+            "large",
+            "medium",
+            "micro",
+            "12xlarge",
+            "16xlarge",
+            "24xlarge",
+            "24xlarge_high_memory",
+            "24xlarge_optimized_cpu",
+            "24xlarge_optimized_memory",
+            "2xlarge",
+            "48xlarge",
+            "48xlarge_high_memory",
+            "48xlarge_optimized_cpu",
+            "48xlarge_optimized_memory",
+            "4xlarge",
+            "8xlarge",
+            "small",
+            "xlarge"
+          ]
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "spin up a new hosted project",
+          "create a new database project in a region",
+          "provision a project from the terminal"
+        ],
+        "keywords": [
+          "new project",
+          "provision",
+          "region"
+        ]
+      }
+    },
+    {
+      "path": [
+        "projects",
+        "delete"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Delete a project",
+      "description": "Delete a Supabase project.",
+      "examples": [
+        {
+          "command": "supabase projects delete abcdefghijklmnopqrst",
+          "description": "Delete a project by ref"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "ref",
+          "description": "Project ref to delete."
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "permanently remove a hosted project",
+          "tear down a project I no longer need"
+        ],
+        "keywords": [
+          "destroy",
+          "remove project"
+        ]
+      }
+    },
+    {
+      "path": [
+        "projects",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List all projects",
+      "description": "List all Supabase projects the logged-in user can access.",
+      "examples": [
+        {
+          "command": "supabase projects list",
+          "description": "List all projects"
+        },
+        {
+          "command": "supabase projects list --output-format json",
+          "description": "Machine-readable JSON output"
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see all my projects and their refs",
+          "find a project reference id",
+          "which projects do I have access to"
+        ],
+        "keywords": [
+          "project ref",
+          "ref id"
+        ]
+      }
+    }
+  ]
+}

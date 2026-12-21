@@ -33,11 +33,11 @@ const RULES = [
   "commit-scope-sync",
   "package-runner",
   "lint-disable-reason",
-  "vendor-import",
   "agent-file-link",
   "instruction-link",
   "instruction-budget",
   "config-context-reload",
+  "v3-result-encode-caller",
   "comment-section-banner",
   "doc-reference",
   "comment-filler-word",
@@ -196,10 +196,34 @@ const LINT_DISABLE = /\b(oxlint|eslint)-disable(-next-line|-line)?\b/;
 const LINT_DIRECTIVE = /(\/\/|\/\*)\s*(oxlint|eslint)-disable(-next-line|-line)?\b(.*)/;
 const RUNNER = /\b(npm|yarn) run\b|\bbun run (?![\w./-]*[./])/;
 const CONFIG_CONTEXT_LOAD = /\bloadResolvedConfigContext\(/g;
-const VENDOR_IMPORT = /\b(from|import|require)\s*\(?\s*["'][^"']*\bvendor\/effect\b/g;
+const V3_RESULT_ENCODE = /\bonV3ResultEncode\b/;
+/** The executor that defines the hook, and the commands that shipped the bytes it preserves. */
+const V3_RESULT_ENCODE_CALLERS: ReadonlySet<string> = new Set([
+  "apps/cli/src/command-internal/command-executor.ts",
+  "apps/cli/src/commands/backups/list/list.command.ts",
+  "apps/cli/src/commands/backups/restore/restore.command.ts",
+  "apps/cli/src/commands/branches/create/create.command.ts",
+  "apps/cli/src/commands/branches/list/list.command.ts",
+  "apps/cli/src/commands/branches/pause/pause.command.ts",
+  "apps/cli/src/commands/branches/unpause/unpause.command.ts",
+  "apps/cli/src/commands/branches/update/update.command.ts",
+  "apps/cli/src/commands/functions/list/list.command.ts",
+  "apps/cli/src/commands/logs/logs.sources.ts",
+  "apps/cli/src/commands/orgs/create/create.command.ts",
+  "apps/cli/src/commands/orgs/list/list.command.ts",
+  "apps/cli/src/commands/network-bans/get/get.command.ts",
+  "apps/cli/src/commands/network-bans/remove/remove.command.ts",
+  "apps/cli/src/commands/network-restrictions/get/get.command.ts",
+  "apps/cli/src/commands/network-restrictions/update/update.command.ts",
+  "apps/cli/src/commands/projects/api-keys/api-keys.command.ts",
+  "apps/cli/src/commands/projects/create/create.command.ts",
+  "apps/cli/src/commands/projects/delete/delete.command.ts",
+  "apps/cli/src/commands/projects/list/list.command.ts",
+  "apps/cli/src/commands/secrets/list/list.command.ts",
+  "apps/cli/src/commands/services/services.command.ts",
+  "apps/cli/src/commands/ssl-enforcement/ssl-enforcement.delivery.ts",
+]);
 const DOC_REFERENCE = /(?<![\w./*-])(?:\.{1,2}\/)*(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.md\b/g;
-
-const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
 
 /**
  * Whether a Markdown path named in `file` resolves relative to the file or to one of its
@@ -250,12 +274,17 @@ const sourceViolations = (
         "`loadResolvedConfigContext` is called more than once; load the config once and pass the result down.",
     });
   }
-  for (const match of codeOnly.matchAll(VENDOR_IMPORT)) {
+  if (
+    file.startsWith("apps/cli/src/") &&
+    !file.endsWith(".test.ts") &&
+    !V3_RESULT_ENCODE_CALLERS.has(file) &&
+    V3_RESULT_ENCODE.test(codeOnly)
+  ) {
     violations.push({
-      rule: "vendor-import",
+      rule: "v3-result-encode-caller",
       file,
-      line: lineAt(codeOnly, match.index),
-      message: "vendor/effect is reference source; import from the `effect` package.",
+      message:
+        "`hooks.onV3ResultEncode` only preserves output that shipped in v3; use standard result delivery.",
     });
   }
   let comments = 0;
@@ -587,17 +616,16 @@ const instructionViolations = Effect.fn("RepoPolicy.instructions")(function* (
 const collect = Effect.fn("RepoPolicy.collect")(function* (repoRoot: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const everything = yield* trackedFiles(repoRoot);
-  const known = new Set(everything.map((file) => file.path));
+  const files = yield* trackedFiles(repoRoot);
+  const known = new Set(files.map((file) => file.path));
   const dirs = new Set(
-    everything.flatMap((file) =>
+    files.flatMap((file) =>
       file.path
         .split("/")
         .slice(0, -1)
         .map((_, index, parts) => parts.slice(0, index + 1).join("/")),
     ),
   );
-  const files = everything.filter((file) => !file.path.startsWith("vendor/"));
   const tiersByWorkspace = new Map(
     yield* Effect.forEach(
       files.filter((file) => VITEST_CONFIG.test(file.path)),

@@ -29,21 +29,25 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "@supabase/source": "./src/core/index.ts",
       "bun": "./src/core/index.ts",
       "types": "./dist/core/index.d.ts",
       "default": "./dist/core/index.js"
     },
     "./internal": {
+      "@supabase/source": "./src/internal/index.ts",
       "bun": "./src/internal/index.ts",
       "types": "./dist/internal/index.d.ts",
       "default": "./dist/internal/index.js"
     },
     "./convert": {
+      "@supabase/source": "./src/convert/index.ts",
       "bun": "./src/convert/index.ts",
       "types": "./dist/convert/index.d.ts",
       "default": "./dist/convert/index.js"
     },
     "./io": {
+      "@supabase/source": "./src/io/node.ts",
       "bun": "./src/io/bun.ts",
       "node": {
         "types": "./dist/io/node.d.ts",
@@ -59,16 +63,19 @@
       }
     },
     "./effect": {
+      "@supabase/source": "./src/core/effect.ts",
       "bun": "./src/core/effect.ts",
       "types": "./dist/core/effect.d.ts",
       "default": "./dist/core/effect.js"
     },
     "./effect/io": {
+      "@supabase/source": "./src/io/effect.ts",
       "bun": "./src/io/effect.ts",
       "types": "./dist/io/effect.d.ts",
       "default": "./dist/io/effect.js"
     },
     "./effect/convert": {
+      "@supabase/source": "./src/convert/effect.ts",
       "bun": "./src/convert/effect.ts",
       "types": "./dist/convert/effect.d.ts",
       "default": "./dist/convert/effect.js"
@@ -104,7 +111,7 @@
     "effect": "catalog:",
     "semantic-release": "catalog:",
     "tsrs": "catalog:",
-    "vite": "^8.3.8",
+    "vite": "^8.4.2",
     "vitest": "catalog:"
   },
   "peerDependencies": {

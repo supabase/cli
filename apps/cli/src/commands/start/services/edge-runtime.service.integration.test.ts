@@ -1,7 +1,7 @@
 import { FileSystem, Path } from "effect";
 
 import { expect, layer } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { edgeRuntimeNofileUlimit } from "../../../shared/stack-constants.ts";
 import { ConfigProvider, Effect, Exit, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -116,7 +116,7 @@ const envEntries = Effect.fnUntraced(function* (runCall: {
   return (yield* fs.readFileString(envFilePath)).split("\n").filter((line) => line.length > 0);
 });
 
-layer(BunServices.layer)("startStackEdgeRuntimeContainer", (it) => {
+layer(Platform.layer)("startStackEdgeRuntimeContainer", (it) => {
   const tempWorkdir = useTempWorkdir("supabase-edge-runtime-service-int-");
 
   // Only needs to exist — every scenario here has zero declared functions,
@@ -129,7 +129,7 @@ layer(BunServices.layer)("startStackEdgeRuntimeContainer", (it) => {
         yield* fs.makeDirectory(path.join(tempWorkdir.current, "supabase", "functions"), {
           recursive: true,
         });
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
   });
 
@@ -292,19 +292,31 @@ layer(BunServices.layer)("startStackEdgeRuntimeContainer", (it) => {
   );
 
   it.effect(
-    "stamps its own com.supabase.cli.workdir label so a later stop from a different cwd can reclaim this container's staged-secret directory",
+    "labels its workdir, so a stop from another cwd can reclaim its staged secrets, and its Compose service, so Docker Desktop's group Stop finds it",
     () =>
       Effect.gen(function* () {
         const mock = mockDockerSpawner();
         const out = mockOutput();
 
-        yield* startStackEdgeRuntimeContainer(baseInput(tempWorkdir.current)).pipe(
+        yield* startStackEdgeRuntimeContainer({
+          ...baseInput(tempWorkdir.current),
+          projectId: "My_Proj",
+        }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, mock.spawner),
           Effect.provide(out.layer),
         );
 
-        const runCall = mock.runCall;
-        expect(runCall.args).toContain(`com.supabase.cli.workdir=${tempWorkdir.current}`);
+        const args = mock.runCall.args;
+        expect(args.filter((_, index) => args[index - 1] === "--label")).toEqual(
+          expect.arrayContaining([
+            `com.supabase.cli.workdir=${tempWorkdir.current}`,
+            "com.supabase.cli.project=My_Proj",
+            "com.docker.compose.project=supabase_my_proj",
+            "com.docker.compose.service=edge_runtime",
+            "com.docker.compose.oneoff=False",
+            "com.docker.compose.config-hash=supabase-cli",
+          ]),
+        );
       }),
   );
 

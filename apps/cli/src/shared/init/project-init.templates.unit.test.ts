@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Predicate } from "effect";
 import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "@supabase/config";
@@ -28,8 +28,9 @@ function normalizeNewlines(text: string): string {
 }
 
 const renderTomlTemplate = (projectId: string, useOrioledb: boolean, experimentalStack = false) =>
-  convertCliConfigJsoncToToml(renderCliConfigTemplate(projectId, useOrioledb, experimentalStack))
-    .text;
+  convertCliConfigJsoncToToml(
+    renderCliConfigTemplate(projectId, useOrioledb, { experimentalStack }),
+  ).text;
 
 // Vendored copies of the init-template scaffold files. Dotted file
 // names are de-dotted so git/tooling don't interpret the fixtures themselves.
@@ -180,7 +181,7 @@ describe("project init templates", () => {
       expect(lines(renderTomlTemplate("demo-project", true))).toEqual(
         lines(yield* renderExpectedNativeEject),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("models every template action in the scaffold, so it cannot silently drift", () =>
@@ -190,7 +191,7 @@ describe("project init templates", () => {
       // to match before shipping.
       const unresolvedActions = (yield* renderExpectedInitOutput).match(/\{\{[^}]*\}\}/g) ?? [];
       expect(new Set(unresolvedActions)).toEqual(new Set(["{{ .Code }}"]));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it("renders the SMS and MFA phone OTP templates as GoTrue templates, not raw template escapes", () => {
@@ -205,7 +206,7 @@ describe("project init templates", () => {
   it("pins init's OrioleDB version to the newest OrioleDB 17 build the catalog publishes", () => {
     const pinned = orioledbVersions().filter((version) => postgresMajor(version) === "17");
     for (const experimentalStack of [false, true]) {
-      const rendered = renderCliConfigTemplate("demo-project", true, experimentalStack);
+      const rendered = renderCliConfigTemplate("demo-project", true, { experimentalStack });
       const version = /^\s*"orioledb_version": "(.+)",$/m.exec(rendered)?.[1] ?? "";
       expect(pinned).toContain(version);
       for (const other of pinned)
@@ -230,14 +231,19 @@ describe("project init templates", () => {
       expect(loaded?.document).toHaveProperty("auth.email.enable_signup", true);
       expect(loaded?.document).toHaveProperty("auth.sms.enable_signup", false);
       expect(loaded?.deprecatedPaths).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it("renders a config with no keys the schema does not recognize", () => {
     for (const experimentalStack of [false, true]) {
       for (const useOrioledb of [false, true]) {
-        const rendered = renderCliConfigTemplate("demo-project", useOrioledb, experimentalStack);
-        expect(findUnknownCliConfigKeys(parseJsonc(rendered))).toEqual([]);
+        for (const migrationChecks of [false, true]) {
+          const rendered = renderCliConfigTemplate("demo-project", useOrioledb, {
+            experimentalStack,
+            migrationChecks,
+          });
+          expect(findUnknownCliConfigKeys(parseJsonc(rendered))).toEqual([]);
+        }
       }
     }
   });
@@ -278,7 +284,7 @@ describe("project init templates", () => {
   });
 
   it("opts the experimental stack template into stack enabled without default listener ports", () => {
-    const rendered = renderCliConfigTemplate("demo-project", false, true);
+    const rendered = renderCliConfigTemplate("demo-project", false, { experimentalStack: true });
     const parsed = parseJsonc(rendered) as {
       api: Record<string, unknown>;
       db: Record<string, unknown> & { pooler: Record<string, unknown> };
@@ -303,7 +309,7 @@ describe("project init templates", () => {
   });
 
   it("comments out the secrets and S3 settings in the experimental stack template", () => {
-    const rendered = renderCliConfigTemplate("demo-project", false, true);
+    const rendered = renderCliConfigTemplate("demo-project", false, { experimentalStack: true });
     const parsed = parseJsonc(rendered) as {
       studio: Record<string, unknown>;
       experimental: Record<string, unknown>;
@@ -320,7 +326,7 @@ describe("project init templates", () => {
   it.effect("matches the .gitignore scaffold", () =>
     Effect.gen(function* () {
       expect(INIT_GITIGNORE_TEMPLATE).toBe(yield* readVendoredTemplate("gitignore"));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("matches the VS Code extensions scaffold", () =>
@@ -328,7 +334,7 @@ describe("project init templates", () => {
       expect(VSCODE_EXTENSIONS_TEMPLATE).toBe(
         yield* readVendoredTemplate("vscode-extensions.json.golden"),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("matches the VS Code settings scaffold", () =>
@@ -336,7 +342,7 @@ describe("project init templates", () => {
       expect(VSCODE_SETTINGS_TEMPLATE).toBe(
         yield* readVendoredTemplate("vscode-settings.json.golden"),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.each([
@@ -361,7 +367,7 @@ describe("project init templates", () => {
   it.effect("matches the IntelliJ scaffold", () =>
     Effect.gen(function* () {
       expect(INTELLIJ_DENO_TEMPLATE).toBe(yield* readVendoredTemplate("idea-deno.xml"));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
 

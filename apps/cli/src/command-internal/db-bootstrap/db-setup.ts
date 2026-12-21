@@ -13,7 +13,10 @@ import type { CliConfig } from "@supabase/config";
 import { Data, Effect, type FileSystem, Option, type Path, Schedule } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import type { LocalServiceVersionOverrides } from "../../shared/services/services.shared.ts";
+import type {
+  LocalServiceVersionName,
+  LocalServiceVersionOverrides,
+} from "../../shared/services/services.shared.ts";
 import { slimImagesEnabled } from "../../shared/services/slim-images.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
@@ -31,7 +34,7 @@ import type {
 import type { ProjectRefReadError } from "../../shared/config/legacy-project-state.service.ts";
 import { DbConfigLoadError } from "../db-config.errors.ts";
 import { checkDbConfig } from "../db-config.read.ts";
-import { CLI_PROJECT_LABEL, localDbContainerId } from "../docker-ids.ts";
+import { localDbContainerId } from "../docker-ids.ts";
 import { DockerRun, type DockerRunOpts } from "../docker-run.service.ts";
 import { migrateAndSeed } from "../migrate-and-seed.ts";
 import { MigrationApplyError, execSqlFile } from "../migration-apply.ts";
@@ -40,13 +43,17 @@ import { statementInstallsPgNet } from "../pg-net-guidance.ts";
 import type { MigrationSeedError } from "../seed.ts";
 import { ramInBytes } from "../size-units.ts";
 import { MigrationVaultError, type VaultSecret, upsertVaultSecrets } from "../vault.ts";
-import { ensureImagesCached, type ImagePrepullError } from "./image-prepull.ts";
-import { resolvePinnedImage } from "./pinned-image.ts";
-import { COMPOSE_PROJECT_LABEL } from "./container-lifecycle.ts";
+import { ensurePinnedImagesCached, type ImagePrepullError } from "./image-prepull.ts";
+import {
+  type PinnedImageFallback,
+  pinnedImageFallback,
+  resolvePinnedImage,
+} from "./pinned-image.ts";
 import { REALTIME_TENANT_ID, buildRealtimeEnv } from "./realtime-env.ts";
-import { STACK_DB_WEBHOOK_SQL } from "./templates/db-webhook.sql.ts";
+import { START_DB_WEBHOOK_SQL } from "./templates/db-webhook.sql.ts";
 import { startInternalDbPassword, startInternalDbUrl } from "./internal-db-connection.ts";
 import { CliConfigValues } from "../../config/cli-config-values.service.ts";
+import { dockerProjectLabels } from "../../shared/functions/functions-docker.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
 
@@ -133,6 +140,12 @@ export interface StartDbSetupImages {
   readonly realtime: string;
   readonly storage: string;
   readonly auth: string;
+  /** Each job's bundled replacement for its pinned image, for a pin no registry publishes. */
+  readonly fallbacks?: {
+    readonly realtime?: PinnedImageFallback;
+    readonly storage?: PinnedImageFallback;
+    readonly auth?: PinnedImageFallback;
+  };
 }
 
 /**
@@ -151,6 +164,11 @@ function resolveDbSetupImages(
     realtime: resolvePinnedImage("realtime", "realtime", serviceVersionOverrides, slim),
     storage: resolvePinnedImage("storage", "storage", serviceVersionOverrides, slim),
     auth: resolvePinnedImage("gotrue", "auth", serviceVersionOverrides, slim),
+    fallbacks: {
+      realtime: pinnedImageFallback("realtime", "realtime", serviceVersionOverrides, slim),
+      storage: pinnedImageFallback("storage", "storage", serviceVersionOverrides, slim),
+      auth: pinnedImageFallback("gotrue", "auth", serviceVersionOverrides, slim),
+    },
   };
 }
 
@@ -326,7 +344,7 @@ const execSqlConstant = Effect.fnUntraced(function* (
  * discoverable by `supabase stop`. Stdout is discarded; stderr is teed to the parent's own stderr
  * only under `--debug`.
  *
- * Resolves `opts.image` itself via `ensureImagesCached` immediately before running this job — the
+ * Resolves `opts.image` itself via `ensurePinnedImagesCached` immediately before running this job — the
  * long-running containers' own ambient-only resolver never sees `opts.projectEnvValues`, and
  * neither caller pre-pulls these three images as a batch.
  */
@@ -334,6 +352,7 @@ const runStartMigrateJob = Effect.fn("DbSetup.runMigrateJob")(function* (
   spawner: Spawner,
   opts: {
     readonly image: string;
+    readonly fallback: PinnedImageFallback | undefined;
     readonly env: Readonly<Record<string, string>>;
     readonly cmd: ReadonlyArray<string>;
     readonly networkId: string;
@@ -346,7 +365,12 @@ const runStartMigrateJob = Effect.fn("DbSetup.runMigrateJob")(function* (
   yield* Effect.annotateCurrentSpan("image.name", opts.image);
   const docker = yield* DockerRun;
   const runtimeInfo = yield* RuntimeInfo;
-  const resolvedImages = yield* ensureImagesCached(spawner, [opts.image], opts.projectEnvValues);
+  const { resolved: resolvedImages, fellBack } = yield* ensurePinnedImagesCached(
+    spawner,
+    [opts.image],
+    opts.fallback === undefined ? [] : [opts.fallback],
+    opts.projectEnvValues,
+  );
   const resolvedImage = resolvedImages.get(opts.image) ?? opts.image;
   // Every container gets this extra host on Linux; Docker Desktop platforms resolve it natively.
   const extraHosts = runtimeInfo.platform === "linux" ? ["host.docker.internal:host-gateway"] : [];
@@ -360,10 +384,7 @@ const runStartMigrateJob = Effect.fn("DbSetup.runMigrateJob")(function* (
     securityOpt: [],
     extraHosts,
     network: { _tag: "named", name: opts.networkId },
-    labels: {
-      [CLI_PROJECT_LABEL]: opts.projectId,
-      [COMPOSE_PROJECT_LABEL]: opts.projectId,
-    },
+    labels: dockerProjectLabels(opts.projectId),
     // Already resolved above; the ambient-only resolver doesn't see `opts.projectEnvValues`.
     skipImageResolve: true,
   };
@@ -386,6 +407,7 @@ const runStartMigrateJob = Effect.fn("DbSetup.runMigrateJob")(function* (
       reason: "database",
     });
   }
+  return fellBack;
 });
 
 /** A smaller, differently-keyed env than the long-running Storage container's own builder. */
@@ -456,30 +478,34 @@ const startInitSchema = Effect.fn("DbSetup.initSchema")(function* (
   yield* Effect.annotateCurrentSpan("db.major_version", input.majorVersion);
   const dbHost = input.dbHost;
   const dbPassword = startInternalDbPassword(input.dbUrl);
+  const fellBack: Array<LocalServiceVersionName> = [];
 
   if (input.config.realtime.enabled) {
     // Realtime's own entrypoint handles migrate + seed before `exec`; passing only `cmd` (no
     // entrypoint override) runs that one-shot job ahead of user migrations.
-    yield* runStartMigrateJob(spawner, {
-      image: input.images.realtime,
-      networkId: input.networkId,
-      projectId: input.projectId,
-      projectEnvValues: input.projectEnvValues,
-      debug: input.debug,
-      env: buildRealtimeEnv({
-        ipVersion: input.config.realtime.ip_version,
-        maxHeaderLength: input.config.realtime.max_header_length,
-        dbHost,
-        dbPassword,
-        jwtSecret: input.jwtSecret,
-        jwks: input.jwks,
-      }),
-      cmd: [
-        "/app/bin/realtime",
-        "eval",
-        `{:ok, _} = Application.ensure_all_started(:realtime)\n{:ok, _} = Realtime.Tenants.health_check("${REALTIME_TENANT_ID}")`,
-      ],
-    });
+    fellBack.push(
+      ...(yield* runStartMigrateJob(spawner, {
+        image: input.images.realtime,
+        fallback: input.images.fallbacks?.realtime,
+        networkId: input.networkId,
+        projectId: input.projectId,
+        projectEnvValues: input.projectEnvValues,
+        debug: input.debug,
+        env: buildRealtimeEnv({
+          ipVersion: input.config.realtime.ip_version,
+          maxHeaderLength: input.config.realtime.max_header_length,
+          dbHost,
+          dbPassword,
+          jwtSecret: input.jwtSecret,
+          jwks: input.jwks,
+        }),
+        cmd: [
+          "/app/bin/realtime",
+          "eval",
+          `{:ok, _} = Application.ensure_all_started(:realtime)\n{:ok, _} = Realtime.Tenants.health_check("${REALTIME_TENANT_ID}")`,
+        ],
+      })),
+    );
   }
   if (input.config.storage.enabled) {
     // `ramInBytes` throws on a malformed value; wrapped so that surfaces as a typed
@@ -502,34 +528,41 @@ const startInitSchema = Effect.fn("DbSetup.initSchema")(function* (
           reason: "invalid_config",
         }),
     });
-    yield* runStartMigrateJob(spawner, {
-      image: input.images.storage,
-      networkId: input.networkId,
-      projectId: input.projectId,
-      projectEnvValues: input.projectEnvValues,
-      debug: input.debug,
-      env: storageEnv,
-      cmd: ["node", "dist/scripts/migrate-call.js"],
-    });
+    fellBack.push(
+      ...(yield* runStartMigrateJob(spawner, {
+        image: input.images.storage,
+        fallback: input.images.fallbacks?.storage,
+        networkId: input.networkId,
+        projectId: input.projectId,
+        projectEnvValues: input.projectEnvValues,
+        debug: input.debug,
+        env: storageEnv,
+        cmd: ["node", "dist/scripts/migrate-call.js"],
+      })),
+    );
   }
   if (input.config.auth.enabled) {
-    yield* runStartMigrateJob(spawner, {
-      image: input.images.auth,
-      networkId: input.networkId,
-      projectId: input.projectId,
-      projectEnvValues: input.projectEnvValues,
-      debug: input.debug,
-      env: startAuthMigrateEnv({
-        apiUrl: input.apiUrl,
-        authExternalUrl: input.authExternalUrl,
-        siteUrl: input.siteUrl,
-        jwtSecret: input.jwtSecret,
-        dbHost,
-        dbPassword,
-      }),
-      cmd: ["gotrue", "migrate"],
-    });
+    fellBack.push(
+      ...(yield* runStartMigrateJob(spawner, {
+        image: input.images.auth,
+        fallback: input.images.fallbacks?.auth,
+        networkId: input.networkId,
+        projectId: input.projectId,
+        projectEnvValues: input.projectEnvValues,
+        debug: input.debug,
+        env: startAuthMigrateEnv({
+          apiUrl: input.apiUrl,
+          authExternalUrl: input.authExternalUrl,
+          siteUrl: input.siteUrl,
+          jwtSecret: input.jwtSecret,
+          dbHost,
+          dbPassword,
+        }),
+        cmd: ["gotrue", "migrate"],
+      })),
+    );
   }
+  return fellBack;
 });
 
 /**
@@ -600,7 +633,7 @@ export const ensureStackWebhookSchema = Effect.fn("DbSetup.ensureStackWebhookSch
           .pipe(Effect.mapError(databaseError));
         const missing = rows[0]?.["missing"] === true;
         if (missing)
-          yield* execSqlConstant(session, fs, path, tmpDir, "webhook.sql", STACK_DB_WEBHOOK_SQL);
+          yield* execSqlConstant(session, fs, path, tmpDir, "webhook.sql", START_DB_WEBHOOK_SQL);
         yield* Effect.annotateCurrentSpan("db.webhook_schema.created", missing);
       }),
     () => exec(`select pg_advisory_unlock(${WEBHOOK_SCHEMA_LOCK_ID_SQL})`),
@@ -721,6 +754,15 @@ export const applyDatabaseOverlay = (
     }),
   );
 
+/** What {@link setupDatabase} learned that its caller may need after the run. */
+export interface SetupDatabaseResult {
+  /**
+   * Services whose one-shot setup job ran the bundled image because their pinned image has no
+   * published build. The resulting schema comes from the bundled version, not the pin.
+   */
+  readonly fellBack: ReadonlyArray<LocalServiceVersionName>;
+}
+
 /**
  * Runs schema init through the custom-roles seed; see {@link SetupDatabaseInput} for exactly
  * what's in and out of scope. Extracted from {@link startSetupLocalDatabase} so shadow-database
@@ -731,7 +773,7 @@ export const setupDatabase = (
   input: SetupDatabaseInput,
   options: SetupDatabaseOptions = {},
 ): Effect.Effect<
-  void,
+  SetupDatabaseResult,
   | DbSetupError
   | MigrationVaultError
   | ImagePrepullError
@@ -743,7 +785,7 @@ export const setupDatabase = (
   Effect.gen(function* () {
     const { session, fs, path, workdir } = input;
 
-    yield* startInitSchema(spawner, input);
+    const fellBack = yield* startInitSchema(spawner, input);
 
     yield* applyDatabaseOverlay(session, fs, path, workdir, {
       webhooksEnabled: input.webhooksEnabled,
@@ -751,6 +793,7 @@ export const setupDatabase = (
       vault: input.vault,
       webhooks: options.webhooks,
     });
+    return { fellBack } satisfies SetupDatabaseResult;
   }).pipe(Effect.withSpan("DbSetup.setupDatabase"));
 
 /**

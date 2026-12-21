@@ -1,5 +1,8 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { Effect } from "effect";
+import { Layer } from "effect";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { sslDelivery } from "../ssl-enforcement.delivery.ts";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -9,16 +12,13 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../../command-internal/output-formats.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import {
-  validateOutputFormat,
-  withCommandTelemetry,
-} from "../../../telemetry/command-telemetry.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { sslEnforcementGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -26,7 +26,16 @@ const config = {
 
 export type SslEnforcementGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const runtime = managementApiRuntime(["ssl-enforcement", "get"]);
+export const sslEnforcementGetDelivery = { ...sslDelivery, config, handler: sslEnforcementGet };
 export const sslEnforcementGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "check whether SSL is required for database connections",
+      "is TLS enforced on my database",
+    ],
+    keywords: ["tls"],
+  }),
   withSidebar({ title: "Retrieve the current SSL enforcement configuration" }),
   Command.withDescription("Get the current SSL enforcement configuration."),
   Command.withShortDescription("Get SSL enforcement configuration"),
@@ -40,21 +49,14 @@ export const sslEnforcementGetCommand = Command.make("get", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      // An invalid `-o` value must be rejected before the missing
-      // `--experimental` check, matching flag-parsing precedence.
-      yield* validateOutputFormat(RESOURCE_OUTPUT_FORMATS);
-      // The --experimental gate must run before `managementApiRuntimeLayer` is
-      // provided (inline here, not via `Command.provide`) — that layer eagerly
-      // resolves an access token and would fail on a missing one first.
-      yield* requiredExperimentalAccess.check;
-      return yield* sslEnforcementGet(flags).pipe(
-        withCommandTelemetry({ flags }),
-        Effect.provide(managementApiRuntimeLayer(["ssl-enforcement", "get"])),
-      );
-    }).pipe(withJsonErrorHandling),
-  ),
-  requiredExperimentalAccess.annotate,
+  withManagedHandler({
+    ...sslEnforcementGetDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
+  requiredExperimentalAccess.enforce,
+  Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "none" }),
 );

@@ -26,6 +26,7 @@ type RouteContribution =
       | "forwardedPrefix"
       | "keyRewrite"
       | "upstreamCors"
+      | "localOnly"
     > &
       Partial<Pick<HttpRoute, "target">>)
   | Pick<HttpFileRoute, "prefix" | "file">;
@@ -42,6 +43,12 @@ export interface NetworkEndpoint {
   readonly join?: ReadonlyArray<RouteContribution>;
   /** Sends each write to this endpoint, on every route, over a fresh upstream connection. */
   readonly freshWrites?: boolean;
+  /**
+   * A user reaches it directly (the database, the pooler and Studio): a native stack binds it to
+   * the listen address, where every other dedicated endpoint stays on loopback. A shared
+   * endpoint follows the listen address through the API listener it joins.
+   */
+  readonly public?: boolean;
   readonly enabled: Effect.Effect<boolean>;
 }
 
@@ -134,6 +141,7 @@ const makeNetwork = (options: {
   readonly state: StackNamespace.Interface;
   readonly platform?: NodeJS.Platform;
   readonly onAccess?: HttpAccessSink;
+  readonly listenAddress?: StackNamespace.ListenAddress;
 }) =>
   Effect.gen(function* () {
     const ports = yield* makePorts(options.state).pipe(
@@ -161,8 +169,13 @@ const makeNetwork = (options: {
        `pendingJoins` until the next reopen or shared bind opens it again. */
     const lostApi = yield* Ref.make<number | "auto" | undefined>(undefined);
 
-    const listenHost = options.runtime === "native" ? "127.0.0.1" : "0.0.0.0";
+    const listenHost =
+      options.runtime === "native" ? (options.listenAddress ?? "127.0.0.1") : "0.0.0.0";
     const hostAddress = "127.0.0.1";
+    const endpointHost = (endpoint: Pick<NetworkEndpoint, "shared" | "public">) =>
+      options.runtime !== "native" || endpoint.shared !== undefined || endpoint.public === true
+        ? listenHost
+        : hostAddress;
     const runtimeAddress = options.runtime === "native" ? "127.0.0.1" : DOCKER_HOST_ALIAS;
 
     const apiTls = options.state.read(options.stackId).pipe(
@@ -308,7 +321,7 @@ const makeNetwork = (options: {
                             {
                               stackId: options.stackId,
                               key,
-                              host: listenHost,
+                              host: endpointHost(endpoint),
                               port: endpoint.port,
                             },
                             (host, port) =>
@@ -564,6 +577,12 @@ export const layer = (options: {
   readonly runtime: NetworkRuntime;
   /** Receives the shared API listener's completed requests. */
   readonly onAccess?: HttpAccessSink;
+  /**
+   * The bind address of a native stack's shared API listener and public dedicated endpoints, for
+   * as long as this network lives; loopback by default. Its other endpoints stay on loopback, and
+   * container engines always bind every interface.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
 }) =>
   Layer.effect(
     Service,
