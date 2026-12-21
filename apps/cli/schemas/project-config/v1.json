@@ -370,11 +370,11 @@
           "properties": {
             "timebox": {
               "type": "string",
-              "description": "Maximum length of a user session, as a duration string, for example \"24h\" or \"30m\". Sent to the Management API as `sessions_timebox`, in hours. The Management API accepts at most \"8760h\" (1 year)."
+              "description": "Maximum length of a user session, as a duration string, for example \"24h\" or \"30m\". Sent to the Management API as `sessions_timebox`, in hours."
             },
             "inactivity_timeout": {
               "type": "string",
-              "description": "How long a session can stay inactive before it expires, as a duration string, for example \"8h\" or \"30m\". Sent to the Management API as `sessions_inactivity_timeout`, in hours. The Management API accepts at most \"8760h\" (1 year)."
+              "description": "How long a session can stay inactive before it expires, as a duration string, for example \"8h\" or \"30m\". Sent to the Management API as `sessions_inactivity_timeout`, in hours."
             }
           },
           "additionalProperties": true,

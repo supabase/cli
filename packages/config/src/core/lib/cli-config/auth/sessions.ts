@@ -15,7 +15,7 @@ export const sessions = Schema.Struct({
   timebox: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        'Maximum length of a user session, as a duration string, for example "24h" or "30m". Sent to the Management API as `sessions_timebox`, in hours. The Management API accepts at most "8760h" (1 year).',
+        'Maximum length of a user session, as a duration string, for example "24h" or "30m". Sent to the Management API as `sessions_timebox`, in hours.',
       tags,
       links,
     }),
@@ -23,7 +23,7 @@ export const sessions = Schema.Struct({
   inactivity_timeout: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        'How long a session can stay inactive before it expires, as a duration string, for example "8h" or "30m". Sent to the Management API as `sessions_inactivity_timeout`, in hours. The Management API accepts at most "8760h" (1 year).',
+        'How long a session can stay inactive before it expires, as a duration string, for example "8h" or "30m". Sent to the Management API as `sessions_inactivity_timeout`, in hours.',
       tags,
       links,
     }),
