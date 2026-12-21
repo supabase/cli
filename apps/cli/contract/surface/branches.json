@@ -297,17 +297,6 @@
         {
           "name": "persistent",
           "description": "Switch between ephemeral and persistent branch."
-        },
-        {
-          "name": "status",
-          "description": "Override the current branch status.",
-          "choices": [
-            "RUNNING_MIGRATIONS",
-            "MIGRATIONS_PASSED",
-            "MIGRATIONS_FAILED",
-            "FUNCTIONS_DEPLOYED",
-            "FUNCTIONS_FAILED"
-          ]
         }
       ],
       "target": "hosted",
