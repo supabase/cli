@@ -178,6 +178,15 @@ export function argvProfileValue(
   parsedProfile: Option.Option<string>,
   envProfile: string | undefined,
 ): Option.Option<string> {
+  return Option.map(argvProfileSelection(scan, parsedProfile, envProfile), ({ value }) => value);
+}
+
+/** {@link argvProfileValue}, with whether the value came from `--profile` or `SUPABASE_PROFILE`. */
+export function argvProfileSelection(
+  scan: Pick<ArgvFlagScan, "occurrences" | "consumedFlagNames" | "prePathOccurrences">,
+  parsedProfile: Option.Option<string>,
+  envProfile: string | undefined,
+): Option.Option<{ readonly value: string; readonly source: "flag" | "env" }> {
   const scanned = argvStringValue(scan.occurrences, "profile");
   // A post-path occurrence wins outright; otherwise a pre-path occurrence
   // (`--profile A sso add …`) stays effective even when a later profile-shaped token was
@@ -195,10 +204,10 @@ export function argvProfileValue(
         ? Option.none<string>()
         : Option.filter(parsedProfile, (value) => value !== "supabase");
   if (Option.isSome(flagValue)) {
-    return flagValue;
+    return Option.some({ value: flagValue.value, source: "flag" as const });
   }
   return envProfile !== undefined && envProfile.length > 0
-    ? Option.some(envProfile)
+    ? Option.some({ value: envProfile, source: "env" as const })
     : Option.none();
 }
 
@@ -235,7 +244,8 @@ export const resolveArgvProfile = Effect.fnUntraced(function* (
     onNone: () => undefined,
     onSome: ({ args }) => lastExplicitLongFlagValue(args, [], "profile"),
   });
-  const argvExplicit = argvProfileValue(scan, parsedProfile, envProfile);
+  const argvSelection = argvProfileSelection(scan, parsedProfile, envProfile);
+  const argvExplicit = Option.map(argvSelection, ({ value }) => value);
   const layerExplicit =
     scanExplicit !== undefined
       ? Option.some(scanExplicit)
@@ -284,11 +294,8 @@ export const resolveArgvProfile = Effect.fnUntraced(function* (
   if (argvToken === layerToken && argvToken !== "") {
     return Option.none<LoadedProfile>();
   }
-  // An explicit value equal to the env value came from SUPABASE_PROFILE as far as a fix goes.
-  const source: ProfileSource = Option.isSome(argvExplicit)
-    ? argvExplicit.value === envProfile
-      ? { kind: "env" }
-      : { kind: "flag" }
+  const source: ProfileSource = Option.isSome(argvSelection)
+    ? { kind: argvSelection.value.source }
     : { kind: "file", path: path.value.join(settings.supabaseHome, "profile") };
   return Option.some(yield* loadProfileFrom(argvToken, fs.value, source));
 });

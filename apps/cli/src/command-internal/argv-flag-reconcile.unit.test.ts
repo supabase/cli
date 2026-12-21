@@ -8,6 +8,7 @@ import { mockCommandSettings } from "../../tests/helpers/command-mocks.ts";
 import {
   argvBoolValue,
   argvEnumValue,
+  argvProfileSelection,
   argvProfileValue,
   argvRemoteValue,
   argvWorkdirValue,
@@ -324,6 +325,15 @@ describe("argvProfileValue", () => {
     expect(
       argvProfileValue(scan([], ["profile"]), Option.some("alternate.yml"), undefined),
     ).toEqual(Option.none());
+  });
+
+  it("labels a --profile value as the flag's, even when it equals SUPABASE_PROFILE", () => {
+    expect(
+      argvProfileSelection(scan([["profile", ["missing.yaml"]]]), Option.none(), "missing.yaml"),
+    ).toEqual(Option.some({ value: "missing.yaml", source: "flag" }));
+    expect(argvProfileSelection(scan([]), Option.none(), "env.yml")).toEqual(
+      Option.some({ value: "env.yml", source: "env" }),
+    );
   });
 
   it("uses the env var when neither the scan nor the parser saw the flag", () => {

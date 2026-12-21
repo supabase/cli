@@ -80,9 +80,11 @@ describe("loadProfile", () => {
 
   it.effect("suggests YAML when a profile file does not parse", () =>
     Effect.gen(function* () {
-      const file = yield* writeProfile("profile.toml", 'name = "x"\n[a');
+      const file = yield* writeProfile("profile.yaml", "name: [");
+      expect(yield* loadError(file)).toMatch(/^failed to read profile: invalid config file: ./);
+      expect(yield* loadError(file)).not.toContain("expected a YAML mapping");
       expect(yield* loadSuggestion(file)).toBe(
-        "Profile files are read as YAML, whatever their file extension.",
+        "Profile files must contain YAML, even when they end in another supported extension such as .json.",
       );
     }).pipe(Effect.provide(Platform.layer)),
   );

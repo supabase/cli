@@ -2,7 +2,7 @@ import { Effect, FileSystem, Option, Path, Redacted } from "effect";
 
 import { CommandCredentials } from "../../auth/command-credentials.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
-import { saveProfileName } from "../../config/profile-file.ts";
+import { profileValueToSave, saveProfileName } from "../../config/profile-file.ts";
 import {
   LOGIN_SUCCESS_MESSAGE,
   browserLogin,
@@ -66,15 +66,15 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
             commandSettings.profileEnvValue.value.length > 0
           ? commandSettings.profileEnvValue.value
           : undefined;
-  // A profile file path is saved absolute, so later commands find it from any folder. It is
-  // joined to the working directory without normalizing `..`, which `path.resolve` would collapse
-  // lexically: through a symlink, that can name a different file than the one just loaded.
   const savedProfile =
-    profileToken === undefined ||
-    isBuiltinProfileName(profileToken.toLowerCase()) ||
-    path.isAbsolute(profileToken)
-      ? profileToken
-      : `${runtimeInfo.cwd}${path.sep}${profileToken}`;
+    profileToken === undefined
+      ? undefined
+      : profileValueToSave(
+          path,
+          runtimeInfo.cwd,
+          profileToken,
+          isBuiltinProfileName(profileToken.toLowerCase()),
+        );
   const persistProfileName =
     savedProfile === undefined
       ? Effect.void
@@ -139,9 +139,9 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
     );
     if ("link" in resolved) {
       const profileArg =
-        profileToken === undefined
+        savedProfile === undefined
           ? ""
-          : ` --profile ${shellQuoteArgument(profileToken, currentShellPlatform())}`;
+          : ` --profile ${shellQuoteArgument(savedProfile, currentShellPlatform())}`;
       return {
         output: {
           message: RELAY_LINK_MESSAGE,
