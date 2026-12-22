@@ -388,8 +388,8 @@ const lazySchema = <A>(make: () => A): (() => A) => {
   let cached: A | undefined;
   return () => (cached ??= make());
 };
-// PURE lets Bun discard an eager named binding when a schema is only reached through operationDefinitions.
-const getV1AcceptInviteExternalJitAccessInput = lazySchema(() =>
+// PURE lets Bun discard unused lazy factories and named schemas when importing a single operation schema.
+const getV1AcceptInviteExternalJitAccessInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -422,7 +422,7 @@ const getV1AcceptInviteExternalJitAccessInput = lazySchema(() =>
 );
 export const V1AcceptInviteExternalJitAccessInput =
   /* @__PURE__ */ getV1AcceptInviteExternalJitAccessInput();
-const getV1AcceptInviteExternalJitAccessOutput = lazySchema(() =>
+const getV1AcceptInviteExternalJitAccessOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     user_id: Schema.optionalKey(
       Schema.String.annotate({ format: "uuid" }).check(
@@ -488,7 +488,7 @@ const getV1AcceptInviteExternalJitAccessOutput = lazySchema(() =>
 );
 export const V1AcceptInviteExternalJitAccessOutput =
   /* @__PURE__ */ getV1AcceptInviteExternalJitAccessOutput();
-const getV1ActivateCustomHostnameInput = lazySchema(() =>
+const getV1ActivateCustomHostnameInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -504,7 +504,7 @@ const getV1ActivateCustomHostnameInput = lazySchema(() =>
   }),
 );
 export const V1ActivateCustomHostnameInput = /* @__PURE__ */ getV1ActivateCustomHostnameInput();
-const getV1ActivateCustomHostnameOutput = lazySchema(() =>
+const getV1ActivateCustomHostnameOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     status: Schema.optionalKey(
       Schema.Union([
@@ -557,7 +557,7 @@ const getV1ActivateCustomHostnameOutput = lazySchema(() =>
   }),
 );
 export const V1ActivateCustomHostnameOutput = /* @__PURE__ */ getV1ActivateCustomHostnameOutput();
-const getV1ActivateVanitySubdomainConfigInput = lazySchema(() =>
+const getV1ActivateVanitySubdomainConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -577,12 +577,12 @@ const getV1ActivateVanitySubdomainConfigInput = lazySchema(() =>
 );
 export const V1ActivateVanitySubdomainConfigInput =
   /* @__PURE__ */ getV1ActivateVanitySubdomainConfigInput();
-const getV1ActivateVanitySubdomainConfigOutput = lazySchema(() =>
+const getV1ActivateVanitySubdomainConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ custom_domain: Schema.String }),
 );
 export const V1ActivateVanitySubdomainConfigOutput =
   /* @__PURE__ */ getV1ActivateVanitySubdomainConfigOutput();
-const getV1ApplyAMigrationInput = lazySchema(() =>
+const getV1ApplyAMigrationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -604,7 +604,7 @@ const getV1ApplyAMigrationInput = lazySchema(() =>
   }),
 );
 export const V1ApplyAMigrationInput = /* @__PURE__ */ getV1ApplyAMigrationInput();
-const getV1ApplyProjectAddonInput = lazySchema(() =>
+const getV1ApplyProjectAddonInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -655,7 +655,7 @@ const getV1ApplyProjectAddonInput = lazySchema(() =>
   }),
 );
 export const V1ApplyProjectAddonInput = /* @__PURE__ */ getV1ApplyProjectAddonInput();
-const getV1AuthorizeJitAccessInput = lazySchema(() =>
+const getV1AuthorizeJitAccessInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -698,7 +698,7 @@ const getV1AuthorizeJitAccessInput = lazySchema(() =>
   }),
 );
 export const V1AuthorizeJitAccessInput = /* @__PURE__ */ getV1AuthorizeJitAccessInput();
-const getV1AuthorizeJitAccessOutput = lazySchema(() =>
+const getV1AuthorizeJitAccessOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     user_id: Schema.optionalKey(
       Schema.String.annotate({ format: "uuid" }).check(
@@ -762,7 +762,7 @@ const getV1AuthorizeJitAccessOutput = lazySchema(() =>
   }),
 );
 export const V1AuthorizeJitAccessOutput = /* @__PURE__ */ getV1AuthorizeJitAccessOutput();
-const getV1AuthorizeUserInput = lazySchema(() =>
+const getV1AuthorizeUserInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     client_id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -807,7 +807,7 @@ const getV1AuthorizeUserInput = lazySchema(() =>
   }),
 );
 export const V1AuthorizeUserInput = /* @__PURE__ */ getV1AuthorizeUserInput();
-const getV1BulkCreateSecretsInput = lazySchema(() =>
+const getV1BulkCreateSecretsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -845,7 +845,7 @@ const getV1BulkCreateSecretsInput = lazySchema(() =>
   }),
 );
 export const V1BulkCreateSecretsInput = /* @__PURE__ */ getV1BulkCreateSecretsInput();
-const getV1BulkDeleteSecretsInput = lazySchema(() =>
+const getV1BulkDeleteSecretsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -862,7 +862,7 @@ const getV1BulkDeleteSecretsInput = lazySchema(() =>
   }),
 );
 export const V1BulkDeleteSecretsInput = /* @__PURE__ */ getV1BulkDeleteSecretsInput();
-const getV1BulkUpdateFunctionsInput = lazySchema(() =>
+const getV1BulkUpdateFunctionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -920,7 +920,7 @@ const getV1BulkUpdateFunctionsInput = lazySchema(() =>
   }),
 );
 export const V1BulkUpdateFunctionsInput = /* @__PURE__ */ getV1BulkUpdateFunctionsInput();
-const getV1BulkUpdateFunctionsOutput = lazySchema(() =>
+const getV1BulkUpdateFunctionsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     functions: Schema.Array(
       Schema.Struct({
@@ -973,7 +973,7 @@ const getV1BulkUpdateFunctionsOutput = lazySchema(() =>
   }),
 );
 export const V1BulkUpdateFunctionsOutput = /* @__PURE__ */ getV1BulkUpdateFunctionsOutput();
-const getV1CancelAProjectRestorationInput = lazySchema(() =>
+const getV1CancelAProjectRestorationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -990,7 +990,7 @@ const getV1CancelAProjectRestorationInput = lazySchema(() =>
 );
 export const V1CancelAProjectRestorationInput =
   /* @__PURE__ */ getV1CancelAProjectRestorationInput();
-const getV1CheckVanitySubdomainAvailabilityInput = lazySchema(() =>
+const getV1CheckVanitySubdomainAvailabilityInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1010,12 +1010,12 @@ const getV1CheckVanitySubdomainAvailabilityInput = lazySchema(() =>
 );
 export const V1CheckVanitySubdomainAvailabilityInput =
   /* @__PURE__ */ getV1CheckVanitySubdomainAvailabilityInput();
-const getV1CheckVanitySubdomainAvailabilityOutput = lazySchema(() =>
+const getV1CheckVanitySubdomainAvailabilityOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ available: Schema.Boolean }),
 );
 export const V1CheckVanitySubdomainAvailabilityOutput =
   /* @__PURE__ */ getV1CheckVanitySubdomainAvailabilityOutput();
-const getV1ClaimProjectForOrganizationInput = lazySchema(() =>
+const getV1ClaimProjectForOrganizationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -1027,7 +1027,7 @@ const getV1ClaimProjectForOrganizationInput = lazySchema(() =>
 );
 export const V1ClaimProjectForOrganizationInput =
   /* @__PURE__ */ getV1ClaimProjectForOrganizationInput();
-const getV1CountActionRunsInput = lazySchema(() =>
+const getV1CountActionRunsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1043,7 +1043,7 @@ const getV1CountActionRunsInput = lazySchema(() =>
   }),
 );
 export const V1CountActionRunsInput = /* @__PURE__ */ getV1CountActionRunsInput();
-const getV1CreateABranchInput = lazySchema(() =>
+const getV1CreateABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1108,7 +1108,7 @@ const getV1CreateABranchInput = lazySchema(() =>
   }),
 );
 export const V1CreateABranchInput = /* @__PURE__ */ getV1CreateABranchInput();
-const getV1CreateABranchOutput = lazySchema(() =>
+const getV1CreateABranchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -1192,7 +1192,7 @@ const getV1CreateABranchOutput = lazySchema(() =>
   }),
 );
 export const V1CreateABranchOutput = /* @__PURE__ */ getV1CreateABranchOutput();
-const getV1CreateAFunctionInput = lazySchema(() =>
+const getV1CreateAFunctionInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1222,7 +1222,7 @@ const getV1CreateAFunctionInput = lazySchema(() =>
   }),
 );
 export const V1CreateAFunctionInput = /* @__PURE__ */ getV1CreateAFunctionInput();
-const getV1CreateAFunctionOutput = lazySchema(() =>
+const getV1CreateAFunctionOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     slug: Schema.String,
@@ -1271,7 +1271,7 @@ const getV1CreateAFunctionOutput = lazySchema(() =>
   }),
 );
 export const V1CreateAFunctionOutput = /* @__PURE__ */ getV1CreateAFunctionOutput();
-const getV1CreateAProjectInput = lazySchema(() =>
+const getV1CreateAProjectInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     db_pass: Schema.String.annotate({ description: "Database password" }),
     name: Schema.String.annotate({ description: "Name of your project" }).check(
@@ -1463,7 +1463,7 @@ const getV1CreateAProjectInput = lazySchema(() =>
   }),
 );
 export const V1CreateAProjectInput = /* @__PURE__ */ getV1CreateAProjectInput();
-const getV1CreateAProjectOutput = lazySchema(() =>
+const getV1CreateAProjectOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ description: "Deprecated: Use `ref` instead." }),
     ref: Schema.String.annotate({ description: "Project ref" })
@@ -1514,7 +1514,7 @@ const getV1CreateAProjectOutput = lazySchema(() =>
   }),
 );
 export const V1CreateAProjectOutput = /* @__PURE__ */ getV1CreateAProjectOutput();
-const getV1CreateASsoProviderInput = lazySchema(() =>
+const getV1CreateASsoProviderInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1561,7 +1561,7 @@ const getV1CreateASsoProviderInput = lazySchema(() =>
   }),
 );
 export const V1CreateASsoProviderInput = /* @__PURE__ */ getV1CreateASsoProviderInput();
-const getV1CreateASsoProviderOutput = lazySchema(() =>
+const getV1CreateASsoProviderOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     domains: Schema.optionalKey(
@@ -1612,7 +1612,7 @@ const getV1CreateASsoProviderOutput = lazySchema(() =>
   }),
 );
 export const V1CreateASsoProviderOutput = /* @__PURE__ */ getV1CreateASsoProviderOutput();
-const getV1CreateAnOrganizationInput = lazySchema(() =>
+const getV1CreateAnOrganizationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     name: Schema.String.check(
       Schema.isMaxCodePoints(256).annotate({ expected: "a string with at most 256 code points" }),
@@ -1620,7 +1620,7 @@ const getV1CreateAnOrganizationInput = lazySchema(() =>
   }),
 );
 export const V1CreateAnOrganizationInput = /* @__PURE__ */ getV1CreateAnOrganizationInput();
-const getV1CreateAnOrganizationOutput = lazySchema(() =>
+const getV1CreateAnOrganizationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ description: "Deprecated: Use `slug` instead." }),
     slug: Schema.String.annotate({ description: "Organization slug" }).check(
@@ -1632,7 +1632,7 @@ const getV1CreateAnOrganizationOutput = lazySchema(() =>
   }),
 );
 export const V1CreateAnOrganizationOutput = /* @__PURE__ */ getV1CreateAnOrganizationOutput();
-const getV1CreateLegacySigningKeyInput = lazySchema(() =>
+const getV1CreateLegacySigningKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1648,7 +1648,7 @@ const getV1CreateLegacySigningKeyInput = lazySchema(() =>
   }),
 );
 export const V1CreateLegacySigningKeyInput = /* @__PURE__ */ getV1CreateLegacySigningKeyInput();
-const getV1CreateLegacySigningKeyOutput = lazySchema(() =>
+const getV1CreateLegacySigningKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -1672,7 +1672,7 @@ const getV1CreateLegacySigningKeyOutput = lazySchema(() =>
   }),
 );
 export const V1CreateLegacySigningKeyOutput = /* @__PURE__ */ getV1CreateLegacySigningKeyOutput();
-const getV1CreateLoginRoleInput = lazySchema(() =>
+const getV1CreateLoginRoleInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1689,7 +1689,7 @@ const getV1CreateLoginRoleInput = lazySchema(() =>
   }),
 );
 export const V1CreateLoginRoleInput = /* @__PURE__ */ getV1CreateLoginRoleInput();
-const getV1CreateLoginRoleOutput = lazySchema(() =>
+const getV1CreateLoginRoleOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     role: Schema.String.check(
       Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
@@ -1712,7 +1712,7 @@ const getV1CreateLoginRoleOutput = lazySchema(() =>
   }),
 );
 export const V1CreateLoginRoleOutput = /* @__PURE__ */ getV1CreateLoginRoleOutput();
-const getV1CreateProjectApiKeyInput = lazySchema(() =>
+const getV1CreateProjectApiKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1748,7 +1748,7 @@ const getV1CreateProjectApiKeyInput = lazySchema(() =>
   }),
 );
 export const V1CreateProjectApiKeyInput = /* @__PURE__ */ getV1CreateProjectApiKeyInput();
-const getV1CreateProjectApiKeyOutput = lazySchema(() =>
+const getV1CreateProjectApiKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     api_key: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
@@ -1777,7 +1777,7 @@ const getV1CreateProjectApiKeyOutput = lazySchema(() =>
   }),
 );
 export const V1CreateProjectApiKeyOutput = /* @__PURE__ */ getV1CreateProjectApiKeyOutput();
-const getV1CreateProjectClaimTokenInput = lazySchema(() =>
+const getV1CreateProjectClaimTokenInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1793,7 +1793,7 @@ const getV1CreateProjectClaimTokenInput = lazySchema(() =>
   }),
 );
 export const V1CreateProjectClaimTokenInput = /* @__PURE__ */ getV1CreateProjectClaimTokenInput();
-const getV1CreateProjectClaimTokenOutput = lazySchema(() =>
+const getV1CreateProjectClaimTokenOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     token: Schema.String,
     token_alias: Schema.String,
@@ -1813,7 +1813,7 @@ const getV1CreateProjectClaimTokenOutput = lazySchema(() =>
   }),
 );
 export const V1CreateProjectClaimTokenOutput = /* @__PURE__ */ getV1CreateProjectClaimTokenOutput();
-const getV1CreateProjectSigningKeyInput = lazySchema(() =>
+const getV1CreateProjectSigningKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -1986,7 +1986,7 @@ const getV1CreateProjectSigningKeyInput = lazySchema(() =>
   }),
 );
 export const V1CreateProjectSigningKeyInput = /* @__PURE__ */ getV1CreateProjectSigningKeyInput();
-const getV1CreateProjectSigningKeyOutput = lazySchema(() =>
+const getV1CreateProjectSigningKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -2010,7 +2010,7 @@ const getV1CreateProjectSigningKeyOutput = lazySchema(() =>
   }),
 );
 export const V1CreateProjectSigningKeyOutput = /* @__PURE__ */ getV1CreateProjectSigningKeyOutput();
-const getV1CreateProjectTpaIntegrationInput = lazySchema(() =>
+const getV1CreateProjectTpaIntegrationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2030,7 +2030,7 @@ const getV1CreateProjectTpaIntegrationInput = lazySchema(() =>
 );
 export const V1CreateProjectTpaIntegrationInput =
   /* @__PURE__ */ getV1CreateProjectTpaIntegrationInput();
-const getV1CreateProjectTpaIntegrationOutput = lazySchema(() =>
+const getV1CreateProjectTpaIntegrationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -2055,7 +2055,7 @@ const getV1CreateProjectTpaIntegrationOutput = lazySchema(() =>
 );
 export const V1CreateProjectTpaIntegrationOutput =
   /* @__PURE__ */ getV1CreateProjectTpaIntegrationOutput();
-const getV1CreateRestorePointInput = lazySchema(() =>
+const getV1CreateRestorePointInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2074,7 +2074,7 @@ const getV1CreateRestorePointInput = lazySchema(() =>
   }),
 );
 export const V1CreateRestorePointInput = /* @__PURE__ */ getV1CreateRestorePointInput();
-const getV1CreateRestorePointOutput = lazySchema(() =>
+const getV1CreateRestorePointOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     name: Schema.String,
     status: Schema.Union([
@@ -2085,7 +2085,7 @@ const getV1CreateRestorePointOutput = lazySchema(() =>
   }),
 );
 export const V1CreateRestorePointOutput = /* @__PURE__ */ getV1CreateRestorePointOutput();
-const getV1DeactivateVanitySubdomainConfigInput = lazySchema(() =>
+const getV1DeactivateVanitySubdomainConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2102,7 +2102,7 @@ const getV1DeactivateVanitySubdomainConfigInput = lazySchema(() =>
 );
 export const V1DeactivateVanitySubdomainConfigInput =
   /* @__PURE__ */ getV1DeactivateVanitySubdomainConfigInput();
-const getV1DeleteHostnameConfigInput = lazySchema(() =>
+const getV1DeleteHostnameConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2119,7 +2119,7 @@ const getV1DeleteHostnameConfigInput = lazySchema(() =>
   }),
 );
 export const V1DeleteHostnameConfigInput = /* @__PURE__ */ getV1DeleteHostnameConfigInput();
-const getV1DeleteABranchInput = lazySchema(() =>
+const getV1DeleteABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     branch_id_or_ref: Schema.Union([
       Schema.String.annotate({ description: "Project ref" })
@@ -2152,9 +2152,11 @@ const getV1DeleteABranchInput = lazySchema(() =>
   }),
 );
 export const V1DeleteABranchInput = /* @__PURE__ */ getV1DeleteABranchInput();
-const getV1DeleteABranchOutput = lazySchema(() => Schema.Struct({ message: Schema.Literal("ok") }));
+const getV1DeleteABranchOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Struct({ message: Schema.Literal("ok") }),
+);
 export const V1DeleteABranchOutput = /* @__PURE__ */ getV1DeleteABranchOutput();
-const getV1DeleteAFunctionInput = lazySchema(() =>
+const getV1DeleteAFunctionInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2175,7 +2177,7 @@ const getV1DeleteAFunctionInput = lazySchema(() =>
   }),
 );
 export const V1DeleteAFunctionInput = /* @__PURE__ */ getV1DeleteAFunctionInput();
-const getV1DeleteAProjectInput = lazySchema(() =>
+const getV1DeleteAProjectInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2191,7 +2193,7 @@ const getV1DeleteAProjectInput = lazySchema(() =>
   }),
 );
 export const V1DeleteAProjectInput = /* @__PURE__ */ getV1DeleteAProjectInput();
-const getV1DeleteAProjectOutput = lazySchema(() =>
+const getV1DeleteAProjectOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
       .check(
@@ -2209,7 +2211,7 @@ const getV1DeleteAProjectOutput = lazySchema(() =>
   }),
 );
 export const V1DeleteAProjectOutput = /* @__PURE__ */ getV1DeleteAProjectOutput();
-const getV1DeleteASsoProviderInput = lazySchema(() =>
+const getV1DeleteASsoProviderInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2236,7 +2238,7 @@ const getV1DeleteASsoProviderInput = lazySchema(() =>
   }),
 );
 export const V1DeleteASsoProviderInput = /* @__PURE__ */ getV1DeleteASsoProviderInput();
-const getV1DeleteASsoProviderOutput = lazySchema(() =>
+const getV1DeleteASsoProviderOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     domains: Schema.optionalKey(
@@ -2287,7 +2289,7 @@ const getV1DeleteASsoProviderOutput = lazySchema(() =>
   }),
 );
 export const V1DeleteASsoProviderOutput = /* @__PURE__ */ getV1DeleteASsoProviderOutput();
-const getV1DeleteAllFunctionsInput = lazySchema(() =>
+const getV1DeleteAllFunctionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2303,7 +2305,7 @@ const getV1DeleteAllFunctionsInput = lazySchema(() =>
   }),
 );
 export const V1DeleteAllFunctionsInput = /* @__PURE__ */ getV1DeleteAllFunctionsInput();
-const getV1DeleteInviteExternalJitAccessInput = lazySchema(() =>
+const getV1DeleteInviteExternalJitAccessInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2331,7 +2333,7 @@ const getV1DeleteInviteExternalJitAccessInput = lazySchema(() =>
 );
 export const V1DeleteInviteExternalJitAccessInput =
   /* @__PURE__ */ getV1DeleteInviteExternalJitAccessInput();
-const getV1DeleteJitAccessInput = lazySchema(() =>
+const getV1DeleteJitAccessInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2358,7 +2360,7 @@ const getV1DeleteJitAccessInput = lazySchema(() =>
   }),
 );
 export const V1DeleteJitAccessInput = /* @__PURE__ */ getV1DeleteJitAccessInput();
-const getV1DeleteLoginRolesInput = lazySchema(() =>
+const getV1DeleteLoginRolesInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2374,11 +2376,11 @@ const getV1DeleteLoginRolesInput = lazySchema(() =>
   }),
 );
 export const V1DeleteLoginRolesInput = /* @__PURE__ */ getV1DeleteLoginRolesInput();
-const getV1DeleteLoginRolesOutput = lazySchema(() =>
+const getV1DeleteLoginRolesOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ message: Schema.Literal("ok") }),
 );
 export const V1DeleteLoginRolesOutput = /* @__PURE__ */ getV1DeleteLoginRolesOutput();
-const getV1DeleteNetworkBansInput = lazySchema(() =>
+const getV1DeleteNetworkBansInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2403,7 +2405,7 @@ const getV1DeleteNetworkBansInput = lazySchema(() =>
   }),
 );
 export const V1DeleteNetworkBansInput = /* @__PURE__ */ getV1DeleteNetworkBansInput();
-const getV1DeleteProjectApiKeyInput = lazySchema(() =>
+const getV1DeleteProjectApiKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2433,7 +2435,7 @@ const getV1DeleteProjectApiKeyInput = lazySchema(() =>
   }),
 );
 export const V1DeleteProjectApiKeyInput = /* @__PURE__ */ getV1DeleteProjectApiKeyInput();
-const getV1DeleteProjectApiKeyOutput = lazySchema(() =>
+const getV1DeleteProjectApiKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     api_key: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
@@ -2462,7 +2464,7 @@ const getV1DeleteProjectApiKeyOutput = lazySchema(() =>
   }),
 );
 export const V1DeleteProjectApiKeyOutput = /* @__PURE__ */ getV1DeleteProjectApiKeyOutput();
-const getV1DeleteProjectClaimTokenInput = lazySchema(() =>
+const getV1DeleteProjectClaimTokenInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2478,7 +2480,7 @@ const getV1DeleteProjectClaimTokenInput = lazySchema(() =>
   }),
 );
 export const V1DeleteProjectClaimTokenInput = /* @__PURE__ */ getV1DeleteProjectClaimTokenInput();
-const getV1DeleteProjectTpaIntegrationInput = lazySchema(() =>
+const getV1DeleteProjectTpaIntegrationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2506,7 +2508,7 @@ const getV1DeleteProjectTpaIntegrationInput = lazySchema(() =>
 );
 export const V1DeleteProjectTpaIntegrationInput =
   /* @__PURE__ */ getV1DeleteProjectTpaIntegrationInput();
-const getV1DeleteProjectTpaIntegrationOutput = lazySchema(() =>
+const getV1DeleteProjectTpaIntegrationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -2531,7 +2533,7 @@ const getV1DeleteProjectTpaIntegrationOutput = lazySchema(() =>
 );
 export const V1DeleteProjectTpaIntegrationOutput =
   /* @__PURE__ */ getV1DeleteProjectTpaIntegrationOutput();
-const getV1DeployAFunctionInput = lazySchema(() =>
+const getV1DeployAFunctionInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2565,7 +2567,7 @@ const getV1DeployAFunctionInput = lazySchema(() =>
   }),
 );
 export const V1DeployAFunctionInput = /* @__PURE__ */ getV1DeployAFunctionInput();
-const getV1DeployAFunctionOutput = lazySchema(() =>
+const getV1DeployAFunctionOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     slug: Schema.String,
@@ -2618,7 +2620,7 @@ const getV1DeployAFunctionOutput = lazySchema(() =>
   }),
 );
 export const V1DeployAFunctionOutput = /* @__PURE__ */ getV1DeployAFunctionOutput();
-const getV1DiffABranchInput = lazySchema(() =>
+const getV1DiffABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     branch_id_or_ref: Schema.Union([
       Schema.String.annotate({ description: "Project ref" })
@@ -2652,9 +2654,9 @@ const getV1DiffABranchInput = lazySchema(() =>
   }),
 );
 export const V1DiffABranchInput = /* @__PURE__ */ getV1DiffABranchInput();
-const getV1DiffABranchOutput = lazySchema(() => Schema.String);
+const getV1DiffABranchOutput = /* @__PURE__ */ lazySchema(() => Schema.String);
 export const V1DiffABranchOutput = /* @__PURE__ */ getV1DiffABranchOutput();
-const getV1DisablePreviewBranchingInput = lazySchema(() =>
+const getV1DisablePreviewBranchingInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2670,7 +2672,7 @@ const getV1DisablePreviewBranchingInput = lazySchema(() =>
   }),
 );
 export const V1DisablePreviewBranchingInput = /* @__PURE__ */ getV1DisablePreviewBranchingInput();
-const getV1DisableReadonlyModeTemporarilyInput = lazySchema(() =>
+const getV1DisableReadonlyModeTemporarilyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2687,7 +2689,7 @@ const getV1DisableReadonlyModeTemporarilyInput = lazySchema(() =>
 );
 export const V1DisableReadonlyModeTemporarilyInput =
   /* @__PURE__ */ getV1DisableReadonlyModeTemporarilyInput();
-const getV1EnableDatabaseWebhookInput = lazySchema(() =>
+const getV1EnableDatabaseWebhookInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2703,7 +2705,7 @@ const getV1EnableDatabaseWebhookInput = lazySchema(() =>
   }),
 );
 export const V1EnableDatabaseWebhookInput = /* @__PURE__ */ getV1EnableDatabaseWebhookInput();
-const getV1ExchangeOauthTokenInput = lazySchema(() =>
+const getV1ExchangeOauthTokenInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     body: Schema.Struct({
       grant_type: Schema.optionalKey(
@@ -2748,7 +2750,7 @@ const getV1ExchangeOauthTokenInput = lazySchema(() =>
   }),
 );
 export const V1ExchangeOauthTokenInput = /* @__PURE__ */ getV1ExchangeOauthTokenInput();
-const getV1ExchangeOauthTokenOutput = lazySchema(() =>
+const getV1ExchangeOauthTokenOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     access_token: Schema.String,
     refresh_token: Schema.optionalKey(
@@ -2784,7 +2786,7 @@ const getV1ExchangeOauthTokenOutput = lazySchema(() =>
   }),
 );
 export const V1ExchangeOauthTokenOutput = /* @__PURE__ */ getV1ExchangeOauthTokenOutput();
-const getV1GenerateTypescriptTypesInput = lazySchema(() =>
+const getV1GenerateTypescriptTypesInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     included_schemas: Schema.optionalKey(Schema.String),
     ref: Schema.String.check(
@@ -2801,11 +2803,11 @@ const getV1GenerateTypescriptTypesInput = lazySchema(() =>
   }),
 );
 export const V1GenerateTypescriptTypesInput = /* @__PURE__ */ getV1GenerateTypescriptTypesInput();
-const getV1GenerateTypescriptTypesOutput = lazySchema(() =>
+const getV1GenerateTypescriptTypesOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ types: Schema.String }),
 );
 export const V1GenerateTypescriptTypesOutput = /* @__PURE__ */ getV1GenerateTypescriptTypesOutput();
-const getV1GetABranchInput = lazySchema(() =>
+const getV1GetABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -2822,7 +2824,7 @@ const getV1GetABranchInput = lazySchema(() =>
   }),
 );
 export const V1GetABranchInput = /* @__PURE__ */ getV1GetABranchInput();
-const getV1GetABranchOutput = lazySchema(() =>
+const getV1GetABranchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -2906,7 +2908,7 @@ const getV1GetABranchOutput = lazySchema(() =>
   }),
 );
 export const V1GetABranchOutput = /* @__PURE__ */ getV1GetABranchOutput();
-const getV1GetABranchConfigInput = lazySchema(() =>
+const getV1GetABranchConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     branch_id_or_ref: Schema.Union([
       Schema.String.annotate({ description: "Project ref" })
@@ -2938,7 +2940,7 @@ const getV1GetABranchConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetABranchConfigInput = /* @__PURE__ */ getV1GetABranchConfigInput();
-const getV1GetABranchConfigOutput = lazySchema(() =>
+const getV1GetABranchConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String,
     postgres_version: Schema.String,
@@ -2980,7 +2982,7 @@ const getV1GetABranchConfigOutput = lazySchema(() =>
   }),
 );
 export const V1GetABranchConfigOutput = /* @__PURE__ */ getV1GetABranchConfigOutput();
-const getV1GetAFunctionInput = lazySchema(() =>
+const getV1GetAFunctionInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -3001,7 +3003,7 @@ const getV1GetAFunctionInput = lazySchema(() =>
   }),
 );
 export const V1GetAFunctionInput = /* @__PURE__ */ getV1GetAFunctionInput();
-const getV1GetAFunctionOutput = lazySchema(() =>
+const getV1GetAFunctionOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     slug: Schema.String,
@@ -3050,7 +3052,7 @@ const getV1GetAFunctionOutput = lazySchema(() =>
   }),
 );
 export const V1GetAFunctionOutput = /* @__PURE__ */ getV1GetAFunctionOutput();
-const getV1GetAFunctionBodyInput = lazySchema(() =>
+const getV1GetAFunctionBodyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -3071,9 +3073,11 @@ const getV1GetAFunctionBodyInput = lazySchema(() =>
   }),
 );
 export const V1GetAFunctionBodyInput = /* @__PURE__ */ getV1GetAFunctionBodyInput();
-const getV1GetAFunctionBodyOutput = lazySchema(() => Schema.Record(Schema.String, Schema.Never));
+const getV1GetAFunctionBodyOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Record(Schema.String, Schema.Never),
+);
 export const V1GetAFunctionBodyOutput = /* @__PURE__ */ getV1GetAFunctionBodyOutput();
-const getV1GetAMigrationInput = lazySchema(() =>
+const getV1GetAMigrationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -3094,7 +3098,7 @@ const getV1GetAMigrationInput = lazySchema(() =>
   }),
 );
 export const V1GetAMigrationInput = /* @__PURE__ */ getV1GetAMigrationInput();
-const getV1GetAMigrationOutput = lazySchema(() =>
+const getV1GetAMigrationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     version: Schema.String,
     name: Schema.optionalKey(Schema.String),
@@ -3105,7 +3109,7 @@ const getV1GetAMigrationOutput = lazySchema(() =>
   }),
 );
 export const V1GetAMigrationOutput = /* @__PURE__ */ getV1GetAMigrationOutput();
-const getV1GetASnippetInput = lazySchema(() =>
+const getV1GetASnippetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -3121,7 +3125,7 @@ const getV1GetASnippetInput = lazySchema(() =>
   }),
 );
 export const V1GetASnippetInput = /* @__PURE__ */ getV1GetASnippetInput();
-const getV1GetASnippetOutput = lazySchema(() =>
+const getV1GetASnippetOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     inserted_at: Schema.String,
@@ -3164,7 +3168,7 @@ const getV1GetASnippetOutput = lazySchema(() =>
   }),
 );
 export const V1GetASnippetOutput = /* @__PURE__ */ getV1GetASnippetOutput();
-const getV1GetASsoProviderInput = lazySchema(() =>
+const getV1GetASsoProviderInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -3191,7 +3195,7 @@ const getV1GetASsoProviderInput = lazySchema(() =>
   }),
 );
 export const V1GetASsoProviderInput = /* @__PURE__ */ getV1GetASsoProviderInput();
-const getV1GetASsoProviderOutput = lazySchema(() =>
+const getV1GetASsoProviderOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     domains: Schema.optionalKey(
@@ -3242,7 +3246,7 @@ const getV1GetASsoProviderOutput = lazySchema(() =>
   }),
 );
 export const V1GetASsoProviderOutput = /* @__PURE__ */ getV1GetASsoProviderOutput();
-const getV1GetActionRunInput = lazySchema(() =>
+const getV1GetActionRunInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -3259,7 +3263,7 @@ const getV1GetActionRunInput = lazySchema(() =>
   }),
 );
 export const V1GetActionRunInput = /* @__PURE__ */ getV1GetActionRunInput();
-const getV1GetActionRunOutput = lazySchema(() =>
+const getV1GetActionRunOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     branch_id: Schema.String,
@@ -3296,7 +3300,7 @@ const getV1GetActionRunOutput = lazySchema(() =>
   }),
 );
 export const V1GetActionRunOutput = /* @__PURE__ */ getV1GetActionRunOutput();
-const getV1GetActionRunLogsInput = lazySchema(() =>
+const getV1GetActionRunLogsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -3313,9 +3317,9 @@ const getV1GetActionRunLogsInput = lazySchema(() =>
   }),
 );
 export const V1GetActionRunLogsInput = /* @__PURE__ */ getV1GetActionRunLogsInput();
-const getV1GetActionRunLogsOutput = lazySchema(() => Schema.String);
+const getV1GetActionRunLogsOutput = /* @__PURE__ */ lazySchema(() => Schema.String);
 export const V1GetActionRunLogsOutput = /* @__PURE__ */ getV1GetActionRunLogsOutput();
-const getV1GetAllProjectsForOrganizationInput = lazySchema(() =>
+const getV1GetAllProjectsForOrganizationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -3357,7 +3361,7 @@ const getV1GetAllProjectsForOrganizationInput = lazySchema(() =>
 );
 export const V1GetAllProjectsForOrganizationInput =
   /* @__PURE__ */ getV1GetAllProjectsForOrganizationInput();
-const getV1GetAllProjectsForOrganizationOutput = lazySchema(() =>
+const getV1GetAllProjectsForOrganizationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     projects: Schema.Array(
       Schema.Struct({
@@ -3468,7 +3472,7 @@ const getV1GetAllProjectsForOrganizationOutput = lazySchema(() =>
 );
 export const V1GetAllProjectsForOrganizationOutput =
   /* @__PURE__ */ getV1GetAllProjectsForOrganizationOutput();
-const getV1GetAnOrganizationInput = lazySchema(() =>
+const getV1GetAnOrganizationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -3478,7 +3482,7 @@ const getV1GetAnOrganizationInput = lazySchema(() =>
   }),
 );
 export const V1GetAnOrganizationInput = /* @__PURE__ */ getV1GetAnOrganizationInput();
-const getV1GetAnOrganizationOutput = lazySchema(() =>
+const getV1GetAnOrganizationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     name: Schema.String,
@@ -3507,7 +3511,7 @@ const getV1GetAnOrganizationOutput = lazySchema(() =>
   }),
 );
 export const V1GetAnOrganizationOutput = /* @__PURE__ */ getV1GetAnOrganizationOutput();
-const getV1GetAuthServiceConfigInput = lazySchema(() =>
+const getV1GetAuthServiceConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -3523,7 +3527,7 @@ const getV1GetAuthServiceConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetAuthServiceConfigInput = /* @__PURE__ */ getV1GetAuthServiceConfigInput();
-const getV1GetAuthServiceConfigOutput = lazySchema(() =>
+const getV1GetAuthServiceConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     api_max_request_duration: Schema.Union([
       Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -4103,7 +4107,7 @@ const getV1GetAuthServiceConfigOutput = lazySchema(() =>
   }),
 );
 export const V1GetAuthServiceConfigOutput = /* @__PURE__ */ getV1GetAuthServiceConfigOutput();
-const getV1GetAvailableRegionsInput = lazySchema(() =>
+const getV1GetAvailableRegionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     organization_slug: Schema.String,
     continent: Schema.optionalKey(Schema.Literals(["NA", "SA", "EU", "AF", "AS", "OC", "AN"])),
@@ -4133,7 +4137,7 @@ const getV1GetAvailableRegionsInput = lazySchema(() =>
   }),
 );
 export const V1GetAvailableRegionsInput = /* @__PURE__ */ getV1GetAvailableRegionsInput();
-const getV1GetAvailableRegionsOutput = lazySchema(() =>
+const getV1GetAvailableRegionsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     recommendations: Schema.Struct({
       smartGroup: Schema.Struct({
@@ -4220,7 +4224,7 @@ const getV1GetAvailableRegionsOutput = lazySchema(() =>
   }),
 );
 export const V1GetAvailableRegionsOutput = /* @__PURE__ */ getV1GetAvailableRegionsOutput();
-const getV1GetBackupScheduleInput = lazySchema(() =>
+const getV1GetBackupScheduleInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4236,7 +4240,7 @@ const getV1GetBackupScheduleInput = lazySchema(() =>
   }),
 );
 export const V1GetBackupScheduleInput = /* @__PURE__ */ getV1GetBackupScheduleInput();
-const getV1GetBackupScheduleOutput = lazySchema(() =>
+const getV1GetBackupScheduleOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     schedule_for: Schema.String.annotate({
       description: "Time of day to schedule daily backups, in UTC. Format: HH:MM:SS.",
@@ -4255,7 +4259,7 @@ const getV1GetBackupScheduleOutput = lazySchema(() =>
   }),
 );
 export const V1GetBackupScheduleOutput = /* @__PURE__ */ getV1GetBackupScheduleOutput();
-const getV1GetDatabaseDiskInput = lazySchema(() =>
+const getV1GetDatabaseDiskInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4271,7 +4275,7 @@ const getV1GetDatabaseDiskInput = lazySchema(() =>
   }),
 );
 export const V1GetDatabaseDiskInput = /* @__PURE__ */ getV1GetDatabaseDiskInput();
-const getV1GetDatabaseDiskOutput = lazySchema(() =>
+const getV1GetDatabaseDiskOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     attributes: Schema.Union([
       Schema.Struct({
@@ -4322,7 +4326,7 @@ const getV1GetDatabaseDiskOutput = lazySchema(() =>
   }),
 );
 export const V1GetDatabaseDiskOutput = /* @__PURE__ */ getV1GetDatabaseDiskOutput();
-const getV1GetDatabaseMetadataInput = lazySchema(() =>
+const getV1GetDatabaseMetadataInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4338,7 +4342,7 @@ const getV1GetDatabaseMetadataInput = lazySchema(() =>
   }),
 );
 export const V1GetDatabaseMetadataInput = /* @__PURE__ */ getV1GetDatabaseMetadataInput();
-const getV1GetDatabaseMetadataOutput = lazySchema(() =>
+const getV1GetDatabaseMetadataOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     databases: Schema.Array(
       Schema.Struct({
@@ -4349,7 +4353,7 @@ const getV1GetDatabaseMetadataOutput = lazySchema(() =>
   }),
 );
 export const V1GetDatabaseMetadataOutput = /* @__PURE__ */ getV1GetDatabaseMetadataOutput();
-const getV1GetDatabaseOpenapiInput = lazySchema(() =>
+const getV1GetDatabaseOpenapiInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4366,11 +4370,11 @@ const getV1GetDatabaseOpenapiInput = lazySchema(() =>
   }),
 );
 export const V1GetDatabaseOpenapiInput = /* @__PURE__ */ getV1GetDatabaseOpenapiInput();
-const getV1GetDatabaseOpenapiOutput = lazySchema(() =>
+const getV1GetDatabaseOpenapiOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Record(Schema.String, Schema.Json.annotate({ expected: "JSON value" })),
 );
 export const V1GetDatabaseOpenapiOutput = /* @__PURE__ */ getV1GetDatabaseOpenapiOutput();
-const getV1GetDiskUtilizationInput = lazySchema(() =>
+const getV1GetDiskUtilizationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4386,7 +4390,7 @@ const getV1GetDiskUtilizationInput = lazySchema(() =>
   }),
 );
 export const V1GetDiskUtilizationInput = /* @__PURE__ */ getV1GetDiskUtilizationInput();
-const getV1GetDiskUtilizationOutput = lazySchema(() =>
+const getV1GetDiskUtilizationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     timestamp: Schema.String,
     metrics: Schema.Struct({
@@ -4403,7 +4407,7 @@ const getV1GetDiskUtilizationOutput = lazySchema(() =>
   }),
 );
 export const V1GetDiskUtilizationOutput = /* @__PURE__ */ getV1GetDiskUtilizationOutput();
-const getV1GetHostnameConfigInput = lazySchema(() =>
+const getV1GetHostnameConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4419,7 +4423,7 @@ const getV1GetHostnameConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetHostnameConfigInput = /* @__PURE__ */ getV1GetHostnameConfigInput();
-const getV1GetHostnameConfigOutput = lazySchema(() =>
+const getV1GetHostnameConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     status: Schema.optionalKey(
       Schema.Union([
@@ -4472,7 +4476,7 @@ const getV1GetHostnameConfigOutput = lazySchema(() =>
   }),
 );
 export const V1GetHostnameConfigOutput = /* @__PURE__ */ getV1GetHostnameConfigOutput();
-const getV1GetJitAccessInput = lazySchema(() =>
+const getV1GetJitAccessInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4488,7 +4492,7 @@ const getV1GetJitAccessInput = lazySchema(() =>
   }),
 );
 export const V1GetJitAccessInput = /* @__PURE__ */ getV1GetJitAccessInput();
-const getV1GetJitAccessOutput = lazySchema(() =>
+const getV1GetJitAccessOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     user_id: Schema.optionalKey(
       Schema.String.annotate({ format: "uuid" }).check(
@@ -4553,7 +4557,7 @@ const getV1GetJitAccessOutput = lazySchema(() =>
   }),
 );
 export const V1GetJitAccessOutput = /* @__PURE__ */ getV1GetJitAccessOutput();
-const getV1GetJitAccessConfigInput = lazySchema(() =>
+const getV1GetJitAccessConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4569,7 +4573,7 @@ const getV1GetJitAccessConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetJitAccessConfigInput = /* @__PURE__ */ getV1GetJitAccessConfigInput();
-const getV1GetJitAccessConfigOutput = lazySchema(() =>
+const getV1GetJitAccessConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Union(
     [
       Schema.Struct({
@@ -4593,7 +4597,7 @@ const getV1GetJitAccessConfigOutput = lazySchema(() =>
   ),
 );
 export const V1GetJitAccessConfigOutput = /* @__PURE__ */ getV1GetJitAccessConfigOutput();
-const getV1GetLegacySigningKeyInput = lazySchema(() =>
+const getV1GetLegacySigningKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4609,7 +4613,7 @@ const getV1GetLegacySigningKeyInput = lazySchema(() =>
   }),
 );
 export const V1GetLegacySigningKeyInput = /* @__PURE__ */ getV1GetLegacySigningKeyInput();
-const getV1GetLegacySigningKeyOutput = lazySchema(() =>
+const getV1GetLegacySigningKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -4633,7 +4637,7 @@ const getV1GetLegacySigningKeyOutput = lazySchema(() =>
   }),
 );
 export const V1GetLegacySigningKeyOutput = /* @__PURE__ */ getV1GetLegacySigningKeyOutput();
-const getV1GetNetworkRestrictionsInput = lazySchema(() =>
+const getV1GetNetworkRestrictionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4649,7 +4653,7 @@ const getV1GetNetworkRestrictionsInput = lazySchema(() =>
   }),
 );
 export const V1GetNetworkRestrictionsInput = /* @__PURE__ */ getV1GetNetworkRestrictionsInput();
-const getV1GetNetworkRestrictionsOutput = lazySchema(() =>
+const getV1GetNetworkRestrictionsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     entitlement: Schema.Union([Schema.Literals(["disallowed", "allowed"]), OpenString]),
     config: Schema.Struct({
@@ -4690,7 +4694,7 @@ const getV1GetNetworkRestrictionsOutput = lazySchema(() =>
   }),
 );
 export const V1GetNetworkRestrictionsOutput = /* @__PURE__ */ getV1GetNetworkRestrictionsOutput();
-const getV1GetOrganizationEntitlementsInput = lazySchema(() =>
+const getV1GetOrganizationEntitlementsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -4701,7 +4705,7 @@ const getV1GetOrganizationEntitlementsInput = lazySchema(() =>
 );
 export const V1GetOrganizationEntitlementsInput =
   /* @__PURE__ */ getV1GetOrganizationEntitlementsInput();
-const getV1GetOrganizationEntitlementsOutput = lazySchema(() =>
+const getV1GetOrganizationEntitlementsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     entitlements: Schema.Array(
       Schema.Struct({
@@ -4795,7 +4799,7 @@ const getV1GetOrganizationEntitlementsOutput = lazySchema(() =>
 );
 export const V1GetOrganizationEntitlementsOutput =
   /* @__PURE__ */ getV1GetOrganizationEntitlementsOutput();
-const getV1GetOrganizationProjectClaimInput = lazySchema(() =>
+const getV1GetOrganizationProjectClaimInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -4807,7 +4811,7 @@ const getV1GetOrganizationProjectClaimInput = lazySchema(() =>
 );
 export const V1GetOrganizationProjectClaimInput =
   /* @__PURE__ */ getV1GetOrganizationProjectClaimInput();
-const getV1GetOrganizationProjectClaimOutput = lazySchema(() =>
+const getV1GetOrganizationProjectClaimOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     project: Schema.Struct({ ref: Schema.String, name: Schema.String }),
     preview: Schema.Struct({
@@ -4850,7 +4854,7 @@ const getV1GetOrganizationProjectClaimOutput = lazySchema(() =>
 );
 export const V1GetOrganizationProjectClaimOutput =
   /* @__PURE__ */ getV1GetOrganizationProjectClaimOutput();
-const getV1GetPerformanceAdvisorsInput = lazySchema(() =>
+const getV1GetPerformanceAdvisorsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4866,7 +4870,7 @@ const getV1GetPerformanceAdvisorsInput = lazySchema(() =>
   }),
 );
 export const V1GetPerformanceAdvisorsInput = /* @__PURE__ */ getV1GetPerformanceAdvisorsInput();
-const getV1GetPerformanceAdvisorsOutput = lazySchema(() =>
+const getV1GetPerformanceAdvisorsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     lints: Schema.Array(
       Schema.Struct({
@@ -4970,7 +4974,7 @@ const getV1GetPerformanceAdvisorsOutput = lazySchema(() =>
   }),
 );
 export const V1GetPerformanceAdvisorsOutput = /* @__PURE__ */ getV1GetPerformanceAdvisorsOutput();
-const getV1GetPgsodiumConfigInput = lazySchema(() =>
+const getV1GetPgsodiumConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -4986,7 +4990,7 @@ const getV1GetPgsodiumConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetPgsodiumConfigInput = /* @__PURE__ */ getV1GetPgsodiumConfigInput();
-const getV1GetPgsodiumConfigOutput = lazySchema(() =>
+const getV1GetPgsodiumConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     root_key: Schema.String.annotate({
       description: "The pgsodium root key: 32 bytes, hex-encoded (64 characters).",
@@ -4994,7 +4998,7 @@ const getV1GetPgsodiumConfigOutput = lazySchema(() =>
   }),
 );
 export const V1GetPgsodiumConfigOutput = /* @__PURE__ */ getV1GetPgsodiumConfigOutput();
-const getV1GetPoolerConfigInput = lazySchema(() =>
+const getV1GetPoolerConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5010,9 +5014,11 @@ const getV1GetPoolerConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetPoolerConfigInput = /* @__PURE__ */ getV1GetPoolerConfigInput();
-const getV1GetPoolerConfigOutput = lazySchema(() => Schema.Array(SupavisorConfigResponse_Output));
+const getV1GetPoolerConfigOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Array(SupavisorConfigResponse_Output),
+);
 export const V1GetPoolerConfigOutput = /* @__PURE__ */ getV1GetPoolerConfigOutput();
-const getV1GetPostgresConfigInput = lazySchema(() =>
+const getV1GetPostgresConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5028,7 +5034,7 @@ const getV1GetPostgresConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetPostgresConfigInput = /* @__PURE__ */ getV1GetPostgresConfigInput();
-const getV1GetPostgresConfigOutput = lazySchema(() =>
+const getV1GetPostgresConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     effective_cache_size: Schema.optionalKey(Schema.String),
     logical_decoding_work_mem: Schema.optionalKey(Schema.String),
@@ -5263,7 +5269,7 @@ const getV1GetPostgresConfigOutput = lazySchema(() =>
   }),
 );
 export const V1GetPostgresConfigOutput = /* @__PURE__ */ getV1GetPostgresConfigOutput();
-const getV1GetPostgresUpgradeEligibilityInput = lazySchema(() =>
+const getV1GetPostgresUpgradeEligibilityInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5280,7 +5286,7 @@ const getV1GetPostgresUpgradeEligibilityInput = lazySchema(() =>
 );
 export const V1GetPostgresUpgradeEligibilityInput =
   /* @__PURE__ */ getV1GetPostgresUpgradeEligibilityInput();
-const getV1GetPostgresUpgradeEligibilityOutput = lazySchema(() =>
+const getV1GetPostgresUpgradeEligibilityOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     eligible: Schema.Boolean,
     current_app_version: Schema.String,
@@ -5385,7 +5391,7 @@ const getV1GetPostgresUpgradeEligibilityOutput = lazySchema(() =>
 );
 export const V1GetPostgresUpgradeEligibilityOutput =
   /* @__PURE__ */ getV1GetPostgresUpgradeEligibilityOutput();
-const getV1GetPostgresUpgradeStatusInput = lazySchema(() =>
+const getV1GetPostgresUpgradeStatusInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5402,7 +5408,7 @@ const getV1GetPostgresUpgradeStatusInput = lazySchema(() =>
   }),
 );
 export const V1GetPostgresUpgradeStatusInput = /* @__PURE__ */ getV1GetPostgresUpgradeStatusInput();
-const getV1GetPostgresUpgradeStatusOutput = lazySchema(() =>
+const getV1GetPostgresUpgradeStatusOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     databaseUpgradeStatus: Schema.Union([
       Schema.Struct({
@@ -5451,7 +5457,7 @@ const getV1GetPostgresUpgradeStatusOutput = lazySchema(() =>
 );
 export const V1GetPostgresUpgradeStatusOutput =
   /* @__PURE__ */ getV1GetPostgresUpgradeStatusOutput();
-const getV1GetPostgrestServiceConfigInput = lazySchema(() =>
+const getV1GetPostgrestServiceConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5468,7 +5474,7 @@ const getV1GetPostgrestServiceConfigInput = lazySchema(() =>
 );
 export const V1GetPostgrestServiceConfigInput =
   /* @__PURE__ */ getV1GetPostgrestServiceConfigInput();
-const getV1GetPostgrestServiceConfigOutput = lazySchema(() =>
+const getV1GetPostgrestServiceConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     db_schema: Schema.String,
     max_rows: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -5554,9 +5560,11 @@ const getV1GetPostgrestServiceConfigOutput = lazySchema(() =>
 );
 export const V1GetPostgrestServiceConfigOutput =
   /* @__PURE__ */ getV1GetPostgrestServiceConfigOutput();
-const getV1GetProfileInput = lazySchema(() => Schema.Record(Schema.String, Schema.Never));
+const getV1GetProfileInput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Record(Schema.String, Schema.Never),
+);
 export const V1GetProfileInput = /* @__PURE__ */ getV1GetProfileInput();
-const getV1GetProfileOutput = lazySchema(() =>
+const getV1GetProfileOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     gotrue_id: Schema.String,
     primary_email: Schema.String,
@@ -5564,7 +5572,7 @@ const getV1GetProfileOutput = lazySchema(() =>
   }),
 );
 export const V1GetProfileOutput = /* @__PURE__ */ getV1GetProfileOutput();
-const getV1GetProjectInput = lazySchema(() =>
+const getV1GetProjectInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5580,7 +5588,7 @@ const getV1GetProjectInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectInput = /* @__PURE__ */ getV1GetProjectInput();
-const getV1GetProjectOutput = lazySchema(() =>
+const getV1GetProjectOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ description: "Deprecated: Use `ref` instead." }),
     ref: Schema.String.annotate({ description: "Project ref" })
@@ -5637,7 +5645,7 @@ const getV1GetProjectOutput = lazySchema(() =>
   }),
 );
 export const V1GetProjectOutput = /* @__PURE__ */ getV1GetProjectOutput();
-const getV1GetProjectApiKeyInput = lazySchema(() =>
+const getV1GetProjectApiKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5665,7 +5673,7 @@ const getV1GetProjectApiKeyInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectApiKeyInput = /* @__PURE__ */ getV1GetProjectApiKeyInput();
-const getV1GetProjectApiKeyOutput = lazySchema(() =>
+const getV1GetProjectApiKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     api_key: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
@@ -5694,7 +5702,7 @@ const getV1GetProjectApiKeyOutput = lazySchema(() =>
   }),
 );
 export const V1GetProjectApiKeyOutput = /* @__PURE__ */ getV1GetProjectApiKeyOutput();
-const getV1GetProjectApiKeysInput = lazySchema(() =>
+const getV1GetProjectApiKeysInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5711,9 +5719,11 @@ const getV1GetProjectApiKeysInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectApiKeysInput = /* @__PURE__ */ getV1GetProjectApiKeysInput();
-const getV1GetProjectApiKeysOutput = lazySchema(() => Schema.Array(ApiKeyResponse_Output));
+const getV1GetProjectApiKeysOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Array(ApiKeyResponse_Output),
+);
 export const V1GetProjectApiKeysOutput = /* @__PURE__ */ getV1GetProjectApiKeysOutput();
-const getV1GetProjectClaimTokenInput = lazySchema(() =>
+const getV1GetProjectClaimTokenInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5729,7 +5739,7 @@ const getV1GetProjectClaimTokenInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectClaimTokenInput = /* @__PURE__ */ getV1GetProjectClaimTokenInput();
-const getV1GetProjectClaimTokenOutput = lazySchema(() =>
+const getV1GetProjectClaimTokenOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     token_alias: Schema.String,
     expires_at: Schema.String,
@@ -5748,7 +5758,7 @@ const getV1GetProjectClaimTokenOutput = lazySchema(() =>
   }),
 );
 export const V1GetProjectClaimTokenOutput = /* @__PURE__ */ getV1GetProjectClaimTokenOutput();
-const getV1GetProjectDiskAutoscaleConfigInput = lazySchema(() =>
+const getV1GetProjectDiskAutoscaleConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5765,7 +5775,7 @@ const getV1GetProjectDiskAutoscaleConfigInput = lazySchema(() =>
 );
 export const V1GetProjectDiskAutoscaleConfigInput =
   /* @__PURE__ */ getV1GetProjectDiskAutoscaleConfigInput();
-const getV1GetProjectDiskAutoscaleConfigOutput = lazySchema(() =>
+const getV1GetProjectDiskAutoscaleConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     growth_percent: Schema.Union([
       Schema.Number.annotate({ description: "Growth percentage for disk autoscaling" })
@@ -5804,7 +5814,7 @@ const getV1GetProjectDiskAutoscaleConfigOutput = lazySchema(() =>
 );
 export const V1GetProjectDiskAutoscaleConfigOutput =
   /* @__PURE__ */ getV1GetProjectDiskAutoscaleConfigOutput();
-const getV1GetProjectFunctionCombinedStatsInput = lazySchema(() =>
+const getV1GetProjectFunctionCombinedStatsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5823,7 +5833,7 @@ const getV1GetProjectFunctionCombinedStatsInput = lazySchema(() =>
 );
 export const V1GetProjectFunctionCombinedStatsInput =
   /* @__PURE__ */ getV1GetProjectFunctionCombinedStatsInput();
-const getV1GetProjectFunctionCombinedStatsOutput = lazySchema(() =>
+const getV1GetProjectFunctionCombinedStatsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     result: Schema.optionalKey(Schema.Array(Schema.Json.annotate({ expected: "JSON value" }))),
     error: Schema.optionalKey(
@@ -5849,7 +5859,7 @@ const getV1GetProjectFunctionCombinedStatsOutput = lazySchema(() =>
 );
 export const V1GetProjectFunctionCombinedStatsOutput =
   /* @__PURE__ */ getV1GetProjectFunctionCombinedStatsOutput();
-const getV1GetProjectLegacyApiKeysInput = lazySchema(() =>
+const getV1GetProjectLegacyApiKeysInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5865,11 +5875,11 @@ const getV1GetProjectLegacyApiKeysInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectLegacyApiKeysInput = /* @__PURE__ */ getV1GetProjectLegacyApiKeysInput();
-const getV1GetProjectLegacyApiKeysOutput = lazySchema(() =>
+const getV1GetProjectLegacyApiKeysOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ enabled: Schema.Boolean }),
 );
 export const V1GetProjectLegacyApiKeysOutput = /* @__PURE__ */ getV1GetProjectLegacyApiKeysOutput();
-const getV1GetProjectLogsInput = lazySchema(() =>
+const getV1GetProjectLogsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5889,7 +5899,7 @@ const getV1GetProjectLogsInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectLogsInput = /* @__PURE__ */ getV1GetProjectLogsInput();
-const getV1GetProjectLogsOutput = lazySchema(() =>
+const getV1GetProjectLogsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     result: Schema.optionalKey(Schema.Array(Schema.Json.annotate({ expected: "JSON value" }))),
     error: Schema.optionalKey(
@@ -5914,7 +5924,7 @@ const getV1GetProjectLogsOutput = lazySchema(() =>
   }),
 );
 export const V1GetProjectLogsOutput = /* @__PURE__ */ getV1GetProjectLogsOutput();
-const getV1GetProjectLogsAllInput = lazySchema(() =>
+const getV1GetProjectLogsAllInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5930,7 +5940,7 @@ const getV1GetProjectLogsAllInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectLogsAllInput = /* @__PURE__ */ getV1GetProjectLogsAllInput();
-const getV1GetProjectPgbouncerConfigInput = lazySchema(() =>
+const getV1GetProjectPgbouncerConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -5947,7 +5957,7 @@ const getV1GetProjectPgbouncerConfigInput = lazySchema(() =>
 );
 export const V1GetProjectPgbouncerConfigInput =
   /* @__PURE__ */ getV1GetProjectPgbouncerConfigInput();
-const getV1GetProjectPgbouncerConfigOutput = lazySchema(() =>
+const getV1GetProjectPgbouncerConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     default_pool_size: Schema.optionalKey(
       Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -6036,7 +6046,7 @@ const getV1GetProjectPgbouncerConfigOutput = lazySchema(() =>
 );
 export const V1GetProjectPgbouncerConfigOutput =
   /* @__PURE__ */ getV1GetProjectPgbouncerConfigOutput();
-const getV1GetProjectSigningKeyInput = lazySchema(() =>
+const getV1GetProjectSigningKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -6063,7 +6073,7 @@ const getV1GetProjectSigningKeyInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectSigningKeyInput = /* @__PURE__ */ getV1GetProjectSigningKeyInput();
-const getV1GetProjectSigningKeyOutput = lazySchema(() =>
+const getV1GetProjectSigningKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -6087,7 +6097,7 @@ const getV1GetProjectSigningKeyOutput = lazySchema(() =>
   }),
 );
 export const V1GetProjectSigningKeyOutput = /* @__PURE__ */ getV1GetProjectSigningKeyOutput();
-const getV1GetProjectSigningKeysInput = lazySchema(() =>
+const getV1GetProjectSigningKeysInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6103,7 +6113,7 @@ const getV1GetProjectSigningKeysInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectSigningKeysInput = /* @__PURE__ */ getV1GetProjectSigningKeysInput();
-const getV1GetProjectSigningKeysOutput = lazySchema(() =>
+const getV1GetProjectSigningKeysOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     keys: Schema.Array(
       Schema.Struct({
@@ -6134,7 +6144,7 @@ const getV1GetProjectSigningKeysOutput = lazySchema(() =>
   }),
 );
 export const V1GetProjectSigningKeysOutput = /* @__PURE__ */ getV1GetProjectSigningKeysOutput();
-const getV1GetProjectTpaIntegrationInput = lazySchema(() =>
+const getV1GetProjectTpaIntegrationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6161,7 +6171,7 @@ const getV1GetProjectTpaIntegrationInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectTpaIntegrationInput = /* @__PURE__ */ getV1GetProjectTpaIntegrationInput();
-const getV1GetProjectTpaIntegrationOutput = lazySchema(() =>
+const getV1GetProjectTpaIntegrationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -6186,7 +6196,7 @@ const getV1GetProjectTpaIntegrationOutput = lazySchema(() =>
 );
 export const V1GetProjectTpaIntegrationOutput =
   /* @__PURE__ */ getV1GetProjectTpaIntegrationOutput();
-const getV1GetProjectUsageApiCountInput = lazySchema(() =>
+const getV1GetProjectUsageApiCountInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6205,7 +6215,7 @@ const getV1GetProjectUsageApiCountInput = lazySchema(() =>
   }),
 );
 export const V1GetProjectUsageApiCountInput = /* @__PURE__ */ getV1GetProjectUsageApiCountInput();
-const getV1GetProjectUsageApiCountOutput = lazySchema(() =>
+const getV1GetProjectUsageApiCountOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     result: Schema.optionalKey(
       Schema.Array(
@@ -6258,7 +6268,7 @@ const getV1GetProjectUsageApiCountOutput = lazySchema(() =>
   }),
 );
 export const V1GetProjectUsageApiCountOutput = /* @__PURE__ */ getV1GetProjectUsageApiCountOutput();
-const getV1GetProjectUsageRequestCountInput = lazySchema(() =>
+const getV1GetProjectUsageRequestCountInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6275,7 +6285,7 @@ const getV1GetProjectUsageRequestCountInput = lazySchema(() =>
 );
 export const V1GetProjectUsageRequestCountInput =
   /* @__PURE__ */ getV1GetProjectUsageRequestCountInput();
-const getV1GetProjectUsageRequestCountOutput = lazySchema(() =>
+const getV1GetProjectUsageRequestCountOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     result: Schema.optionalKey(
       Schema.Array(
@@ -6307,7 +6317,7 @@ const getV1GetProjectUsageRequestCountOutput = lazySchema(() =>
 );
 export const V1GetProjectUsageRequestCountOutput =
   /* @__PURE__ */ getV1GetProjectUsageRequestCountOutput();
-const getV1GetReadonlyModeStatusInput = lazySchema(() =>
+const getV1GetReadonlyModeStatusInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6323,7 +6333,7 @@ const getV1GetReadonlyModeStatusInput = lazySchema(() =>
   }),
 );
 export const V1GetReadonlyModeStatusInput = /* @__PURE__ */ getV1GetReadonlyModeStatusInput();
-const getV1GetReadonlyModeStatusOutput = lazySchema(() =>
+const getV1GetReadonlyModeStatusOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     enabled: Schema.Boolean,
     override_enabled: Schema.Boolean,
@@ -6331,7 +6341,7 @@ const getV1GetReadonlyModeStatusOutput = lazySchema(() =>
   }),
 );
 export const V1GetReadonlyModeStatusOutput = /* @__PURE__ */ getV1GetReadonlyModeStatusOutput();
-const getV1GetRealtimeConfigInput = lazySchema(() =>
+const getV1GetRealtimeConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6347,7 +6357,7 @@ const getV1GetRealtimeConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetRealtimeConfigInput = /* @__PURE__ */ getV1GetRealtimeConfigInput();
-const getV1GetRealtimeConfigOutput = lazySchema(() =>
+const getV1GetRealtimeConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     private_only: Schema.Union([
       Schema.Boolean.annotate({ description: "Whether to only allow private channels" }),
@@ -6520,7 +6530,7 @@ const getV1GetRealtimeConfigOutput = lazySchema(() =>
   }),
 );
 export const V1GetRealtimeConfigOutput = /* @__PURE__ */ getV1GetRealtimeConfigOutput();
-const getV1GetRestorePointInput = lazySchema(() =>
+const getV1GetRestorePointInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6541,7 +6551,7 @@ const getV1GetRestorePointInput = lazySchema(() =>
   }),
 );
 export const V1GetRestorePointInput = /* @__PURE__ */ getV1GetRestorePointInput();
-const getV1GetRestorePointOutput = lazySchema(() =>
+const getV1GetRestorePointOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     name: Schema.String,
     status: Schema.Union([
@@ -6552,7 +6562,7 @@ const getV1GetRestorePointOutput = lazySchema(() =>
   }),
 );
 export const V1GetRestorePointOutput = /* @__PURE__ */ getV1GetRestorePointOutput();
-const getV1GetSecurityAdvisorsInput = lazySchema(() =>
+const getV1GetSecurityAdvisorsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6569,7 +6579,7 @@ const getV1GetSecurityAdvisorsInput = lazySchema(() =>
   }),
 );
 export const V1GetSecurityAdvisorsInput = /* @__PURE__ */ getV1GetSecurityAdvisorsInput();
-const getV1GetSecurityAdvisorsOutput = lazySchema(() =>
+const getV1GetSecurityAdvisorsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     lints: Schema.Array(
       Schema.Struct({
@@ -6673,7 +6683,7 @@ const getV1GetSecurityAdvisorsOutput = lazySchema(() =>
   }),
 );
 export const V1GetSecurityAdvisorsOutput = /* @__PURE__ */ getV1GetSecurityAdvisorsOutput();
-const getV1GetServicesHealthInput = lazySchema(() =>
+const getV1GetServicesHealthInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6720,9 +6730,11 @@ const getV1GetServicesHealthInput = lazySchema(() =>
   }),
 );
 export const V1GetServicesHealthInput = /* @__PURE__ */ getV1GetServicesHealthInput();
-const getV1GetServicesHealthOutput = lazySchema(() => Schema.Array(V1ServiceHealthResponse_Output));
+const getV1GetServicesHealthOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Array(V1ServiceHealthResponse_Output),
+);
 export const V1GetServicesHealthOutput = /* @__PURE__ */ getV1GetServicesHealthOutput();
-const getV1GetSslEnforcementConfigInput = lazySchema(() =>
+const getV1GetSslEnforcementConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6738,14 +6750,14 @@ const getV1GetSslEnforcementConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetSslEnforcementConfigInput = /* @__PURE__ */ getV1GetSslEnforcementConfigInput();
-const getV1GetSslEnforcementConfigOutput = lazySchema(() =>
+const getV1GetSslEnforcementConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     currentConfig: Schema.Struct({ database: Schema.Boolean }),
     appliedSuccessfully: Schema.Boolean,
   }),
 );
 export const V1GetSslEnforcementConfigOutput = /* @__PURE__ */ getV1GetSslEnforcementConfigOutput();
-const getV1GetStorageConfigInput = lazySchema(() =>
+const getV1GetStorageConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6761,7 +6773,7 @@ const getV1GetStorageConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetStorageConfigInput = /* @__PURE__ */ getV1GetStorageConfigInput();
-const getV1GetStorageConfigOutput = lazySchema(() =>
+const getV1GetStorageConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     fileSizeLimit: Schema.Number.annotate({ format: "int64" })
       .check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -6853,7 +6865,7 @@ const getV1GetStorageConfigOutput = lazySchema(() =>
   }),
 );
 export const V1GetStorageConfigOutput = /* @__PURE__ */ getV1GetStorageConfigOutput();
-const getV1GetVanitySubdomainConfigInput = lazySchema(() =>
+const getV1GetVanitySubdomainConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6869,7 +6881,7 @@ const getV1GetVanitySubdomainConfigInput = lazySchema(() =>
   }),
 );
 export const V1GetVanitySubdomainConfigInput = /* @__PURE__ */ getV1GetVanitySubdomainConfigInput();
-const getV1GetVanitySubdomainConfigOutput = lazySchema(() =>
+const getV1GetVanitySubdomainConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     status: Schema.Union([
       Schema.Literals(["not-used", "custom-domain-used", "active"]),
@@ -6884,7 +6896,7 @@ const getV1GetVanitySubdomainConfigOutput = lazySchema(() =>
 );
 export const V1GetVanitySubdomainConfigOutput =
   /* @__PURE__ */ getV1GetVanitySubdomainConfigOutput();
-const getV1InviteExternalJitAccessInput = lazySchema(() =>
+const getV1InviteExternalJitAccessInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -6962,7 +6974,7 @@ const getV1InviteExternalJitAccessInput = lazySchema(() =>
   }),
 );
 export const V1InviteExternalJitAccessInput = /* @__PURE__ */ getV1InviteExternalJitAccessInput();
-const getV1InviteExternalJitAccessOutput = lazySchema(() =>
+const getV1InviteExternalJitAccessOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     email: Schema.String.annotate({ format: "email" }).check(
       Schema.isPattern(
@@ -7036,7 +7048,7 @@ const getV1InviteExternalJitAccessOutput = lazySchema(() =>
   }),
 );
 export const V1InviteExternalJitAccessOutput = /* @__PURE__ */ getV1InviteExternalJitAccessOutput();
-const getV1ListActionRunsInput = lazySchema(() =>
+const getV1ListActionRunsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7066,7 +7078,7 @@ const getV1ListActionRunsInput = lazySchema(() =>
   }),
 );
 export const V1ListActionRunsInput = /* @__PURE__ */ getV1ListActionRunsInput();
-const getV1ListActionRunsOutput = lazySchema(() =>
+const getV1ListActionRunsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -7105,7 +7117,7 @@ const getV1ListActionRunsOutput = lazySchema(() =>
   ),
 );
 export const V1ListActionRunsOutput = /* @__PURE__ */ getV1ListActionRunsOutput();
-const getV1ListAllBackupsInput = lazySchema(() =>
+const getV1ListAllBackupsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7121,7 +7133,7 @@ const getV1ListAllBackupsInput = lazySchema(() =>
   }),
 );
 export const V1ListAllBackupsInput = /* @__PURE__ */ getV1ListAllBackupsInput();
-const getV1ListAllBackupsOutput = lazySchema(() =>
+const getV1ListAllBackupsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     region: Schema.String,
     walg_enabled: Schema.Boolean,
@@ -7178,7 +7190,7 @@ const getV1ListAllBackupsOutput = lazySchema(() =>
   }),
 );
 export const V1ListAllBackupsOutput = /* @__PURE__ */ getV1ListAllBackupsOutput();
-const getV1ListAllBranchesInput = lazySchema(() =>
+const getV1ListAllBranchesInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7194,9 +7206,11 @@ const getV1ListAllBranchesInput = lazySchema(() =>
   }),
 );
 export const V1ListAllBranchesInput = /* @__PURE__ */ getV1ListAllBranchesInput();
-const getV1ListAllBranchesOutput = lazySchema(() => Schema.Array(BranchResponse_Output));
+const getV1ListAllBranchesOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Array(BranchResponse_Output),
+);
 export const V1ListAllBranchesOutput = /* @__PURE__ */ getV1ListAllBranchesOutput();
-const getV1ListAllBucketsInput = lazySchema(() =>
+const getV1ListAllBucketsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7212,9 +7226,11 @@ const getV1ListAllBucketsInput = lazySchema(() =>
   }),
 );
 export const V1ListAllBucketsInput = /* @__PURE__ */ getV1ListAllBucketsInput();
-const getV1ListAllBucketsOutput = lazySchema(() => Schema.Array(V1StorageBucketResponse_Output));
+const getV1ListAllBucketsOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Array(V1StorageBucketResponse_Output),
+);
 export const V1ListAllBucketsOutput = /* @__PURE__ */ getV1ListAllBucketsOutput();
-const getV1ListAllFunctionsInput = lazySchema(() =>
+const getV1ListAllFunctionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7230,9 +7246,11 @@ const getV1ListAllFunctionsInput = lazySchema(() =>
   }),
 );
 export const V1ListAllFunctionsInput = /* @__PURE__ */ getV1ListAllFunctionsInput();
-const getV1ListAllFunctionsOutput = lazySchema(() => Schema.Array(FunctionResponse_Output));
+const getV1ListAllFunctionsOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Array(FunctionResponse_Output),
+);
 export const V1ListAllFunctionsOutput = /* @__PURE__ */ getV1ListAllFunctionsOutput();
-const getV1ListAllNetworkBansInput = lazySchema(() =>
+const getV1ListAllNetworkBansInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7248,11 +7266,11 @@ const getV1ListAllNetworkBansInput = lazySchema(() =>
   }),
 );
 export const V1ListAllNetworkBansInput = /* @__PURE__ */ getV1ListAllNetworkBansInput();
-const getV1ListAllNetworkBansOutput = lazySchema(() =>
+const getV1ListAllNetworkBansOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ banned_ipv4_addresses: Schema.Array(Schema.String) }),
 );
 export const V1ListAllNetworkBansOutput = /* @__PURE__ */ getV1ListAllNetworkBansOutput();
-const getV1ListAllNetworkBansEnrichedInput = lazySchema(() =>
+const getV1ListAllNetworkBansEnrichedInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7269,7 +7287,7 @@ const getV1ListAllNetworkBansEnrichedInput = lazySchema(() =>
 );
 export const V1ListAllNetworkBansEnrichedInput =
   /* @__PURE__ */ getV1ListAllNetworkBansEnrichedInput();
-const getV1ListAllNetworkBansEnrichedOutput = lazySchema(() =>
+const getV1ListAllNetworkBansEnrichedOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     banned_ipv4_addresses: Schema.Array(
       Schema.Struct({
@@ -7282,19 +7300,23 @@ const getV1ListAllNetworkBansEnrichedOutput = lazySchema(() =>
 );
 export const V1ListAllNetworkBansEnrichedOutput =
   /* @__PURE__ */ getV1ListAllNetworkBansEnrichedOutput();
-const getV1ListAllOrganizationsInput = lazySchema(() => Schema.Record(Schema.String, Schema.Never));
+const getV1ListAllOrganizationsInput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Record(Schema.String, Schema.Never),
+);
 export const V1ListAllOrganizationsInput = /* @__PURE__ */ getV1ListAllOrganizationsInput();
-const getV1ListAllOrganizationsOutput = lazySchema(() =>
+const getV1ListAllOrganizationsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Array(OrganizationResponseV1_Output),
 );
 export const V1ListAllOrganizationsOutput = /* @__PURE__ */ getV1ListAllOrganizationsOutput();
-const getV1ListAllProjectsInput = lazySchema(() => Schema.Record(Schema.String, Schema.Never));
+const getV1ListAllProjectsInput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Record(Schema.String, Schema.Never),
+);
 export const V1ListAllProjectsInput = /* @__PURE__ */ getV1ListAllProjectsInput();
-const getV1ListAllProjectsOutput = lazySchema(() =>
+const getV1ListAllProjectsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Array(V1ProjectWithDatabaseResponse_Output),
 );
 export const V1ListAllProjectsOutput = /* @__PURE__ */ getV1ListAllProjectsOutput();
-const getV1ListAllSecretsInput = lazySchema(() =>
+const getV1ListAllSecretsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7310,9 +7332,11 @@ const getV1ListAllSecretsInput = lazySchema(() =>
   }),
 );
 export const V1ListAllSecretsInput = /* @__PURE__ */ getV1ListAllSecretsInput();
-const getV1ListAllSecretsOutput = lazySchema(() => Schema.Array(SecretResponse_Output));
+const getV1ListAllSecretsOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Array(SecretResponse_Output),
+);
 export const V1ListAllSecretsOutput = /* @__PURE__ */ getV1ListAllSecretsOutput();
-const getV1ListAllSnippetsInput = lazySchema(() =>
+const getV1ListAllSnippetsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     project_ref: Schema.optionalKey(
       Schema.String.check(
@@ -7334,7 +7358,7 @@ const getV1ListAllSnippetsInput = lazySchema(() =>
   }),
 );
 export const V1ListAllSnippetsInput = /* @__PURE__ */ getV1ListAllSnippetsInput();
-const getV1ListAllSnippetsOutput = lazySchema(() =>
+const getV1ListAllSnippetsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -7373,7 +7397,7 @@ const getV1ListAllSnippetsOutput = lazySchema(() =>
   }),
 );
 export const V1ListAllSnippetsOutput = /* @__PURE__ */ getV1ListAllSnippetsOutput();
-const getV1ListAllSsoProviderInput = lazySchema(() =>
+const getV1ListAllSsoProviderInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7389,7 +7413,7 @@ const getV1ListAllSsoProviderInput = lazySchema(() =>
   }),
 );
 export const V1ListAllSsoProviderInput = /* @__PURE__ */ getV1ListAllSsoProviderInput();
-const getV1ListAllSsoProviderOutput = lazySchema(() =>
+const getV1ListAllSsoProviderOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     items: Schema.Array(
       Schema.Struct({
@@ -7444,7 +7468,7 @@ const getV1ListAllSsoProviderOutput = lazySchema(() =>
   }),
 );
 export const V1ListAllSsoProviderOutput = /* @__PURE__ */ getV1ListAllSsoProviderOutput();
-const getV1ListAvailableRestoreVersionsInput = lazySchema(() =>
+const getV1ListAvailableRestoreVersionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7461,7 +7485,7 @@ const getV1ListAvailableRestoreVersionsInput = lazySchema(() =>
 );
 export const V1ListAvailableRestoreVersionsInput =
   /* @__PURE__ */ getV1ListAvailableRestoreVersionsInput();
-const getV1ListAvailableRestoreVersionsOutput = lazySchema(() =>
+const getV1ListAvailableRestoreVersionsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     available_versions: Schema.Array(
       Schema.Struct({
@@ -7480,7 +7504,7 @@ const getV1ListAvailableRestoreVersionsOutput = lazySchema(() =>
 );
 export const V1ListAvailableRestoreVersionsOutput =
   /* @__PURE__ */ getV1ListAvailableRestoreVersionsOutput();
-const getV1ListJitAccessInput = lazySchema(() =>
+const getV1ListJitAccessInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7496,7 +7520,7 @@ const getV1ListJitAccessInput = lazySchema(() =>
   }),
 );
 export const V1ListJitAccessInput = /* @__PURE__ */ getV1ListJitAccessInput();
-const getV1ListJitAccessOutput = lazySchema(() =>
+const getV1ListJitAccessOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     items: Schema.Array(
       Schema.Union([
@@ -7631,7 +7655,7 @@ const getV1ListJitAccessOutput = lazySchema(() =>
   }),
 );
 export const V1ListJitAccessOutput = /* @__PURE__ */ getV1ListJitAccessOutput();
-const getV1ListMigrationHistoryInput = lazySchema(() =>
+const getV1ListMigrationHistoryInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7647,11 +7671,11 @@ const getV1ListMigrationHistoryInput = lazySchema(() =>
   }),
 );
 export const V1ListMigrationHistoryInput = /* @__PURE__ */ getV1ListMigrationHistoryInput();
-const getV1ListMigrationHistoryOutput = lazySchema(() =>
+const getV1ListMigrationHistoryOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Array(Schema.Struct({ version: Schema.String, name: Schema.optionalKey(Schema.String) })),
 );
 export const V1ListMigrationHistoryOutput = /* @__PURE__ */ getV1ListMigrationHistoryOutput();
-const getV1ListOrganizationMembersInput = lazySchema(() =>
+const getV1ListOrganizationMembersInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -7661,11 +7685,11 @@ const getV1ListOrganizationMembersInput = lazySchema(() =>
   }),
 );
 export const V1ListOrganizationMembersInput = /* @__PURE__ */ getV1ListOrganizationMembersInput();
-const getV1ListOrganizationMembersOutput = lazySchema(() =>
+const getV1ListOrganizationMembersOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Array(V1OrganizationMemberResponse_Output),
 );
 export const V1ListOrganizationMembersOutput = /* @__PURE__ */ getV1ListOrganizationMembersOutput();
-const getV1ListProjectAddonsInput = lazySchema(() =>
+const getV1ListProjectAddonsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7681,7 +7705,7 @@ const getV1ListProjectAddonsInput = lazySchema(() =>
   }),
 );
 export const V1ListProjectAddonsInput = /* @__PURE__ */ getV1ListProjectAddonsInput();
-const getV1ListProjectAddonsOutput = lazySchema(() =>
+const getV1ListProjectAddonsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     selected_addons: Schema.Array(
       Schema.Struct({
@@ -7811,7 +7835,7 @@ const getV1ListProjectAddonsOutput = lazySchema(() =>
   }),
 );
 export const V1ListProjectAddonsOutput = /* @__PURE__ */ getV1ListProjectAddonsOutput();
-const getV1ListProjectTpaIntegrationsInput = lazySchema(() =>
+const getV1ListProjectTpaIntegrationsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7828,10 +7852,12 @@ const getV1ListProjectTpaIntegrationsInput = lazySchema(() =>
 );
 export const V1ListProjectTpaIntegrationsInput =
   /* @__PURE__ */ getV1ListProjectTpaIntegrationsInput();
-const getV1ListProjectTpaIntegrationsOutput = lazySchema(() => Schema.Array(ThirdPartyAuth_Output));
+const getV1ListProjectTpaIntegrationsOutput = /* @__PURE__ */ lazySchema(() =>
+  Schema.Array(ThirdPartyAuth_Output),
+);
 export const V1ListProjectTpaIntegrationsOutput =
   /* @__PURE__ */ getV1ListProjectTpaIntegrationsOutput();
-const getV1MergeABranchInput = lazySchema(() =>
+const getV1MergeABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     branch_id_or_ref: Schema.Union([
       Schema.String.annotate({ description: "Project ref" })
@@ -7864,11 +7890,11 @@ const getV1MergeABranchInput = lazySchema(() =>
   }),
 );
 export const V1MergeABranchInput = /* @__PURE__ */ getV1MergeABranchInput();
-const getV1MergeABranchOutput = lazySchema(() =>
+const getV1MergeABranchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ workflow_run_id: Schema.String, message: Schema.Literal("ok") }),
 );
 export const V1MergeABranchOutput = /* @__PURE__ */ getV1MergeABranchOutput();
-const getV1ModifyDatabaseDiskInput = lazySchema(() =>
+const getV1ModifyDatabaseDiskInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7932,7 +7958,7 @@ const getV1ModifyDatabaseDiskInput = lazySchema(() =>
   }),
 );
 export const V1ModifyDatabaseDiskInput = /* @__PURE__ */ getV1ModifyDatabaseDiskInput();
-const getV1OauthAuthorizeProjectClaimInput = lazySchema(() =>
+const getV1OauthAuthorizeProjectClaimInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     project_ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7966,7 +7992,7 @@ const getV1OauthAuthorizeProjectClaimInput = lazySchema(() =>
 );
 export const V1OauthAuthorizeProjectClaimInput =
   /* @__PURE__ */ getV1OauthAuthorizeProjectClaimInput();
-const getV1PatchAMigrationInput = lazySchema(() =>
+const getV1PatchAMigrationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -7989,7 +8015,7 @@ const getV1PatchAMigrationInput = lazySchema(() =>
   }),
 );
 export const V1PatchAMigrationInput = /* @__PURE__ */ getV1PatchAMigrationInput();
-const getV1PatchNetworkRestrictionsInput = lazySchema(() =>
+const getV1PatchNetworkRestrictionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8017,7 +8043,7 @@ const getV1PatchNetworkRestrictionsInput = lazySchema(() =>
   }),
 );
 export const V1PatchNetworkRestrictionsInput = /* @__PURE__ */ getV1PatchNetworkRestrictionsInput();
-const getV1PatchNetworkRestrictionsOutput = lazySchema(() =>
+const getV1PatchNetworkRestrictionsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     entitlement: Schema.Union([Schema.Literals(["disallowed", "allowed"]), OpenString]),
     config: Schema.Struct({
@@ -8055,7 +8081,7 @@ const getV1PatchNetworkRestrictionsOutput = lazySchema(() =>
 );
 export const V1PatchNetworkRestrictionsOutput =
   /* @__PURE__ */ getV1PatchNetworkRestrictionsOutput();
-const getV1PatchPostgresConfigInput = lazySchema(() =>
+const getV1PatchPostgresConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8300,7 +8326,7 @@ const getV1PatchPostgresConfigInput = lazySchema(() =>
   }),
 );
 export const V1PatchPostgresConfigInput = /* @__PURE__ */ getV1PatchPostgresConfigInput();
-const getV1PatchPostgresConfigOutput = lazySchema(() =>
+const getV1PatchPostgresConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     effective_cache_size: Schema.optionalKey(Schema.String),
     logical_decoding_work_mem: Schema.optionalKey(Schema.String),
@@ -8535,7 +8561,7 @@ const getV1PatchPostgresConfigOutput = lazySchema(() =>
   }),
 );
 export const V1PatchPostgresConfigOutput = /* @__PURE__ */ getV1PatchPostgresConfigOutput();
-const getV1PauseAProjectInput = lazySchema(() =>
+const getV1PauseAProjectInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8551,7 +8577,7 @@ const getV1PauseAProjectInput = lazySchema(() =>
   }),
 );
 export const V1PauseAProjectInput = /* @__PURE__ */ getV1PauseAProjectInput();
-const getV1PostProjectLogsInput = lazySchema(() =>
+const getV1PostProjectLogsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8581,7 +8607,7 @@ const getV1PostProjectLogsInput = lazySchema(() =>
   }),
 );
 export const V1PostProjectLogsInput = /* @__PURE__ */ getV1PostProjectLogsInput();
-const getV1PostProjectLogsOutput = lazySchema(() =>
+const getV1PostProjectLogsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     result: Schema.optionalKey(Schema.Array(Schema.Json.annotate({ expected: "JSON value" }))),
     error: Schema.optionalKey(
@@ -8606,7 +8632,7 @@ const getV1PostProjectLogsOutput = lazySchema(() =>
   }),
 );
 export const V1PostProjectLogsOutput = /* @__PURE__ */ getV1PostProjectLogsOutput();
-const getV1PushABranchInput = lazySchema(() =>
+const getV1PushABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     branch_id_or_ref: Schema.Union([
       Schema.String.annotate({ description: "Project ref" })
@@ -8639,11 +8665,11 @@ const getV1PushABranchInput = lazySchema(() =>
   }),
 );
 export const V1PushABranchInput = /* @__PURE__ */ getV1PushABranchInput();
-const getV1PushABranchOutput = lazySchema(() =>
+const getV1PushABranchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ workflow_run_id: Schema.String, message: Schema.Literal("ok") }),
 );
 export const V1PushABranchOutput = /* @__PURE__ */ getV1PushABranchOutput();
-const getV1ReadOnlyQueryInput = lazySchema(() =>
+const getV1ReadOnlyQueryInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8669,7 +8695,7 @@ const getV1ReadOnlyQueryInput = lazySchema(() =>
   }),
 );
 export const V1ReadOnlyQueryInput = /* @__PURE__ */ getV1ReadOnlyQueryInput();
-const getV1RemoveAReadReplicaInput = lazySchema(() =>
+const getV1RemoveAReadReplicaInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8686,7 +8712,7 @@ const getV1RemoveAReadReplicaInput = lazySchema(() =>
   }),
 );
 export const V1RemoveAReadReplicaInput = /* @__PURE__ */ getV1RemoveAReadReplicaInput();
-const getV1RemoveProjectAddonInput = lazySchema(() =>
+const getV1RemoveProjectAddonInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8727,7 +8753,7 @@ const getV1RemoveProjectAddonInput = lazySchema(() =>
   }),
 );
 export const V1RemoveProjectAddonInput = /* @__PURE__ */ getV1RemoveProjectAddonInput();
-const getV1RemoveProjectSigningKeyInput = lazySchema(() =>
+const getV1RemoveProjectSigningKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -8754,7 +8780,7 @@ const getV1RemoveProjectSigningKeyInput = lazySchema(() =>
   }),
 );
 export const V1RemoveProjectSigningKeyInput = /* @__PURE__ */ getV1RemoveProjectSigningKeyInput();
-const getV1RemoveProjectSigningKeyOutput = lazySchema(() =>
+const getV1RemoveProjectSigningKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -8778,7 +8804,7 @@ const getV1RemoveProjectSigningKeyOutput = lazySchema(() =>
   }),
 );
 export const V1RemoveProjectSigningKeyOutput = /* @__PURE__ */ getV1RemoveProjectSigningKeyOutput();
-const getV1ResetABranchInput = lazySchema(() =>
+const getV1ResetABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     branch_id_or_ref: Schema.Union([
       Schema.String.annotate({ description: "Project ref" })
@@ -8811,11 +8837,11 @@ const getV1ResetABranchInput = lazySchema(() =>
   }),
 );
 export const V1ResetABranchInput = /* @__PURE__ */ getV1ResetABranchInput();
-const getV1ResetABranchOutput = lazySchema(() =>
+const getV1ResetABranchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ workflow_run_id: Schema.String, message: Schema.Literal("ok") }),
 );
 export const V1ResetABranchOutput = /* @__PURE__ */ getV1ResetABranchOutput();
-const getV1RestartAProjectInput = lazySchema(() =>
+const getV1RestartAProjectInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8831,7 +8857,7 @@ const getV1RestartAProjectInput = lazySchema(() =>
   }),
 );
 export const V1RestartAProjectInput = /* @__PURE__ */ getV1RestartAProjectInput();
-const getV1RestoreABranchInput = lazySchema(() =>
+const getV1RestoreABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     branch_id_or_ref: Schema.Union([
       Schema.String.annotate({ description: "Project ref" })
@@ -8863,11 +8889,11 @@ const getV1RestoreABranchInput = lazySchema(() =>
   }),
 );
 export const V1RestoreABranchInput = /* @__PURE__ */ getV1RestoreABranchInput();
-const getV1RestoreABranchOutput = lazySchema(() =>
+const getV1RestoreABranchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ message: Schema.Literal("Branch restoration initiated") }),
 );
 export const V1RestoreABranchOutput = /* @__PURE__ */ getV1RestoreABranchOutput();
-const getV1RestoreAProjectInput = lazySchema(() =>
+const getV1RestoreAProjectInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8883,7 +8909,7 @@ const getV1RestoreAProjectInput = lazySchema(() =>
   }),
 );
 export const V1RestoreAProjectInput = /* @__PURE__ */ getV1RestoreAProjectInput();
-const getV1RestorePhysicalBackupInput = lazySchema(() =>
+const getV1RestorePhysicalBackupInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8910,7 +8936,7 @@ const getV1RestorePhysicalBackupInput = lazySchema(() =>
   }),
 );
 export const V1RestorePhysicalBackupInput = /* @__PURE__ */ getV1RestorePhysicalBackupInput();
-const getV1RestorePitrBackupInput = lazySchema(() =>
+const getV1RestorePitrBackupInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8938,7 +8964,7 @@ const getV1RestorePitrBackupInput = lazySchema(() =>
   }),
 );
 export const V1RestorePitrBackupInput = /* @__PURE__ */ getV1RestorePitrBackupInput();
-const getV1ReviewNetworkRestrictionsInput = lazySchema(() =>
+const getV1ReviewNetworkRestrictionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8964,7 +8990,7 @@ const getV1ReviewNetworkRestrictionsInput = lazySchema(() =>
 );
 export const V1ReviewNetworkRestrictionsInput =
   /* @__PURE__ */ getV1ReviewNetworkRestrictionsInput();
-const getV1ReviewNetworkRestrictionsOutput = lazySchema(() =>
+const getV1ReviewNetworkRestrictionsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     entitlement: Schema.Union([Schema.Literals(["disallowed", "allowed"]), OpenString]),
     config: Schema.Struct({
@@ -9006,7 +9032,7 @@ const getV1ReviewNetworkRestrictionsOutput = lazySchema(() =>
 );
 export const V1ReviewNetworkRestrictionsOutput =
   /* @__PURE__ */ getV1ReviewNetworkRestrictionsOutput();
-const getV1RevokeTokenInput = lazySchema(() =>
+const getV1RevokeTokenInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     client_id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -9024,7 +9050,7 @@ const getV1RevokeTokenInput = lazySchema(() =>
   }),
 );
 export const V1RevokeTokenInput = /* @__PURE__ */ getV1RevokeTokenInput();
-const getV1RollbackMigrationsInput = lazySchema(() =>
+const getV1RollbackMigrationsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9045,7 +9071,7 @@ const getV1RollbackMigrationsInput = lazySchema(() =>
   }),
 );
 export const V1RollbackMigrationsInput = /* @__PURE__ */ getV1RollbackMigrationsInput();
-const getV1RunAQueryInput = lazySchema(() =>
+const getV1RunAQueryInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9072,7 +9098,7 @@ const getV1RunAQueryInput = lazySchema(() =>
   }),
 );
 export const V1RunAQueryInput = /* @__PURE__ */ getV1RunAQueryInput();
-const getV1ScrapeProjectMetricsInput = lazySchema(() =>
+const getV1ScrapeProjectMetricsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9088,9 +9114,9 @@ const getV1ScrapeProjectMetricsInput = lazySchema(() =>
   }),
 );
 export const V1ScrapeProjectMetricsInput = /* @__PURE__ */ getV1ScrapeProjectMetricsInput();
-const getV1ScrapeProjectMetricsOutput = lazySchema(() => Schema.String);
+const getV1ScrapeProjectMetricsOutput = /* @__PURE__ */ lazySchema(() => Schema.String);
 export const V1ScrapeProjectMetricsOutput = /* @__PURE__ */ getV1ScrapeProjectMetricsOutput();
-const getV1SetupAReadReplicaInput = lazySchema(() =>
+const getV1SetupAReadReplicaInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9126,7 +9152,7 @@ const getV1SetupAReadReplicaInput = lazySchema(() =>
   }),
 );
 export const V1SetupAReadReplicaInput = /* @__PURE__ */ getV1SetupAReadReplicaInput();
-const getV1ShutdownRealtimeInput = lazySchema(() =>
+const getV1ShutdownRealtimeInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9142,7 +9168,7 @@ const getV1ShutdownRealtimeInput = lazySchema(() =>
   }),
 );
 export const V1ShutdownRealtimeInput = /* @__PURE__ */ getV1ShutdownRealtimeInput();
-const getV1UndoInput = lazySchema(() =>
+const getV1UndoInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9161,7 +9187,7 @@ const getV1UndoInput = lazySchema(() =>
   }),
 );
 export const V1UndoInput = /* @__PURE__ */ getV1UndoInput();
-const getV1UpdateABranchConfigInput = lazySchema(() =>
+const getV1UpdateABranchConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     branch_id_or_ref: Schema.Union([
       Schema.String.annotate({ description: "Project ref" })
@@ -9219,7 +9245,7 @@ const getV1UpdateABranchConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdateABranchConfigInput = /* @__PURE__ */ getV1UpdateABranchConfigInput();
-const getV1UpdateABranchConfigOutput = lazySchema(() =>
+const getV1UpdateABranchConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -9303,7 +9329,7 @@ const getV1UpdateABranchConfigOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateABranchConfigOutput = /* @__PURE__ */ getV1UpdateABranchConfigOutput();
-const getV1UpdateAFunctionInput = lazySchema(() =>
+const getV1UpdateAFunctionInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9338,7 +9364,7 @@ const getV1UpdateAFunctionInput = lazySchema(() =>
   }),
 );
 export const V1UpdateAFunctionInput = /* @__PURE__ */ getV1UpdateAFunctionInput();
-const getV1UpdateAFunctionOutput = lazySchema(() =>
+const getV1UpdateAFunctionOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     slug: Schema.String,
@@ -9387,7 +9413,7 @@ const getV1UpdateAFunctionOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateAFunctionOutput = /* @__PURE__ */ getV1UpdateAFunctionOutput();
-const getV1UpdateAProjectInput = lazySchema(() =>
+const getV1UpdateAProjectInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9408,7 +9434,7 @@ const getV1UpdateAProjectInput = lazySchema(() =>
   }),
 );
 export const V1UpdateAProjectInput = /* @__PURE__ */ getV1UpdateAProjectInput();
-const getV1UpdateAProjectOutput = lazySchema(() =>
+const getV1UpdateAProjectOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
       .check(
@@ -9426,7 +9452,7 @@ const getV1UpdateAProjectOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateAProjectOutput = /* @__PURE__ */ getV1UpdateAProjectOutput();
-const getV1UpdateASsoProviderInput = lazySchema(() =>
+const getV1UpdateASsoProviderInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9477,7 +9503,7 @@ const getV1UpdateASsoProviderInput = lazySchema(() =>
   }),
 );
 export const V1UpdateASsoProviderInput = /* @__PURE__ */ getV1UpdateASsoProviderInput();
-const getV1UpdateASsoProviderOutput = lazySchema(() =>
+const getV1UpdateASsoProviderOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String,
     domains: Schema.optionalKey(
@@ -9527,7 +9553,7 @@ const getV1UpdateASsoProviderOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateASsoProviderOutput = /* @__PURE__ */ getV1UpdateASsoProviderOutput();
-const getV1UpdateActionRunStatusInput = lazySchema(() =>
+const getV1UpdateActionRunStatusInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -9611,11 +9637,11 @@ const getV1UpdateActionRunStatusInput = lazySchema(() =>
   }),
 );
 export const V1UpdateActionRunStatusInput = /* @__PURE__ */ getV1UpdateActionRunStatusInput();
-const getV1UpdateActionRunStatusOutput = lazySchema(() =>
+const getV1UpdateActionRunStatusOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ message: Schema.Literal("ok") }),
 );
 export const V1UpdateActionRunStatusOutput = /* @__PURE__ */ getV1UpdateActionRunStatusOutput();
-const getV1UpdateAuthServiceConfigInput = lazySchema(() =>
+const getV1UpdateAuthServiceConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -10409,7 +10435,7 @@ const getV1UpdateAuthServiceConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdateAuthServiceConfigInput = /* @__PURE__ */ getV1UpdateAuthServiceConfigInput();
-const getV1UpdateAuthServiceConfigOutput = lazySchema(() =>
+const getV1UpdateAuthServiceConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     api_max_request_duration: Schema.Union([
       Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -10989,7 +11015,7 @@ const getV1UpdateAuthServiceConfigOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateAuthServiceConfigOutput = /* @__PURE__ */ getV1UpdateAuthServiceConfigOutput();
-const getV1UpdateBackupScheduleInput = lazySchema(() =>
+const getV1UpdateBackupScheduleInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11015,7 +11041,7 @@ const getV1UpdateBackupScheduleInput = lazySchema(() =>
   }),
 );
 export const V1UpdateBackupScheduleInput = /* @__PURE__ */ getV1UpdateBackupScheduleInput();
-const getV1UpdateBackupScheduleOutput = lazySchema(() =>
+const getV1UpdateBackupScheduleOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     schedule_for: Schema.String.annotate({
       description: "Time of day to schedule daily backups, in UTC. Format: HH:MM:SS.",
@@ -11034,7 +11060,7 @@ const getV1UpdateBackupScheduleOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateBackupScheduleOutput = /* @__PURE__ */ getV1UpdateBackupScheduleOutput();
-const getV1UpdateDatabasePasswordInput = lazySchema(() =>
+const getV1UpdateDatabasePasswordInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11053,11 +11079,11 @@ const getV1UpdateDatabasePasswordInput = lazySchema(() =>
   }),
 );
 export const V1UpdateDatabasePasswordInput = /* @__PURE__ */ getV1UpdateDatabasePasswordInput();
-const getV1UpdateDatabasePasswordOutput = lazySchema(() =>
+const getV1UpdateDatabasePasswordOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ message: Schema.String }),
 );
 export const V1UpdateDatabasePasswordOutput = /* @__PURE__ */ getV1UpdateDatabasePasswordOutput();
-const getV1UpdateHostnameConfigInput = lazySchema(() =>
+const getV1UpdateHostnameConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11078,7 +11104,7 @@ const getV1UpdateHostnameConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdateHostnameConfigInput = /* @__PURE__ */ getV1UpdateHostnameConfigInput();
-const getV1UpdateHostnameConfigOutput = lazySchema(() =>
+const getV1UpdateHostnameConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     status: Schema.optionalKey(
       Schema.Union([
@@ -11131,7 +11157,7 @@ const getV1UpdateHostnameConfigOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateHostnameConfigOutput = /* @__PURE__ */ getV1UpdateHostnameConfigOutput();
-const getV1UpdateJitAccessInput = lazySchema(() =>
+const getV1UpdateJitAccessInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11209,7 +11235,7 @@ const getV1UpdateJitAccessInput = lazySchema(() =>
   }),
 );
 export const V1UpdateJitAccessInput = /* @__PURE__ */ getV1UpdateJitAccessInput();
-const getV1UpdateJitAccessOutput = lazySchema(() =>
+const getV1UpdateJitAccessOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     user_id: Schema.optionalKey(
       Schema.String.annotate({ format: "uuid" }).check(
@@ -11274,7 +11300,7 @@ const getV1UpdateJitAccessOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateJitAccessOutput = /* @__PURE__ */ getV1UpdateJitAccessOutput();
-const getV1UpdateJitAccessConfigInput = lazySchema(() =>
+const getV1UpdateJitAccessConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11291,7 +11317,7 @@ const getV1UpdateJitAccessConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdateJitAccessConfigInput = /* @__PURE__ */ getV1UpdateJitAccessConfigInput();
-const getV1UpdateJitAccessConfigOutput = lazySchema(() =>
+const getV1UpdateJitAccessConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Union(
     [
       Schema.Struct({
@@ -11315,7 +11341,7 @@ const getV1UpdateJitAccessConfigOutput = lazySchema(() =>
   ),
 );
 export const V1UpdateJitAccessConfigOutput = /* @__PURE__ */ getV1UpdateJitAccessConfigOutput();
-const getV1UpdateNetworkRestrictionsInput = lazySchema(() =>
+const getV1UpdateNetworkRestrictionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11334,7 +11360,7 @@ const getV1UpdateNetworkRestrictionsInput = lazySchema(() =>
 );
 export const V1UpdateNetworkRestrictionsInput =
   /* @__PURE__ */ getV1UpdateNetworkRestrictionsInput();
-const getV1UpdateNetworkRestrictionsOutput = lazySchema(() =>
+const getV1UpdateNetworkRestrictionsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     entitlement: Schema.Union([Schema.Literals(["disallowed", "allowed"]), OpenString]),
     config: Schema.Struct({
@@ -11376,7 +11402,7 @@ const getV1UpdateNetworkRestrictionsOutput = lazySchema(() =>
 );
 export const V1UpdateNetworkRestrictionsOutput =
   /* @__PURE__ */ getV1UpdateNetworkRestrictionsOutput();
-const getV1UpdatePgsodiumConfigInput = lazySchema(() =>
+const getV1UpdatePgsodiumConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11395,7 +11421,7 @@ const getV1UpdatePgsodiumConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdatePgsodiumConfigInput = /* @__PURE__ */ getV1UpdatePgsodiumConfigInput();
-const getV1UpdatePgsodiumConfigOutput = lazySchema(() =>
+const getV1UpdatePgsodiumConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     root_key: Schema.String.annotate({
       description: "The pgsodium root key: 32 bytes, hex-encoded (64 characters).",
@@ -11403,7 +11429,7 @@ const getV1UpdatePgsodiumConfigOutput = lazySchema(() =>
   }),
 );
 export const V1UpdatePgsodiumConfigOutput = /* @__PURE__ */ getV1UpdatePgsodiumConfigOutput();
-const getV1UpdatePoolerConfigInput = lazySchema(() =>
+const getV1UpdatePoolerConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11440,7 +11466,7 @@ const getV1UpdatePoolerConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdatePoolerConfigInput = /* @__PURE__ */ getV1UpdatePoolerConfigInput();
-const getV1UpdatePoolerConfigOutput = lazySchema(() =>
+const getV1UpdatePoolerConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     default_pool_size: Schema.Union([
       Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -11460,7 +11486,7 @@ const getV1UpdatePoolerConfigOutput = lazySchema(() =>
   }),
 );
 export const V1UpdatePoolerConfigOutput = /* @__PURE__ */ getV1UpdatePoolerConfigOutput();
-const getV1UpdatePostgresConfigInput = lazySchema(() =>
+const getV1UpdatePostgresConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -11705,7 +11731,7 @@ const getV1UpdatePostgresConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdatePostgresConfigInput = /* @__PURE__ */ getV1UpdatePostgresConfigInput();
-const getV1UpdatePostgresConfigOutput = lazySchema(() =>
+const getV1UpdatePostgresConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     effective_cache_size: Schema.optionalKey(Schema.String),
     logical_decoding_work_mem: Schema.optionalKey(Schema.String),
@@ -11940,7 +11966,7 @@ const getV1UpdatePostgresConfigOutput = lazySchema(() =>
   }),
 );
 export const V1UpdatePostgresConfigOutput = /* @__PURE__ */ getV1UpdatePostgresConfigOutput();
-const getV1UpdatePostgrestServiceConfigInput = lazySchema(() =>
+const getV1UpdatePostgrestServiceConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12020,7 +12046,7 @@ const getV1UpdatePostgrestServiceConfigInput = lazySchema(() =>
 );
 export const V1UpdatePostgrestServiceConfigInput =
   /* @__PURE__ */ getV1UpdatePostgrestServiceConfigInput();
-const getV1UpdatePostgrestServiceConfigOutput = lazySchema(() =>
+const getV1UpdatePostgrestServiceConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     db_schema: Schema.String,
     max_rows: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -12105,7 +12131,7 @@ const getV1UpdatePostgrestServiceConfigOutput = lazySchema(() =>
 );
 export const V1UpdatePostgrestServiceConfigOutput =
   /* @__PURE__ */ getV1UpdatePostgrestServiceConfigOutput();
-const getV1UpdateProjectApiKeyInput = lazySchema(() =>
+const getV1UpdateProjectApiKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12153,7 +12179,7 @@ const getV1UpdateProjectApiKeyInput = lazySchema(() =>
   }),
 );
 export const V1UpdateProjectApiKeyInput = /* @__PURE__ */ getV1UpdateProjectApiKeyInput();
-const getV1UpdateProjectApiKeyOutput = lazySchema(() =>
+const getV1UpdateProjectApiKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     api_key: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
     id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
@@ -12182,7 +12208,7 @@ const getV1UpdateProjectApiKeyOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateProjectApiKeyOutput = /* @__PURE__ */ getV1UpdateProjectApiKeyOutput();
-const getV1UpdateProjectLegacyApiKeysInput = lazySchema(() =>
+const getV1UpdateProjectLegacyApiKeysInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12200,12 +12226,12 @@ const getV1UpdateProjectLegacyApiKeysInput = lazySchema(() =>
 );
 export const V1UpdateProjectLegacyApiKeysInput =
   /* @__PURE__ */ getV1UpdateProjectLegacyApiKeysInput();
-const getV1UpdateProjectLegacyApiKeysOutput = lazySchema(() =>
+const getV1UpdateProjectLegacyApiKeysOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ enabled: Schema.Boolean }),
 );
 export const V1UpdateProjectLegacyApiKeysOutput =
   /* @__PURE__ */ getV1UpdateProjectLegacyApiKeysOutput();
-const getV1UpdateProjectSigningKeyInput = lazySchema(() =>
+const getV1UpdateProjectSigningKeyInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -12233,7 +12259,7 @@ const getV1UpdateProjectSigningKeyInput = lazySchema(() =>
   }),
 );
 export const V1UpdateProjectSigningKeyInput = /* @__PURE__ */ getV1UpdateProjectSigningKeyInput();
-const getV1UpdateProjectSigningKeyOutput = lazySchema(() =>
+const getV1UpdateProjectSigningKeyOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     id: Schema.String.annotate({ format: "uuid" }).check(
       Schema.isPattern(
@@ -12257,7 +12283,7 @@ const getV1UpdateProjectSigningKeyOutput = lazySchema(() =>
   }),
 );
 export const V1UpdateProjectSigningKeyOutput = /* @__PURE__ */ getV1UpdateProjectSigningKeyOutput();
-const getV1UpdateRealtimeConfigInput = lazySchema(() =>
+const getV1UpdateRealtimeConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12425,7 +12451,7 @@ const getV1UpdateRealtimeConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdateRealtimeConfigInput = /* @__PURE__ */ getV1UpdateRealtimeConfigInput();
-const getV1UpdateSslEnforcementConfigInput = lazySchema(() =>
+const getV1UpdateSslEnforcementConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12443,7 +12469,7 @@ const getV1UpdateSslEnforcementConfigInput = lazySchema(() =>
 );
 export const V1UpdateSslEnforcementConfigInput =
   /* @__PURE__ */ getV1UpdateSslEnforcementConfigInput();
-const getV1UpdateSslEnforcementConfigOutput = lazySchema(() =>
+const getV1UpdateSslEnforcementConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     currentConfig: Schema.Struct({ database: Schema.Boolean }),
     appliedSuccessfully: Schema.Boolean,
@@ -12451,7 +12477,7 @@ const getV1UpdateSslEnforcementConfigOutput = lazySchema(() =>
 );
 export const V1UpdateSslEnforcementConfigOutput =
   /* @__PURE__ */ getV1UpdateSslEnforcementConfigOutput();
-const getV1UpdateStorageConfigInput = lazySchema(() =>
+const getV1UpdateStorageConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12556,7 +12582,7 @@ const getV1UpdateStorageConfigInput = lazySchema(() =>
   }),
 );
 export const V1UpdateStorageConfigInput = /* @__PURE__ */ getV1UpdateStorageConfigInput();
-const getV1UpgradePostgresVersionInput = lazySchema(() =>
+const getV1UpgradePostgresVersionInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12576,11 +12602,11 @@ const getV1UpgradePostgresVersionInput = lazySchema(() =>
   }),
 );
 export const V1UpgradePostgresVersionInput = /* @__PURE__ */ getV1UpgradePostgresVersionInput();
-const getV1UpgradePostgresVersionOutput = lazySchema(() =>
+const getV1UpgradePostgresVersionOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({ tracking_id: Schema.String }),
 );
 export const V1UpgradePostgresVersionOutput = /* @__PURE__ */ getV1UpgradePostgresVersionOutput();
-const getV1UpsertAMigrationInput = lazySchema(() =>
+const getV1UpsertAMigrationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12602,7 +12628,7 @@ const getV1UpsertAMigrationInput = lazySchema(() =>
   }),
 );
 export const V1UpsertAMigrationInput = /* @__PURE__ */ getV1UpsertAMigrationInput();
-const getV1VerifyDnsConfigInput = lazySchema(() =>
+const getV1VerifyDnsConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12618,7 +12644,7 @@ const getV1VerifyDnsConfigInput = lazySchema(() =>
   }),
 );
 export const V1VerifyDnsConfigInput = /* @__PURE__ */ getV1VerifyDnsConfigInput();
-const getV1VerifyDnsConfigOutput = lazySchema(() =>
+const getV1VerifyDnsConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     status: Schema.optionalKey(
       Schema.Union([
@@ -12671,7 +12697,7 @@ const getV1VerifyDnsConfigOutput = lazySchema(() =>
   }),
 );
 export const V1VerifyDnsConfigOutput = /* @__PURE__ */ getV1VerifyDnsConfigOutput();
-const getV2AddWarehouseReplicationInput = lazySchema(() =>
+const getV2AddWarehouseReplicationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12706,7 +12732,7 @@ const getV2AddWarehouseReplicationInput = lazySchema(() =>
   }),
 );
 export const V2AddWarehouseReplicationInput = /* @__PURE__ */ getV2AddWarehouseReplicationInput();
-const getV2AddWarehouseReplicationOutput = lazySchema(() =>
+const getV2AddWarehouseReplicationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_replication_change").annotate({
@@ -12819,7 +12845,7 @@ const getV2AddWarehouseReplicationOutput = lazySchema(() =>
   }),
 );
 export const V2AddWarehouseReplicationOutput = /* @__PURE__ */ getV2AddWarehouseReplicationOutput();
-const getV2AssignOrganizationMemberRoleInput = lazySchema(() =>
+const getV2AssignOrganizationMemberRoleInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -12868,7 +12894,7 @@ const getV2AssignOrganizationMemberRoleInput = lazySchema(() =>
 );
 export const V2AssignOrganizationMemberRoleInput =
   /* @__PURE__ */ getV2AssignOrganizationMemberRoleInput();
-const getV2AssignOrganizationMemberRoleOutput = lazySchema(() =>
+const getV2AssignOrganizationMemberRoleOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("organization_member_role").annotate({ description: "Resource type." }),
@@ -12892,7 +12918,7 @@ const getV2AssignOrganizationMemberRoleOutput = lazySchema(() =>
 );
 export const V2AssignOrganizationMemberRoleOutput =
   /* @__PURE__ */ getV2AssignOrganizationMemberRoleOutput();
-const getV2CreateABranchInput = lazySchema(() =>
+const getV2CreateABranchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -12990,7 +13016,7 @@ const getV2CreateABranchInput = lazySchema(() =>
   }),
 );
 export const V2CreateABranchInput = /* @__PURE__ */ getV2CreateABranchInput();
-const getV2CreateABranchOutput = lazySchema(() =>
+const getV2CreateABranchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("branch").annotate({ description: "Resource type." }),
@@ -13045,7 +13071,7 @@ const getV2CreateABranchOutput = lazySchema(() =>
   }),
 );
 export const V2CreateABranchOutput = /* @__PURE__ */ getV2CreateABranchOutput();
-const getV2CreateComputeInstanceUploadInput = lazySchema(() =>
+const getV2CreateComputeInstanceUploadInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -13067,7 +13093,7 @@ const getV2CreateComputeInstanceUploadInput = lazySchema(() =>
 );
 export const V2CreateComputeInstanceUploadInput =
   /* @__PURE__ */ getV2CreateComputeInstanceUploadInput();
-const getV2CreateComputeInstanceUploadOutput = lazySchema(() =>
+const getV2CreateComputeInstanceUploadOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("project_compute_instance_upload").annotate({
@@ -13090,7 +13116,7 @@ const getV2CreateComputeInstanceUploadOutput = lazySchema(() =>
 );
 export const V2CreateComputeInstanceUploadOutput =
   /* @__PURE__ */ getV2CreateComputeInstanceUploadOutput();
-const getV2CreateLogDrainInput = lazySchema(() =>
+const getV2CreateLogDrainInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -13206,7 +13232,7 @@ const getV2CreateLogDrainInput = lazySchema(() =>
   }),
 );
 export const V2CreateLogDrainInput = /* @__PURE__ */ getV2CreateLogDrainInput();
-const getV2CreateLogDrainOutput = lazySchema(() =>
+const getV2CreateLogDrainOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("log_drain").annotate({ description: "Resource type." }),
@@ -13314,7 +13340,7 @@ const getV2CreateLogDrainOutput = lazySchema(() =>
   }),
 );
 export const V2CreateLogDrainOutput = /* @__PURE__ */ getV2CreateLogDrainOutput();
-const getV2CreateNotebookInput = lazySchema(() =>
+const getV2CreateNotebookInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -13542,7 +13568,7 @@ const getV2CreateNotebookInput = lazySchema(() =>
   }),
 );
 export const V2CreateNotebookInput = /* @__PURE__ */ getV2CreateNotebookInput();
-const getV2CreateNotebookOutput = lazySchema(() =>
+const getV2CreateNotebookOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("notebook").annotate({ description: "Resource type." }),
@@ -13701,7 +13727,7 @@ const getV2CreateNotebookOutput = lazySchema(() =>
   }),
 );
 export const V2CreateNotebookOutput = /* @__PURE__ */ getV2CreateNotebookOutput();
-const getV2CreateOrganizationInvitationsInput = lazySchema(() =>
+const getV2CreateOrganizationInvitationsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -13758,7 +13784,7 @@ const getV2CreateOrganizationInvitationsInput = lazySchema(() =>
 );
 export const V2CreateOrganizationInvitationsInput =
   /* @__PURE__ */ getV2CreateOrganizationInvitationsInput();
-const getV2CreateOrganizationInvitationsOutput = lazySchema(() =>
+const getV2CreateOrganizationInvitationsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     error: Schema.optionalKey(
       Schema.Struct({
@@ -13917,7 +13943,7 @@ const getV2CreateOrganizationInvitationsOutput = lazySchema(() =>
 );
 export const V2CreateOrganizationInvitationsOutput =
   /* @__PURE__ */ getV2CreateOrganizationInvitationsOutput();
-const getV2CreatePrivateLinkAssociationInput = lazySchema(() =>
+const getV2CreatePrivateLinkAssociationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -13972,7 +13998,7 @@ const getV2CreatePrivateLinkAssociationInput = lazySchema(() =>
 );
 export const V2CreatePrivateLinkAssociationInput =
   /* @__PURE__ */ getV2CreatePrivateLinkAssociationInput();
-const getV2CreatePrivateLinkAssociationOutput = lazySchema(() =>
+const getV2CreatePrivateLinkAssociationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("private_link_association").annotate({ description: "Resource type." }),
@@ -14060,7 +14086,7 @@ const getV2CreatePrivateLinkAssociationOutput = lazySchema(() =>
 );
 export const V2CreatePrivateLinkAssociationOutput =
   /* @__PURE__ */ getV2CreatePrivateLinkAssociationOutput();
-const getV2CreateWarehouseSetupInput = lazySchema(() =>
+const getV2CreateWarehouseSetupInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14143,7 +14169,7 @@ const getV2CreateWarehouseSetupInput = lazySchema(() =>
   }),
 );
 export const V2CreateWarehouseSetupInput = /* @__PURE__ */ getV2CreateWarehouseSetupInput();
-const getV2CreateWarehouseSetupOutput = lazySchema(() =>
+const getV2CreateWarehouseSetupOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_setup").annotate({ description: "Resource type." }),
@@ -14239,7 +14265,7 @@ const getV2CreateWarehouseSetupOutput = lazySchema(() =>
   }),
 );
 export const V2CreateWarehouseSetupOutput = /* @__PURE__ */ getV2CreateWarehouseSetupOutput();
-const getV2DeleteAComputeInstanceInput = lazySchema(() =>
+const getV2DeleteAComputeInstanceInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14260,7 +14286,7 @@ const getV2DeleteAComputeInstanceInput = lazySchema(() =>
   }),
 );
 export const V2DeleteAComputeInstanceInput = /* @__PURE__ */ getV2DeleteAComputeInstanceInput();
-const getV2DeleteEnvironmentSecretInput = lazySchema(() =>
+const getV2DeleteEnvironmentSecretInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14284,7 +14310,7 @@ const getV2DeleteEnvironmentSecretInput = lazySchema(() =>
   }),
 );
 export const V2DeleteEnvironmentSecretInput = /* @__PURE__ */ getV2DeleteEnvironmentSecretInput();
-const getV2DeleteEnvironmentVariableInput = lazySchema(() =>
+const getV2DeleteEnvironmentVariableInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14309,7 +14335,7 @@ const getV2DeleteEnvironmentVariableInput = lazySchema(() =>
 );
 export const V2DeleteEnvironmentVariableInput =
   /* @__PURE__ */ getV2DeleteEnvironmentVariableInput();
-const getV2DeleteLogDrainInput = lazySchema(() =>
+const getV2DeleteLogDrainInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14336,7 +14362,7 @@ const getV2DeleteLogDrainInput = lazySchema(() =>
   }),
 );
 export const V2DeleteLogDrainInput = /* @__PURE__ */ getV2DeleteLogDrainInput();
-const getV2DeleteNotebookInput = lazySchema(() =>
+const getV2DeleteNotebookInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14363,7 +14389,7 @@ const getV2DeleteNotebookInput = lazySchema(() =>
   }),
 );
 export const V2DeleteNotebookInput = /* @__PURE__ */ getV2DeleteNotebookInput();
-const getV2DeleteOrganizationInvitationsInput = lazySchema(() =>
+const getV2DeleteOrganizationInvitationsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -14399,7 +14425,7 @@ const getV2DeleteOrganizationInvitationsInput = lazySchema(() =>
 );
 export const V2DeleteOrganizationInvitationsInput =
   /* @__PURE__ */ getV2DeleteOrganizationInvitationsInput();
-const getV2DeleteOrganizationInvitationsOutput = lazySchema(() =>
+const getV2DeleteOrganizationInvitationsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -14426,7 +14452,7 @@ const getV2DeleteOrganizationInvitationsOutput = lazySchema(() =>
 );
 export const V2DeleteOrganizationInvitationsOutput =
   /* @__PURE__ */ getV2DeleteOrganizationInvitationsOutput();
-const getV2DeletePrivateLinkAssociationInput = lazySchema(() =>
+const getV2DeletePrivateLinkAssociationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14444,7 +14470,7 @@ const getV2DeletePrivateLinkAssociationInput = lazySchema(() =>
 );
 export const V2DeletePrivateLinkAssociationInput =
   /* @__PURE__ */ getV2DeletePrivateLinkAssociationInput();
-const getV2DeletePrivateLinkAssociationForDatabaseInput = lazySchema(() =>
+const getV2DeletePrivateLinkAssociationForDatabaseInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14463,7 +14489,7 @@ const getV2DeletePrivateLinkAssociationForDatabaseInput = lazySchema(() =>
 );
 export const V2DeletePrivateLinkAssociationForDatabaseInput =
   /* @__PURE__ */ getV2DeletePrivateLinkAssociationForDatabaseInput();
-const getV2DeleteProjectFunctionInput = lazySchema(() =>
+const getV2DeleteProjectFunctionInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14479,7 +14505,7 @@ const getV2DeleteProjectFunctionInput = lazySchema(() =>
   }),
 );
 export const V2DeleteProjectFunctionInput = /* @__PURE__ */ getV2DeleteProjectFunctionInput();
-const getV2DeployAComputeInstanceInput = lazySchema(() =>
+const getV2DeployAComputeInstanceInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14534,7 +14560,7 @@ const getV2DeployAComputeInstanceInput = lazySchema(() =>
   }),
 );
 export const V2DeployAComputeInstanceInput = /* @__PURE__ */ getV2DeployAComputeInstanceInput();
-const getV2DeployAComputeInstanceOutput = lazySchema(() =>
+const getV2DeployAComputeInstanceOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("project_compute_instance").annotate({ description: "Resource type." }),
@@ -14622,7 +14648,7 @@ const getV2DeployAComputeInstanceOutput = lazySchema(() =>
   }),
 );
 export const V2DeployAComputeInstanceOutput = /* @__PURE__ */ getV2DeployAComputeInstanceOutput();
-const getV2DeployEnvironmentInput = lazySchema(() =>
+const getV2DeployEnvironmentInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14639,7 +14665,7 @@ const getV2DeployEnvironmentInput = lazySchema(() =>
   }),
 );
 export const V2DeployEnvironmentInput = /* @__PURE__ */ getV2DeployEnvironmentInput();
-const getV2DeployEnvironmentOutput = lazySchema(() =>
+const getV2DeployEnvironmentOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     error: Schema.optionalKey(
       Schema.Struct({
@@ -14823,7 +14849,7 @@ const getV2DeployEnvironmentOutput = lazySchema(() =>
   }),
 );
 export const V2DeployEnvironmentOutput = /* @__PURE__ */ getV2DeployEnvironmentOutput();
-const getV2DisableWarehouseInput = lazySchema(() =>
+const getV2DisableWarehouseInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14840,7 +14866,7 @@ const getV2DisableWarehouseInput = lazySchema(() =>
   }),
 );
 export const V2DisableWarehouseInput = /* @__PURE__ */ getV2DisableWarehouseInput();
-const getV2DisableWarehouseOutput = lazySchema(() =>
+const getV2DisableWarehouseOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_teardown").annotate({ description: "Resource type." }),
@@ -14877,7 +14903,7 @@ const getV2DisableWarehouseOutput = lazySchema(() =>
   }),
 );
 export const V2DisableWarehouseOutput = /* @__PURE__ */ getV2DisableWarehouseOutput();
-const getV2DownloadProjectBackupInput = lazySchema(() =>
+const getV2DownloadProjectBackupInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14897,7 +14923,7 @@ const getV2DownloadProjectBackupInput = lazySchema(() =>
   }),
 );
 export const V2DownloadProjectBackupInput = /* @__PURE__ */ getV2DownloadProjectBackupInput();
-const getV2DownloadProjectBackupOutput = lazySchema(() =>
+const getV2DownloadProjectBackupOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("project_backup_file_url").annotate({ description: "Resource type." }),
@@ -14907,7 +14933,7 @@ const getV2DownloadProjectBackupOutput = lazySchema(() =>
   }),
 );
 export const V2DownloadProjectBackupOutput = /* @__PURE__ */ getV2DownloadProjectBackupOutput();
-const getV2EnableWarehouseInput = lazySchema(() =>
+const getV2EnableWarehouseInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14977,7 +15003,7 @@ const getV2EnableWarehouseInput = lazySchema(() =>
   }),
 );
 export const V2EnableWarehouseInput = /* @__PURE__ */ getV2EnableWarehouseInput();
-const getV2EnableWarehouseOutput = lazySchema(() =>
+const getV2EnableWarehouseOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_setup").annotate({ description: "Resource type." }),
@@ -15081,7 +15107,7 @@ const getV2EnableWarehouseOutput = lazySchema(() =>
   }),
 );
 export const V2EnableWarehouseOutput = /* @__PURE__ */ getV2EnableWarehouseOutput();
-const getV2GetAComputeInstanceInput = lazySchema(() =>
+const getV2GetAComputeInstanceInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -15102,7 +15128,7 @@ const getV2GetAComputeInstanceInput = lazySchema(() =>
   }),
 );
 export const V2GetAComputeInstanceInput = /* @__PURE__ */ getV2GetAComputeInstanceInput();
-const getV2GetAComputeInstanceOutput = lazySchema(() =>
+const getV2GetAComputeInstanceOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("project_compute_instance").annotate({ description: "Resource type." }),
@@ -15190,7 +15216,7 @@ const getV2GetAComputeInstanceOutput = lazySchema(() =>
   }),
 );
 export const V2GetAComputeInstanceOutput = /* @__PURE__ */ getV2GetAComputeInstanceOutput();
-const getV2GetNotebookInput = lazySchema(() =>
+const getV2GetNotebookInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -15217,7 +15243,7 @@ const getV2GetNotebookInput = lazySchema(() =>
   }),
 );
 export const V2GetNotebookInput = /* @__PURE__ */ getV2GetNotebookInput();
-const getV2GetNotebookOutput = lazySchema(() =>
+const getV2GetNotebookOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("notebook").annotate({ description: "Resource type." }),
@@ -15376,7 +15402,7 @@ const getV2GetNotebookOutput = lazySchema(() =>
   }),
 );
 export const V2GetNotebookOutput = /* @__PURE__ */ getV2GetNotebookOutput();
-const getV2GetProjectConfigInput = lazySchema(() =>
+const getV2GetProjectConfigInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -15392,7 +15418,7 @@ const getV2GetProjectConfigInput = lazySchema(() =>
   }),
 );
 export const V2GetProjectConfigInput = /* @__PURE__ */ getV2GetProjectConfigInput();
-const getV2GetProjectConfigOutput = lazySchema(() =>
+const getV2GetProjectConfigOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("project_config").annotate({ description: "Resource type." }),
@@ -16095,7 +16121,7 @@ const getV2GetProjectConfigOutput = lazySchema(() =>
   }),
 );
 export const V2GetProjectConfigOutput = /* @__PURE__ */ getV2GetProjectConfigOutput();
-const getV2GetTraceInput = lazySchema(() =>
+const getV2GetTraceInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16116,7 +16142,7 @@ const getV2GetTraceInput = lazySchema(() =>
   }),
 );
 export const V2GetTraceInput = /* @__PURE__ */ getV2GetTraceInput();
-const getV2GetTraceOutput = lazySchema(() =>
+const getV2GetTraceOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -16151,7 +16177,7 @@ const getV2GetTraceOutput = lazySchema(() =>
   }),
 );
 export const V2GetTraceOutput = /* @__PURE__ */ getV2GetTraceOutput();
-const getV2GetWarehouseCapacityInput = lazySchema(() =>
+const getV2GetWarehouseCapacityInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16178,7 +16204,7 @@ const getV2GetWarehouseCapacityInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseCapacityInput = /* @__PURE__ */ getV2GetWarehouseCapacityInput();
-const getV2GetWarehouseCapacityOutput = lazySchema(() =>
+const getV2GetWarehouseCapacityOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -16314,7 +16340,7 @@ const getV2GetWarehouseCapacityOutput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseCapacityOutput = /* @__PURE__ */ getV2GetWarehouseCapacityOutput();
-const getV2GetWarehouseConnectionInput = lazySchema(() =>
+const getV2GetWarehouseConnectionInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16330,7 +16356,7 @@ const getV2GetWarehouseConnectionInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseConnectionInput = /* @__PURE__ */ getV2GetWarehouseConnectionInput();
-const getV2GetWarehouseConnectionOutput = lazySchema(() =>
+const getV2GetWarehouseConnectionOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_connection").annotate({ description: "Resource type." }),
@@ -16467,7 +16493,7 @@ const getV2GetWarehouseConnectionOutput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseConnectionOutput = /* @__PURE__ */ getV2GetWarehouseConnectionOutput();
-const getV2GetWarehouseIngestionStatsInput = lazySchema(() =>
+const getV2GetWarehouseIngestionStatsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16495,7 +16521,7 @@ const getV2GetWarehouseIngestionStatsInput = lazySchema(() =>
 );
 export const V2GetWarehouseIngestionStatsInput =
   /* @__PURE__ */ getV2GetWarehouseIngestionStatsInput();
-const getV2GetWarehouseIngestionStatsOutput = lazySchema(() =>
+const getV2GetWarehouseIngestionStatsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -16614,7 +16640,7 @@ const getV2GetWarehouseIngestionStatsOutput = lazySchema(() =>
 );
 export const V2GetWarehouseIngestionStatsOutput =
   /* @__PURE__ */ getV2GetWarehouseIngestionStatsOutput();
-const getV2GetWarehouseQueryStatsInput = lazySchema(() =>
+const getV2GetWarehouseQueryStatsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16641,7 +16667,7 @@ const getV2GetWarehouseQueryStatsInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseQueryStatsInput = /* @__PURE__ */ getV2GetWarehouseQueryStatsInput();
-const getV2GetWarehouseQueryStatsOutput = lazySchema(() =>
+const getV2GetWarehouseQueryStatsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -16777,7 +16803,7 @@ const getV2GetWarehouseQueryStatsOutput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseQueryStatsOutput = /* @__PURE__ */ getV2GetWarehouseQueryStatsOutput();
-const getV2GetWarehouseSetupInput = lazySchema(() =>
+const getV2GetWarehouseSetupInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16800,7 +16826,7 @@ const getV2GetWarehouseSetupInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseSetupInput = /* @__PURE__ */ getV2GetWarehouseSetupInput();
-const getV2GetWarehouseSetupOutput = lazySchema(() =>
+const getV2GetWarehouseSetupOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_setup").annotate({ description: "Resource type." }),
@@ -16956,7 +16982,7 @@ const getV2GetWarehouseSetupOutput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseSetupOutput = /* @__PURE__ */ getV2GetWarehouseSetupOutput();
-const getV2GetWarehouseStatusInput = lazySchema(() =>
+const getV2GetWarehouseStatusInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16972,7 +16998,7 @@ const getV2GetWarehouseStatusInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseStatusInput = /* @__PURE__ */ getV2GetWarehouseStatusInput();
-const getV2GetWarehouseStatusOutput = lazySchema(() =>
+const getV2GetWarehouseStatusOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_context").annotate({ description: "Resource type." }),
@@ -17494,7 +17520,7 @@ const getV2GetWarehouseStatusOutput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseStatusOutput = /* @__PURE__ */ getV2GetWarehouseStatusOutput();
-const getV2GetWarehouseStorageStatsInput = lazySchema(() =>
+const getV2GetWarehouseStorageStatsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -17521,7 +17547,7 @@ const getV2GetWarehouseStorageStatsInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseStorageStatsInput = /* @__PURE__ */ getV2GetWarehouseStorageStatsInput();
-const getV2GetWarehouseStorageStatsOutput = lazySchema(() =>
+const getV2GetWarehouseStorageStatsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -17715,7 +17741,7 @@ const getV2GetWarehouseStorageStatsOutput = lazySchema(() =>
 );
 export const V2GetWarehouseStorageStatsOutput =
   /* @__PURE__ */ getV2GetWarehouseStorageStatsOutput();
-const getV2GetWarehouseTableInput = lazySchema(() =>
+const getV2GetWarehouseTableInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -17738,7 +17764,7 @@ const getV2GetWarehouseTableInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseTableInput = /* @__PURE__ */ getV2GetWarehouseTableInput();
-const getV2GetWarehouseTableOutput = lazySchema(() =>
+const getV2GetWarehouseTableOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_table").annotate({ description: "Resource type." }),
@@ -17869,7 +17895,7 @@ const getV2GetWarehouseTableOutput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseTableOutput = /* @__PURE__ */ getV2GetWarehouseTableOutput();
-const getV2GetWarehouseTableLayoutInput = lazySchema(() =>
+const getV2GetWarehouseTableLayoutInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -17892,7 +17918,7 @@ const getV2GetWarehouseTableLayoutInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseTableLayoutInput = /* @__PURE__ */ getV2GetWarehouseTableLayoutInput();
-const getV2GetWarehouseTableLayoutOutput = lazySchema(() =>
+const getV2GetWarehouseTableLayoutOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_table_layout").annotate({ description: "Resource type." }),
@@ -18027,7 +18053,7 @@ const getV2GetWarehouseTableLayoutOutput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseTableLayoutOutput = /* @__PURE__ */ getV2GetWarehouseTableLayoutOutput();
-const getV2GetWarehouseTeardownInput = lazySchema(() =>
+const getV2GetWarehouseTeardownInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -18056,7 +18082,7 @@ const getV2GetWarehouseTeardownInput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseTeardownInput = /* @__PURE__ */ getV2GetWarehouseTeardownInput();
-const getV2GetWarehouseTeardownOutput = lazySchema(() =>
+const getV2GetWarehouseTeardownOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_teardown").annotate({ description: "Resource type." }),
@@ -18093,7 +18119,7 @@ const getV2GetWarehouseTeardownOutput = lazySchema(() =>
   }),
 );
 export const V2GetWarehouseTeardownOutput = /* @__PURE__ */ getV2GetWarehouseTeardownOutput();
-const getV2ListAllComputeInstancesInput = lazySchema(() =>
+const getV2ListAllComputeInstancesInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -18109,7 +18135,7 @@ const getV2ListAllComputeInstancesInput = lazySchema(() =>
   }),
 );
 export const V2ListAllComputeInstancesInput = /* @__PURE__ */ getV2ListAllComputeInstancesInput();
-const getV2ListAllComputeInstancesOutput = lazySchema(() =>
+const getV2ListAllComputeInstancesOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -18204,7 +18230,7 @@ const getV2ListAllComputeInstancesOutput = lazySchema(() =>
   }),
 );
 export const V2ListAllComputeInstancesOutput = /* @__PURE__ */ getV2ListAllComputeInstancesOutput();
-const getV2ListEnvironmentSecretsInput = lazySchema(() =>
+const getV2ListEnvironmentSecretsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -18221,7 +18247,7 @@ const getV2ListEnvironmentSecretsInput = lazySchema(() =>
   }),
 );
 export const V2ListEnvironmentSecretsInput = /* @__PURE__ */ getV2ListEnvironmentSecretsInput();
-const getV2ListEnvironmentSecretsOutput = lazySchema(() =>
+const getV2ListEnvironmentSecretsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -18236,7 +18262,7 @@ const getV2ListEnvironmentSecretsOutput = lazySchema(() =>
   }),
 );
 export const V2ListEnvironmentSecretsOutput = /* @__PURE__ */ getV2ListEnvironmentSecretsOutput();
-const getV2ListEnvironmentVariablesInput = lazySchema(() =>
+const getV2ListEnvironmentVariablesInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -18253,7 +18279,7 @@ const getV2ListEnvironmentVariablesInput = lazySchema(() =>
   }),
 );
 export const V2ListEnvironmentVariablesInput = /* @__PURE__ */ getV2ListEnvironmentVariablesInput();
-const getV2ListEnvironmentVariablesOutput = lazySchema(() =>
+const getV2ListEnvironmentVariablesOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -18278,7 +18304,7 @@ const getV2ListEnvironmentVariablesOutput = lazySchema(() =>
 );
 export const V2ListEnvironmentVariablesOutput =
   /* @__PURE__ */ getV2ListEnvironmentVariablesOutput();
-const getV2ListLogDrainsInput = lazySchema(() =>
+const getV2ListLogDrainsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -18294,7 +18320,7 @@ const getV2ListLogDrainsInput = lazySchema(() =>
   }),
 );
 export const V2ListLogDrainsInput = /* @__PURE__ */ getV2ListLogDrainsInput();
-const getV2ListLogDrainsOutput = lazySchema(() =>
+const getV2ListLogDrainsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -18404,7 +18430,7 @@ const getV2ListLogDrainsOutput = lazySchema(() =>
   }),
 );
 export const V2ListLogDrainsOutput = /* @__PURE__ */ getV2ListLogDrainsOutput();
-const getV2ListNotebooksInput = lazySchema(() =>
+const getV2ListNotebooksInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -18460,7 +18486,7 @@ const getV2ListNotebooksInput = lazySchema(() =>
   }),
 );
 export const V2ListNotebooksInput = /* @__PURE__ */ getV2ListNotebooksInput();
-const getV2ListNotebooksOutput = lazySchema(() =>
+const getV2ListNotebooksOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -18518,7 +18544,7 @@ const getV2ListNotebooksOutput = lazySchema(() =>
   }),
 );
 export const V2ListNotebooksOutput = /* @__PURE__ */ getV2ListNotebooksOutput();
-const getV2ListOrganizationGithubConnectionsInput = lazySchema(() =>
+const getV2ListOrganizationGithubConnectionsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -18607,7 +18633,7 @@ const getV2ListOrganizationGithubConnectionsInput = lazySchema(() =>
 );
 export const V2ListOrganizationGithubConnectionsInput =
   /* @__PURE__ */ getV2ListOrganizationGithubConnectionsInput();
-const getV2ListOrganizationGithubConnectionsOutput = lazySchema(() =>
+const getV2ListOrganizationGithubConnectionsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -18694,7 +18720,7 @@ const getV2ListOrganizationGithubConnectionsOutput = lazySchema(() =>
 );
 export const V2ListOrganizationGithubConnectionsOutput =
   /* @__PURE__ */ getV2ListOrganizationGithubConnectionsOutput();
-const getV2ListOrganizationInvitationsInput = lazySchema(() =>
+const getV2ListOrganizationInvitationsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -18756,7 +18782,7 @@ const getV2ListOrganizationInvitationsInput = lazySchema(() =>
 );
 export const V2ListOrganizationInvitationsInput =
   /* @__PURE__ */ getV2ListOrganizationInvitationsInput();
-const getV2ListOrganizationInvitationsOutput = lazySchema(() =>
+const getV2ListOrganizationInvitationsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -18839,7 +18865,7 @@ const getV2ListOrganizationInvitationsOutput = lazySchema(() =>
 );
 export const V2ListOrganizationInvitationsOutput =
   /* @__PURE__ */ getV2ListOrganizationInvitationsOutput();
-const getV2ListOrganizationMaintenanceWindowsInput = lazySchema(() =>
+const getV2ListOrganizationMaintenanceWindowsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -18850,7 +18876,7 @@ const getV2ListOrganizationMaintenanceWindowsInput = lazySchema(() =>
 );
 export const V2ListOrganizationMaintenanceWindowsInput =
   /* @__PURE__ */ getV2ListOrganizationMaintenanceWindowsInput();
-const getV2ListOrganizationMaintenanceWindowsOutput = lazySchema(() =>
+const getV2ListOrganizationMaintenanceWindowsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -18911,7 +18937,7 @@ const getV2ListOrganizationMaintenanceWindowsOutput = lazySchema(() =>
 );
 export const V2ListOrganizationMaintenanceWindowsOutput =
   /* @__PURE__ */ getV2ListOrganizationMaintenanceWindowsOutput();
-const getV2ListOrganizationMembersInput = lazySchema(() =>
+const getV2ListOrganizationMembersInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -18987,7 +19013,7 @@ const getV2ListOrganizationMembersInput = lazySchema(() =>
   }),
 );
 export const V2ListOrganizationMembersInput = /* @__PURE__ */ getV2ListOrganizationMembersInput();
-const getV2ListOrganizationMembersOutput = lazySchema(() =>
+const getV2ListOrganizationMembersOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -19073,7 +19099,7 @@ const getV2ListOrganizationMembersOutput = lazySchema(() =>
   }),
 );
 export const V2ListOrganizationMembersOutput = /* @__PURE__ */ getV2ListOrganizationMembersOutput();
-const getV2ListOrganizationProjectsInput = lazySchema(() =>
+const getV2ListOrganizationProjectsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -19119,7 +19145,7 @@ const getV2ListOrganizationProjectsInput = lazySchema(() =>
   }),
 );
 export const V2ListOrganizationProjectsInput = /* @__PURE__ */ getV2ListOrganizationProjectsInput();
-const getV2ListOrganizationProjectsOutput = lazySchema(() =>
+const getV2ListOrganizationProjectsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -19262,7 +19288,7 @@ const getV2ListOrganizationProjectsOutput = lazySchema(() =>
 );
 export const V2ListOrganizationProjectsOutput =
   /* @__PURE__ */ getV2ListOrganizationProjectsOutput();
-const getV2ListOrganizationRolesInput = lazySchema(() =>
+const getV2ListOrganizationRolesInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -19272,7 +19298,7 @@ const getV2ListOrganizationRolesInput = lazySchema(() =>
   }),
 );
 export const V2ListOrganizationRolesInput = /* @__PURE__ */ getV2ListOrganizationRolesInput();
-const getV2ListOrganizationRolesOutput = lazySchema(() =>
+const getV2ListOrganizationRolesOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -19283,7 +19309,7 @@ const getV2ListOrganizationRolesOutput = lazySchema(() =>
   }),
 );
 export const V2ListOrganizationRolesOutput = /* @__PURE__ */ getV2ListOrganizationRolesOutput();
-const getV2ListPrivateLinkAssociationsInput = lazySchema(() =>
+const getV2ListPrivateLinkAssociationsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -19300,7 +19326,7 @@ const getV2ListPrivateLinkAssociationsInput = lazySchema(() =>
 );
 export const V2ListPrivateLinkAssociationsInput =
   /* @__PURE__ */ getV2ListPrivateLinkAssociationsInput();
-const getV2ListPrivateLinkAssociationsOutput = lazySchema(() =>
+const getV2ListPrivateLinkAssociationsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -19392,7 +19418,7 @@ const getV2ListPrivateLinkAssociationsOutput = lazySchema(() =>
 );
 export const V2ListPrivateLinkAssociationsOutput =
   /* @__PURE__ */ getV2ListPrivateLinkAssociationsOutput();
-const getV2ListWarehouseTablesInput = lazySchema(() =>
+const getV2ListWarehouseTablesInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -19408,7 +19434,7 @@ const getV2ListWarehouseTablesInput = lazySchema(() =>
   }),
 );
 export const V2ListWarehouseTablesInput = /* @__PURE__ */ getV2ListWarehouseTablesInput();
-const getV2ListWarehouseTablesOutput = lazySchema(() =>
+const getV2ListWarehouseTablesOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -19549,7 +19575,7 @@ const getV2ListWarehouseTablesOutput = lazySchema(() =>
   }),
 );
 export const V2ListWarehouseTablesOutput = /* @__PURE__ */ getV2ListWarehouseTablesOutput();
-const getV2OrganizationsSlugWebhooksDeliveriesIdGetInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksDeliveriesIdGetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -19571,7 +19597,7 @@ const getV2OrganizationsSlugWebhooksDeliveriesIdGetInput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksDeliveriesIdGetInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksDeliveriesIdGetInput();
-const getV2OrganizationsSlugWebhooksDeliveriesIdGetOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksDeliveriesIdGetOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("delivery").annotate({ description: "Resource type." }),
@@ -19724,7 +19750,7 @@ const getV2OrganizationsSlugWebhooksDeliveriesIdGetOutput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksDeliveriesIdGetOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksDeliveriesIdGetOutput();
-const getV2OrganizationsSlugWebhooksDeliveriesIdRetryPostInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksDeliveriesIdRetryPostInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -19746,7 +19772,7 @@ const getV2OrganizationsSlugWebhooksDeliveriesIdRetryPostInput = lazySchema(() =
 );
 export const V2OrganizationsSlugWebhooksDeliveriesIdRetryPostInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksDeliveriesIdRetryPostInput();
-const getV2OrganizationsSlugWebhooksDeliveriesIdRetryPostOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksDeliveriesIdRetryPostOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("ingress").annotate({ description: "Resource type." }),
@@ -19756,7 +19782,7 @@ const getV2OrganizationsSlugWebhooksDeliveriesIdRetryPostOutput = lazySchema(() 
 );
 export const V2OrganizationsSlugWebhooksDeliveriesIdRetryPostOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksDeliveriesIdRetryPostOutput();
-const getV2OrganizationsSlugWebhooksEndpointsDeleteInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsDeleteInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -19767,7 +19793,7 @@ const getV2OrganizationsSlugWebhooksEndpointsDeleteInput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsDeleteInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsDeleteInput();
-const getV2OrganizationsSlugWebhooksEndpointsDeleteOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsDeleteOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -19887,7 +19913,7 @@ const getV2OrganizationsSlugWebhooksEndpointsDeleteOutput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsDeleteOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsDeleteOutput();
-const getV2OrganizationsSlugWebhooksEndpointsGetInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsGetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -19919,7 +19945,7 @@ const getV2OrganizationsSlugWebhooksEndpointsGetInput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsGetInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsGetInput();
-const getV2OrganizationsSlugWebhooksEndpointsGetOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsGetOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -20061,7 +20087,7 @@ const getV2OrganizationsSlugWebhooksEndpointsGetOutput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsGetOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsGetOutput();
-const getV2OrganizationsSlugWebhooksEndpointsIdDeleteInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdDeleteInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -20083,7 +20109,7 @@ const getV2OrganizationsSlugWebhooksEndpointsIdDeleteInput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdDeleteInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdDeleteInput();
-const getV2OrganizationsSlugWebhooksEndpointsIdDeleteOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdDeleteOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("endpoint").annotate({ description: "Resource type." }),
@@ -20201,7 +20227,7 @@ const getV2OrganizationsSlugWebhooksEndpointsIdDeleteOutput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdDeleteOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdDeleteOutput();
-const getV2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -20299,26 +20325,12 @@ const getV2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetInput = lazySchema((
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetInput();
-const getV2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetOutput = lazySchema(() =>
-  Schema.Struct({
-    data: Schema.Array(
-      Schema.Struct({
-        type: Schema.Literal("delivery").annotate({ description: "Resource type." }),
-        id: Schema.String.annotate({
-          description: "Identifier of a delivery (UUID v7).",
-          format: "uuid",
-        }).check(
-          Schema.isPattern(
-            new RegExp(
-              "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "u",
-            ),
-          ).annotate({
-            expected:
-              "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-          }),
-        ),
-        attributes: Schema.Struct({
+const getV2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetOutput = /* @__PURE__ */ lazySchema(
+  () =>
+    Schema.Struct({
+      data: Schema.Array(
+        Schema.Struct({
+          type: Schema.Literal("delivery").annotate({ description: "Resource type." }),
           id: Schema.String.annotate({
             description: "Identifier of a delivery (UUID v7).",
             format: "uuid",
@@ -20333,150 +20345,167 @@ const getV2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetOutput = lazySchema(
                 "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             }),
           ),
-          event_id: Schema.String.annotate({
-            description: "Identifier of the event, which triggered the delivery (UUID v7).",
-            format: "uuid",
-          }).check(
-            Schema.isPattern(
-              new RegExp(
-                "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "u",
-              ),
-            ).annotate({
-              expected:
-                "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            }),
-          ),
-          status: Schema.Union([
-            Schema.Literals(["pending", "success", "failure", "skipped"]).annotate({
-              description: "Status of the delivery attempt.",
-            }),
-            OpenString,
-          ]),
-          response_code: Schema.Number.annotate({
-            description: "HTTP status code of the response, `0` if unavailable.",
-          })
-            .check(Schema.isInt().annotate({ expected: "an integer" }))
-            .check(
-              Schema.isGreaterThanOrEqualTo(-9007199254740991).annotate({
-                expected: "a value greater than or equal to -9007199254740991",
-              }),
-            )
-            .check(
-              Schema.isLessThanOrEqualTo(9007199254740991).annotate({
-                expected: "a value less than or equal to 9007199254740991",
+          attributes: Schema.Struct({
+            id: Schema.String.annotate({
+              description: "Identifier of a delivery (UUID v7).",
+              format: "uuid",
+            }).check(
+              Schema.isPattern(
+                new RegExp(
+                  "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "u",
+                ),
+              ).annotate({
+                expected:
+                  "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
               }),
             ),
-          response_headers: Schema.Record(Schema.String, Schema.String).annotate({
-            description: "HTTP headers of the response, `{}` if unavailable.",
-          }),
-          response_body: Schema.Union([
-            Schema.Union([
-              Schema.Record(Schema.String, Schema.String).annotate({
-                description:
-                  "Parsed JSON representation of an HTTP body of the response, `{}` if unavailable.",
+            event_id: Schema.String.annotate({
+              description: "Identifier of the event, which triggered the delivery (UUID v7).",
+              format: "uuid",
+            }).check(
+              Schema.isPattern(
+                new RegExp(
+                  "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "u",
+                ),
+              ).annotate({
+                expected:
+                  "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
               }),
-              Schema.String.annotate({
-                description: "String representation of an HTTP body of the response.",
+            ),
+            status: Schema.Union([
+              Schema.Literals(["pending", "success", "failure", "skipped"]).annotate({
+                description: "Status of the delivery attempt.",
               }),
-            ]),
-            Schema.Null,
-          ]),
-          error_code: Schema.Union([Schema.String, Schema.Null]),
-          error_message: Schema.Union([Schema.String, Schema.Null]),
-          attempt_timestamp: Schema.String.annotate({
-            description: "Timestamp of the attempt.",
-            format: "date-time",
-          }),
-          event: Schema.Struct({
-            type: Schema.Union([
-              Schema.Literals([
-                "v1.project.paused",
-                "v1.project.created",
-                "v1.project.restored",
-                "v1.project.transferred",
-                "v1.project.removed",
-                "v1.project.restarted",
-                "v1.project.status.changed",
-                "v1.project.backup.started",
-                "v1.project.branch.created",
-                "v1.project.branch.updated",
-                "v1.project.branch.removed",
-                "v1.project.secrets.leaked",
-                "v1.organization.member.invitation.created",
-                "v1.organization.member.invitation.canceled",
-                "v1.organization.member.added",
-                "v1.organization.member.removed",
-                "v1.organization.member.role.assigned",
-                "v1.organization.member.role.removed",
-                "v1.organization.member.role.updated",
-                "v1.organization.billing.plan.upgraded",
-                "v1.organization.billing.plan.downgraded",
-                "v1.organization.secrets.leaked",
-              ]).annotate({ description: "Webhook event type." }),
               OpenString,
             ]),
-            payload: Schema.Struct({
-              organization_slug: Schema.String.annotate({ description: "Organization slug" }).check(
-                Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
-                  expected: "a string matching the RegExp ^[\\w-]+$",
+            response_code: Schema.Number.annotate({
+              description: "HTTP status code of the response, `0` if unavailable.",
+            })
+              .check(Schema.isInt().annotate({ expected: "an integer" }))
+              .check(
+                Schema.isGreaterThanOrEqualTo(-9007199254740991).annotate({
+                  expected: "a value greater than or equal to -9007199254740991",
+                }),
+              )
+              .check(
+                Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+                  expected: "a value less than or equal to 9007199254740991",
                 }),
               ),
-              project_ref: Schema.Union([
-                Schema.String.annotate({ description: "Project ref" })
-                  .check(
-                    Schema.isMinCodePoints(20).annotate({
-                      expected: "a string with at least 20 code points",
-                    }),
-                  )
-                  .check(
-                    Schema.isMaxCodePoints(20).annotate({
-                      expected: "a string with at most 20 code points",
-                    }),
-                  )
-                  .check(
-                    Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
-                      expected: "a string matching the RegExp ^[a-z]+$",
-                    }),
-                  ),
-                Schema.Null,
+            response_headers: Schema.Record(Schema.String, Schema.String).annotate({
+              description: "HTTP headers of the response, `{}` if unavailable.",
+            }),
+            response_body: Schema.Union([
+              Schema.Union([
+                Schema.Record(Schema.String, Schema.String).annotate({
+                  description:
+                    "Parsed JSON representation of an HTTP body of the response, `{}` if unavailable.",
+                }),
+                Schema.String.annotate({
+                  description: "String representation of an HTTP body of the response.",
+                }),
               ]),
-            }).annotate({ description: "Final data sent to the consumer." }),
-            timestamp: Schema.String.annotate({
-              description: "Timestamp of event publication.",
+              Schema.Null,
+            ]),
+            error_code: Schema.Union([Schema.String, Schema.Null]),
+            error_message: Schema.Union([Schema.String, Schema.Null]),
+            attempt_timestamp: Schema.String.annotate({
+              description: "Timestamp of the attempt.",
               format: "date-time",
+            }),
+            event: Schema.Struct({
+              type: Schema.Union([
+                Schema.Literals([
+                  "v1.project.paused",
+                  "v1.project.created",
+                  "v1.project.restored",
+                  "v1.project.transferred",
+                  "v1.project.removed",
+                  "v1.project.restarted",
+                  "v1.project.status.changed",
+                  "v1.project.backup.started",
+                  "v1.project.branch.created",
+                  "v1.project.branch.updated",
+                  "v1.project.branch.removed",
+                  "v1.project.secrets.leaked",
+                  "v1.organization.member.invitation.created",
+                  "v1.organization.member.invitation.canceled",
+                  "v1.organization.member.added",
+                  "v1.organization.member.removed",
+                  "v1.organization.member.role.assigned",
+                  "v1.organization.member.role.removed",
+                  "v1.organization.member.role.updated",
+                  "v1.organization.billing.plan.upgraded",
+                  "v1.organization.billing.plan.downgraded",
+                  "v1.organization.secrets.leaked",
+                ]).annotate({ description: "Webhook event type." }),
+                OpenString,
+              ]),
+              payload: Schema.Struct({
+                organization_slug: Schema.String.annotate({
+                  description: "Organization slug",
+                }).check(
+                  Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
+                    expected: "a string matching the RegExp ^[\\w-]+$",
+                  }),
+                ),
+                project_ref: Schema.Union([
+                  Schema.String.annotate({ description: "Project ref" })
+                    .check(
+                      Schema.isMinCodePoints(20).annotate({
+                        expected: "a string with at least 20 code points",
+                      }),
+                    )
+                    .check(
+                      Schema.isMaxCodePoints(20).annotate({
+                        expected: "a string with at most 20 code points",
+                      }),
+                    )
+                    .check(
+                      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+                        expected: "a string matching the RegExp ^[a-z]+$",
+                      }),
+                    ),
+                  Schema.Null,
+                ]),
+              }).annotate({ description: "Final data sent to the consumer." }),
+              timestamp: Schema.String.annotate({
+                description: "Timestamp of event publication.",
+                format: "date-time",
+              }),
             }),
           }),
         }),
+      ),
+      links: Schema.Struct({
+        first: Schema.optionalKey(
+          Schema.Union([
+            Schema.String.annotate({ description: "URL path to the first page if available." }),
+            Schema.Null,
+          ]),
+        ),
+        prev: Schema.Union([
+          Schema.String.annotate({ description: "URL path to the previous page." }),
+          Schema.Null,
+        ]),
+        next: Schema.Union([
+          Schema.String.annotate({ description: "URL path to the next page." }),
+          Schema.Null,
+        ]),
+        last: Schema.optionalKey(
+          Schema.Union([
+            Schema.String.annotate({ description: "URL path to the last page if available." }),
+            Schema.Null,
+          ]),
+        ),
       }),
-    ),
-    links: Schema.Struct({
-      first: Schema.optionalKey(
-        Schema.Union([
-          Schema.String.annotate({ description: "URL path to the first page if available." }),
-          Schema.Null,
-        ]),
-      ),
-      prev: Schema.Union([
-        Schema.String.annotate({ description: "URL path to the previous page." }),
-        Schema.Null,
-      ]),
-      next: Schema.Union([
-        Schema.String.annotate({ description: "URL path to the next page." }),
-        Schema.Null,
-      ]),
-      last: Schema.optionalKey(
-        Schema.Union([
-          Schema.String.annotate({ description: "URL path to the last page if available." }),
-          Schema.Null,
-        ]),
-      ),
     }),
-  }),
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetOutput();
-const getV2OrganizationsSlugWebhooksEndpointsIdGetInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdGetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -20498,7 +20527,7 @@ const getV2OrganizationsSlugWebhooksEndpointsIdGetInput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdGetInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdGetInput();
-const getV2OrganizationsSlugWebhooksEndpointsIdGetOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdGetOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("endpoint").annotate({ description: "Resource type." }),
@@ -20616,7 +20645,7 @@ const getV2OrganizationsSlugWebhooksEndpointsIdGetOutput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdGetOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdGetOutput();
-const getV2OrganizationsSlugWebhooksEndpointsIdPatchInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdPatchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -20725,7 +20754,7 @@ const getV2OrganizationsSlugWebhooksEndpointsIdPatchInput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdPatchInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdPatchInput();
-const getV2OrganizationsSlugWebhooksEndpointsIdPatchOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdPatchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("endpoint").annotate({ description: "Resource type." }),
@@ -20843,7 +20872,7 @@ const getV2OrganizationsSlugWebhooksEndpointsIdPatchOutput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdPatchOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdPatchOutput();
-const getV2OrganizationsSlugWebhooksEndpointsIdTestPostInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdTestPostInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -20896,7 +20925,7 @@ const getV2OrganizationsSlugWebhooksEndpointsIdTestPostInput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdTestPostInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdTestPostInput();
-const getV2OrganizationsSlugWebhooksEndpointsIdTestPostOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsIdTestPostOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("ingress").annotate({ description: "Resource type." }),
@@ -20906,7 +20935,7 @@ const getV2OrganizationsSlugWebhooksEndpointsIdTestPostOutput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsIdTestPostOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsIdTestPostOutput();
-const getV2OrganizationsSlugWebhooksEndpointsPostInput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsPostInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -20998,7 +21027,7 @@ const getV2OrganizationsSlugWebhooksEndpointsPostInput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsPostInput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsPostInput();
-const getV2OrganizationsSlugWebhooksEndpointsPostOutput = lazySchema(() =>
+const getV2OrganizationsSlugWebhooksEndpointsPostOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("endpoint").annotate({ description: "Resource type." }),
@@ -21116,7 +21145,7 @@ const getV2OrganizationsSlugWebhooksEndpointsPostOutput = lazySchema(() =>
 );
 export const V2OrganizationsSlugWebhooksEndpointsPostOutput =
   /* @__PURE__ */ getV2OrganizationsSlugWebhooksEndpointsPostOutput();
-const getV2PreviewAProjectTransferInput = lazySchema(() =>
+const getV2PreviewAProjectTransferInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21136,7 +21165,7 @@ const getV2PreviewAProjectTransferInput = lazySchema(() =>
   }),
 );
 export const V2PreviewAProjectTransferInput = /* @__PURE__ */ getV2PreviewAProjectTransferInput();
-const getV2PreviewAProjectTransferOutput = lazySchema(() =>
+const getV2PreviewAProjectTransferOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("project_transfer_result").annotate({ description: "Resource type." }),
@@ -21150,7 +21179,7 @@ const getV2PreviewAProjectTransferOutput = lazySchema(() =>
   }),
 );
 export const V2PreviewAProjectTransferOutput = /* @__PURE__ */ getV2PreviewAProjectTransferOutput();
-const getV2ProjectGetDownloadableBackupsInput = lazySchema(() =>
+const getV2ProjectGetDownloadableBackupsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21167,7 +21196,7 @@ const getV2ProjectGetDownloadableBackupsInput = lazySchema(() =>
 );
 export const V2ProjectGetDownloadableBackupsInput =
   /* @__PURE__ */ getV2ProjectGetDownloadableBackupsInput();
-const getV2ProjectGetDownloadableBackupsOutput = lazySchema(() =>
+const getV2ProjectGetDownloadableBackupsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -21190,7 +21219,7 @@ const getV2ProjectGetDownloadableBackupsOutput = lazySchema(() =>
 );
 export const V2ProjectGetDownloadableBackupsOutput =
   /* @__PURE__ */ getV2ProjectGetDownloadableBackupsOutput();
-const getV2ProjectsDatabaseCloneStatusInput = lazySchema(() =>
+const getV2ProjectsDatabaseCloneStatusInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21207,7 +21236,7 @@ const getV2ProjectsDatabaseCloneStatusInput = lazySchema(() =>
 );
 export const V2ProjectsDatabaseCloneStatusInput =
   /* @__PURE__ */ getV2ProjectsDatabaseCloneStatusInput();
-const getV2ProjectsDatabaseCloneStatusOutput = lazySchema(() =>
+const getV2ProjectsDatabaseCloneStatusOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -21231,7 +21260,7 @@ const getV2ProjectsDatabaseCloneStatusOutput = lazySchema(() =>
 );
 export const V2ProjectsDatabaseCloneStatusOutput =
   /* @__PURE__ */ getV2ProjectsDatabaseCloneStatusOutput();
-const getV2ProjectsDatabaseCloneableBackupsInput = lazySchema(() =>
+const getV2ProjectsDatabaseCloneableBackupsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21248,7 +21277,7 @@ const getV2ProjectsDatabaseCloneableBackupsInput = lazySchema(() =>
 );
 export const V2ProjectsDatabaseCloneableBackupsInput =
   /* @__PURE__ */ getV2ProjectsDatabaseCloneableBackupsInput();
-const getV2ProjectsDatabaseCloneableBackupsOutput = lazySchema(() =>
+const getV2ProjectsDatabaseCloneableBackupsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -21271,7 +21300,7 @@ const getV2ProjectsDatabaseCloneableBackupsOutput = lazySchema(() =>
 );
 export const V2ProjectsDatabaseCloneableBackupsOutput =
   /* @__PURE__ */ getV2ProjectsDatabaseCloneableBackupsOutput();
-const getV2ProjectsRefWebhooksDeliveriesIdGetInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksDeliveriesIdGetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21299,7 +21328,7 @@ const getV2ProjectsRefWebhooksDeliveriesIdGetInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksDeliveriesIdGetInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksDeliveriesIdGetInput();
-const getV2ProjectsRefWebhooksDeliveriesIdGetOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksDeliveriesIdGetOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("delivery").annotate({ description: "Resource type." }),
@@ -21452,7 +21481,7 @@ const getV2ProjectsRefWebhooksDeliveriesIdGetOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksDeliveriesIdGetOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksDeliveriesIdGetOutput();
-const getV2ProjectsRefWebhooksDeliveriesIdRetryPostInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksDeliveriesIdRetryPostInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21480,7 +21509,7 @@ const getV2ProjectsRefWebhooksDeliveriesIdRetryPostInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksDeliveriesIdRetryPostInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksDeliveriesIdRetryPostInput();
-const getV2ProjectsRefWebhooksDeliveriesIdRetryPostOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksDeliveriesIdRetryPostOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("ingress").annotate({ description: "Resource type." }),
@@ -21490,7 +21519,7 @@ const getV2ProjectsRefWebhooksDeliveriesIdRetryPostOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksDeliveriesIdRetryPostOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksDeliveriesIdRetryPostOutput();
-const getV2ProjectsRefWebhooksEndpointsDeleteInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsDeleteInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21507,7 +21536,7 @@ const getV2ProjectsRefWebhooksEndpointsDeleteInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsDeleteInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsDeleteInput();
-const getV2ProjectsRefWebhooksEndpointsDeleteOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsDeleteOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -21627,7 +21656,7 @@ const getV2ProjectsRefWebhooksEndpointsDeleteOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsDeleteOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsDeleteOutput();
-const getV2ProjectsRefWebhooksEndpointsGetInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsGetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21665,7 +21694,7 @@ const getV2ProjectsRefWebhooksEndpointsGetInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsGetInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsGetInput();
-const getV2ProjectsRefWebhooksEndpointsGetOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsGetOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -21807,7 +21836,7 @@ const getV2ProjectsRefWebhooksEndpointsGetOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsGetOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsGetOutput();
-const getV2ProjectsRefWebhooksEndpointsIdDeleteInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdDeleteInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -21835,7 +21864,7 @@ const getV2ProjectsRefWebhooksEndpointsIdDeleteInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdDeleteInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdDeleteInput();
-const getV2ProjectsRefWebhooksEndpointsIdDeleteOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdDeleteOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("endpoint").annotate({ description: "Resource type." }),
@@ -21953,7 +21982,7 @@ const getV2ProjectsRefWebhooksEndpointsIdDeleteOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdDeleteOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdDeleteOutput();
-const getV2ProjectsRefWebhooksEndpointsIdDeliveriesGetInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdDeliveriesGetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -22057,7 +22086,7 @@ const getV2ProjectsRefWebhooksEndpointsIdDeliveriesGetInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdDeliveriesGetInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdDeliveriesGetInput();
-const getV2ProjectsRefWebhooksEndpointsIdDeliveriesGetOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdDeliveriesGetOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Array(
       Schema.Struct({
@@ -22234,7 +22263,7 @@ const getV2ProjectsRefWebhooksEndpointsIdDeliveriesGetOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdDeliveriesGetOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdDeliveriesGetOutput();
-const getV2ProjectsRefWebhooksEndpointsIdGetInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdGetInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -22262,7 +22291,7 @@ const getV2ProjectsRefWebhooksEndpointsIdGetInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdGetInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdGetInput();
-const getV2ProjectsRefWebhooksEndpointsIdGetOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdGetOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("endpoint").annotate({ description: "Resource type." }),
@@ -22380,7 +22409,7 @@ const getV2ProjectsRefWebhooksEndpointsIdGetOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdGetOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdGetOutput();
-const getV2ProjectsRefWebhooksEndpointsIdPatchInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdPatchInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -22495,7 +22524,7 @@ const getV2ProjectsRefWebhooksEndpointsIdPatchInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdPatchInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdPatchInput();
-const getV2ProjectsRefWebhooksEndpointsIdPatchOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdPatchOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("endpoint").annotate({ description: "Resource type." }),
@@ -22613,7 +22642,7 @@ const getV2ProjectsRefWebhooksEndpointsIdPatchOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdPatchOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdPatchOutput();
-const getV2ProjectsRefWebhooksEndpointsIdTestPostInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdTestPostInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -22672,7 +22701,7 @@ const getV2ProjectsRefWebhooksEndpointsIdTestPostInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdTestPostInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdTestPostInput();
-const getV2ProjectsRefWebhooksEndpointsIdTestPostOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsIdTestPostOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("ingress").annotate({ description: "Resource type." }),
@@ -22682,7 +22711,7 @@ const getV2ProjectsRefWebhooksEndpointsIdTestPostOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsIdTestPostOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsIdTestPostOutput();
-const getV2ProjectsRefWebhooksEndpointsPostInput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsPostInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -22780,7 +22809,7 @@ const getV2ProjectsRefWebhooksEndpointsPostInput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsPostInput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsPostInput();
-const getV2ProjectsRefWebhooksEndpointsPostOutput = lazySchema(() =>
+const getV2ProjectsRefWebhooksEndpointsPostOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("endpoint").annotate({ description: "Resource type." }),
@@ -22898,7 +22927,7 @@ const getV2ProjectsRefWebhooksEndpointsPostOutput = lazySchema(() =>
 );
 export const V2ProjectsRefWebhooksEndpointsPostOutput =
   /* @__PURE__ */ getV2ProjectsRefWebhooksEndpointsPostOutput();
-const getV2RemoveOrganizationMembersInput = lazySchema(() =>
+const getV2RemoveOrganizationMembersInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     slug: Schema.String.check(
       Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -22920,7 +22949,7 @@ const getV2RemoveOrganizationMembersInput = lazySchema(() =>
 );
 export const V2RemoveOrganizationMembersInput =
   /* @__PURE__ */ getV2RemoveOrganizationMembersInput();
-const getV2RemoveWarehouseReplicationInput = lazySchema(() =>
+const getV2RemoveWarehouseReplicationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -22956,7 +22985,7 @@ const getV2RemoveWarehouseReplicationInput = lazySchema(() =>
 );
 export const V2RemoveWarehouseReplicationInput =
   /* @__PURE__ */ getV2RemoveWarehouseReplicationInput();
-const getV2RemoveWarehouseReplicationOutput = lazySchema(() =>
+const getV2RemoveWarehouseReplicationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_replication_change").annotate({
@@ -23070,7 +23099,7 @@ const getV2RemoveWarehouseReplicationOutput = lazySchema(() =>
 );
 export const V2RemoveWarehouseReplicationOutput =
   /* @__PURE__ */ getV2RemoveWarehouseReplicationOutput();
-const getV2RestartWarehouseReplicationInput = lazySchema(() =>
+const getV2RestartWarehouseReplicationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -23087,7 +23116,7 @@ const getV2RestartWarehouseReplicationInput = lazySchema(() =>
 );
 export const V2RestartWarehouseReplicationInput =
   /* @__PURE__ */ getV2RestartWarehouseReplicationInput();
-const getV2RestartWarehouseReplicationOutput = lazySchema(() =>
+const getV2RestartWarehouseReplicationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_replication_restart").annotate({
@@ -23108,7 +23137,7 @@ const getV2RestartWarehouseReplicationOutput = lazySchema(() =>
 );
 export const V2RestartWarehouseReplicationOutput =
   /* @__PURE__ */ getV2RestartWarehouseReplicationOutput();
-const getV2ResyncWarehouseReplicationInput = lazySchema(() =>
+const getV2ResyncWarehouseReplicationInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -23142,7 +23171,7 @@ const getV2ResyncWarehouseReplicationInput = lazySchema(() =>
 );
 export const V2ResyncWarehouseReplicationInput =
   /* @__PURE__ */ getV2ResyncWarehouseReplicationInput();
-const getV2ResyncWarehouseReplicationOutput = lazySchema(() =>
+const getV2ResyncWarehouseReplicationOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_replication_resync").annotate({
@@ -23222,7 +23251,7 @@ const getV2ResyncWarehouseReplicationOutput = lazySchema(() =>
 );
 export const V2ResyncWarehouseReplicationOutput =
   /* @__PURE__ */ getV2ResyncWarehouseReplicationOutput();
-const getV2RunProjectAdvisorsInput = lazySchema(() =>
+const getV2RunProjectAdvisorsInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -23301,7 +23330,7 @@ const getV2RunProjectAdvisorsInput = lazySchema(() =>
   }),
 );
 export const V2RunProjectAdvisorsInput = /* @__PURE__ */ getV2RunProjectAdvisorsInput();
-const getV2RunProjectAdvisorsOutput = lazySchema(() =>
+const getV2RunProjectAdvisorsOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("project_advisors").annotate({ description: "Resource type." }),
@@ -23412,7 +23441,7 @@ const getV2RunProjectAdvisorsOutput = lazySchema(() =>
   }),
 );
 export const V2RunProjectAdvisorsOutput = /* @__PURE__ */ getV2RunProjectAdvisorsOutput();
-const getV2SetEnvironmentSecretInput = lazySchema(() =>
+const getV2SetEnvironmentSecretInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -23458,7 +23487,7 @@ const getV2SetEnvironmentSecretInput = lazySchema(() =>
   }),
 );
 export const V2SetEnvironmentSecretInput = /* @__PURE__ */ getV2SetEnvironmentSecretInput();
-const getV2SetEnvironmentSecretOutput = lazySchema(() =>
+const getV2SetEnvironmentSecretOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("environment_secret").annotate({ description: "Resource type." }),
@@ -23471,7 +23500,7 @@ const getV2SetEnvironmentSecretOutput = lazySchema(() =>
   }),
 );
 export const V2SetEnvironmentSecretOutput = /* @__PURE__ */ getV2SetEnvironmentSecretOutput();
-const getV2SetEnvironmentVariableInput = lazySchema(() =>
+const getV2SetEnvironmentVariableInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -23517,7 +23546,7 @@ const getV2SetEnvironmentVariableInput = lazySchema(() =>
   }),
 );
 export const V2SetEnvironmentVariableInput = /* @__PURE__ */ getV2SetEnvironmentVariableInput();
-const getV2SetEnvironmentVariableOutput = lazySchema(() =>
+const getV2SetEnvironmentVariableOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("environment_variable").annotate({ description: "Resource type." }),
@@ -23539,7 +23568,7 @@ const getV2SetEnvironmentVariableOutput = lazySchema(() =>
   }),
 );
 export const V2SetEnvironmentVariableOutput = /* @__PURE__ */ getV2SetEnvironmentVariableOutput();
-const getV2TransferAProjectInput = lazySchema(() =>
+const getV2TransferAProjectInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -23559,7 +23588,7 @@ const getV2TransferAProjectInput = lazySchema(() =>
   }),
 );
 export const V2TransferAProjectInput = /* @__PURE__ */ getV2TransferAProjectInput();
-const getV2UpdateLogDrainInput = lazySchema(() =>
+const getV2UpdateLogDrainInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -23690,7 +23719,7 @@ const getV2UpdateLogDrainInput = lazySchema(() =>
   }),
 );
 export const V2UpdateLogDrainInput = /* @__PURE__ */ getV2UpdateLogDrainInput();
-const getV2UpdateLogDrainOutput = lazySchema(() =>
+const getV2UpdateLogDrainOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("log_drain").annotate({ description: "Resource type." }),
@@ -23798,7 +23827,7 @@ const getV2UpdateLogDrainOutput = lazySchema(() =>
   }),
 );
 export const V2UpdateLogDrainOutput = /* @__PURE__ */ getV2UpdateLogDrainOutput();
-const getV2UpdateNotebookInput = lazySchema(() =>
+const getV2UpdateNotebookInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -24063,7 +24092,7 @@ const getV2UpdateNotebookInput = lazySchema(() =>
   }),
 );
 export const V2UpdateNotebookInput = /* @__PURE__ */ getV2UpdateNotebookInput();
-const getV2UpdateNotebookOutput = lazySchema(() =>
+const getV2UpdateNotebookOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("notebook").annotate({ description: "Resource type." }),
@@ -24222,7 +24251,7 @@ const getV2UpdateNotebookOutput = lazySchema(() =>
   }),
 );
 export const V2UpdateNotebookOutput = /* @__PURE__ */ getV2UpdateNotebookOutput();
-const getV2UpdateWarehouseTableLayoutInput = lazySchema(() =>
+const getV2UpdateWarehouseTableLayoutInput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     ref: Schema.String.check(
       Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -24419,7 +24448,7 @@ const getV2UpdateWarehouseTableLayoutInput = lazySchema(() =>
 );
 export const V2UpdateWarehouseTableLayoutInput =
   /* @__PURE__ */ getV2UpdateWarehouseTableLayoutInput();
-const getV2UpdateWarehouseTableLayoutOutput = lazySchema(() =>
+const getV2UpdateWarehouseTableLayoutOutput = /* @__PURE__ */ lazySchema(() =>
   Schema.Struct({
     data: Schema.Struct({
       type: Schema.Literal("warehouse_table_layout").annotate({ description: "Resource type." }),
