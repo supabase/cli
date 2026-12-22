@@ -384,6 +384,8 @@ const readiness = Effect.fn("ProcessRecipe.readiness")(function* (
   const attempt = client
     .execute(HttpClientRequest.get(`http://127.0.0.1:${endpoint.port}${path}`))
     .pipe(
+      // Leaving a probe body unread lets its finalizer abort a pooled socket after reuse.
+      Effect.tap((response) => Stream.runDrain(response.stream)),
       Effect.flatMap((response) =>
         (response.status >= 200 && response.status < 300) || response.status === 401
           ? Effect.void

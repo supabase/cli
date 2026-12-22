@@ -59,6 +59,9 @@
       "summary": "Show relation bloat",
       "description": "Estimates space allocated to a relation that is full of dead tuples.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -83,6 +86,9 @@
       "summary": "Show blocking queries",
       "description": "Show queries that are holding locks and the queries that are waiting for them to be released.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -108,6 +114,9 @@
       "summary": "Show queries by call count",
       "description": "Show queries from pg_stat_statements ordered by total times called.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -133,6 +142,9 @@
       "summary": "Show indexes affected by collation version drift",
       "description": "Show indexes affected by collation version drift, with the fix workflow.\n\nPostgres stores btree indexes on text columns in sorted order, using rules from the system collation library (glibc or ICU). When that library is upgraded the rules can change, and indexes built under the old rules are no longer correctly ordered. Postgres reports no error: queries may quietly return missing rows, sort incorrectly, or let duplicates past a unique constraint.\n\nThe output lists the affected indexes and the exact statements to verify (amcheck), rebuild (REINDEX CONCURRENTLY), and record the new version — in the order they must be run. This command itself is read-only.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -160,6 +172,9 @@
       "summary": "Show database stats",
       "description": "Show stats such as cache hit rates, total sizes, and WAL size.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -185,6 +200,9 @@
       "summary": "Show index stats",
       "description": "Show combined index size, usage percent, scan counts, and unused status.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -211,6 +229,9 @@
       "summary": "Show exclusive locks",
       "description": "Show queries which have taken out an exclusive lock on a relation.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -236,6 +257,9 @@
       "summary": "Show long-running queries",
       "description": "Show currently running queries running for longer than 5 minutes.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -261,6 +285,9 @@
       "summary": "Show query outliers by time",
       "description": "Show queries from pg_stat_statements ordered by total execution time.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -287,6 +314,9 @@
       "summary": "Show replication slots",
       "description": "Show information about replication slots on the database.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -312,6 +342,9 @@
       "summary": "Show role stats",
       "description": "Show information about roles on the database.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -337,6 +370,9 @@
       "summary": "Show table stats",
       "description": "Show combined table size, index size, and estimated row count.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -363,6 +399,9 @@
       "summary": "Show TOAST table sizes and dead chunk counts",
       "description": "Show TOAST table sizes and dead chunk counts for user tables.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -389,6 +428,9 @@
       "summary": "Show traffic profile",
       "description": "Show read/write activity ratio for tables based on block I/O operations.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -414,6 +456,9 @@
       "summary": "Show vacuum stats",
       "description": "Show statistics related to vacuum operations per table.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -440,6 +485,9 @@
       "summary": "Show XID age for user tables",
       "description": "Lists user tables with their transaction ID (XID) age, oldest first. Transactions remaining is the headroom to a 2 billion threshold, below PostgreSQL's ~2.1 billion wraparound limit. Autovacuum forces a freeze once a table passes autovacuum_freeze_max_age, and PostgreSQL stops assigning XIDs near the limit. Tables older than 1.5 billion transactions should be treated as urgent.",
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -472,6 +520,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

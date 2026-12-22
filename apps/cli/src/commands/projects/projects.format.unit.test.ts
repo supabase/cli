@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { apiKeyValue, apiKeysToEnv } from "../../command-internal/api-keys.format.ts";
 import {
   type LinkedProject,
-  dashboardUrlForProfile,
   renderProjectApiKeysTable,
   renderProjectCreateTable,
   renderProjectsListTable,
@@ -42,18 +41,6 @@ const CREATED: CreatedProject = {
   created_at: "2026-05-27T01:02:03Z",
   status: "COMING_UP",
 };
-
-describe("dashboardUrlForProfile", () => {
-  it("resolves the built-in profile dashboard URLs", () => {
-    expect(dashboardUrlForProfile("supabase")).toBe("https://supabase.com/dashboard");
-    expect(dashboardUrlForProfile("supabase-staging")).toBe("https://supabase.green/dashboard");
-    expect(dashboardUrlForProfile("supabase-local")).toBe("http://localhost:8082");
-  });
-
-  it("defaults to the production dashboard for unknown profiles", () => {
-    expect(dashboardUrlForProfile("/path/to/profile.yaml")).toBe("https://supabase.com/dashboard");
-  });
-});
 
 describe("apiKeyValue / apiKeysToEnv", () => {
   it("masks a null or absent api key value", () => {

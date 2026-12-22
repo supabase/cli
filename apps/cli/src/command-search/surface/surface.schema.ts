@@ -48,6 +48,16 @@ export const SearchGateAdvice = Schema.Struct({
 
 export interface SearchGateAdvice extends Schema.Schema.Type<typeof SearchGateAdvice> {}
 
+const SearchImpactLevel = Schema.Literals(["read", "write", "destructive"]);
+
+/** What running the entry does to state, as the command declares it; the first condition whose flag is set applies. */
+const SearchImpact = Schema.Struct({
+  default: SearchImpactLevel,
+  when: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ flag: Schema.String, impact: SearchImpactLevel })),
+  ),
+});
+
 const SearchTargetGroup = Schema.Literals(["local-only", "account", "hosted", "selectable"]);
 
 /**
@@ -59,6 +69,8 @@ const SearchTargetGroup = Schema.Literals(["local-only", "account", "hosted", "s
 export const SearchSelection = Schema.Literals(["all", "legacy", "stack"]);
 
 export type SearchSelection = typeof SearchSelection.Type;
+
+export type ActiveSelection = Exclude<SearchSelection, "all">;
 
 /** Every optional list and object below is left out when empty, to keep the committed data small. */
 export const SearchEntry = Schema.Struct({
@@ -80,6 +92,8 @@ export const SearchEntry = Schema.Struct({
   ),
   flags: Schema.optionalKey(Schema.Array(SearchFlag)),
   target: Schema.optionalKey(SearchTargetGroup),
+  /** Left out for a group that only holds subcommands. */
+  impact: Schema.optionalKey(SearchImpact),
   stability: Schema.Literals(["stable", "experimental"]),
   /** The opt-in feature that adds the entry to the command tree; the shard lists how to enable it. */
   gate: Schema.optionalKey(SearchGateFeature),

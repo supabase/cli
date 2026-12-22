@@ -21,7 +21,21 @@ import {
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import { ssoRemove } from "./remove.handler.ts";
+import { ssoRemoveDelivery, type SsoRemoveFlags } from "./remove.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoRemove = (flags: SsoRemoveFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoRemoveDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "remove"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const VALID_PROVIDER_ID = "b5ae62f9-ef1d-4f11-a02b-731c8bbb11e8";
 
@@ -244,7 +258,10 @@ describe("sso remove integration", () => {
         projectRef: Option.none(),
         providerId: VALID_PROVIDER_ID,
       });
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        message: "",
+        id: expect.any(String),
+      });
     }).pipe(Effect.provide(layer));
   });
 

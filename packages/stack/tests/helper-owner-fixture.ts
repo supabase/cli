@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -77,6 +77,6 @@ const run = Effect.gen(function* () {
   return yield* Effect.never;
 });
 
-await Effect.runPromise(
+NodeRuntime.runMain(
   run.pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );

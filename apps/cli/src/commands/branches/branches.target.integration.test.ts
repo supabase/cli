@@ -26,6 +26,7 @@ const featBranch = (projectRef: string) =>
 
 const BRANCH_CONFIG = {
   ref: BRANCH_UUID,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",

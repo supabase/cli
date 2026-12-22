@@ -1,5 +1,12 @@
-import { NodeCrypto, NodeHttpClient, NodeServices, NodeStream } from "@effect/platform-node";
 import {
+  NodeCrypto,
+  NodeHttpClient,
+  NodeRuntime,
+  NodeServices,
+  NodeStream,
+} from "@effect/platform-node";
+import {
+  Cause,
   Context,
   Data,
   DateTime,
@@ -152,13 +159,21 @@ const launcher = Effect.scoped(
   }),
 );
 
-try {
-  const layer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp);
-  if (mode === "launcher") await Effect.runPromise(launcher.pipe(Effect.provide(layer)));
-  else await Effect.runPromise(owner.pipe(Effect.provide(layer)));
-} catch (cause) {
-  const message = cause instanceof Error ? cause.message : String(cause);
-  if (mode === "launcher") process.stderr.write(`${message}\n`);
-  else report({ type: "error", message });
-  process.exitCode = 1;
-}
+const layer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp);
+NodeRuntime.runMain(
+  Effect.gen(function* () {
+    if (mode === "launcher") return yield* launcher;
+    return yield* owner;
+  }).pipe(
+    Effect.provide(layer),
+    Effect.catchCause((cause) =>
+      Effect.sync(() => {
+        const error = Cause.squash(cause);
+        const message = error instanceof Error ? error.message : String(error);
+        if (mode === "launcher") process.stderr.write(`${message}\n`);
+        else report({ type: "error", message });
+        process.exitCode = 1;
+      }),
+    ),
+  ),
+);
