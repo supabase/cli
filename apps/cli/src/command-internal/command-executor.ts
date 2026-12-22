@@ -1,8 +1,10 @@
 import {
   Cause,
+  Clock,
   Context,
   Effect,
   Exit,
+  Fiber,
   flow,
   Layer,
   Option,
@@ -268,7 +270,12 @@ const flushTelemetry = bestEffort(TelemetryState.use((state) => state.flush));
 const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
-    const telemetry = { flags, config: declaration.config };
+    const telemetry = {
+      flags,
+      config: declaration.config,
+      failureAtMillis: undefined as number | undefined,
+    };
+    let awaitFailureWrite = Effect.void;
     // Acquire before instrumentation, as with Command.provide. Do not borrow a memoized scope
     // that could retain a required layer past the delivery boundary.
     const onFlagsParsed = declaration.hooks?.onFlagsParsed;
@@ -398,10 +405,14 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
             const typed = Cause.findErrorOption(cause);
             if (Option.isSome(typed)) {
               const error = typed.value;
+              telemetry.failureAtMillis = yield* Clock.currentTimeMillis;
               yield* hintMissingLogin(error);
-              return yield* ignoreStdoutClosed(
+              // Start the diagnostic before optional work, but don't let a full pipe block capture.
+              const writer = yield* ignoreStdoutClosed(
                 writeTerminal(() => output.fail(normalizeCliError(error))),
-              );
+              ).pipe(Effect.forkScoped({ startImmediately: true }));
+              awaitFailureWrite = Fiber.join(writer);
+              return;
             }
           }
           const report = response.reportFailure(cause);
@@ -416,7 +427,8 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       instrument,
       // Telemetry classifies the original failure; the caller still gets the delivery defect.
       Effect.catchCause((cause) =>
-        Ref.get(reportDefect).pipe(
+        awaitFailureWrite.pipe(
+          Effect.andThen(Ref.get(reportDefect)),
           Effect.flatMap((defect) =>
             Effect.failCause(Cause.hasInterruptsOnly(cause) ? cause : (defect ?? cause)),
           ),
