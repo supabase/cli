@@ -500,6 +500,63 @@ describe("generated warehouse commands", () => {
       });
     });
 
+    it.effect("sends a schema cleanup and preserves its receipt", () => {
+      const operationId = "22c13786-9643-43da-9345-b8560911b519";
+      const cleanup = {
+        operation_id: operationId,
+        status: "pending",
+        file_reclamation: "deferred",
+      };
+      const body = {
+        data: { type: "warehouse_replication_change", id: "101", attributes: { cleanup } },
+      };
+      const { sent, out, run } = setup(
+        [
+          "warehouse",
+          "replication",
+          "remove",
+          "--schema",
+          "bench",
+          "--delete-data",
+          "--operation-id",
+          operationId,
+        ],
+        { yes: true, outputFormat: "json", route: () => ({ status: 202, body }) },
+      );
+      return Effect.gen(function* () {
+        yield* run;
+        expect(bodiesOf(sent)).toStrictEqual([
+          {
+            data: {
+              type: "warehouse_replication_change",
+              attributes: { schema: "bench", delete_data: true, operation_id: operationId },
+            },
+          },
+        ]);
+        expect(decodeJson(out.stdoutText)).toStrictEqual(body);
+      });
+    });
+
+    it.effect("previews the scoped drop without sending a mutation", () => {
+      const { sent, out, run } = setup(
+        ["warehouse", "replication", "remove", "--schema", "bench", "--delete-data", "--dry-run"],
+        { outputFormat: "json", route: accepted },
+      );
+      return Effect.gen(function* () {
+        yield* run;
+        expect(sent).toStrictEqual([]);
+        expect(decodeJson(out.stdoutText)).toMatchObject({
+          method: "POST",
+          body: {
+            data: {
+              type: "warehouse_replication_change",
+              attributes: { schema: "bench", delete_data: true },
+            },
+          },
+        });
+      });
+    });
+
     it.effect.each(["--idempotency-key=key", "--expected-revision=1", "--wait", "--timeout=10s"])(
       "rejects resync %s before a request",
       (flag) => {
