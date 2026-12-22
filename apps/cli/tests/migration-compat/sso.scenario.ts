@@ -105,6 +105,7 @@ export const ssoFailures: Scenario = {
         name: c.name.replace("mixed-denied", "missing-token"),
         args: [...(c.args ?? []), "--agent=yes"],
         withoutAccessToken: true,
+        dashboardUrl: "https://dashboard.example.test/app",
         routes: {},
       },
     ];
