@@ -1,4 +1,4 @@
-import { withSidebar } from "../../../command-internal/command-sidebar.ts";
+import { Layer } from "effect";
 import { Argument, Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -8,7 +8,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { Layer } from "effect";
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";

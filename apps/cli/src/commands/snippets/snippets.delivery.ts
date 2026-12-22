@@ -26,6 +26,7 @@ const listShape = shapeStruct([
     "data",
     shapeSlice(
       shapeStruct([
+        // Legacy YAML uses boolean keys for nullable descriptions. TOML rejects non-string keys.
         ["description", shapeNullable(shapeString)],
         ["favorite", shapeBool],
         ["id", shapeString],

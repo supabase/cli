@@ -206,8 +206,12 @@ describe("snippets download integration", () => {
         remote: Option.none(),
         projectRef: Option.none(),
       });
-      expect(out.events).toMatchObject([
-        { type: "result", data: { ...SNIPPET_RESPONSE, message: "" } },
+      expect(out.events).toEqual([
+        {
+          type: "result",
+          data: { ...SNIPPET_RESPONSE, message: "" },
+          timestamp: expect.any(String),
+        },
       ]);
     }).pipe(Effect.provide(layer));
   });
