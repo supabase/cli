@@ -38,6 +38,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

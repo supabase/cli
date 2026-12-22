@@ -33,10 +33,15 @@ The first match wins:
 | 4     | `supabase`                                                    | Production                   |
 
 - A value that matches a built-in name (any case) uses that built-in.
+- A non-empty value with no file extension and no `/` or `\` is an unknown profile. The error lists
+  the built-ins, and suggests the closest one when there is a close match, such as
+  `supabase-staging` for `staging`.
 - Any other value is treated as a path to a profile file.
 - If the selected profile fails to load, the command fails instead of falling back to production.
   One exception: if `$SUPABASE_HOME/profile` exists but can't be read, the command uses `supabase`,
   and `--debug` shows the read error.
+- Every profile error says where the value came from. For a saved value, it also says how to reset
+  it.
 
 ## Built-in Profiles
 
@@ -60,25 +65,26 @@ project_host: example.test
 pooler_host: example.test
 ```
 
-| Key             | Required | Format      | Meaning                                                                         |
-| --------------- | -------- | ----------- | ------------------------------------------------------------------------------- |
-| `name`          | yes      | any string  | Name for this profile. Login tokens saved in the OS keyring are stored under it |
-| `api_url`       | yes      | http(s) URL | Management API address                                                          |
-| `dashboard_url` | yes      | http(s) URL | Dashboard address, used in links                                                |
-| `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`                           |
-| `pooler_host`   | no       | hostname    | Registrable domain of pooler hosts. Leave out to skip the check                 |
+| Key             | Required | Format      | Meaning                                                                           |
+| --------------- | -------- | ----------- | --------------------------------------------------------------------------------- |
+| `name`          | yes      | any string  | Name for this profile. Login tokens saved in the OS keyring are stored under it   |
+| `api_url`       | yes      | http(s) URL | Management API address                                                            |
+| `dashboard_url` | yes      | http(s) URL | Dashboard address, used in links. Links leave out any username and password in it |
+| `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`                             |
+| `pooler_host`   | no       | hostname    | Registrable domain of pooler hosts. Leave out to skip the check                   |
 
 `pooler_host` is the registrable domain, not the full pooler host: `supabase.com` covers
 `aws-0-us-east-1.pooler.supabase.com`.
 
-The CLI also accepts these keys but ignores them: `docs_url` (must be an http(s) URL), `client_id`
-(must be a lowercase UUID v4), `studio_image`, and `regions`.
+The CLI also accepts `docs_url`, `client_id`, `studio_image`, and `regions`, but ignores them.
+`regions` takes any value; the other three take a single value, not a list or object. They are
+deprecated: a profile file that sets one prints a warning, and v4 will reject them as unknown keys.
 
 Rules:
 
 - Relative paths are resolved from the current folder.
-- The file is always read as YAML. The name must end in a config extension such as `.yaml`,
-  `.yml`, or `.json`.
+- The file is always read as YAML. Use a `.yaml`, `.yml`, or `.json` extension. Other config
+  extensions, such as `.toml`, still load but print a warning, and v4 will reject them.
 - Key names ignore case.
 - Unknown keys are an error.
 - Numbers and booleans are turned into strings. Lists and objects are an error, except in `regions`.
@@ -91,8 +97,10 @@ If you pass `--profile` or `SUPABASE_PROFILE` to `login`, a successful login sav
 `$SUPABASE_HOME/profile`. Later commands use it as their default. A command's `--profile` or
 `SUPABASE_PROFILE` still takes precedence.
 
-- The value is saved exactly as given. Use an absolute path for profile files.
-- `login --profile supabase` saves production again.
+- Built-in names are saved as given. Profile file paths are saved as absolute paths.
+- For any profile other than `supabase`, `login` prints `Saved profile "<value>" as the default
+  for future commands.` in text output. JSON and stream-json output stay unchanged.
+- `login --profile supabase` saves production again, without that message.
 - With no profile given, `login` leaves the saved value alone.
 - If the file can't be written, `login` fails.
 
@@ -134,19 +142,16 @@ TLS pinning details:
 
 ## Environment Variables
 
-| Variable                 | Effect                                                              |
-| ------------------------ | ------------------------------------------------------------------- |
-| `SUPABASE_PROFILE`       | Picks a profile: a built-in name or a file path                     |
-| `SUPABASE_HOME`          | Folder for the saved profile and token file (default `~/.supabase`) |
-| `SUPABASE_ACCESS_TOKEN`  | Overrides any saved token                                           |
-| `SUPABASE_NO_KEYRING`    | Set to `1` to skip the OS keyring                                   |
-| `SUPABASE_API_URL`       | No effect on commands                                               |
-| `SUPABASE_DASHBOARD_URL` | No effect on commands                                               |
-| `SUPABASE_PROJECT_HOST`  | No effect on commands                                               |
+| Variable                | Effect                                                                |
+| ----------------------- | --------------------------------------------------------------------- |
+| `SUPABASE_PROFILE`      | Picks a profile: a built-in name or a file path                       |
+| `SUPABASE_HOME`         | Folder for the saved profile and token file (default `~/.supabase`)   |
+| `SUPABASE_ACCESS_TOKEN` | Overrides any saved token                                             |
+| `SUPABASE_NO_KEYRING`   | Set to `1` to skip the OS keyring                                     |
+| `SUPABASE_API_URL`      | No effect on commands; if not empty, commands that use a profile warn |
 
-The last three are read by [`cli-settings.layer.ts`](../src/shared/config/cli-settings.layer.ts),
-but commands take their endpoints from the profile. `packages/api` tooling, such as the OpenAPI
-download script, still uses `SUPABASE_API_URL`. To point the CLI at another API, use a profile file.
+Commands take their endpoints from the profile. To point the CLI at another API, use a profile file.
+`packages/api` tooling, such as the OpenAPI download script, still uses `SUPABASE_API_URL`.
 
 ## Common Tasks
 
@@ -171,11 +176,6 @@ download script, still uses `SUPABASE_API_URL`. To point the CLI at another API,
 
 ## Known Gaps
 
-- These look up the built-in profile by name, so a profile file gets production values (or the
-  matching built-in's, if its `name:` is one):
-  - the dashboard link from `functions deploy`
-  - the "unpause your project" hint in `link`
-  - the project host in `branches get`
 - `login` changes the default profile for every later command, not just for the login.
 - Keyring tokens are stored by profile name, not by endpoints.
 - When `logout` clears the keyring, it removes every profile's saved tokens, not just the active one.

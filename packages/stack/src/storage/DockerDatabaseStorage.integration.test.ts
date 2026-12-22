@@ -1418,7 +1418,7 @@ describe.runIf(testEngine === "docker")(
             const cacheRoot = path.join(root, "cache");
             yield* fs.makeDirectory(instanceRoot, { recursive: true });
             const markerPath = path.join(instanceRoot, ".supabase-database-storage.json");
-            const helperImage = yield* preparedPostgresImage(selection.database).pipe(
+            yield* preparedPostgresImage(selection.database).pipe(
               phaseDeadline("helper image preparation", 10),
             );
             const storage = yield* makeDockerDatabaseStorage({
@@ -1439,14 +1439,6 @@ describe.runIf(testEngine === "docker")(
               }),
               spawner,
             });
-            // Removes the real volume the seeding step below creates, rather than leaving it for
-            // the global test-run teardown, since a container that mounted it may not yet be
-            // reaped by the time that teardown runs.
-            yield* Effect.addFinalizer(() =>
-              storage
-                .destroyData(selection.database)
-                .pipe(Effect.ignore, phaseDeadline("destroyData cleanup"), Effect.orDie),
-            );
             yield* storage.prepare(selection.database).pipe(phaseDeadline("prepare"));
             const before = yield* Schema.decodeEffect(Schema.fromJsonString(Marker))(
               yield* fs.readFileString(markerPath),
@@ -1455,35 +1447,41 @@ describe.runIf(testEngine === "docker")(
             if (before.backend !== "docker" || before.volume === undefined)
               return yield* new DockerTestError({ message: "Docker test selected host fallback" });
             const volume = before.volume;
-            // The writer below is killed, not interrupted, so its own one-off helper container (the
-            // PG_VERSION check's, and any the killed markInitialized retry below starts) never runs
-            // its own cleanup; removed here instead of leaving it attached when `destroyData` above
-            // (registered first, so it runs after this) tries to remove the volume.
             yield* Effect.addFinalizer(() =>
-              engine(["ps", "--all", "--quiet", "--filter", `volume=${volume}`]).pipe(
-                Effect.flatMap((listed) => {
-                  const ids = listed
-                    .split("\n")
-                    .map((line) => line.trim())
-                    .filter((line) => line.length > 0);
-                  return ids.length === 0
-                    ? Effect.void
-                    : engine(["rm", "--force", ...ids]).pipe(Effect.asVoid);
-                }),
-                Effect.ignore,
-                phaseDeadline(`helper container cleanup for volume ${volume}`),
+              engine(["volume", "rm", volume]).pipe(
+                phaseDeadline(`volume cleanup for ${volume}`),
                 Effect.orDie,
               ),
             );
-            // `markInitialized` (below, and inside the killed writer) checks this file through a
-            // helper container; this test is about the marker's own crash-safety, not PostgreSQL's,
-            // so it is seeded directly rather than through a real database launch.
+            // Docker can already be auto-removing the killed writer's helper while it still holds the volume.
+            yield* Effect.addFinalizer(() =>
+              Effect.gen(function* () {
+                const since = Math.floor((yield* Clock.currentTimeMillis) / 1000) - 1;
+                const listed = yield* engine([
+                  "ps",
+                  "-aq",
+                  "--no-trunc",
+                  "--filter",
+                  `volume=${volume}`,
+                ]);
+                for (const id of listed.split("\n").filter(Boolean)) {
+                  yield* engine(["rm", "--force", id]).pipe(
+                    Effect.catchTag("DockerTestError", (error) =>
+                      /removal .*already in progress|no such container/iu.test(error.message)
+                        ? awaitDestroyed(id, since)
+                        : Effect.fail(error),
+                    ),
+                  );
+                }
+              }).pipe(phaseDeadline(`helper container cleanup for volume ${volume}`), Effect.orDie),
+            );
+            // Seed PG_VERSION through the helper already holding this test's private volume.
+            const helper = yield* engine(["ps", "--quiet", "--filter", `volume=${volume}`]).pipe(
+              phaseDeadline("prepared volume helper lookup"),
+            );
             yield* engine([
-              "run",
-              "--rm",
-              "--mount",
-              `type=volume,src=${before.volume},dst=/store`,
-              helperImage,
+              "exec",
+              helper,
               "/bin/sh",
               "-c",
               `set -eu; mkdir -p ${quote(`/store/${before.namespace}/data`)}; printf 17 > ${quote(`/store/${before.namespace}/data/PG_VERSION`)}`,

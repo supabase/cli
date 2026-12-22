@@ -155,6 +155,7 @@ describe("renderListProviders / renderSingleProvider markdown surface", () => {
         created_at: "2023-03-28T13:50:14.464Z",
       },
       "abcdefghijklmnopqrst",
+      "supabase.co",
     );
     expect(out).toContain("IDENTITY PROVIDER ID");
     expect(out).toContain("0b0d48f6-878b-4190-88d7-2ca33ed800bc");
@@ -169,6 +170,7 @@ describe("renderListProviders / renderSingleProvider markdown surface", () => {
     const out = renderSingleProvider(
       { id, saml: { entity_id: "https://idp.example.com", dedicated_scope: true } },
       "abcdefghijklmnopqrst",
+      "supabase.co",
     );
     expect(out).toContain(`https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/${id}/saml/acs`);
     expect(out).toContain(
@@ -180,6 +182,7 @@ describe("renderListProviders / renderSingleProvider markdown surface", () => {
     const out = renderSingleProvider(
       { id: "abc", saml: { entity_id: "https://idp.example.com", dedicated_scope: null } },
       "abcdefghijklmnopqrst",
+      "supabase.co",
     );
     expect(out).not.toContain("DEDICATED SCOPE");
     expect(out).not.toContain("SP ACS URL");
@@ -192,6 +195,7 @@ describe("renderListProviders / renderSingleProvider markdown surface", () => {
         created_at: "2023-03-28T13:50:14.464Z",
       },
       "abcdefghijklmnopqrst",
+      "supabase.co",
     );
     expect(out).not.toContain("## Attribute Mapping");
     expect(out).not.toContain("## SAML 2.0 Metadata XML");
@@ -208,6 +212,7 @@ describe("renderListProviders / renderSingleProvider markdown surface", () => {
         updated_at: "2099-12-31T23:59:59Z",
       },
       "abcdefghijklmnopqrst",
+      "supabase.co",
     );
     expect(out).toContain("CREATED AT (UTC)");
     expect(out).toContain("2023-01-01 00:00:00");
@@ -217,7 +222,7 @@ describe("renderListProviders / renderSingleProvider markdown surface", () => {
 
 describe("buildInfoPayload + renderInfoMarkdown", () => {
   it("derives three URLs from the project ref", () => {
-    const payload = buildInfoPayload("abcdefghijklmnopqrst");
+    const payload = buildInfoPayload("abcdefghijklmnopqrst", "supabase.co");
     expect(payload).toEqual({
       acs_url: "https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs",
       entity_id: "https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata",
@@ -225,9 +230,17 @@ describe("buildInfoPayload + renderInfoMarkdown", () => {
     });
   });
 
+  it("uses the profile's project host", () => {
+    expect(buildInfoPayload("abcdefghijklmnopqrst", "supabase.red")).toEqual({
+      acs_url: "https://abcdefghijklmnopqrst.supabase.red/auth/v1/sso/saml/acs",
+      entity_id: "https://abcdefghijklmnopqrst.supabase.red/auth/v1/sso/saml/metadata",
+      relay_state: "https://abcdefghijklmnopqrst.supabase.red",
+    });
+  });
+
   it("scopes the ACS URL and entity ID to the provider id when one is given", () => {
     const id = "0b0d48f6-878b-4190-88d7-2ca33ed800bc";
-    expect(buildInfoPayload("abcdefghijklmnopqrst", id)).toEqual({
+    expect(buildInfoPayload("abcdefghijklmnopqrst", "supabase.co", id)).toEqual({
       acs_url: `https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/${id}/saml/acs`,
       entity_id: `https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/${id}/saml/metadata`,
       relay_state: "https://abcdefghijklmnopqrst.supabase.co",
@@ -235,7 +248,7 @@ describe("buildInfoPayload + renderInfoMarkdown", () => {
   });
 
   it("renderInfoMarkdown interpolates ref into the three labels", () => {
-    const out = renderInfoMarkdown("abcdefghijklmnopqrst");
+    const out = renderInfoMarkdown("abcdefghijklmnopqrst", "supabase.co");
     expect(out).toContain("Single sign-on URL (ACS URL)");
     expect(out).toContain("https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs");
     expect(out).toContain("https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata");

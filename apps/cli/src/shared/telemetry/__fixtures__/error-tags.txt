@@ -473,6 +473,7 @@ RemovedSurfaceError
 ResetLocalDbFailedError
 ResetLocalDbNotRunningError
 RestartServicesError
+SearchIndexLoadError
 SecretsEnvFileOpenError
 SecretsEnvFileParseError
 SecretsEnvNotSupportedError

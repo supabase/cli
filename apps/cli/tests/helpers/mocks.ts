@@ -252,6 +252,12 @@ export function mockOutput(
   const taskSettlements: Array<{ type: "clear" | "fail" | "cancel"; message?: string }> = [];
   const events: OutputEvent[] = [];
   const rawChunks: Array<{ text: string; stream: "stdout" | "stderr" }> = [];
+  const stderrAtConfirm: string[] = [];
+  const stderrText = () =>
+    rawChunks
+      .filter((c) => c.stream === "stderr")
+      .map((c) => c.text)
+      .join("");
   const promptConfirmCalls: Array<{
     message: string;
     opts?: { defaultValue?: boolean };
@@ -418,6 +424,7 @@ export function mockOutput(
       promptPassword: () => Effect.succeed(promptPasswordResponses.shift() ?? ""),
       promptConfirm: (message, promptOptions) =>
         Effect.sync(() => {
+          stderrAtConfirm.push(stderrText());
           promptConfirmCalls.push({ message, opts: promptOptions });
         }).pipe(
           Effect.flatMap(() =>
@@ -462,6 +469,7 @@ export function mockOutput(
     taskSettlements,
     events,
     promptConfirmCalls,
+    stderrAtConfirm,
     promptSelectCalls,
     promptTextCalls,
     rawChunks,
@@ -472,10 +480,7 @@ export function mockOutput(
         .join("");
     },
     get stderrText() {
-      return rawChunks
-        .filter((c) => c.stream === "stderr")
-        .map((c) => c.text)
-        .join("");
+      return stderrText();
     },
   };
 }

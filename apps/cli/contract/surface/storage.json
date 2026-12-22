@@ -84,6 +84,15 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "recursive",
+            "impact": "destructive"
+          }
+        ]
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -130,6 +139,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -180,6 +192,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -227,6 +242,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
