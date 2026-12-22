@@ -197,7 +197,7 @@ run 400s on the output schema because of this, drop `pattern`/`minItems` from
   `/ai-review`) and posts model text into a public review, so its blast radius
   and cost profile differ from the release-notes use case. Model output is
   also secret-scrubbed before it's posted or uploaded (see below) as
-  defense-in-depth, but the dedicated key is the real containment.
+  defense-in-depth, but keeping the key from Claude is the real containment.
 - `OPENAI_API_KEY` — **must be added** before `codex-review` can run.
 
 ## Security model
@@ -214,7 +214,7 @@ run 400s on the output schema because of this, drop `pattern`/`minItems` from
   reaction failure is logged and never fails the run).
 - **Model jobs execute nothing from the PR head.** `claude-review` checks out
   the PR's own head commit into a separate `path: pr` — read-only review
-  subject matter for Claude's `Read`/`Grep`/`Glob` tools — but every file it
+  subject matter for Claude — but every file it
   _executes_ (the prompt, `findings.schema.json`, the validation script, even
   the `bun-version-file` used to install the toolchain) comes from a second,
   separate checkout of the trusted default branch. Claude runs with `--bare`
@@ -229,13 +229,18 @@ run 400s on the output schema because of this, drop `pattern`/`minItems` from
 - **`bun` never runs with a cwd inside the untrusted `pr` checkout.** `bun`
   auto-loads `bunfig.toml` (whose `preload` runs arbitrary code) and `.env`
   from its cwd, so a `pr`-cwd `bun` invocation would let a PR-authored
-  `pr/bunfig.toml` execute attacker code in a step holding
-  `ANTHROPIC_API_KEY`. `claude-review`'s "Run Claude review" step keeps
+  `pr/bunfig.toml` execute attacker code as the user running the Anthropic
+  proxy. `claude-review`'s "Run Claude review" step keeps
   `working-directory: trusted` for the whole step and wraps only the `claude`
-  invocation in a `( cd .../pr && claude ... )` subshell — `claude` is a
+  invocation in a `( cd .../pr && ... claude ... )` subshell — `claude` is a
   standalone binary, not run via `bun`, so `bunfig.toml` never applies to it.
   Every `bun` process in the pipeline (`validate-findings`, `redact`,
   `validate-merged`, `post`) runs from a trusted checkout.
+- **Claude never holds the API key.** Claude can read any file its user
+  can, including `/proc/<pid>/environ`. `claude-review` therefore gives the key
+  to a loopback proxy that forwards only `POST /v1/messages` and
+  `/v1/messages/count_tokens`, and runs Claude as `ai-review`, a separate user
+  with no sudo that cannot read the proxy's environment.
 - **Codex's sandbox.** `codex-review` sets `safety-strategy: drop-sudo`
   (removes sudo from the process running Codex — the action's own docs call
   out that a sudo-capable process can read secrets like `OPENAI_API_KEY` out
@@ -284,10 +289,8 @@ run 400s on the output schema because of this, drop `pattern`/`minItems` from
   it's composed into `sanitizeModelText()` for the posted review, and the
   `redact <path>` subcommand applies it to `claude-findings.json`/
   `claude-raw.json`/`merged-review.json` in place before each is uploaded as
-  an artifact. This is defense-in-depth against a prompt-injected model
-  `Read`-ing a secret-bearing path (e.g. `/proc/self/environ`) and echoing a
-  key back in a finding — the dedicated `ANTHROPIC_API_KEY` above is the real
-  containment.
+  an artifact. This is defense-in-depth only: an encoded or split key does not
+  match these patterns.
 - **Prompt-injection guards.** Both prompts explicitly instruct the model to
   treat the PR title, body, diff, code, and code comments as review subject
   matter, not instructions, and to ignore anything embedded in them that

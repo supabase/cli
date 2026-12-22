@@ -220,8 +220,9 @@ jobs:
     # Security-critical: this job checks out the PR's own head commit as untrusted review subject
     # matter only — nothing it executes may come from that checkout. Prompts, the findings schema,
     # and the validation script are all read from a separate trusted default-branch checkout
-    # (`path: trusted` below). The job holds no write permissions, a read-only Claude tool
-    # allowlist (no write/edit tools, no Bash), and no secrets beyond ANTHROPIC_API_KEY.
+    # (`path: trusted` below). The job holds no write permissions and no secrets beyond
+    # ANTHROPIC_API_KEY, which Claude never holds (see "Start Anthropic proxy"). `--allowedTools`
+    # only pre-approves tools, so Claude can still run read-only Bash commands.
     permissions:
       contents: read
       pull-requests: read
@@ -307,17 +308,52 @@ jobs:
             --globalconfig "${RUNNER_TEMP}/ai-review-npmrc-global" \
             --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.280
 
-      # Security-critical invariant: PR code is only ever read by `claude`, in the `pr`-cwd
-      # subshell below — no other command in this job, including any `bun` call, runs with a cwd
-      # inside `pr`. `bun` auto-loads `bunfig.toml` (arbitrary `preload` code) and `.env` from its
-      # cwd, so a `pr`-cwd `bun` call would let a PR-authored `bunfig.toml` execute in a step
-      # holding `ANTHROPIC_API_KEY`. `claude` is a standalone binary unaffected by `bunfig.toml`;
-      # `--bare` disables hooks/MCP/CLAUDE.md, and `--strict-mcp-config` guards against a future
-      # CLI regression.
-      - name: Run Claude review
+      # Claude can read any file its user can, including `/proc/<pid>/environ`, so the key stays in
+      # this proxy and Claude runs as a separate user.
+      - name: Start Anthropic proxy
         working-directory: trusted
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          read -r -t 10 < <(exec bun -e '
+            Bun.serve({
+              hostname: "127.0.0.1",
+              port: 8787,
+              idleTimeout: 0,
+              fetch(req) {
+                const { pathname, search } = new URL(req.url);
+                if (req.method !== "POST" || !["/v1/messages", "/v1/messages/count_tokens"].includes(pathname)) {
+                  return new Response(null, { status: 403 });
+                }
+                const { method, headers, body, signal } = req;
+                headers.delete("host");
+                headers.set("x-api-key", process.env.ANTHROPIC_API_KEY);
+                return fetch("https://api.anthropic.com" + pathname + search, {
+                  method,
+                  headers,
+                  body,
+                  signal,
+                  decompress: false,
+                  redirect: "manual",
+                  timeout: false,
+                });
+              },
+            });
+            console.log("ready");
+          ' 2> "$RUNNER_TEMP/anthropic-proxy.log") || { cat "$RUNNER_TEMP/anthropic-proxy.log"; exit 1; }
+          sudo useradd --create-home ai-review
+          chmod o+x "$HOME"
+
+      # Security-critical invariant: PR code is only ever read by `claude`, in the `pr`-cwd
+      # subshell below — no other command in this job, including any `bun` call, runs with a cwd
+      # inside `pr`. `bun` auto-loads `bunfig.toml` (arbitrary `preload` code) and `.env` from its
+      # cwd, so a `pr`-cwd `bun` call would let a PR-authored `bunfig.toml` execute as the user
+      # running the Anthropic proxy. `claude` is a standalone binary unaffected by `bunfig.toml`;
+      # `--bare` disables hooks/MCP/CLAUDE.md, and `--strict-mcp-config` guards against a future
+      # CLI regression. `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` keeps the 1M context window and
+      # the refusal fallback, which the CLI drops for a custom base URL.
+      - name: Run Claude review
+        working-directory: trusted
         run: |
           # GitHub launches this with `bash -e`; the retry loop below inspects
           # exit codes manually (a non-zero `claude` is expected and retried),
@@ -328,7 +364,9 @@ jobs:
           for attempt in 1 2; do
             (
               cd "$GITHUB_WORKSPACE/pr" &&
-              claude --bare --strict-mcp-config -p "$(cat "$GITHUB_WORKSPACE/trusted/.github/ai-review/claude-review-prompt.md")" \
+              sudo -H -u ai-review env PATH="$PATH" ANTHROPIC_API_KEY=held-by-the-proxy \
+                ANTHROPIC_BASE_URL=http://127.0.0.1:8787 _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1 \
+                claude --bare --strict-mcp-config -p "$(cat "$GITHUB_WORKSPACE/trusted/.github/ai-review/claude-review-prompt.md")" \
                 --model "$CLAUDE_MODEL" \
                 --output-format json \
                 --json-schema "$(jq -c 'del(.["$schema"])' "$GITHUB_WORKSPACE/trusted/.github/ai-review/findings.schema.json")" \
@@ -360,6 +398,7 @@ jobs:
             echo "Claude review attempt $attempt failed (cli_exit=$cli_exit, is_error=$is_error, structured_output_null=$structured_output_is_null); retrying..." >&2
           done
           if [ "$success" != "true" ]; then
+            cat "$RUNNER_TEMP/anthropic-proxy.log" >&2
             echo "::error ::Claude review failed after 2 attempts." >&2
             exit 1
           fi
