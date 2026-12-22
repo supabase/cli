@@ -3,6 +3,7 @@ import { Cause, Effect, Exit, Layer } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
 import { TelemetryRuntime } from "../../shared/telemetry/runtime.service.ts";
 import { makeTelemetryIdentity } from "../../shared/telemetry/identity.ts";
@@ -15,8 +16,8 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import { vanitySubdomainsCommand } from "./vanity-subdomains.command.ts";
 
-import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
-
+// The experimental gate must run before the executor builds the `required` layer.
+// Otherwise, eager token resolution can report a missing token instead of the gate error.
 const tempRoot = useTempWorkdir("supabase-vanity-subdomains-experimental-int-");
 
 const testRoot = Command.make("supabase").pipe(
