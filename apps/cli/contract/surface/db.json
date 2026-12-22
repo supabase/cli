@@ -743,7 +743,17 @@
       ],
       "target": "selectable",
       "impact": {
-        "default": "destructive"
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "reset",
+            "impact": "destructive"
+          },
+          {
+            "flag": "overwrite",
+            "impact": "destructive"
+          }
+        ]
       },
       "stability": "experimental",
       "selection": "all",

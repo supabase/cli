@@ -3,7 +3,7 @@ import type { SearchIndex } from "./build-index.ts";
 import { committedIndex } from "./committed-index.test-helper.ts";
 import { searchIndex } from "./engine.ts";
 import { entry, indexOf } from "./engine.test-helper.ts";
-import { isDeleting, isNegating, tokenize } from "./text.ts";
+import { isDeleting, isNegating, stem, tokenize } from "./text.ts";
 
 const flagNames = (index: SearchIndex, query: string) =>
   searchIndex(index, query, { limit: 10 }).matches[0]?.flags.map(({ flag }) => flag.name);
@@ -101,7 +101,9 @@ describe("command search flag safety", () => {
     it("suggests no off switch or destructive flag for a command's summary unless it asks for one", () => {
       const asksFor = (summary: string, flag: string) =>
         tokenize(summary).some(
-          (word) => isDeleting(word) || (tokenize(flag).includes(word) && !isNegating(word)),
+          (word) =>
+            isDeleting(word) ||
+            (tokenize(flag).map(stem).includes(stem(word)) && !isNegating(word)),
         );
       const unsafe = index.entries.flatMap(({ entry: { summary } }) =>
         searchIndex(index, summary, { limit: 10 }).matches.flatMap(({ entry: match, flags }) => {
@@ -132,6 +134,14 @@ describe("command search flag safety", () => {
       ["stop without wiping my data", "stop --no-backup"],
       ["stop and preserve data", "stop --no-backup"],
       ["stop supabase but keep data", "stop --no-backup"],
+      ["generate declarative schema from the database", "db schema declarative generate --reset"],
+      [
+        "generate declarative schema but keep existing files",
+        "db schema declarative generate --overwrite",
+      ],
+      ["pull remote config into my project", "config pull --force"],
+      ["pull remote config into my project", "pull --force"],
+      ["unset a secret", "secrets unset --all"],
     ])("does not suggest for %s: %s", (query, id) => {
       expect(shownIds(query)).not.toContain(id);
     });
@@ -142,6 +152,10 @@ describe("command search flag safety", () => {
       ["pull the schema declaratively", "db pull --declarative"],
       ["copy a folder to storage recursively", "storage cp --recursive"],
       ["init and force overwrite", "init --force"],
+      ["reset and generate declarative schema", "db schema declarative generate --reset"],
+      ["generate declarative schema and overwrite", "db schema declarative generate --overwrite"],
+      ["force pull remote config", "config pull --force"],
+      ["delete every secret", "secrets unset --all"],
     ])("still suggests for %s: %s", (query, id) => {
       expect(shownIds(query)).toContain(id);
     });

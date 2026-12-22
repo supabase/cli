@@ -186,6 +186,10 @@
           {
             "flag": "dry-run",
             "impact": "read"
+          },
+          {
+            "flag": "force",
+            "impact": "destructive"
           }
         ]
       },
