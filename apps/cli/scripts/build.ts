@@ -5,7 +5,12 @@ import { parseArgs } from "node:util";
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import { Config, Console, Data, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { bundleServeMainTemplate } from "../src/shared/functions/serve-main-bundler.ts";
-import { compileOptions, nativeCompileOptions, stackReleaseDefine } from "./compile-options.ts";
+import {
+  compileOptions,
+  nativeCompileOptions,
+  rootHelpDefine,
+  stackReleaseDefine,
+} from "./compile-options.ts";
 import { darwinBinaries, MACOS_IDENTIFIERS } from "./macos-signing.ts";
 
 const MUSL_TARGETS = [
@@ -125,6 +130,7 @@ const main = Effect.gen(function* () {
     Effect.gen(function* () {
       return {
         ...(yield* step(() => stackReleaseDefine())),
+        ...(yield* rootHelpDefine()),
         SUPABASE_FUNCTIONS_SERVE_MAIN_TEMPLATE: yield* encodeJson(yield* bundleServeMainTemplate()),
         SUPABASE_CLI_POSTHOG_KEY: yield* encodeJson(yield* envOrEmpty("POSTHOG_API_KEY")),
         SUPABASE_CLI_POSTHOG_HOST: yield* encodeJson(yield* envOrEmpty("POSTHOG_ENDPOINT")),

@@ -112,3 +112,10 @@ export const stackReleaseDefine = () =>
   ).then((digest) => ({
     SUPABASE_STACK_BUILD_ID: JSON.stringify(digest),
   }));
+
+/** Derives the root-help metadata from the same command tree used by the CLI. */
+export const rootHelpDefine = Effect.fn("Build.rootHelp")(function* () {
+  const { rootCommand } = yield* Effect.promise(() => import("../src/cli/root.ts"));
+  const { rootHelpEntries } = yield* Effect.promise(() => import("../src/cli/root-help.ts"));
+  return { SUPABASE_CLI_ROOT_HELP: JSON.stringify(rootHelpEntries(rootCommand)) };
+});

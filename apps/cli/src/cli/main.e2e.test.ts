@@ -4,6 +4,44 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 import { runSupabaseEffect, withTempCliProject, withTempHome } from "../../tests/helpers/cli.ts";
 
 describe("CLI feature routing", () => {
+  it.live("keeps generated root help in sync with the full command tree", () =>
+    withTempHome((home) =>
+      withTempCliProject("supabase-main-routing-e2e-", (project) =>
+        Effect.gen(function* () {
+          const options = {
+            cwd: project.dir,
+            home: home.dir,
+            env: {
+              SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_STACK: undefined,
+              SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_COMPUTE: undefined,
+              SUPABASE_EXPERIMENTAL_TRACES_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_TRACES: undefined,
+              SUPABASE_EXPERIMENTAL_WAREHOUSE_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_WAREHOUSE: undefined,
+              SUPABASE_WORKDIR: undefined,
+            },
+          };
+          const generated = yield* runSupabaseEffect(["--help"], options);
+          const full = yield* runSupabaseEffect(["--help", "--output-format", "text"], options);
+          const enabled = yield* runSupabaseEffect(["--help"], {
+            ...options,
+            env: { ...options.env, SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "1" },
+          });
+
+          expect(generated.exitCode).toBe(0);
+          expect(full.exitCode).toBe(0);
+          expect(generated.stdout).toBe(full.stdout);
+          expect(generated.stderr).toBe(full.stderr);
+          expect(enabled.exitCode).toBe(0);
+          expect(enabled.stdout).toContain("Manage Supabase Compute (experimental)");
+          expect(generated.stdout).not.toContain("Manage Supabase Compute (experimental)");
+        }),
+      ),
+    ),
+  );
+
   it.live("reports invalid stack feature configuration during completion", () =>
     withTempHome((home) =>
       withTempCliProject("supabase-main-routing-e2e-", (project) =>

@@ -13,7 +13,7 @@ import {
 } from "../shared/config/experimental-feature.ts";
 import { cliConfigProviderLayer } from "../shared/config/cli-config-provider.layer.ts";
 import { legacyFeatures, optInGates, resolveSelectedFeatures } from "./feature-gates.ts";
-import { cliEntrypointForFeatures, rootCommandForFeatures } from "./root.ts";
+import { builtInRoot } from "./root-help.ts";
 
 keepClosedPipesNonFatal();
 
@@ -43,15 +43,28 @@ const { selectionExit, offFeatures, configFile } = await Effect.runPromise(
   }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, cliConfigProviderLayer))),
 );
 const selectedFeatures = Exit.isSuccess(selectionExit) ? selectionExit.value : legacyFeatures;
-const { rootCommand: selectedRoot, agentDefaultOutputFormat } = cliEntrypointForFeatures(
-  selectedFeatures,
-  args,
-);
-const optInRoots = offFeatures.map(({ feature, shellOverrides }) => ({
-  feature,
-  root: rootCommandForFeatures(optInGates[feature].optIn(selectedFeatures)),
-  shellOverrides,
-}));
+const canUseBuiltInRoot =
+  Exit.isSuccess(selectionExit) && offFeatures.length === Rec.keys(optInGates).length;
+const shallowRoot = canUseBuiltInRoot ? builtInRoot(args) : undefined;
+const {
+  rootCommand: selectedRoot,
+  agentDefaultOutputFormat,
+  optInRoots,
+} = shallowRoot === undefined
+  ? await Effect.runPromise(
+      Effect.map(
+        Effect.promise(() => import("./root.ts")),
+        ({ cliEntrypointForFeatures, rootCommandForFeatures }) => ({
+          ...cliEntrypointForFeatures(selectedFeatures, args),
+          optInRoots: offFeatures.map(({ feature, shellOverrides }) => ({
+            feature,
+            root: rootCommandForFeatures(optInGates[feature].optIn(selectedFeatures)),
+            shellOverrides,
+          })),
+        }),
+      ),
+    )
+  : { rootCommand: shallowRoot, agentDefaultOutputFormat: "json" as const, optInRoots: [] };
 const selectionCause = Exit.isFailure(selectionExit) ? selectionExit.cause : undefined;
 const selectedProjectState = Exit.isSuccess(selectionExit)
   ? selectionExit.value.projectState

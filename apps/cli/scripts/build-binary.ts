@@ -1,6 +1,6 @@
 import { Console, Effect } from "effect";
 import { bundleServeMainTemplate } from "../src/shared/functions/serve-main-bundler.ts";
-import { compileOptions, stackReleaseDefine } from "./compile-options.ts";
+import { compileOptions, rootHelpDefine, stackReleaseDefine } from "./compile-options.ts";
 
 /**
  * Compiles the CLI to a standalone binary, run via `pnpm build:binary`. Embeds the pre-bundled
@@ -23,6 +23,7 @@ const result = await Bun.build({
   define: {
     SUPABASE_CLI_VERSION: JSON.stringify(packageJson.version),
     ...(await stackReleaseDefine()),
+    ...(await Effect.runPromise(rootHelpDefine())),
     SUPABASE_FUNCTIONS_SERVE_MAIN_TEMPLATE: JSON.stringify(
       await Effect.runPromise(bundleServeMainTemplate()),
     ),
