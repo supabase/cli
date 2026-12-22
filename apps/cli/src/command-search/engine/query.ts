@@ -1,5 +1,5 @@
 import { MAX_QUERY_LENGTH, MAX_QUERY_TERMS } from "./tuning.ts";
-import { isClauseBreak, isNegating, isStopword, stem, tokenize } from "./text.ts";
+import { isClauseBreak, isNegating, isRefusing, isStopword, stem, tokenize } from "./text.ts";
 
 /** The part of a query that is read: at most 500 characters, cut at the last space so no word is split. */
 const boundQuery = (query: string): string => {
@@ -15,6 +15,8 @@ export interface QueryReading {
   readonly terms: ReadonlyArray<string>;
   /** The terms a negating word governs, up to a clause break. */
   readonly negated: ReadonlyArray<string>;
+  /** The terms right after a word such as "don't" or "never", stopwords aside. */
+  readonly refused: ReadonlyArray<string>;
   /** The value given right after a flag the query spells out, by flag name: `--size large`. */
   readonly given: ReadonlyMap<string, string>;
   /** The flags the query spells out up to its last kept term, by name: `--import-map`. */
@@ -33,6 +35,7 @@ const typedPathOf = (text: string): string =>
 interface QueryWord {
   readonly word: string;
   readonly negated: boolean;
+  readonly refused?: boolean;
   readonly at: number;
   /** The flag the word is part of, when the query spells it out. */
   readonly flag?: string;
@@ -56,7 +59,8 @@ const givenValues = (text: string, readUpTo: number): ReadonlyMap<string, string
 };
 
 /**
- * Each word of a query, with whether a negating word earlier in its clause governs it. A negating
+ * Each word of a query, with whether a negating word earlier in its clause governs it and whether
+ * it is the first one after a refusing word. A negating
  * word right after the one that started negation, stopwords aside, cancels it ("do not skip"); any
  * other starts negation again ("without seed without roles").
  */
@@ -64,7 +68,13 @@ const queryWords = (text: string): ReadonlyArray<QueryWord> => {
   const words: Array<QueryWord> = [];
   let negating = false;
   let justNegated = false;
+  let refusing = false;
   for (const { 0: token, index: at } of text.toLowerCase().matchAll(QUERY_TOKEN)) {
+    // The `t` of "don't" is a fragment, not a word between "don" and what follows it.
+    const significant = token.length > 1 && !isStopword(token);
+    const refused = refusing && significant;
+    if (isRefusing(token)) refusing = true;
+    else if (significant || isClauseBreak(token)) refusing = false;
     if (token.startsWith("--")) {
       // A spelled flag is a name, not prose: the `no` of `--no-verify-jwt` negates nothing.
       const flag = token.slice(2);
@@ -75,13 +85,12 @@ const queryWords = (text: string): ReadonlyArray<QueryWord> => {
       justNegated = false;
       if (/[a-z]/.test(token)) words.push({ word: token, negated: false, at });
     } else if (isNegating(token)) {
-      words.push({ word: token, negated: false, at });
+      words.push({ word: token, negated: false, refused, at });
       negating = !justNegated;
       justNegated = negating;
     } else {
-      words.push({ word: token, negated: negating, at });
-      // The `t` of "don't" is a fragment, not a word between "don" and what follows it.
-      if (token.length > 1 && !isStopword(token)) justNegated = false;
+      words.push({ word: token, negated: negating, refused, at });
+      if (significant) justNegated = false;
     }
   }
   return words;
@@ -115,6 +124,7 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
   return {
     terms: kept.map(({ word }) => word),
     negated: kept.filter(({ negated }) => negated).map(({ word }) => word),
+    refused: kept.filter(({ refused }) => refused).map(({ word }) => word),
     given: givenValues(text, readUpTo),
     spelled: new Set(
       raw.flatMap(({ flag, at }) => (flag === undefined || at > lastRead ? [] : [flag])),

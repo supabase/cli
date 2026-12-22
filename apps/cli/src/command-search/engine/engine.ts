@@ -1,6 +1,6 @@
 import type { SearchEntry } from "../surface/surface.schema.ts";
 import type { SearchIndex } from "./build-index.ts";
-import { coverage, isConfident, margin } from "./confidence.ts";
+import { coverage, isConfident, isRuledOut, margin } from "./confidence.ts";
 import { admittedCommands, attachFlags, searchFlags, type MatchedFlag } from "./flags.ts";
 import { flagOwnerCount, flagOwnersFirst, typedCommand } from "./lookup.ts";
 import { readQuery } from "./query.ts";
@@ -46,7 +46,8 @@ export const searchIndex = (
   const confident =
     typed !== undefined ||
     (ownerCount === undefined
-      ? isConfident(coverage(index, top, terms), margin(top, matches))
+      ? !isRuledOut(top, reading.refused) &&
+        isConfident(coverage(index, top, terms), margin(top, matches))
       : ownerCount === 1);
   return {
     matches: shown.map((hit) => ({

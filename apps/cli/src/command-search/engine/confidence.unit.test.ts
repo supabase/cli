@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { margin } from "./confidence.ts";
 import { searchIndex } from "./engine.ts";
+import { committedIndex } from "./committed-index.test-helper.ts";
 import { entry, hit, indexOf } from "./engine.test-helper.ts";
 
 describe("command search confidence", () => {
@@ -46,5 +47,33 @@ describe("command search confidence", () => {
     const matches = [hit("db", 10), hit("billing", 8), hit("login", 5), hit("db reset", 2)];
 
     expect(margin(matches[1], matches)).toBeCloseTo(-0.25, 10);
+  });
+
+  describe("a query that rules the top command out", () => {
+    const index = committedIndex("legacy");
+
+    it.each([
+      ["don't disable telemetry", "telemetry disable"],
+      ["do not disable the telemetry", "telemetry disable"],
+      ["never delete the branch", "branches delete"],
+    ])("is not confident: %s", (query, path) => {
+      const { matches, confident } = searchIndex(index, query, { limit: 10 });
+
+      expect(matches[0]?.entry.path.join(" ")).toBe(path);
+      expect(confident).toBe(false);
+    });
+
+    it.each([
+      ["disable telemetry", "telemetry disable"],
+      ["delete the branch", "branches delete"],
+      // What is ruled out is the seed, not the reset.
+      ["reset my local database but don't seed", "db reset"],
+      ["deploy function without jwt verification", "functions deploy"],
+    ])("stays confident when it rules out something else, or nothing: %s", (query, path) => {
+      const { matches, confident } = searchIndex(index, query, { limit: 10 });
+
+      expect(matches[0]?.entry.path.join(" ")).toBe(path);
+      expect(confident).toBe(true);
+    });
   });
 });

@@ -42,8 +42,8 @@ const STOPWORDS: ReadonlySet<string> = new Set([
 
 export const isStopword = (term: string): boolean => STOPWORDS.has(term);
 
-/** Stems of words that turn what follows them off: "without", "don't", "skip", "disable". */
-const NEGATING_WORDS: ReadonlySet<string> = new Set([
+/** Stems of negating words that no command is named after: "without", "don't". */
+const REFUSING_WORDS: ReadonlySet<string> = new Set([
   "without",
   "no",
   "not",
@@ -51,6 +51,13 @@ const NEGATING_WORDS: ReadonlySet<string> = new Set([
   "don",
   "dont",
   "doesn",
+]);
+
+export const isRefusing = (word: string): boolean => REFUSING_WORDS.has(stem(word.toLowerCase()));
+
+/** Stems of words that turn what follows them off: the refusing ones, and "skip", "disable". */
+const NEGATING_WORDS: ReadonlySet<string> = new Set([
+  ...REFUSING_WORDS,
   "off",
   "skip",
   "skipped",

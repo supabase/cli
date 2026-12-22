@@ -1,7 +1,7 @@
 import type { SearchIndex } from "./build-index.ts";
 import type { CommandHit } from "./rank.ts";
 import { GENERIC_SHARE, MIN_COVERAGE, MIN_MARGIN } from "./tuning.ts";
-import { stem } from "./text.ts";
+import { queryTerm, stem, tokenize } from "./text.ts";
 
 /** Exact stem match, or the term is a proper prefix of a word the entry shows (3+ characters). */
 const covers = (words: ReadonlySet<string>, term: string): boolean => {
@@ -48,6 +48,15 @@ export const margin = (top: CommandHit | undefined, matches: ReadonlyArray<Comma
   if (top === undefined) return 0;
   const next = matches.find((hit) => !isFamily(hit.indexed.key, top.indexed.key));
   return next === undefined ? 1 : (top.score - next.score) / top.score;
+};
+
+/** Whether the query rules the top match out: "never delete the branch" and `branches delete`. */
+export const isRuledOut = (
+  top: CommandHit | undefined,
+  refused: ReadonlyArray<string>,
+): boolean => {
+  const path = new Set(tokenize(top?.indexed.key ?? "").map(stem));
+  return refused.some((term) => queryTerm(term)?.some((variant) => path.has(variant)));
 };
 
 export const isConfident = (shown: number, lead: number): boolean =>

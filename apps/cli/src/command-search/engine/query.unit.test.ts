@@ -85,6 +85,15 @@ describe("command search query terms", () => {
     expect(given(`logs log ${padding(30)}--level=log`)).toEqual([]);
   });
 
+  it("reads the first word after a refusing one, up to a clause break", () => {
+    const refused = (query: string) => readQuery(query, new Set()).refused;
+
+    expect(refused("don't ever delete the branch")).toEqual(["ever"]);
+    expect(refused("never to delete the branch")).toEqual(["delete"]);
+    expect(refused("no, delete the branch")).toEqual([]);
+    expect(refused("disable telemetry and skip seed --no-verify-jwt")).toEqual([]);
+  });
+
   it("reads the flags a query spells out among the kept terms", () => {
     const spelled = (query: string) => [...readQuery(query, new Set()).spelled];
 
