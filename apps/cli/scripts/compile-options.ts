@@ -3,6 +3,7 @@ import { stackSourceDigest } from "@supabase/stack/internal/release";
 import { Effect, Layer } from "effect";
 import { readFileSync } from "node:fs";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { effectYieldsPlugin } from "./effect-yields.ts";
 import { commandManifestPlugin } from "./command-manifest.ts";
 
@@ -104,12 +105,33 @@ const readMuslLoaderMap = () => {
   }
 };
 
+// Importing the source root here would evaluate every handler before the manifest plugin runs.
+const loadHelpRoot = Effect.fn("Build.loadHelpRoot")(function* () {
+  const bundle = yield* Effect.promise(() =>
+    Bun.build({
+      entrypoints: [fileURLToPath(new URL("../src/cli/root.ts", import.meta.url))],
+      target: "bun",
+      external: sharedOptions.external,
+      plugins: [commandManifestPlugin],
+    }),
+  );
+  const entry = bundle.outputs.find((output) => output.kind === "entry-point");
+  if (!entry) throw new Error("Missing CLI root bundle");
+  const url = URL.createObjectURL(entry);
+  try {
+    const root: typeof import("../src/cli/root.ts") = require(url);
+    return root;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
+
 /** Embeds root help and the stack digest that identifies owners started from the same sources. */
 export const cliBuildDefines = Effect.fn("Build.cliDefines")(function* () {
   const digest = yield* stackSourceDigest.pipe(
     Effect.provide(Layer.merge(BunServices.layer, BunCrypto.layerDigest)),
   );
-  const { rootCommand } = yield* Effect.promise(() => import("../src/cli/root.ts"));
+  const { rootCommand } = yield* loadHelpRoot();
   const { rootHelpEntries } = yield* Effect.promise(() => import("../src/cli/root-help.ts"));
   return {
     SUPABASE_STACK_BUILD_ID: JSON.stringify(digest),

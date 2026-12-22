@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { dirname, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(new URL("../", import.meta.url));
 const namespace = "command-manifest";
@@ -9,13 +9,12 @@ const handler = /\.handler\.ts$/;
 // Keep the command's original binding in the parser. A literal require lets Bun bundle the
 // implementation while postponing its evaluation until the selected command calls the binding.
 const handlerManifest = Effect.fn("Build.handlerManifest")(function* (path: string) {
-  const module: Record<string, unknown> = yield* Effect.promise(
-    () => import(pathToFileURL(path).href),
-  );
-  const bindings = Object.entries(module).map(([name, value]) => {
-    if (typeof value !== "function" || name === "default")
-      throw new Error(`${path}: ${name} must be a named handler function`);
-    return `export const ${name} = (...args) => require(${JSON.stringify(path)}).${name}(...args);`;
+  const contents = yield* Effect.promise(() => Bun.file(path).text());
+  const exports = new Bun.Transpiler({ loader: "ts" }).scan(contents).exports;
+  const bindings = exports.map((name) => {
+    if (!/^[$A-Z_a-z][$\w]*$/.test(name) || name === "default")
+      throw new Error(`${path}: unsupported handler export ${name}`);
+    return `export const ${name} = (...args) => require("handler-implementation").${name}(...args);`;
   });
   return { contents: bindings.join("\n"), loader: "js" as const };
 });
@@ -37,6 +36,9 @@ export const commandManifestPlugin: Bun.BunPlugin = {
     build.onLoad({ filter: handler, namespace }, ({ path }) =>
       Effect.runPromise(handlerManifest(path)),
     );
-    build.onResolve({ filter: handler, namespace }, ({ path }) => ({ path, namespace: "file" }));
+    build.onResolve({ filter: /^handler-implementation$/, namespace }, ({ importer }) => ({
+      path: importer,
+      namespace: "file",
+    }));
   },
 };
