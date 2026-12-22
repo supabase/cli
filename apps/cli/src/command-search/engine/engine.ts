@@ -2,6 +2,7 @@ import type { SearchEntry } from "../surface/surface.schema.ts";
 import type { SearchIndex } from "./build-index.ts";
 import { coverage, isConfident, margin } from "./confidence.ts";
 import { admittedCommands, attachFlags, searchFlags, type MatchedFlag } from "./flags.ts";
+import { typedCommand } from "./lookup.ts";
 import { readQuery } from "./query.ts";
 import { matchCommands, shownCommands } from "./rank.ts";
 
@@ -33,7 +34,12 @@ export const searchIndex = (
   // A query may name only a flag or one of its values ("dart" is a choice of `gen types --lang`),
   // so the commands those flags belong to are ranked too.
   const matches = matchCommands(index, terms, admittedCommands(index, flagHits, terms));
-  const hits = shownCommands(matches);
+  const ranked = shownCommands(matches);
+  const typed = typedCommand(index, ranked, reading.typedPath);
+  const hits =
+    typed === undefined
+      ? ranked
+      : [typed, ...ranked.filter(({ entryIndex }) => entryIndex !== typed.entryIndex)];
   const [top] = hits;
   const shown = hits.slice(0, Math.max(0, limit));
   return {
@@ -45,7 +51,9 @@ export const searchIndex = (
         reading,
       ),
     })),
-    confident: shown.length > 0 && isConfident(coverage(index, top, terms), margin(top, matches)),
+    confident:
+      shown.length > 0 &&
+      (typed !== undefined || isConfident(coverage(index, top, terms), margin(top, matches))),
     termCount: terms.length,
     flagHitCount: flagHits.length,
   };

@@ -19,7 +19,16 @@ export interface QueryReading {
   readonly given: ReadonlyMap<string, string>;
   /** The flags the query spells out among the kept terms, by name: `--import-map`. */
   readonly spelled: ReadonlySet<string>;
+  /** The words before the first flag, as a command line would name the command: `db push`. */
+  readonly typedPath: string;
 }
+
+/** How a command line starts, before the command's own path. */
+const PROGRAM_NAME = /^\s*(?:npx\s+)?supabase(?=\s|$)/i;
+const FIRST_FLAG = /(?:^|\s)-/;
+
+const typedPathOf = (text: string): string =>
+  tokenize((text.split(FIRST_FLAG)[0] ?? "").replace(PROGRAM_NAME, "")).join(" ");
 
 interface QueryWord {
   readonly word: string;
@@ -106,6 +115,7 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
     negated: kept.filter(({ negated }) => negated).map(({ word }) => word),
     given: givenValues(text, readUpTo),
     spelled: new Set(kept.flatMap(({ flag }) => (flag === undefined ? [] : [flag]))),
+    typedPath: typedPathOf(text),
   };
 };
 
