@@ -47,7 +47,7 @@ const mergeAdmitted = (
 export const matchCommands = (
   index: SearchIndex,
   terms: ReadonlyArray<string>,
-  admitted: ReadonlyArray<CommandHit> = [],
+  admitted: ReadonlyArray<CommandHit>,
 ): ReadonlyArray<CommandHit> => mergeAdmitted(commandHits(index, terms), admitted);
 
 /** The keys of every group above a path: `a b c` is under `a` and `a b`. */

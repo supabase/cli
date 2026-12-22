@@ -4,6 +4,7 @@ import type {
   SearchSurfaceShard,
 } from "../surface/surface.schema.ts";
 import { buildSearchIndex, type SearchIndex } from "./build-index.ts";
+import { readQuery } from "./query.ts";
 import type { CommandHit } from "./rank.ts";
 
 /** A stable, always-shown entry at a space-separated path; the overrides say everything else. */
@@ -34,6 +35,10 @@ export const indexOf = (
   entries: ReadonlyArray<SearchEntry>,
   selection: ActiveSelection = "legacy",
 ): SearchIndex => buildSearchIndex(shardsOf(entries), selection);
+
+/** The terms of a query, as the engine reads it against an index. */
+export const termsOf = (index: SearchIndex, query: string): ReadonlyArray<string> =>
+  readQuery(query, index.vocabulary).terms;
 
 /** A ranked hit at a path, for tests of the steps that read hits. */
 export const hit = (path: string, score: number): CommandHit => {

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { searchFlags } from "./flags.ts";
 import { searchIndex } from "./engine.ts";
-import { userTerms } from "./query.ts";
-import { entry, indexOf } from "./engine.test-helper.ts";
+import { entry, indexOf, termsOf } from "./engine.test-helper.ts";
 
 describe("command search flags", () => {
   it("places a command's matching flags under it, at most two", () => {
@@ -109,7 +108,7 @@ describe("command search flags", () => {
     ]);
     const query = "python output public types";
 
-    const [first] = searchFlags(index, userTerms(query, index.vocabulary));
+    const [first] = searchFlags(index, termsOf(index, query));
     const [match] = searchIndex(index, query, { limit: 10 }).matches;
 
     expect(first?.flag.name).toBe("access");
@@ -334,7 +333,7 @@ describe("command search flags", () => {
     it("shows the off switch and leaves out its positive form to a query that negates", () => {
       const query = "sync schema without applying";
 
-      const [first] = searchFlags(sync, userTerms(query, sync.vocabulary));
+      const [first] = searchFlags(sync, termsOf(sync, query));
 
       expect(first?.flag.name).toBe("apply");
       expect(flagNames(sync, query)).toEqual(["no-apply"]);

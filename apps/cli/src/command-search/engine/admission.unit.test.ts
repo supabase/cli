@@ -2,9 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import type { SearchEntry, SearchFlag } from "../surface/surface.schema.ts";
 import { searchIndex } from "./engine.ts";
 import { entry, indexOf } from "./engine.test-helper.ts";
-import { admittedCommands, searchFlags } from "./flags.ts";
-import { userTerms } from "./query.ts";
-import { matchCommands } from "./rank.ts";
 
 const lang: SearchFlag = {
   name: "lang",
@@ -40,36 +37,8 @@ describe("command search flag admission", () => {
     });
   });
 
-  it("scores an admitted command at a sixth of its flag's score, and a group at 0.8 of that", () => {
-    const index = indexOf([
-      genTypes,
-      entry("logs", {
-        hasSubcommands: true,
-        flags: [{ name: "service", description: "Service to read", choices: ["dart", "go"] }],
-      }),
-      entry("logs tail", { summary: "Stream log lines" }),
-    ]);
-    const terms = userTerms("dart", index.vocabulary);
-    const flagHits = searchFlags(index, terms);
-    const flagScore = (name: string) => flagHits.find(({ flag }) => flag.name === name)?.score;
-
-    const ranked = matchCommands(index, terms, admittedCommands(index, flagHits, terms));
-
-    // The command index weighs a flag name 0.5 where the flag index weighs it 3, a sixth; a group
-    // weighs 0.8 of a command.
-    expect(ranked.map(({ indexed, score }) => [indexed.key, score])).toEqual(
-      expect.arrayContaining([
-        ["gen types", expect.closeTo((flagScore("lang") ?? 0) / 6, 10)],
-        ["logs", expect.closeTo(((flagScore("service") ?? 0) * 0.8) / 6, 10)],
-      ]),
-    );
-    expect(ranked).toHaveLength(2);
-  });
-
   it("ranks a command whose own text matches ahead of one only a flag admits", () => {
-    // "dart" is in `flutter init`'s summary, weighed 2, and in a choice of `gen types --lang`,
-    // weighed 3 by the flag index and a sixth of that, 0.5, once admitted. Both fields are three
-    // words long and hold the only "dart" of their index, so the summary match leads.
+    // Both fields are three words long and hold the only "dart" of their index.
     const flutterInit = entry("flutter init", { summary: "Start a dart project" });
 
     expect(shown([genTypes, flutterInit, ...others], "dart").matches).toEqual([

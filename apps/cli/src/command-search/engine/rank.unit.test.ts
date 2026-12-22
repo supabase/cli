@@ -1,17 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
-import { entry, indexOf } from "./engine.test-helper.ts";
-import { userTerms } from "./query.ts";
+import { entry, indexOf, termsOf } from "./engine.test-helper.ts";
 import { matchCommands, shownCommands } from "./rank.ts";
 
 const shownFor = (index: ReturnType<typeof indexOf>, query: string) =>
-  shownCommands(matchCommands(index, userTerms(query, index.vocabulary)));
+  shownCommands(matchCommands(index, termsOf(index, query), []));
 
 const keysFor = (entries: Parameters<typeof indexOf>[0], query: string) =>
   shownFor(indexOf(entries), query).map(({ indexed }) => indexed.key);
 
 const matchedKeys = (entries: Parameters<typeof indexOf>[0], query: string) => {
   const index = indexOf(entries);
-  return matchCommands(index, userTerms(query, index.vocabulary)).map(({ indexed }) => indexed.key);
+  return matchCommands(index, termsOf(index, query), []).map(({ indexed }) => indexed.key);
 };
 
 describe("command search ranking", () => {

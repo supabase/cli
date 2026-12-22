@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { entry, indexOf } from "./engine.test-helper.ts";
-import { readQuery, userTerms } from "./query.ts";
+import { entry, indexOf, termsOf } from "./engine.test-helper.ts";
+import { readQuery } from "./query.ts";
 import { matchCommands, shownCommands } from "./rank.ts";
 
 describe("command search query terms", () => {
@@ -8,8 +8,8 @@ describe("command search query terms", () => {
     const withLogin = indexOf([entry("login"), entry("logout")]);
     const withoutLogin = indexOf([entry("logout")]);
 
-    expect(userTerms("log in to supabase", withLogin.vocabulary)).toEqual(["login", "supabase"]);
-    expect(userTerms("log in to supabase", withoutLogin.vocabulary)).toEqual(["log", "supabase"]);
+    expect(termsOf(withLogin, "log in to supabase")).toEqual(["login", "supabase"]);
+    expect(termsOf(withoutLogin, "log in to supabase")).toEqual(["log", "supabase"]);
   });
 
   it("expands undo to down but never down to undo", () => {
@@ -18,7 +18,7 @@ describe("command search query terms", () => {
       entry("tools rewind", { summary: "Undo the last change" }),
     ]);
     const keys = (query: string) =>
-      shownCommands(matchCommands(index, userTerms(query, index.vocabulary)))
+      shownCommands(matchCommands(index, termsOf(index, query), []))
         .map(({ indexed }) => indexed.key)
         .toSorted();
 
@@ -34,12 +34,12 @@ describe("command search query terms", () => {
     );
     const longWords = ["a", "b", "c"].map((letter) => letter.repeat(200));
 
-    expect(userTerms(names.join(" "), vocabulary)).toEqual(names.slice(0, 32));
-    expect(userTerms(longWords.join(" "), vocabulary)).toEqual(longWords.slice(0, 2));
-    expect(userTerms("a".repeat(600), vocabulary)).toEqual(["a".repeat(500)]);
+    expect(readQuery(names.join(" "), vocabulary).terms).toEqual(names.slice(0, 32));
+    expect(readQuery(longWords.join(" "), vocabulary).terms).toEqual(longWords.slice(0, 2));
+    expect(readQuery("a".repeat(600), vocabulary).terms).toEqual(["a".repeat(500)]);
 
     const endsAtLimit = [`${"a".repeat(200)} ${"b".repeat(200)} ${"c".repeat(98)}`, "d".repeat(50)];
-    expect(userTerms(endsAtLimit.join(" "), vocabulary)).toEqual([
+    expect(readQuery(endsAtLimit.join(" "), vocabulary).terms).toEqual([
       "a".repeat(200),
       "b".repeat(200),
       "c".repeat(98),

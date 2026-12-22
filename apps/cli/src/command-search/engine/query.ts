@@ -132,7 +132,3 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
     typedPath: typedPathOf(text),
   };
 };
-
-/** The terms of a query: see `readQuery`. */
-export const userTerms = (query: string, vocabulary: ReadonlySet<string>): ReadonlyArray<string> =>
-  readQuery(query, vocabulary).terms;
