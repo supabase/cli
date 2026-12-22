@@ -1,6 +1,7 @@
 import { cliConfigFormatForPath } from "@supabase/config/internal";
 import { Effect, FileSystem, Option, Path, type Schedule } from "effect";
 import { Output } from "../../../../shared/output/output.service.ts";
+import { escapeControlCharacters } from "../../../../shared/output/escape-control-characters.ts";
 import { emitSuccessTrailer } from "../../../../shared/cli/success-trailer.ts";
 import { renderComputeDetails } from "../compute.format.ts";
 import {
@@ -58,6 +59,7 @@ import {
   ComputeSourceMissingError,
   MissingComputeExposureError,
   UnknownComputeSecretsScopeError,
+  InvalidComputeMainError,
 } from "../../../../shared/compute/compute.errors.ts";
 import { requireHostedMutationConsent } from "../../../../command-internal/hosted-consent/hosted-consent.ts";
 import { resolveProjectTarget } from "../../../../command-internal/target/resolve-project-target.ts";
@@ -256,6 +258,68 @@ const resolveSecretsScope = Effect.fnUntraced(function* (options: {
 });
 
 /**
+ * The recorded `main` as the forward-slash path the deploy spec carries, relative to the
+ * source directory that becomes the upload root. The platform checks it again against the
+ * upload; refusing here names the config setting and costs no upload.
+ */
+const resolveMain = Effect.fnUntraced(function* (options: {
+  readonly config: ConfigFileRef;
+  readonly name: string;
+  readonly recorded: string | undefined;
+  readonly runtime: string;
+  readonly sourceDir: string;
+  readonly sourceDisplay: string;
+}) {
+  if (options.recorded === undefined) {
+    return undefined;
+  }
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const setting = settingRef(options.config, options.name, "main");
+
+  if (options.runtime === "dockerfile") {
+    return yield* new InvalidComputeMainError({
+      detail: `${options.config.path} records main for "${options.name}", which is built from its own Dockerfile.`,
+      suggestion: `Remove ${setting}; the Dockerfile's ENTRYPOINT or CMD decides how the compute starts.`,
+    });
+  }
+
+  const main = options.recorded.replace(/^(\.\/)+/u, "");
+  const segments = main.split("/");
+  if (
+    main === "" ||
+    main.includes("\\") ||
+    main.includes("\0") ||
+    main.startsWith("/") ||
+    segments.some((segment) => segment === "" || segment === "." || segment === "..")
+  ) {
+    return yield* new InvalidComputeMainError({
+      detail: `${options.config.path} records main = ${JSON.stringify(options.recorded)} for "${options.name}", which is not a path inside ${options.sourceDisplay}.`,
+      suggestion: `Set ${setting} to a path relative to ${options.sourceDisplay}, written with forward slashes, such as "hello/index.ts".`,
+    });
+  }
+
+  const display = `${options.sourceDisplay}/${main}`;
+  const info = yield* fs.stat(path.join(options.sourceDir, ...segments)).pipe(
+    Effect.catchReason("PlatformError", "NotFound", () =>
+      Effect.fail(
+        new InvalidComputeMainError({
+          detail: `${setting} names ${display}, which does not exist.`,
+          suggestion: `Create ${display}, or correct ${setting} in ${options.config.path}.`,
+        }),
+      ),
+    ),
+  );
+  if (info.type !== "File") {
+    return yield* new InvalidComputeMainError({
+      detail: `${setting} names ${display}, which is not a file.`,
+      suggestion: `Set ${setting} to the file the runtime starts from.`,
+    });
+  }
+  return main;
+});
+
+/**
  * What to do about a compute whose source directory is not there at all.
  *
  * `compute new` refuses any name already configured, so it isn't an answer
@@ -404,12 +468,22 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
   // finding it out mid-walk would mean reporting it after the packaging step announced itself.
   const exclude = yield* compileComputeExclude({ name, patterns: compute.entry?.exclude });
 
+  const main = yield* resolveMain({
+    config,
+    name,
+    recorded: compute.entry?.main,
+    runtime,
+    sourceDir: compute.sourceDir,
+    sourceDisplay,
+  });
+
   yield* Effect.annotateCurrentSpan({
     "compute.runtime": runtime,
     "compute.size": size,
     "compute.exposure": exposure,
     "compute.instances": instances,
     "compute.secrets_scope": secretsScope,
+    "compute.main_set": main !== undefined,
   });
 
   let contextUploadId: string;
@@ -427,13 +501,14 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     // The excluded count rides along on the same line, and only when patterns are configured:
     // an over-broad pattern is otherwise visible only as a file count nobody had a number to
     // compare against, and by then the archive is already uploaded.
+    const mainNote = main === undefined ? "" : `, main ${escapeControlCharacters(main)}`;
     const excludedNote = exclude.active
       ? `, excluded ${packaged.excludedCount} ${packaged.excludedCount === 1 ? "path" : "paths"}`
       : "";
     yield* output.raw(
       `Packaged ${sourceDisplay} (${packaged.fileCount} files, ${formatBytes(
         packaged.archive.length,
-      )}${excludedNote}).\n`,
+      )}${excludedNote}${mainNote}).\n`,
       "stderr",
     );
 
@@ -454,6 +529,16 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
       });
     }
 
+    // Checked against the archive rather than the disk: `exclude` can drop the file or a link's
+    // target, and a case-insensitive checkout accepts a spelling the archive doesn't carry.
+    if (main !== undefined && !packaged.containsFile(main)) {
+      const setting = settingRef(config, name, "main");
+      return yield* new InvalidComputeMainError({
+        detail: `${setting} names ${sourceDisplay}/${main}, which is not a file in the packaged upload.`,
+        suggestion: `Check the spelling of ${setting}, and narrow ${settingRef(config, name, "exclude")} if it leaves the file or a link's target out.`,
+      });
+    }
+
     const uploading = yield* output.task("Uploading build context...");
     const slot = yield* createComputeUpload(api, projectRef, name).pipe(
       Effect.tapError(() => uploading.fail()),
@@ -468,6 +553,7 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     // A plain Dockerfile build has no catalog runtime to name; the uploaded
     // context carries its own Dockerfile and is built as-is.
     ...(runtime === "dockerfile" ? {} : { runtime }),
+    ...(main === undefined ? {} : { main }),
     size: apiSizeFor(size),
     exposure,
     secrets_scope: parseComputeSecretsScopeToAPIFormat(secretsScope),
@@ -552,6 +638,7 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
         // bottom of the block.
         ["State", settled.buildState],
         ["Runtime", runtime],
+        ["Main", settled.spec.main ?? ""],
         ["Size", formatApiSize(settled.spec.size)],
         // Empty under `--no-wait`: this deploy's image does not exist until the
         // build produces one, and `renderComputeDetails` drops an
@@ -577,6 +664,7 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
   return {
     compute_name: name,
     runtime,
+    ...(settled.spec.main === undefined ? {} : { main: settled.spec.main }),
     size: settled.spec.size,
     exposure: settled.spec.exposure,
     secrets_scope: settledSecretsScope,

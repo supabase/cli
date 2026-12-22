@@ -13312,6 +13312,12 @@ export const V2DeployAComputeInstanceInput = Schema.Struct({
     attributes: Schema.Struct({
       spec: Schema.Struct({
         runtime: Schema.optionalKey(Schema.String),
+        main: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "Entry file of a catalog runtime, as a path relative to the uploaded context. Omitted, the runtime looks for its conventional entry at the context root.",
+          }),
+        ),
         size: Schema.String,
         exposure: Schema.String,
         instances: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -13349,6 +13355,12 @@ export const V2DeployAComputeInstanceOutput = Schema.Struct({
     attributes: Schema.Struct({
       spec: Schema.Struct({
         runtime: Schema.optionalKey(Schema.String),
+        main: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "Entry file of a catalog runtime, as a path relative to the uploaded context. Omitted, the runtime looks for its conventional entry at the context root.",
+          }),
+        ),
         size: Schema.String,
         exposure: Schema.String,
         instances: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -13880,6 +13892,12 @@ export const V2GetAComputeInstanceOutput = Schema.Struct({
     attributes: Schema.Struct({
       spec: Schema.Struct({
         runtime: Schema.optionalKey(Schema.String),
+        main: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "Entry file of a catalog runtime, as a path relative to the uploaded context. Omitted, the runtime looks for its conventional entry at the context root.",
+          }),
+        ),
         size: Schema.String,
         exposure: Schema.String,
         instances: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -16757,6 +16775,12 @@ export const V2ListAllComputeInstancesOutput = Schema.Struct({
       attributes: Schema.Struct({
         spec: Schema.Struct({
           runtime: Schema.optionalKey(Schema.String),
+          main: Schema.optionalKey(
+            Schema.String.annotate({
+              description:
+                "Entry file of a catalog runtime, as a path relative to the uploaded context. Omitted, the runtime looks for its conventional entry at the context root.",
+            }),
+          ),
           size: Schema.String,
           exposure: Schema.String,
           instances: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
