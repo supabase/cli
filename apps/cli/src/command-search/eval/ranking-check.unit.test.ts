@@ -45,11 +45,11 @@ describe("command search ranking check", () => {
       negativesRejected: 1,
       queries: [
         { q: "first", rank: 1, confident: true },
-        { q: "second", rank: 2, confident: true },
-        { q: "third", rank: 0, confident: false },
-        { q: "fourth", rank: 11, confident: false },
+        { q: "second", rank: 2, confident: true, miss: true },
+        { q: "third", rank: 0, confident: false, miss: true },
+        { q: "fourth", rank: 11, confident: false, miss: true },
         { q: "fifth", rank: 1, confident: false },
-        { q: "sixth", confident: true },
+        { q: "sixth", confident: true, miss: true },
         { q: "seventh", confident: false },
       ],
     });

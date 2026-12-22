@@ -3,8 +3,12 @@
  * expected-ranking.json records each query's rank and confidence, and the counts over them, as the
  * engine produces them on the committed surface. The test below fails on any difference.
  *
- * A change that moves a query or a count updates expected-ranking.json in the same pull request, so the diff
- * shows the effect. Lowering a count needs the reviewer's explicit agreement.
+ * `miss` marks each query search answers wrongly: a recorded result is what the engine does, not
+ * always what it should do.
+ *
+ * A change that moves a query or a count regenerates expected-ranking.json in the same pull request
+ * (`pnpm --filter supabase search:ranking:generate`), so the diff shows the effect. Lowering a count
+ * needs the reviewer's explicit agreement.
  */
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
@@ -13,11 +17,8 @@ import { buildSearchIndex } from "../engine/build-index.ts";
 import { searchIndex } from "../engine/engine.ts";
 import { SearchSurfaceShard } from "../surface/surface.schema.ts";
 import expectedRankingJson from "./expected-ranking.json";
-import { basicQueries } from "./queries/basic.ts";
-import { coverageQueries } from "./queries/coverage.ts";
-import { paraphraseQueries } from "./queries/paraphrase.ts";
-import { isNegative, parseExpectedId, type ExpectedId, type QuerySet } from "./query-set.ts";
-import { scoreSet } from "./ranking-check.ts";
+import { isNegative, parseExpectedId, type ExpectedId } from "./query-set.ts";
+import { EVAL_LIMIT, evalSets, recordRanking } from "./ranking-record.ts";
 
 const SliceScore = Schema.Struct({
   positives: Schema.Int,
@@ -44,16 +45,11 @@ const ExpectedRanking = Schema.Array(
         q: Schema.String,
         rank: Schema.optionalKey(Schema.Int),
         confident: Schema.Boolean,
+        miss: Schema.optionalKey(Schema.Literal(true)),
       }),
     ),
   }),
 );
-
-const sets: ReadonlyArray<QuerySet> = [basicQueries, paraphraseQueries, coverageQueries];
-const backends = ["legacy", "stack"] as const;
-
-/** The most results a user can ask for. */
-const LIMIT = 10;
 
 const shards = Effect.runSync(
   Effect.forEach(searchSurfaceShards, (shard) =>
@@ -72,7 +68,7 @@ describe("command search eval queries", () => {
         flagsByPath.set(path.join(" "), choicesByName);
       }
     }
-    const problems = sets.flatMap(({ id, queries }) =>
+    const problems = evalSets.flatMap(({ id, queries }) =>
       queries.flatMap((query) => {
         if (isNegative(query)) return [];
         const parsed = query.expect.map(parseExpectedId);
@@ -108,16 +104,12 @@ describe("command search eval queries", () => {
   it.effect("each eval query set still ranks as expected-ranking.json records", () =>
     Effect.gen(function* () {
       const recorded = yield* Schema.decodeUnknownEffect(ExpectedRanking)(expectedRankingJson);
-      const actual = backends.flatMap((backend) => {
+      const actual = recordRanking((backend) => {
         const index = buildSearchIndex(shards, backend);
-        return sets.map((set) => ({
-          set: set.id,
-          backend,
-          ...scoreSet(set, (query) => searchIndex(index, query, { limit: LIMIT })),
-        }));
+        return (query) => searchIndex(index, query, { limit: EVAL_LIMIT });
       });
 
-      expect(recorded).toEqual(actual);
+      expect(actual).toEqual(recorded);
     }),
   );
 });

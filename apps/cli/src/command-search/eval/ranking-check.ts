@@ -31,6 +31,8 @@ interface QueryScore {
   readonly q: string;
   readonly rank?: number;
   readonly confident: boolean;
+  /** Set when search answers wrongly: the answer is not first, or a query with no answer is confident. */
+  readonly miss?: true;
 }
 
 export interface SetScore {
@@ -112,14 +114,11 @@ export const scoreSet = (set: QuerySet, run: (query: string) => ScoredRun): SetS
     flag: sliceScore(positives.filter(({ kind }) => kind === "flag")),
     negatives: negatives.length,
     negativesRejected: negatives.filter(({ outcome }) => !outcome.confident).length,
-    queries: rows.map(({ query, outcome }) =>
-      isNegative(query)
-        ? { q: query.q, confident: outcome.confident }
-        : {
-            q: query.q,
-            rank: groupedRank(outcome.matches, query.expect, query.reject),
-            confident: outcome.confident,
-          },
-    ),
+    queries: rows.map(({ query, outcome }): QueryScore => {
+      const { confident } = outcome;
+      if (isNegative(query)) return { q: query.q, confident, ...(confident ? { miss: true } : {}) };
+      const rank = groupedRank(outcome.matches, query.expect, query.reject);
+      return { q: query.q, rank, confident, ...(rank === 1 ? {} : { miss: true }) };
+    }),
   };
 };
