@@ -44,9 +44,6 @@ const captureWithProcessEnv = (env: Record<string, string>, stdoutIsTty = false)
     const layer = analyticsLayer.pipe(
       Layer.provide(
         Layer.succeed(CliSettings, {
-          apiUrl: "https://api.supabase.com",
-          dashboardUrl: "https://supabase.com/dashboard",
-          projectHost: "supabase.co",
           telemetryPosthogHost: "https://project-telemetry.invalid",
           telemetryPosthogKey: Option.none(),
           accessToken: Option.none(),
@@ -86,9 +83,6 @@ describe("analytics destination", () => {
       }),
     );
     const settings = Layer.succeed(CliSettings, {
-      apiUrl: "https://api.supabase.com",
-      dashboardUrl: "https://supabase.com/dashboard",
-      projectHost: "supabase.co",
       telemetryPosthogHost: "https://project-telemetry.invalid",
       telemetryPosthogKey: Option.some("project-key"),
       accessToken: Option.none(),
@@ -129,9 +123,6 @@ describe("analytics destination", () => {
     const events: unknown[] = [];
     const recordingClient = recordingPosthogClient(events);
     const settings = Layer.succeed(CliSettings, {
-      apiUrl: "https://api.supabase.com",
-      dashboardUrl: "https://supabase.com/dashboard",
-      projectHost: "supabase.co",
       telemetryPosthogHost: "https://project-telemetry.invalid",
       telemetryPosthogKey: Option.none(),
       accessToken: Option.none(),

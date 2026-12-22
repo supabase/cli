@@ -129,7 +129,8 @@ describe("sso", () => {
         Effect.gen(function* () {
           const result = yield* run(["sso", "info", `--remote=${projectRef}`]);
           expect(result.exitCode).toBe(0);
-          expect(result.stdout).toContain("supabase.co/auth/v1/sso/saml/acs");
+          // The harness profile sets `project_host: localhost`.
+          expect(result.stdout).toContain(`${projectRef}.localhost/auth/v1/sso/saml/acs`);
         }),
         signal,
       ),
@@ -141,7 +142,7 @@ describe("sso", () => {
           const result = yield* run(["sso", "info", "--output", "json", `--remote=${projectRef}`]);
           expect(result.exitCode).toBe(0);
           expect(yield* decodeJsonOutput(Schema.Unknown)(result.stdout)).toMatchObject({
-            acs_url: expect.stringContaining("supabase.co/auth/v1/sso/saml/acs"),
+            acs_url: `https://${projectRef}.localhost/auth/v1/sso/saml/acs`,
           });
         }),
         signal,

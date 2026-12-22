@@ -1,10 +1,10 @@
 /**
- * Built-in profile → environment endpoints, the single source of truth for `project_host`
- * (used to build `SUPABASE_URL = https://<ref>.<host>`) and `dashboard_url`.
+ * Endpoints for the built-in profiles. Commands read the loaded profile's endpoints from
+ * `CommandSettings`; profile files carry their own (loaded by `loadProfile`).
  *
- * YAML-mode profiles carry their own `project_host`/`dashboard_url` (loaded by `loadProfile`).
- * The `?? DEFAULT_ENDPOINTS` fallbacks below only serve callers keying a lookup on an
- * already-resolved profile name, which for a YAML profile is its `name:` field, not a table key.
+ * Lookups here by name serve only callers that need a built-in's values, such as TLS pinning.
+ * The `?? DEFAULT_ENDPOINTS` fallbacks cover a name that isn't a table key, such as a profile
+ * file's `name:` field.
  */
 
 import type { ProfileName } from "../config/command-settings.service.ts";

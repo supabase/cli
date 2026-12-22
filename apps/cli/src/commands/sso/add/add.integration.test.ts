@@ -1342,7 +1342,11 @@ describe("sso add integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  const writeProfileYaml = Effect.fnUntraced(function* (name: string, apiUrl: string) {
+  const writeProfileYaml = Effect.fnUntraced(function* (
+    name: string,
+    apiUrl: string,
+    projectHost = "supabase.co",
+  ) {
     const fs = yield* FileSystem.FileSystem;
     const pathService = yield* Path.Path;
     const path = pathService.join(tempRoot.current, name);
@@ -1352,7 +1356,7 @@ describe("sso add integration", () => {
         `name: ${name.replace(/\.[^.]*$/, "")}`,
         `api_url: ${apiUrl}`,
         `dashboard_url: ${apiUrl}/dashboard`,
-        "project_host: supabase.co",
+        `project_host: ${projectHost}`,
       ].join("\n"),
     );
     return path;
@@ -1432,6 +1436,60 @@ describe("sso add integration", () => {
         expect(posts.length).toBe(1);
         expect(posts[0]?.url).toBe(
           `http://second.example/v1/projects/${VALID_REF}/config/auth/sso/providers`,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect(
+    "profile emulation: dedicated-scope URLs use the reconciled profile's project host",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* writeProfileYaml(
+          "first-host.yml",
+          "http://first.example",
+          "first.test",
+        );
+        const second = yield* writeProfileYaml(
+          "second-host.yml",
+          "http://second.example",
+          "second.test",
+        );
+        const { layer, out } = setup({
+          cliArgs: ["sso", "add", "--type", "saml", "--profile", first, "--profile", second],
+          profileFlag: first,
+          body: {
+            ...RESPONSE_PROVIDER,
+            saml: { ...RESPONSE_PROVIDER.saml, dedicated_scope: true },
+          },
+        });
+        return yield* Effect.gen(function* () {
+          yield* ssoAdd(defaultFlags);
+          expect(out.stdoutText).toContain(
+            `https://${VALID_REF}.second.test/auth/v1/sso/${RESPONSE_PROVIDER.id}/saml/acs`,
+          );
+          expect(out.stdoutText).not.toContain("supabase.co/auth");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect("profile emulation: warns about the reconciled profile's ignored keys", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const first = yield* writeProfileYaml("first-warn.yml", "http://first.example");
+      const second = yield* writeProfileYaml("second-warn.yml", "http://second.example");
+      yield* fs.writeFileString(
+        second,
+        `${yield* fs.readFileString(second)}\nstudio_image: studio:latest\n`,
+      );
+      const { layer, out } = setup({
+        cliArgs: ["sso", "add", "--type", "saml", "--profile", first, "--profile", second],
+        profileFlag: first,
+      });
+      return yield* Effect.gen(function* () {
+        yield* ssoAdd(defaultFlags);
+        expect(out.stderrText).toContain(
+          `WARN: Profile file ${second}: studio_image is ignored and will be removed in v4.`,
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(Platform.layer)),
