@@ -98,6 +98,8 @@ function processControlledFailureActionability(command: string): CliErrorActiona
 
 interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never> {
   readonly analytics?: boolean;
+  /** Managed machine failures finish before the CLI waits for stdout. */
+  readonly failureAtMillis?: number;
   readonly flags?: Flags;
   // Declarations supply canonical names, aliases, and choice disclosure. Arguments and values
   // outside this config do not supply flag values.
@@ -543,7 +545,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
           withAnalyticsContext(analyticsContext),
           Effect.exit,
         );
-        const finishedAt = yield* Clock.currentTimeMillis;
+        const finishedAt = options?.failureAtMillis ?? (yield* Clock.currentTimeMillis);
         // A config failure the command swallowed must not label a success or an unrelated failure.
         const {
           [PropConfigKey]: configKey,

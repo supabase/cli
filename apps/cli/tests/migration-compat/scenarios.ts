@@ -48,6 +48,7 @@ import type { Scenario } from "./scenario.ts";
 
 import { link } from "./link.scenario.ts";
 import { login, logout, unlink } from "./association.scenario.ts";
+import { vanitySubdomains } from "./vanity-subdomains.scenario.ts";
 import { whoami } from "./whoami.scenario.ts";
 
 export const scenarios: readonly Scenario[] = [
@@ -98,6 +99,7 @@ export const scenarios: readonly Scenario[] = [
   login,
   logout,
   unlink,
+  vanitySubdomains,
   whoami,
   storage,
   servicesInventory,
