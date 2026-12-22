@@ -1,3 +1,8 @@
+import {
+  configTestOutput as mockOutput,
+  configPush,
+  configDiff,
+} from "../../../../tests/helpers/config-execution.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { V1UpdateAuthServiceConfigOutput } from "@supabase/api/effect";
@@ -19,7 +24,6 @@ import {
   cliConfigValuesTestLayer,
   configValuesLayer,
 } from "../../../../tests/helpers/config-values-layer.ts";
-import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import {
   buildTestRuntime,
   DEFAULT_API_URL,
@@ -51,8 +55,6 @@ import type { RemoteValue } from "../../../command-internal/target/remote-value.
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { cliConfigProviderLayer } from "../../../shared/config/cli-config-provider.layer.ts";
 import { secretDigestHex } from "./push.secret.ts";
-import { configDiff } from "../diff/diff.handler.ts";
-import { configPush } from "./push.handler.ts";
 
 const tempRoot = useTempWorkdir("supabase-config-push-int-");
 

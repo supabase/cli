@@ -115,6 +115,15 @@ For empty-list PATCH success in JSON and stream-JSON, `status` may move ahead of
 order of the timestamps. Legacy YAML still matches the historical bytes exactly. No other
 case in this scenario has an allowance.
 
+## Approved Config Failure Differences (CLI-3418)
+
+The [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-a713e707) covers five `config` cases with `-o yaml`:
+
+- `stream-json/{diff,pull,push}-missing-token`: with `--agent=yes` and no token, the sign-up hint moves from a stdout log event to plain stderr. The error stays on stdout.
+- `{json,stream-json}/push-mixed-denied`: after target resolution, the error gains only a leading `target` field.
+
+The verifier checks the historical hint text, remaining error bytes, exit status and ordered requests.
+
 ## Approved Postgres configuration failure difference (CLI-3413)
 
 For `postgres-config get`, `update`, and `delete`, the `mixed-denied` cases in `postgres-config`

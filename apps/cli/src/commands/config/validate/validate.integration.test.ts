@@ -1,3 +1,7 @@
+import {
+  configTestOutput as mockOutput,
+  configValidate,
+} from "../../../../tests/helpers/config-execution.ts";
 import { inspect } from "node:util";
 
 import * as Platform from "../../../shared/runtime/platform.ts";
@@ -11,18 +15,12 @@ import {
   mockTelemetryStateTracked,
   useTempWorkdir,
 } from "../../../../tests/helpers/command-mocks.ts";
-import {
-  mockOutput,
-  mockProcessControl,
-  mockStdin,
-  mockTty,
-} from "../../../../tests/helpers/mocks.ts";
+import { mockProcessControl, mockStdin, mockTty } from "../../../../tests/helpers/mocks.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { CliEnvNameSource } from "../../../shared/config/cli-config-provider.layer.ts";
 import { initProject } from "../../../shared/init/project-init.ts";
 import { renderCliConfigTemplate } from "../../../shared/init/project-init.templates.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
-import { configValidate } from "./validate.handler.ts";
 
 const tempRoot = useTempWorkdir("supabase-config-validate-");
 

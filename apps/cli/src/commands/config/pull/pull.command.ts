@@ -1,3 +1,6 @@
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { configFlagValidation, configHooks, configOutput } from "../config.delivery.ts";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Layer } from "effect";
 import type * as CliCommand from "effect/cli/Command";
@@ -11,11 +14,8 @@ import { configPullRun } from "../../../command-internal/config-pull-run.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { stdinLayer } from "../../../shared/runtime/stdin.layer.ts";
-import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { configPull } from "./pull.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
@@ -43,17 +43,13 @@ const config = {
 
 export type ConfigPullFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-const configPullHandler = (flags: ConfigPullFlags) =>
-  configPull(flags).pipe(
-    // --remote-label is free-form user text and is never safe to log.
-    withCommandTelemetry({
-      flags,
-      // The handler rejects every -o/--output value itself, so the full global choice set is
-      // declared "allowed" here rather than gated by this wrapper.
-      outputFormats: GLOBAL_OUTPUT_FORMATS,
-    }),
-    withJsonErrorHandling,
-  );
+const runtime = managementApiRuntime(["config", "pull"]);
+export const configPullDelivery = {
+  config,
+  handler: configPull,
+  output: configOutput.pull,
+  hooks: configHooks,
+};
 
 export const configPullCommand = Command.make("pull", config).pipe(
   withSearchHints({
@@ -92,10 +88,14 @@ export const configPullCommand = Command.make("pull", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler(configPullHandler),
-  // `stdinLayer`: the apply confirmation reads piped stdin via `promptYesNo`
-  // on a non-TTY stdin.
-  Command.provide(Layer.mergeAll(managementApiRuntimeLayer(["config", "pull"]), stdinLayer)),
+  withManagedHandler({
+    ...configPullDelivery,
+    runtime: {
+      required: Layer.mergeAll(runtime.required, stdinLayer),
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
+  Command.provide(configFlagValidation, { local: true }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
