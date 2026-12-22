@@ -22,7 +22,7 @@ import { branchProvisioning } from "./branch-provisioning.scenario.ts";
 import { networkRestrictions } from "./network-restrictions.scenario.ts";
 import { postgresConfig, postgresConfigMixedFailures } from "./postgres-config.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
-import { sso } from "./sso.scenario.ts";
+import { sso, ssoFailures } from "./sso.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
@@ -158,6 +158,21 @@ for (const scenario of scenarios) {
           const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
           expect(actual.exitCode).toBe(expected.exitCode);
           expect(actual.requests).toEqual(expected.requests);
+          if (scenario === ssoFailures && testCase.name.endsWith("/stream-json/missing-token")) {
+            // See README.md's SSO exception. Only the sign-up hint moves to stderr.
+            const [log, error, ...rest] = normalizeStdout(testCase.format, expected.stdout).split(
+              "\n",
+            );
+            const hint = JSON.parse(log ?? "");
+            expect(hint).toMatchObject({ type: "log", level: "info", message: expect.any(String) });
+            expect(expected.stderr).toBe("");
+            expect(actual.stderr).toBe(
+              `${hint.message.replace(/127\.0\.0\.1:\d+\/sign-up/, "127.0.0.1:0/sign-up")}\n`,
+            );
+            expect(rest).toEqual([""]);
+            expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
+            return;
+          }
           if (scenario === link && testCase.stack) {
             const compare = ({ stdout, stderr }: Pick<typeof actual, "stdout" | "stderr">) =>
               normalizeLinkStackOutput(

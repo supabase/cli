@@ -83,3 +83,30 @@ export const sso: Scenario = {
     }),
   ),
 };
+
+export const ssoFailures: Scenario = {
+  ...sso,
+  name: "sso-failures",
+  cases: sso.cases.flatMap((c): ScenarioCase[] => {
+    if (c.name.endsWith("/json/denied")) {
+      return [
+        {
+          ...c,
+          name: c.name.replace("/json/", "/text/"),
+          format: "text",
+          args: c.args?.map((arg) => (arg === "json" ? "text" : arg)),
+        },
+      ];
+    }
+    if (!c.name.endsWith("/mixed-denied")) return [];
+    return [
+      {
+        ...c,
+        name: c.name.replace("mixed-denied", "missing-token"),
+        args: [...(c.args ?? []), "--agent=yes"],
+        withoutAccessToken: true,
+        routes: {},
+      },
+    ];
+  }),
+};

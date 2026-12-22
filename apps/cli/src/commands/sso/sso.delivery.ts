@@ -73,23 +73,21 @@ export const providerOutput = Schema.Struct({ ...V1GetASsoProviderOutput.fields,
 // POST and PUT validate against the operation schema but also return unmodeled API fields in v3.
 export const mutationOutput = Schema.JsonObject;
 
+type Variant = "list" | "mutation" | "show" | "metadata";
+
 // The synchronous v3 hook cannot fail with a typed error. Prepare fallible encodings
 // after the request so a TOML failure still reports the shipped SSO error.
-function prepare<A extends object>(
-  payload: A,
-  shape: OutputShape,
-  text: () => string,
-  metadata?: boolean,
-) {
+function prepare<A extends object>(payload: A, variant: Variant, text: () => string) {
   return Effect.gen(function* () {
     const flag = Option.getOrUndefined(yield* OutputFlag);
-    if (metadata === false && flag === "env") {
+    const shape = variant === "list" ? SSO_PROVIDERS_WRAPPER_SHAPE : SSO_PROVIDER_RESPONSE_SHAPE;
+    if (variant === "show" && flag === "env") {
       return yield* new SsoShowEnvNotSupportedError({
         message: "--output env flag is not supported",
       });
     }
     const toml =
-      !metadata && flag === "toml"
+      variant !== "metadata" && flag === "toml"
         ? yield* Effect.try({
             try: () => encodeStructToml(payload, shape),
             catch: (cause) =>
@@ -100,32 +98,28 @@ function prepare<A extends object>(
         : undefined;
     return {
       output: { ...payload, message: "" as const },
-      hookData: { payload, shape, text, metadata, toml },
+      hookData: { payload, shape, text, variant, toml },
     };
   });
 }
 
 export const listResult = (providers: typeof listOutput.Type.providers) =>
-  prepare({ providers }, SSO_PROVIDERS_WRAPPER_SHAPE, () => renderListProviders(providers));
+  prepare({ providers }, "list", () => renderListProviders(providers));
 
-export const providerResult = <A extends object>({
+type ProviderData<A extends object> = { payload: A; provider: SsoProviderView; ref: string };
+
+export const providerResult = <A extends object>({ payload, provider, ref }: ProviderData<A>) =>
+  prepare(payload, "mutation", () => renderSingleProvider(provider, ref));
+
+export const showResult = <A extends object>({
   payload,
   provider,
   ref,
   metadata,
-}: {
-  payload: A;
-  provider: SsoProviderView;
-  ref: string;
-  metadata?: boolean;
-}) =>
-  prepare(
-    payload,
-    SSO_PROVIDER_RESPONSE_SHAPE,
-    () =>
-      metadata ? (provider.saml?.metadata_xml ?? "") + "\n" : renderSingleProvider(provider, ref),
-    metadata,
-  );
+}: ProviderData<A> & { metadata: boolean }) =>
+  metadata
+    ? prepare(payload, "metadata", () => (provider.saml?.metadata_xml ?? "") + "\n")
+    : prepare(payload, "show", () => renderSingleProvider(provider, ref));
 
 export const providerHooks = {
   onV3ResultEncode: (
@@ -136,15 +130,15 @@ export const providerHooks = {
         payload: object;
         shape: OutputShape;
         text: () => string;
-        metadata: boolean | undefined;
+        variant: Variant;
         toml: string | undefined;
       };
     },
     { format, outputFlag }: V3ResultEncodeContext,
   ) => {
-    const { payload, shape, text, metadata, toml } = hookData;
+    const { payload, shape, text, variant, toml } = hookData;
     // TODO(CLI-3447): Replace raw XML in v4. In v3 it wins over both output flags.
-    if (metadata) return text();
+    if (variant === "metadata") return text();
     switch (outputFlag) {
       case "json":
         return encodeSortedJson(payload);
@@ -153,7 +147,7 @@ export const providerHooks = {
       case "toml":
         return toml;
       case "env":
-        return shape === SSO_PROVIDERS_WRAPPER_SHAPE ? encodeEnv(payload) + "\n" : "";
+        return variant === "list" ? encodeEnv(payload) + "\n" : "";
     }
     return format === "text" ? text() : undefined;
   },

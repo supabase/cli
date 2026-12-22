@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { withManagedHandler } from "../../../command-internal/command-executor.ts";
-import { ssoRuntime, providerOutput, providerResult, providerHooks } from "../sso.delivery.ts";
+import { ssoRuntime, providerOutput, showResult, providerHooks } from "../sso.delivery.ts";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -32,7 +32,7 @@ export const ssoShowDelivery = {
   config,
   output: providerOutput,
   hooks: providerHooks,
-  handler: (flags: SsoShowFlags) => ssoShow(flags).pipe(Effect.flatMap(providerResult)),
+  handler: (flags: SsoShowFlags) => ssoShow(flags).pipe(Effect.flatMap(showResult)),
 };
 export const ssoShowCommand = Command.make("show", config).pipe(
   withSearchHints({
