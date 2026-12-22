@@ -82,10 +82,10 @@
     "overall": {
       "positives": 41,
       "top1": 28,
-      "top3": 36,
-      "recall10": 38,
+      "top3": 35,
+      "recall10": 37,
       "confidentWrong": 5,
-      "mrr": 0.7862
+      "mrr": 0.778
     },
     "command": {
       "positives": 29,
@@ -98,10 +98,10 @@
     "flag": {
       "positives": 12,
       "top1": 8,
-      "top3": 10,
-      "recall10": 10,
+      "top3": 9,
+      "recall10": 9,
       "confidentWrong": 3,
-      "mrr": 0.7361
+      "mrr": 0.7083
     },
     "negatives": 3,
     "negativesRejected": 3,
@@ -158,7 +158,7 @@
       { "q": "restore to a specific timestamp", "rank": 1, "confident": true },
       {
         "q": "allow unauthenticated requests to my function",
-        "rank": 3,
+        "rank": 0,
         "confident": false,
         "miss": true
       },
@@ -414,10 +414,10 @@
     "overall": {
       "positives": 41,
       "top1": 27,
-      "top3": 36,
-      "recall10": 38,
+      "top3": 35,
+      "recall10": 37,
       "confidentWrong": 4,
-      "mrr": 0.7699
+      "mrr": 0.7618
     },
     "command": {
       "positives": 29,
@@ -430,10 +430,10 @@
     "flag": {
       "positives": 12,
       "top1": 8,
-      "top3": 10,
-      "recall10": 10,
+      "top3": 9,
+      "recall10": 9,
       "confidentWrong": 3,
-      "mrr": 0.7361
+      "mrr": 0.7083
     },
     "negatives": 3,
     "negativesRejected": 3,
@@ -490,7 +490,7 @@
       { "q": "restore to a specific timestamp", "rank": 1, "confident": true },
       {
         "q": "allow unauthenticated requests to my function",
-        "rank": 3,
+        "rank": 0,
         "confident": false,
         "miss": true
       },

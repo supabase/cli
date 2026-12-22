@@ -82,6 +82,17 @@ export const stem = (term: string): string => {
   return word;
 };
 
+/** Stems of the verbs that ask to delete or overwrite something. */
+const DELETING_WORDS: ReadonlySet<string> = new Set(
+  [
+    ...["delete", "remove", "wipe", "erase", "destroy", "purge", "nuke"],
+    ...["drop", "clear", "discard", "prune", "overwrite"],
+    ...["deleting", "removing", "wiping", "erasing", "purging", "nuking", "pruning", "overwriting"],
+  ].map((word) => stem(word)),
+);
+
+export const isDeleting = (word: string): boolean => DELETING_WORDS.has(stem(word.toLowerCase()));
+
 /** Lowercase runs of letters and digits. */
 export const tokenize = (text: string): ReadonlyArray<string> =>
   text

@@ -1,5 +1,5 @@
 import type { MatchInfo } from "minisearch";
-import type { SearchFlag } from "../surface/surface.schema.ts";
+import type { SearchEntry, SearchFlag } from "../surface/surface.schema.ts";
 import { itemAt, type SearchIndex } from "./build-index.ts";
 import type { CommandHit } from "./rank.ts";
 import { compareText } from "../surface/surface-order.ts";
@@ -13,7 +13,7 @@ import {
   PREFIX_MIN_LENGTH,
   SCORE_PRECISION,
 } from "./tuning.ts";
-import { clausesOf, indexTerm, isNegating, queryTerm, tokenize } from "./text.ts";
+import { clausesOf, indexTerm, isDeleting, isNegating, queryTerm, tokenize } from "./text.ts";
 import type { QueryReading } from "./query.ts";
 
 export interface MatchedFlag {
@@ -256,6 +256,42 @@ const isNamed = (
       variants.has(term) && !own.has(term) && fields.some((field) => FLAG_NAME_FIELDS.has(field)),
   );
 
+/** Whether the query has a word of the flag's name or a longer form of one ("recursively"). */
+const hasNameWord = ({ matches }: AnalysedFlag, variants: ReadonlySet<string>): boolean =>
+  matches.some(
+    ([term, fields]) =>
+      fields.includes("flagText") &&
+      (variants.has(term) ||
+        (term.length >= PREFIX_MIN_LENGTH &&
+          [...variants].some((variant) => variant.startsWith(term)))),
+  );
+
+/** Whether the command declares that the flag makes it delete or overwrite data. */
+const isDestructive = ({ impact }: SearchEntry, { name }: SearchFlag): boolean =>
+  impact?.when?.some(({ flag, impact: level }) => flag === name && level === "destructive") ??
+  false;
+
+/**
+ * Whether a flag that the query does not spell out may be shown. Sharing a word of its description
+ * is enough for most, but not for one that removes a safeguard or deletes data. An off switch has
+ * to be named or have what it turns off negated. A destructive flag has to be named or asked for
+ * with a deletion verb; naming a destructive off switch names what it deletes, so that one needs
+ * the verb or the negation ("without a backup").
+ */
+const isAskedFor = (
+  flag: AnalysedFlag & { readonly favoured: boolean },
+  entry: SearchEntry,
+  variants: ReadonlySet<string>,
+  own: ReadonlySet<string>,
+  asksToDelete: boolean,
+): boolean => {
+  const offSwitch = isOffSwitch(flag.flagHit.flag);
+  if (isDestructive(entry, flag.flagHit.flag)) {
+    return asksToDelete || (offSwitch ? flag.favoured : hasNameWord(flag, variants));
+  }
+  return !offSwitch || flag.favoured || isNamed(flag, variants, own);
+};
+
 /** The value the query asks for, when it may be shown: a distinctive one, or any when the query names its context. */
 const suggestibleValue = (
   { flagHit, value }: AnalysedFlag,
@@ -327,15 +363,17 @@ export const admittedCommands = (
  * choices: the query said which flag the value is for. Failing that, a flag that matched only by
  * value: one with a distinctive value comes first, then one whose context the query names, each
  * in score order. The other flags that matched only by value are then left out,
- * and so is a flag whose polarity the query contradicts (see `polarity`).
+ * and so is a flag whose polarity the query contradicts (see `polarity`) or that is unsafe to show
+ * unasked (see `isAskedFor`).
  */
 const classify = (
   hit: CommandHit,
   flagHits: ReadonlyArray<FlagHit>,
   reading: QueryReading,
 ): ReadonlyArray<ClassifiedFlag> => {
-  const { terms, spelled } = reading;
+  const { terms, spelled, negated } = reading;
   const variants = variantsOf(terms);
+  const asksToDelete = terms.some((term) => isDeleting(term) && !negated.includes(term));
   const negatedWordOf = negationOf(reading);
   const own = new Set(
     Object.entries(hit.match)
@@ -343,13 +381,14 @@ const classify = (
       .map(([term]) => term),
   );
   const analysed = flagHits.flatMap((flagHit) => {
+    const analysis = analyse(flagHit, variants, terms);
     // A flag the query spells out is what the user asked for, whatever the prose around it says.
-    const reading = spelled.has(flagHit.flag.name.toLowerCase())
-      ? "neutral"
-      : polarity(flagHit, own, negatedWordOf);
-    return reading === "dropped"
-      ? []
-      : [{ ...analyse(flagHit, variants, terms), favoured: reading === "favoured" }];
+    if (spelled.has(flagHit.flag.name.toLowerCase())) return [{ ...analysis, favoured: false }];
+    const reads = polarity(flagHit, own, negatedWordOf);
+    const flag = { ...analysis, favoured: reads === "favoured" };
+    return reads !== "dropped" && isAskedFor(flag, hit.indexed.entry, variants, own, asksToDelete)
+      ? [flag]
+      : [];
   });
   const candidates = analysed.flatMap((flag) => {
     const value = suggestibleValue(flag, variants, own);

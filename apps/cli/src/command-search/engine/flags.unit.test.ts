@@ -399,6 +399,7 @@ describe("command search flags", () => {
     const stop = indexOf([
       entry("stop", {
         summary: "Stop the local stack",
+        impact: { default: "write", when: [{ flag: "no-backup", impact: "destructive" }] },
         flags: [{ name: "no-backup", description: "Deletes all data volumes after stopping." }],
       }),
     ]);
