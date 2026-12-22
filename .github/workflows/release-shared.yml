@@ -238,6 +238,7 @@ jobs:
         run: bun apps/cli/scripts/sync-versions.ts --version "${VERSION}"
 
       - name: Publish to npm
+        id: npm
         run: bun apps/cli/scripts/publish.ts --tag "${NPM_TAG}"
 
       # App tokens expire after an hour and publishing can take longer, so mint it right before
@@ -394,6 +395,11 @@ jobs:
           links: |
             GitHub Release=https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
             Release workflow=https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      - name: Explain how to retry with the original packages
+        if: failure() && (steps.npm.outcome == 'failure' || steps.npm.outcome == 'success')
+        run: |
+          echo "::warning::Choose Re-run failed jobs within seven days to reuse the original packages. Re-run all jobs deletes the artifact and may rebuild different bytes for a version already staged on npm."
 
   # Changelog backfill only needs tag + published GH release (from publish).
   # Runs in parallel with brew/scoop/smoke; must not gate distribution.
