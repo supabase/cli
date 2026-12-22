@@ -39,6 +39,9 @@
         }
       ],
       "target": "account",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -61,6 +64,9 @@
       "summary": "List all organizations",
       "description": "List all organizations the logged-in user belongs.",
       "target": "account",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

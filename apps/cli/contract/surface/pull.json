@@ -52,6 +52,15 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

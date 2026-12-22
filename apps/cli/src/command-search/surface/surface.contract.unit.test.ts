@@ -180,6 +180,19 @@ describe("the committed command search surface", () => {
     expect(wrong.map(pathOf)).toEqual([]);
   });
 
+  it("names only listed flags in what changes a command's impact", () => {
+    const unknown = allEntries.flatMap(({ path, flags, impact }) =>
+      (impact?.when ?? [])
+        .filter(({ flag }) => !(flags ?? []).some(({ name }) => name === flag))
+        .map(({ flag }) => `${path.join(" ")} --${flag}`),
+    );
+
+    expect(unknown).toEqual([]);
+    expect(entryAt("legacy", "stop")?.impact?.when).toEqual([
+      { flag: "no-backup", impact: "destructive" },
+    ]);
+  });
+
   it("keeps the hints of wrapped production flags", () => {
     const dataOnly = entryAt("legacy", "db dump")?.flags?.find(({ name }) => name === "data-only");
 

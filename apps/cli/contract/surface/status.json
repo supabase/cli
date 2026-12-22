@@ -32,6 +32,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "legacy",
       "hints": {
@@ -85,6 +88,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "selection": "stack",
       "hints": {
