@@ -1,8 +1,10 @@
 import {
   Cause,
+  Clock,
   Context,
   Effect,
   Exit,
+  Fiber,
   flow,
   Layer,
   Option,
@@ -85,7 +87,7 @@ export interface ResultReadyContext {
  */
 interface ManagedHooks<Flags, A, E> {
   /** May reject parsed input before required services are acquired or a project is resolved. */
-  readonly onFlagsParsed?: (flags: Flags) => Effect.Effect<void, E>;
+  readonly onFlagsParsed?: (flags: Flags) => Effect.Effect<void, E | RemovedSurfaceError>;
   /**
    * Runs once in every output mode after the handler returns and required cleanup succeeds.
    * Failure or interruption before that point skips the hook.
@@ -285,7 +287,9 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       flags,
       config: declaration.config,
       resultExitCode: Ref.get(appliedReportCode),
+      failureAtMillis: undefined as number | undefined,
     };
+    let awaitFailureWrite = Effect.void;
     // Acquire before instrumentation, as with Command.provide. Do not borrow a memoized scope
     // that could retain a required layer past the delivery boundary.
     const onFlagsParsed = declaration.hooks?.onFlagsParsed;
@@ -321,13 +325,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         const tracking = declared ? Option.none() : yield* Effect.serviceOption(CommandProject);
         const cacheRegisteredProject = Option.match(tracking, {
           onNone: () => Effect.void,
-          onSome: (project) =>
-            project.take.pipe(
-              Effect.flatMap((ref) =>
-                ref === undefined ? Effect.void : cacheProject(project, ref),
-              ),
-              Effect.uninterruptible,
-            ),
+          onSome: (project) => Effect.uninterruptible(bestEffort(project.drain)),
         });
         beforeFailure = cacheRegisteredProject;
         finalize = declared ? cacheProject(declared.cache, declared.ref) : cacheRegisteredProject;
@@ -419,10 +417,14 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
             const typed = Cause.findErrorOption(cause);
             if (Option.isSome(typed)) {
               const error = typed.value;
+              telemetry.failureAtMillis = yield* Clock.currentTimeMillis;
               yield* hintMissingLogin(error);
-              return yield* ignoreStdoutClosed(
+              // Start the diagnostic before optional work, but don't let a full pipe block capture.
+              const writer = yield* ignoreStdoutClosed(
                 writeTerminal(() => output.fail(normalizeCliError(error))),
-              );
+              ).pipe(Effect.forkScoped({ startImmediately: true }));
+              awaitFailureWrite = Fiber.join(writer);
+              return;
             }
           }
           const report = response.reportFailure(cause);
@@ -437,7 +439,8 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       instrument,
       // Telemetry classifies the original failure; the caller still gets the delivery defect.
       Effect.catchCause((cause) =>
-        Ref.get(reportDefect).pipe(
+        awaitFailureWrite.pipe(
+          Effect.andThen(Ref.get(reportDefect)),
           Effect.flatMap((defect) =>
             Effect.failCause(Cause.hasInterruptsOnly(cause) ? cause : (defect ?? cause)),
           ),

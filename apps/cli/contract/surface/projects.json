@@ -47,6 +47,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -147,6 +150,9 @@
         }
       ],
       "target": "account",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -184,6 +190,9 @@
         }
       ],
       "target": "account",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -217,6 +226,9 @@
         }
       ],
       "target": "account",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

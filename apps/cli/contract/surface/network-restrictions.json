@@ -37,6 +37,9 @@
       "summary": "Get the current network restrictions",
       "description": "Get the current network restrictions.",
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -86,6 +89,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {

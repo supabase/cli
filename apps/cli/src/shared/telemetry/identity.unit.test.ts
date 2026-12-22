@@ -1,7 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Platform from "../runtime/platform.ts";
 import { Clock, Effect, FileSystem, Layer, Path, Schema } from "effect";
-import { useTempWorkdir } from "../../../tests/helpers/command-mocks.ts";
+import {
+  failWriteStringMatchingFsLayer,
+  useTempWorkdir,
+} from "../../../tests/helpers/command-mocks.ts";
+import { capturedStderr } from "../../../tests/helpers/mocks.ts";
 import { makeTelemetryIdentity, resetIdentity, resolveIdentity } from "./identity.ts";
 import { TelemetryConfigSchema, type TelemetryConfig } from "./types.ts";
 
@@ -135,6 +139,54 @@ describe("resolveIdentity", () => {
       yield* resolveIdentity(dir);
       const config = yield* readConfig(dir);
       expect(config.session_last_active).toBeGreaterThanOrEqual(before);
+    }).pipe(Effect.provide(fsLayer)),
+  );
+
+  it.effect("keeps the identity and warns once when telemetry.json cannot be saved", () =>
+    Effect.gen(function* () {
+      const stderr = capturedStderr();
+      const identity = yield* resolveIdentity(tempRoot.current).pipe(
+        Effect.provide(
+          Layer.merge(
+            failWriteStringMatchingFsLayer(() => true),
+            stderr.layer,
+          ),
+        ),
+      );
+      expect(identity).toMatchObject({ isFirstRun: true, saved: false });
+      expect(identity.deviceId).toMatch(UUID_PATTERN);
+      expect(stderr.writes).toEqual([
+        `Warning: could not save telemetry state in ${tempRoot.current}; set SUPABASE_TELEMETRY_DISABLED=1 to opt out\n`,
+      ]);
+    }).pipe(Effect.provide(fsLayer)),
+  );
+
+  it.effect("keeps a saved identity and warns once when telemetry.json cannot be updated", () =>
+    Effect.gen(function* () {
+      const dir = tempRoot.current;
+      yield* writeConfig(dir, {
+        consent: "granted",
+        device_id: "existing-device-id",
+        session_id: "existing-session-id",
+        session_last_active: yield* Clock.currentTimeMillis,
+      });
+      const stderr = capturedStderr();
+      const identity = yield* resolveIdentity(dir).pipe(
+        Effect.provide(
+          Layer.merge(
+            failWriteStringMatchingFsLayer(() => true),
+            stderr.layer,
+          ),
+        ),
+      );
+      expect(identity).toMatchObject({
+        deviceId: "existing-device-id",
+        isFirstRun: false,
+        saved: false,
+      });
+      expect(stderr.writes).toEqual([
+        `Warning: could not save telemetry state in ${dir}; set SUPABASE_TELEMETRY_DISABLED=1 to opt out\n`,
+      ]);
     }).pipe(Effect.provide(fsLayer)),
   );
 });

@@ -32,6 +32,15 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "no-backup",
+            "impact": "destructive"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "legacy",
       "hints": {
@@ -72,6 +81,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "stack",
       "hints": {

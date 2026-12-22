@@ -25,9 +25,19 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { domainsCreate } from "./create.handler.ts";
+import { domainsCreateDelivery, type DomainsCreateFlags } from "./create.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
+
+const domainsCreate = (flags: DomainsCreateFlags) =>
+  CommandExecutor.use((executor) => executor.run(domainsCreateDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["domains", "create"])]),
+  );
 
 const CUSTOM_HOSTNAME = "shop.acme.dev";
 const EXPECTED_CNAME = `${VALID_REF}.supabase.co.`;
@@ -177,7 +187,9 @@ describe("domains create integration", () => {
       expect(postedToInitialize(api)).toBe(true);
       assertPermissionDrift({ command: "domains create", requests: api.requests });
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(
+        analytics.captured.filter(({ event }) => event === "cli_command_executed"),
+      ).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -190,10 +202,31 @@ describe("domains create integration", () => {
       const exit = yield* Effect.exit(domainsCreate(flags()));
       expect(Exit.isFailure(exit)).toBe(true);
       expect(api.requests).toHaveLength(2);
-      expect(analytics.captured).toHaveLength(0);
+      expect(
+        analytics.captured.filter(({ event }) => event === "cli_command_executed"),
+      ).toHaveLength(1);
+      expect(analytics.captured.map(({ event }) => event)).not.toContain("cli_upgrade_suggested");
       expect(out.stderrText).not.toContain("Plans and add-ons:");
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect("interrupting DNS completes cleanup without a POST or terminal result", () =>
+    Effect.gen(function* () {
+      const dnsRequested = yield* Deferred.make<void>();
+      const { layer, api, out, linkedProjectCache, telemetry } = setup({
+        dnsRequested,
+        format: "stream-json",
+      });
+      const fiber = yield* domainsCreate(flags()).pipe(Effect.provide(layer), Effect.forkChild);
+      yield* Deferred.await(dnsRequested);
+      yield* Fiber.interrupt(fiber);
+      expect(postedToInitialize(api)).toBe(false);
+      expect(out.events).toEqual([]);
+      expect(out.failures).toEqual([]);
+      expect(telemetry.flushed).toBe(true);
+      expect(linkedProjectCache.cached).toBe(true);
+    }),
+  );
 
   it.effect("fails before any POST when the CNAME lookup transport fails", () => {
     const { layer, api } = setup({ cname: "transport-fail" });
@@ -295,8 +328,19 @@ describe("domains create integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* domainsCreate(flags());
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ custom_hostname: CUSTOM_HOSTNAME });
+      const result = yield* decodeJson(out.stdoutText);
+      expect(result).toMatchObject({ custom_hostname: CUSTOM_HOSTNAME });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("emits one stream result after DNS and initialization", () => {
+    const { layer, out, api } = setup({ format: "stream-json" });
+    return Effect.gen(function* () {
+      yield* domainsCreate(flags());
+      expect(api.requests.map(({ method }) => method)).toEqual(["GET", "POST"]);
+      expect(out.events).toMatchObject([
+        { type: "result", data: { ...HOSTNAME_RESPONSE, message: "" } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
