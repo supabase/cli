@@ -13,8 +13,9 @@
     "./openapi.json": "./src/generated/openapi.json"
   },
   "scripts": {
-    "generate:spec": "bun run scripts/download-openapi.ts",
-    "generate": "pnpm run generate:spec && bun run scripts/generate.ts",
+    "generate:download": "bun run scripts/download-openapi.ts",
+    "generate:sdk": "bun run scripts/generate.ts",
+    "generate": "pnpm run generate:download && pnpm run generate:sdk",
     "generate:check": "pnpm generate && pnpm --workspace-root run fmt:fix && git diff --exit-code -- src/generated scripts/openapi-upstream.json scripts/openapi-source.json",
     "test": "pnpm run test:unit && pnpm run test:integration",
     "test:unit": "pnpm exec turbo run @supabase/api#test:unit:run --",

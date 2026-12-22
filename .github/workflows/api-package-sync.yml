@@ -23,7 +23,7 @@ jobs:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
 
       - name: Download upstream OpenAPI snapshot
-        run: pnpm run generate:spec
+        run: pnpm run generate:download
         working-directory: packages/api
         env:
           SUPABASE_API_URL: https://api.supabase.com
@@ -32,7 +32,7 @@ jobs:
         id: generate
         # A failed regeneration still opens the sync PR with the new snapshot, where the checks fail.
         continue-on-error: true
-        run: bun run scripts/generate.ts
+        run: pnpm run generate:sdk
         working-directory: packages/api
 
       - name: Regenerate API commands

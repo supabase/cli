@@ -109,13 +109,13 @@ pnpm generate:check  # Regenerate in place and fail on any resulting diff
 
 The spec is built in two steps, so the only network access is the download:
 
-1. `pnpm generate:spec` fetches the upstream OpenAPI documents, `{baseUrl}/api/v1-json` and
+1. `pnpm generate:download` fetches the upstream OpenAPI documents, `{baseUrl}/api/v1-json` and
    `{baseUrl}/api/v2-json`, and merges them into `scripts/openapi-upstream.json` (paths and
    `components.schemas` are unioned, and `info.title` is normalized to `Supabase API`). The
    snapshot keeps only the keys the generator consumes (`openapi`, `info`, `paths`,
    `components.schemas`); upstream extras such as `servers`, `tags`, and
    `components.securitySchemes` are dropped. This is the only step that needs the network.
-2. `scripts/generate.ts` runs offline. It applies `scripts/openapi-overrides.json` to the
+2. `pnpm generate:sdk` runs offline. It applies `scripts/openapi-overrides.json` to the
    snapshot, validates the result — operation ids must be unique, and version-prefixed operation
    ids must match the path's leading segment — writes `src/generated/openapi.json`, and renders
    the SDK modules from it.
@@ -132,7 +132,7 @@ The base URL is resolved in this order:
 
 1. `SUPABASE_API_URL` environment variable
 2. `scripts/openapi-source.json`, a committed sidecar file (`{ "baseUrl": ... }`) that is
-   rewritten after every successful `pnpm generate:spec` run
+   rewritten after every successful `pnpm generate:download` run
 3. `https://api.supabase.com`
 
 To refresh from staging instead of production:
