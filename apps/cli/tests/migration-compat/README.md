@@ -52,6 +52,13 @@ empty stderr, request sequence, and exit code 1 still match the capture. The cre
 before profile persistence failed and is not rolled back. Every other login case compares
 against its capture without this adjustment.
 
+## Approved branch region difference
+
+The Management API returns a required `region` on branches, which the historical captures predate.
+For successful `branches-selector` and `branches-update-standalone` updates, `branch-provisioning`
+creates and populated `hosted-inventory` branch lists, the verifier asserts that machine output
+contains the field and matches the capture once it is removed.
+
 ## Approved inventory failure differences (CLI-3402)
 
 The historical `hosted-inventory` and `inventory-variants` captures stay unchanged. Error output

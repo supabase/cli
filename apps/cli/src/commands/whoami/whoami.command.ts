@@ -24,7 +24,11 @@ export type WhoamiFlags = CliCommand.Command.Config.Infer<typeof config>;
 export const whoamiExecution = {
   config,
   handler: whoami,
-  output: Schema.Struct({ id: Schema.String, email: Schema.String, username: Schema.String }),
+  output: Schema.Struct({
+    id: Schema.String,
+    email: Schema.NullOr(Schema.String),
+    username: Schema.String,
+  }),
   hooks: {
     onResultReady: (
       { profile }: { profile: Parameters<typeof renderWhoamiTable>[0] },

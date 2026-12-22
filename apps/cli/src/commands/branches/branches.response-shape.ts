@@ -31,6 +31,7 @@ export const BRANCH_RESPONSE_SHAPE: OutputShape = shapeStruct([
   ["pr_number", shapePtr(shapeInt)],
   ["preview_project_status", shapePtr(shapeString)],
   ["project_ref", shapeString],
+  ["region", shapeString],
   ["review_requested_at", shapePtr(shapeTime)],
   ["status", shapeString],
   ["updated_at", shapeTime],
