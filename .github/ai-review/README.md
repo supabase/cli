@@ -240,7 +240,8 @@ run 400s on the output schema because of this, drop `pattern`/`minItems` from
   can, including `/proc/<pid>/environ`. `claude-review` therefore gives the key
   to a loopback proxy that forwards only `POST /v1/messages` and
   `/v1/messages/count_tokens`, and runs Claude as `ai-review`, a separate user
-  with no sudo that cannot read the proxy's environment.
+  with no sudo that cannot read the proxy's environment. Claude can still run up
+  charges through the proxy, so the key itself should be spend-capped.
 - **Codex's sandbox.** `codex-review` sets `safety-strategy: drop-sudo`
   (removes sudo from the process running Codex — the action's own docs call
   out that a sudo-capable process can read secrets like `OPENAI_API_KEY` out
