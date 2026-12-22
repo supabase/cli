@@ -14350,6 +14350,7 @@ export const V2GetOrganizationBillingSubscriptionOutput = Schema.Struct({
                   }),
                 ),
               }),
+              Schema.Null,
             ],
             { mode: "oneOf" },
           ).annotate({ description: "Price of the rate, or null when usage is not charged." }),

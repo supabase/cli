@@ -28,6 +28,7 @@ apps/cli/src/**/*.generated.ts text eol=lf
 # files are listed, not their hand-written inputs.
 packages/api/src/generated/* linguist-generated=true
 packages/api/scripts/openapi-source.json linguist-generated=true
+packages/api/scripts/openapi-upstream.json linguist-generated=true
 packages/stack/src/functions/generated/* text eol=lf linguist-generated=true
 apps/cli/src/shared/feedback/database.types.ts linguist-generated=true
 apps/cli/schemas/** linguist-generated=true

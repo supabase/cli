@@ -117,6 +117,28 @@ describe("whoami integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("reports a profile without a primary email as null in JSON and - in the table", () => {
+    const noEmail = { ...SAMPLE_PROFILE, primary_email: null };
+    const json = setup({ format: "json", response: noEmail });
+    const text = setup({ response: noEmail });
+    return Effect.gen(function* () {
+      yield* whoami({}).pipe(Effect.provide(json.layer));
+      yield* whoami({}).pipe(Effect.provide(text.layer));
+
+      const payload: unknown = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+        json.out.stdoutText,
+      );
+      expect(payload).toEqual({
+        id: SAMPLE_PROFILE.gotrue_id,
+        email: null,
+        username: SAMPLE_PROFILE.username,
+      });
+      expect(text.out.stdoutText.split("\n")).toContain(
+        "   5a5c1690-8f6f-4b95-b76c-97b80a8868fc | cli-owner | -     ",
+      );
+    });
+  });
+
   it.effect("emits the bare CLI identity contract for --output-format stream-json", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
