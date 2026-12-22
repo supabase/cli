@@ -89,6 +89,7 @@ const FEATURE_BRANCH: (typeof V1ListAllBranchesOutput.Type)[number] = {
   name: "feature-branch",
   project_ref: BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",

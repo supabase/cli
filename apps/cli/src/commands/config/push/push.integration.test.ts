@@ -207,6 +207,7 @@ const BRANCH_LIST_ITEM = {
   name: "feat-x",
   project_ref: BRANCH_REF,
   parent_project_ref: PARENT_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -221,6 +222,7 @@ const BRANCH_BY_NAME = {
   name: "staging",
   project_ref: BRANCH_REF,
   parent_project_ref: REF,
+  region: "us-east-1",
   is_default: false,
   persistent: true,
   status: "MIGRATIONS_PASSED",
@@ -240,6 +242,7 @@ const DEFAULT_BRANCH = {
 /** `V1GetABranchConfig` body for a UUID `--remote` lookup. */
 const BRANCH_CONFIG = {
   ref: UUID_TARGET_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
