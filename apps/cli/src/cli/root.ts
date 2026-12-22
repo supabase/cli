@@ -1,6 +1,6 @@
 import { Effect, type Exit, Layer } from "effect";
 import { Command } from "effect/cli";
-import { rootDescription } from "./root-help.ts";
+import { rootHelpDescription } from "./root-help.ts";
 import { backupsCommand } from "../commands/backups/backups.command.ts";
 import { bootstrapCommand } from "../commands/bootstrap/bootstrap.command.ts";
 import { branchesCommand } from "../commands/branches/branches.command.ts";
@@ -149,13 +149,9 @@ const agentDefaultOutputFormatFor = (
   return "json";
 };
 
-/** The pointer root help gives to finding a command, below the build label. */
-const ROOT_HELP_HINT =
-  "Find a command with `supabase help search <task words>`; see its details with `supabase <command> --help`.";
-
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
-    Command.withDescription(`${rootDescription(CLI_VERSION)}\n\n${ROOT_HELP_HINT}`),
+    Command.withDescription(rootHelpDescription(CLI_VERSION)),
     Command.withSubcommands(
       withApiCommands(
         [
