@@ -40,6 +40,34 @@ export const coverage = (
 };
 
 /**
+ * Coverage with each term weighed by how few entries have it, so a word no entry knows weighs most:
+ * in "nuke local db" the two words every other command has do not outweigh the one that says what
+ * to do. A term also counts as covered when a word it expands to is shown.
+ */
+export const rarityCoverage = (
+  index: SearchIndex,
+  top: CommandHit | undefined,
+  terms: ReadonlyArray<string>,
+): number => {
+  const words = top === undefined ? undefined : index.coverageTokens[top.entryIndex];
+  if (words === undefined) return 0;
+  const everyone = index.coverageTokens;
+  let total = 0;
+  let covered = 0;
+  for (const term of terms) {
+    const variants = queryTerm(term) ?? [];
+    const shows = (tokens: ReadonlySet<string>) =>
+      variants.some((variant) => tokens.has(variant)) || covers(tokens, term);
+    const count = everyone.filter(shows).length;
+    // The inverse document frequency BM25 uses, which stays positive for a word most entries have.
+    const weight = Math.log(1 + (everyone.length - count + 0.5) / (count + 0.5));
+    total += weight;
+    if (shows(words)) covered += weight;
+  }
+  return total === 0 ? 0 : covered / total;
+};
+
+/**
  * How far the top shown match leads the best match outside its family, as a share of the top
  * score. `matches` is every match best first, groups left out of the list included: a group that
  * outscores the top match is a rival even when it is not shown, and the lead is then negative.
