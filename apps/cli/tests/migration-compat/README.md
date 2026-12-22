@@ -65,7 +65,8 @@ is not a compatibility contract, so two failure paths differ on purpose:
   now runs before the handler prints the `--stack-id` deprecation line. Stdout, request sequence,
   and exit code still match the capture.
 
-Every other case in both scenarios compares against its capture without adjustment.
+Every other case in both scenarios compares against its capture without adjustment, except the
+`inventory-variants` `projects/*` cases covered by the approved `projects list` difference below.
 
 ## Approved project API key failure differences (CLI-3403)
 
@@ -128,6 +129,13 @@ For `backups-restore`, a resolved target appears in machine errors even when a l
 selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the verifier expects
 only the leading `target` field to be added to the historical error. Plain-text errors and errors
 before target resolution remain unchanged.
+
+## Approved `projects list` difference (CLI-3555)
+
+The historical captures stay unchanged. Listing projects does not need a linked project, so the CLI
+no longer prints `Cannot find project ref. Have you run supabase link?`. For every `projects-list`
+and `projects-list-raw` case and each `inventory-variants` `projects/*` case, the verifier removes
+only that stderr line; stdout, exit code, and request sequence still match.
 
 ## Approved `migration new` difference (CLI-3118)
 
