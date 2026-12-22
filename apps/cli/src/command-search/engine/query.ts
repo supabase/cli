@@ -71,7 +71,8 @@ const queryWords = (text: string): ReadonlyArray<QueryWord> => {
       justNegated = negating;
     } else {
       words.push({ word: token, negated: negating, at });
-      if (!isStopword(token)) justNegated = false;
+      // The `t` of "don't" is a fragment, not a word between "don" and what follows it.
+      if (token.length > 1 && !isStopword(token)) justNegated = false;
     }
   }
   return words;

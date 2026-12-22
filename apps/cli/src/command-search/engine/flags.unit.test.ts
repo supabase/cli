@@ -448,6 +448,7 @@ describe("command search flags", () => {
       ["stop without a backup", ["no-backup"]],
       // "not" negates "skip", so the backup stays on.
       ["stop, do not skip the backup", []],
+      ["stop, don't skip the backup", []],
       // The query turns off what `--no-backup` does.
       ["stop without deleting data, keep the backup", []],
       // "backups" is what it turns off, but "deleting" and "data" are what it does.
