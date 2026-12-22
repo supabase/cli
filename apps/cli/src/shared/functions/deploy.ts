@@ -1799,8 +1799,18 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
 
   const sourceSha256 = yield* calculateSourceChecksum(metadata, files);
   if (!forceBundle && remote?.source_sha256 === sourceSha256) {
-    yield* output.raw(`No change found in Function: ${config.slug}\n`, "stderr");
-    return Option.none<DeployFunctionResponse>();
+    if (remote?.verify_jwt !== metadata?.verify_jwt) {
+      return {
+        status: "MetadataOnly" as const,
+        fn: {
+          ...remote,
+          verify_jwt: metadata.verify_jwt,
+        },
+      };
+    }
+
+    yield* output.raw(`No change found in Function: ${config.slug}\n`);
+    return { status: "Skipped" as const };
   }
 
   const response = yield* rateLimitedRequest(
@@ -1845,8 +1855,9 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   // A 201 whose body is not the expected JSON is an API-response problem, not a
   // transport failure — surface it via FunctionsApiStatusError so it classifies
   // as api_status rather than network.
-  return Option.some(
-    yield* decodeDeployFunctionResponse(body).pipe(
+  return {
+    status: "Deployed" as const,
+    fn: yield* decodeDeployFunctionResponse(body).pipe(
       Effect.mapError(
         (error) =>
           new FunctionsApiStatusError({
@@ -1856,7 +1867,7 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
           }),
       ),
     ),
-  );
+  };
 });
 
 function bulkUpdateStatus(
@@ -2285,17 +2296,15 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     return yield* new NoFunctionsToDeployError({ message: "All Functions are up to date." });
   }
 
-  const remoteBySlug = enabled.some((config) => config.verifyJwt === undefined)
-    ? new Map(
-        (yield* listRemoteFunctions(api, projectRef, apiMaxRetries)).map((fn) => [fn.slug, fn]),
-      )
-    : new Map<string, RemoteFunction>();
+  const remoteBySlug = new Map(
+    (yield* listRemoteFunctions(api, projectRef, apiMaxRetries)).map((fn) => [fn.slug, fn]),
+  );
 
   const [singleConfig] = enabled;
   if (enabled.length === 1 && singleConfig !== undefined) {
     const remoteFunction = remoteBySlug.get(singleConfig.slug);
 
-    yield* uploadFunctionSource(
+    const result = yield* uploadFunctionSource(
       api,
       projectRef,
       sourceRoot,
@@ -2307,6 +2316,15 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
       false,
       remoteFunction,
     );
+
+    if (result.status === "MetadataOnly") {
+      yield* bulkUpdateRemoteFunctions(
+        api,
+        projectRef,
+        [yield* toBulkUpdateItem(result.fn)],
+        apiMaxRetries,
+      );
+    }
     return;
   }
 
@@ -2331,12 +2349,13 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
           false,
           remoteBySlug.get(config.slug),
         ).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.succeed(Option.none<BulkUpdateFunction>()),
-              onSome: (uploaded) => toBulkUpdateItem(uploaded).pipe(Effect.map(Option.some)),
-            }),
-          ),
+          Effect.flatMap((result) => {
+            if (result.status === "Skipped") {
+              return Effect.succeed(Option.none<BulkUpdateFunction>());
+            }
+
+            return toBulkUpdateItem(result.fn).pipe(Effect.map(Option.some));
+          }),
         );
       }).pipe(
         Effect.map((value) => ({ success: true as const, value })),
