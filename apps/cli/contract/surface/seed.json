@@ -33,6 +33,9 @@
       "summary": "Seed buckets declared in storage.buckets",
       "description": "Seed buckets declared in storage.buckets.",
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

@@ -12,6 +12,9 @@
       "summary": "Log out and delete access tokens locally",
       "description": "Log out and delete access tokens locally.",
       "target": "account",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

@@ -68,6 +68,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

@@ -25,6 +25,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "legacy",
       "hints": {
@@ -109,6 +112,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "stack",
       "hints": {

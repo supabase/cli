@@ -76,6 +76,15 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -116,6 +125,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -168,6 +180,19 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          },
+          {
+            "flag": "force",
+            "impact": "destructive"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -206,6 +231,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -254,6 +282,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
