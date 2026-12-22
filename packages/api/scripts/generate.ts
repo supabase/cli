@@ -1105,10 +1105,25 @@ function renderSchemaSource(
   };
 
   // The type alias is only needed where the runtime schema suspends on itself.
-  const renderDeclaration = ({ fragments }: { readonly fragments: ReadonlyArray<string> }) => {
+  const renderDeclaration = ({
+    binding,
+    fragments,
+  }: {
+    readonly binding: Codegen.Binding;
+    readonly fragments: ReadonlyArray<string>;
+  }) => {
     const runtime = fragments.find((fragment) => fragment.startsWith("export const "))!;
     return (runtime.includes("Schema.suspend(") ? fragments : [runtime])
-      .map(finalizeCode)
+      .map((fragment) => {
+        const code = finalizeCode(fragment);
+        if (fragment !== runtime || !operationBindings.has(binding)) return code;
+        const prefix = `export const ${binding.preferredName} = `;
+        if (!code.startsWith(prefix)) {
+          throw new Error("Expected an exported operation schema declaration");
+        }
+        const name = binding.preferredName;
+        return `const get${name} = /* @__PURE__ */ lazySchema(() => ${code.slice(prefix.length)});\nexport const ${name} = /* @__PURE__ */ get${name}();`;
+      })
       .join("\n");
   };
 
@@ -1133,7 +1148,12 @@ function renderSchemaSource(
   }
 
   if (operationDeclarations.length > 0) {
-    parts.push("// operation schemas", ...operationDeclarations.map(renderDeclaration));
+    parts.push("// operation schemas");
+    parts.push(
+      "const lazySchema = <A>(make: () => A): (() => A) => { let cached: A | undefined; return () => (cached ??= make()); };",
+      "// PURE lets Bun discard unused lazy factories and named schemas when importing a single operation schema.",
+    );
+    parts.push(...operationDeclarations.map(renderDeclaration));
   }
 
   for (const operation of operations) {
@@ -1190,8 +1210,8 @@ export function renderContracts(
     headerParams: ${JSON.stringify(operation.headerParams)},
     requestBody: ${renderRequestBody(operation.requestBody)},
     response: ${renderResponse(operation.response)},
-    inputSchema: ${operation.inputSchemaName},
-    outputSchema: ${operation.outputSchemaName},
+    get inputSchema() { return get${operation.inputSchemaName}(); },
+    get outputSchema() { return ${operation.response.kind === "void" ? operation.outputSchemaName : `get${operation.outputSchemaName}()`}; },
   },`;
     })
     .join("\n");
