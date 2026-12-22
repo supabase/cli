@@ -19,9 +19,8 @@ const isFamily = (a: string, b: string): boolean =>
   a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
 
 /**
- * Share of the query's distinctive terms the top match shows. Terms found in many entries (for
- * example "supabase" or "project") say nothing about which one the user means, so they neither
- * raise nor lower it.
+ * Share of the query's distinctive terms the top match shows. Terms found in many entries, such as
+ * "project", say nothing about which one the user means, so they do not count.
  */
 const coverage = (
   index: SearchIndex,
@@ -41,9 +40,8 @@ const coverage = (
 };
 
 /**
- * Coverage with each term weighed by how few entries have it, so a word no entry knows weighs most:
- * in "nuke local db" the two words every other command has do not outweigh the one that says what
- * to do. A term also counts as covered when a word it expands to is shown.
+ * Coverage with each term, or a word it expands to, weighed by how few entries have it: in "nuke
+ * local db" two common words do not outweigh the unknown one that says what to do.
  */
 const rarityCoverage = (
   index: SearchIndex,
@@ -60,7 +58,6 @@ const rarityCoverage = (
     const shows = (tokens: ReadonlySet<string>) =>
       variants.some((variant) => tokens.has(variant)) || covers(tokens, term);
     const count = everyone.filter(shows).length;
-    // The inverse document frequency BM25 uses, which stays positive for a word most entries have.
     const weight = Math.log(1 + (everyone.length - count + 0.5) / (count + 0.5));
     total += weight;
     if (shows(words)) covered += weight;
@@ -85,14 +82,9 @@ const isRuledOut = (top: CommandHit | undefined, refused: ReadonlyArray<string>)
   return refused.some((term) => queryTerm(term)?.some((variant) => path.has(variant)));
 };
 
-/**
- * Why a match is not confident: `ruled-out` when the query asks not to do it, `coverage` when it
- * shows too few of the words, `margin` when another command is about as good, and `flag` when the
- * query is only flags that several commands or none can take.
- */
+/** `flag` is a query of only flags that no single command takes. */
 export type Weakness = "ruled-out" | "coverage" | "margin" | "flag";
 
-/** What makes the top ranked match weak, if anything. */
 export const weaknessOf = (
   index: SearchIndex,
   top: CommandHit | undefined,
@@ -102,6 +94,5 @@ export const weaknessOf = (
   if (isRuledOut(top, refused)) return "ruled-out";
   const covered = Math.min(coverage(index, top, terms), rarityCoverage(index, top, terms));
   if (covered <= MIN_COVERAGE) return "coverage";
-  // Written so that a top match with no score of its own, whose lead is not a number, is weak too.
   return margin(top, matches) >= MIN_MARGIN ? undefined : "margin";
 };

@@ -25,7 +25,6 @@ export interface QueryReading {
   readonly typedPath: string;
 }
 
-/** How a command line starts, before the command's own path. */
 const PROGRAM_NAME = /^\s*(?:npx\s+)?supabase(?=\s|$)/i;
 const FIRST_FLAG = /(?:^|\s)-/;
 
