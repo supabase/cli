@@ -1,16 +1,11 @@
 import type { Option, Redacted } from "effect";
 import { Context } from "effect";
 
-/**
- * Built-in profile names with hard-coded API URLs.
- *
- * `CommandSettings.profile` is typed as `string` (not this union) because
- * this also supports YAML profile files where `name:` is arbitrary user
- * input. See `command-settings.layer.ts` for the resolution semantics.
- */
-export type ProfileName = "supabase" | "supabase-staging" | "supabase-local" | "snap";
-
 interface CommandSettingsShape {
+  /**
+   * The built-in name or the profile file's `name:` field. A `string`, not `ProfileName`, since a
+   * profile file's name is free-form.
+   */
   readonly profile: string;
   readonly apiUrl: string;
   /** Raw SUPABASE_PROFILE value; Some("") differs from an absent variable. */
