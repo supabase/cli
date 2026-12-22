@@ -20,9 +20,19 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { domainsActivate } from "./activate.handler.ts";
+import { domainsActivateDelivery, type DomainsActivateFlags } from "./activate.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
+
+const domainsActivate = (flags: DomainsActivateFlags) =>
+  CommandExecutor.use((executor) => executor.run(domainsActivateDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["domains", "activate"])]),
+  );
 
 const HOSTNAME_RESPONSE: typeof V1GetHostnameConfigOutput.Type = {
   status: "5_services_reconfigured",
@@ -116,7 +126,9 @@ describe("domains activate integration", () => {
       expect(api.requests).toHaveLength(1);
       assertPermissionDrift({ command: "domains activate", requests: api.requests });
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(
+        analytics.captured.filter(({ event }) => event === "cli_command_executed"),
+      ).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -139,8 +151,8 @@ describe("domains activate integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* domainsActivate(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ status: "5_services_reconfigured" });
+      const result = yield* decodeJson(out.stdoutText);
+      expect(result).toMatchObject({ status: "5_services_reconfigured" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -243,6 +255,7 @@ describe("domains activate integration", () => {
 });
 
 describeHostedConsent("domains activate", {
+  promptDetail: "Third-party auth providers stop working on the Supabase-provisioned subdomain.",
   api: { response: { status: 201, body: HOSTNAME_RESPONSE } },
   invoke: () => ({ run: domainsActivate(baseFlags) }),
 });

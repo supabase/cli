@@ -29,6 +29,7 @@ import {
   postgresConfigMixedFailures,
   postgresConfigStandalone,
 } from "./postgres-config.scenario.ts";
+import { domains } from "./domains.scenario.ts";
 import { encryption } from "./encryption.scenario.ts";
 import { sso, ssoFailures } from "./sso.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
@@ -48,6 +49,7 @@ import type { Scenario } from "./scenario.ts";
 
 import { link } from "./link.scenario.ts";
 import { login, logout, unlink } from "./association.scenario.ts";
+import { vanitySubdomains } from "./vanity-subdomains.scenario.ts";
 import { whoami } from "./whoami.scenario.ts";
 
 export const scenarios: readonly Scenario[] = [
@@ -80,6 +82,7 @@ export const scenarios: readonly Scenario[] = [
   postgresConfigMissingToken,
   postgresConfigMixedFailures,
   postgresConfigStandalone,
+  domains,
   encryption,
   networkBansGet,
   networkBansRemove,
@@ -99,6 +102,7 @@ export const scenarios: readonly Scenario[] = [
   login,
   logout,
   unlink,
+  vanitySubdomains,
   whoami,
   storage,
   servicesInventory,
