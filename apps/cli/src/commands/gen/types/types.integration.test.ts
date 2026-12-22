@@ -522,6 +522,7 @@ const setup = Effect.fnUntraced(function* (
         (({ branch_id_or_ref }) =>
           Effect.succeed({
             ref: branch_id_or_ref,
+            region: "us-east-1",
             postgres_version: "15.1",
             postgres_engine: "15",
             release_channel: "ga",
@@ -1203,6 +1204,7 @@ describe("gen types", () => {
           getABranchConfig: ({ branch_id_or_ref }) =>
             Effect.succeed({
               ref: branch_id_or_ref,
+              region: "us-east-1",
               postgres_version: "15.1",
               postgres_engine: "15",
               release_channel: "ga",
@@ -2286,6 +2288,7 @@ describe("gen types", () => {
               getABranchConfig: ({ branch_id_or_ref }) =>
                 Effect.succeed({
                   ref: branch_id_or_ref,
+                  region: "us-east-1",
                   postgres_version: "15.1",
                   postgres_engine: "15",
                   release_channel: "ga",
@@ -2339,6 +2342,7 @@ describe("gen types", () => {
           getABranchConfig: ({ branch_id_or_ref }) =>
             Effect.succeed({
               ref: branch_id_or_ref,
+              region: "us-east-1",
               postgres_version: "15.1",
               postgres_engine: "15",
               release_channel: "ga",
@@ -2375,6 +2379,7 @@ describe("gen types", () => {
           getABranchConfig: ({ branch_id_or_ref }) =>
             Effect.succeed({
               ref: branch_id_or_ref,
+              region: "us-east-1",
               postgres_version: "15.1",
               postgres_engine: "15",
               release_channel: "ga",
@@ -2429,6 +2434,7 @@ describe("gen types", () => {
     const branchConfig = ({ branch_id_or_ref }: { readonly branch_id_or_ref: string }) =>
       Effect.succeed({
         ref: branch_id_or_ref,
+        region: "us-east-1",
         postgres_version: "15.1",
         postgres_engine: "15",
         release_channel: "ga",
@@ -2764,6 +2770,7 @@ describe("gen types", () => {
             getABranchConfig: ({ branch_id_or_ref }) =>
               Effect.succeed({
                 ref: branch_id_or_ref,
+                region: "us-east-1",
                 postgres_version: "15.1",
                 postgres_engine: "15",
                 release_channel: "ga",
@@ -3224,6 +3231,7 @@ describe("gen types", () => {
           getABranchConfig: ({ branch_id_or_ref }) =>
             Effect.succeed({
               ref: branch_id_or_ref,
+              region: "us-east-1",
               postgres_version: "15.1",
               postgres_engine: "15",
               release_channel: "ga",
@@ -3283,6 +3291,7 @@ describe("gen types", () => {
           getABranchConfig: ({ branch_id_or_ref }) =>
             Effect.succeed({
               ref: branch_id_or_ref,
+              region: "us-east-1",
               postgres_version: "15.1",
               postgres_engine: "15",
               release_channel: "ga",
@@ -4306,6 +4315,7 @@ const setupRecorded = Effect.fnUntraced(function* (opts: {
         if (branchMatch?.groups?.["ref"] !== undefined) {
           return jsonResponse(request, 200, {
             ref: branchMatch.groups["ref"],
+            region: "us-east-1",
             postgres_version: "15.1",
             postgres_engine: "15",
             release_channel: "ga",

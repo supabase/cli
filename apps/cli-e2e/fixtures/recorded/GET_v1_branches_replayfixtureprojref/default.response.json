@@ -16,6 +16,7 @@
     "postgres_version": "15.1.1.78",
     "postgres_engine": "supabase",
     "ref": "bbbbbbbbbbbbbbbbbbbb",
+    "region": "us-east-1",
     "release_channel": "ga",
     "status": "ACTIVE_HEALTHY"
   }

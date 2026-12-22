@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import {
   Cause,
+  Clock,
   Context,
   Deferred,
   Effect,
@@ -15,6 +16,7 @@ import { Command } from "effect/cli";
 import process from "node:process";
 import { vi } from "vitest";
 
+import { Analytics } from "../telemetry/analytics.service.ts";
 import { mockAnalytics, mockOutput } from "../../../tests/helpers/mocks.ts";
 import {
   mockLinkedProjectCacheLayer,
@@ -98,7 +100,9 @@ const runCommand = (options: {
   readonly writer?: Layer.Layer<Output>;
   readonly flush?: Effect.Effect<void>;
   readonly signal?: "SIGINT" | "SIGTERM";
-  readonly beforeDrain?: Effect.Effect<void>;
+  readonly beforeDrain?:
+    | Effect.Effect<void>
+    | ((signal: Effect.Effect<void>) => Effect.Effect<void>);
   readonly finishDrain?: Effect.Effect<void>;
   readonly duringDrain?: (signal: Effect.Effect<void>) => Effect.Effect<void>;
 }) =>
@@ -189,16 +193,15 @@ const runCommand = (options: {
         Effect.gen(function* () {
           const fiber = yield* run.pipe(Effect.forkScoped);
           yield* Effect.gen(function* () {
-            yield* options.beforeDrain ?? Effect.void;
+            const interrupt = Deferred.succeed(signal, options.signal ?? "SIGINT").pipe(
+              Effect.andThen(Deferred.await(signalWon)),
+            );
+            yield* typeof options.beforeDrain === "function"
+              ? options.beforeDrain(interrupt)
+              : (options.beforeDrain ?? Effect.void);
             yield* drain.awaitHeld;
             expect(attempts).toEqual([]);
-            yield* (
-              options.duringDrain?.(
-                Deferred.succeed(signal, options.signal ?? "SIGINT").pipe(
-                  Effect.andThen(Deferred.await(signalWon)),
-                ),
-              ) ?? Effect.void
-            );
+            yield* options.duringDrain?.(interrupt) ?? Effect.void;
           }).pipe(Effect.ensuring(drain.open));
           return yield* Fiber.join(fiber);
         }),
@@ -211,6 +214,81 @@ const runCommand = (options: {
       processState.output = undefined;
     }
   });
+
+it.live.each(["release", "interrupt"] as const)(
+  "captures the failure before a blocked JSON write completes (%s)",
+  (action) =>
+    Effect.gen(function* () {
+      const out = mockOutput({ format: "json" });
+      const analytics = mockAnalytics();
+      const write = yield* gate;
+      const captured = yield* Deferred.make<void>();
+      const layer = Layer.effect(
+        Analytics,
+        Effect.map(Analytics, (service) =>
+          Analytics.of({
+            ...service,
+            capture: (event, properties) =>
+              service
+                .capture(event, properties)
+                .pipe(Effect.tap(() => Deferred.succeed(captured, undefined))),
+          }),
+        ),
+      ).pipe(Layer.provide(analytics.layer));
+      let now = 1000;
+      const writer = Layer.effect(
+        Output,
+        Effect.map(Output, (output) => ({
+          ...output,
+          fail: (error) =>
+            output.fail(error).pipe(
+              Effect.andThen(() => {
+                now += 750;
+                return write.hold;
+              }),
+            ),
+        })),
+      ).pipe(Layer.provide(out.layer));
+      const attempts = yield* runCommand({
+        out,
+        writer,
+        analytics: { ...analytics, layer },
+        handler: Effect.sync(() => {
+          now += 20;
+        }).pipe(Effect.andThen(Effect.fail(managedError))),
+        beforeDrain: (interrupt) =>
+          Effect.gen(function* () {
+            yield* write.awaitHeld;
+            yield* Deferred.await(captured).pipe(Effect.timeout("2 seconds"), Effect.orDie);
+            expect(out.failures).toEqual(report);
+            if (action === "interrupt") yield* interrupt;
+            else yield* write.open;
+          }),
+      }).pipe(
+        Effect.updateService(Clock.Clock, (clock) => ({
+          currentTimeMillis: Effect.sync(() => now),
+          currentTimeMillisUnsafe: () => now,
+          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+          currentTimeNanos: clock.currentTimeNanos,
+          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+          monotonicTimeNanos: clock.monotonicTimeNanos,
+          sleep: (duration) => clock.sleep(duration),
+        })),
+      );
+      expect(attempts).toEqual([action === "interrupt" ? 130 : 7]);
+      expect(out.failures).toEqual(report);
+      expect(analytics.captured).toEqual([
+        expect.objectContaining({
+          event: "cli_command_executed",
+          properties: expect.objectContaining({
+            duration_ms: 20,
+            exit_code: 1,
+            error_fingerprint: "error:unknown",
+          }),
+        }),
+      ]);
+    }),
+);
 
 it.live.each(["closed stdout", "failed writer", "release defect", "acquisition failure"] as const)(
   "preserves legacy root failure routing for %s",

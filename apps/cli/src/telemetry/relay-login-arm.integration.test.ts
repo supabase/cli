@@ -71,9 +71,6 @@ const inProcess = <A, E>(
       analyticsLayer.pipe(
         Layer.provide(
           Layer.succeed(CliSettings, {
-            apiUrl: "https://api.supabase.com",
-            dashboardUrl: "https://supabase.com/dashboard",
-            projectHost: "supabase.co",
             telemetryPosthogHost: "https://project-telemetry.invalid",
             telemetryPosthogKey: Option.none(),
             accessToken: Option.none(),

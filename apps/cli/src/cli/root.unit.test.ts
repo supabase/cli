@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cliEntrypointForFeatures, rootDescription } from "./root.ts";
+import { cliEntrypointForFeatures } from "./root.ts";
+import { rootDescription } from "./root-help.ts";
 
 describe("rootDescription", () => {
   it("leaves stable releases unlabeled", () => {

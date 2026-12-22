@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, Layer, Schema } from "effect";
 import { create } from "../src/effect.ts";
 import { selection } from "./pins.ts";
@@ -32,7 +32,7 @@ const program = Effect.scoped(
   }),
 );
 
-await Effect.runPromise(
+NodeRuntime.runMain(
   program.pipe(
     Effect.provide(
       Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),

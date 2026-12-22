@@ -69,6 +69,7 @@ it.live(
                 }
                 return Response.json({
                   ref: branch,
+                  region: "us-east-1",
                   postgres_version: "15",
                   postgres_engine: "15",
                   release_channel: "ga",

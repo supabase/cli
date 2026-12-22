@@ -1,6 +1,7 @@
 import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Effect, FileSystem, Path, PlatformError } from "effect";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CLI_CONFIG_FLAGS } from "../../config/cli-config-key-annotations.ts";
@@ -293,6 +294,57 @@ const allSpecifiers = (source: string): Array<string> =>
     (match) => match[1]!,
   ).filter((specifier) => specifier.startsWith("."));
 
+/** Targets of the search engine load rule, as paths relative to `src/`. */
+const SEARCH_LOAD_TARGETS: ReadonlyArray<RegExp> = [
+  /^command-search\/engine\//,
+  /^command-search\/make-command-search\.ts$/,
+  /^command-search\/surface\/surface\.(?:extract|files)\.ts$/,
+  /^\.\.\/contract\/surface\//,
+];
+
+const SEARCH_LOAD_RUNTIME_IMPORTERS: ReadonlyArray<RegExp> = [
+  /^command-search\/engine\//,
+  /^command-search\/make-command-search\.ts$/,
+];
+
+const SEARCH_LOAD_DYNAMIC_IMPORTER = "command-search/command-search.layer.ts";
+
+/**
+ * Bun's own import scanner, the one its bundler reads: it reports static imports, re-exports,
+ * `require()` and dynamic `import()` with a literal specifier, and leaves out comments and
+ * imports that name only types, which Bun drops.
+ */
+const importScanner = new Bun.Transpiler({ loader: "ts" });
+
+const isSearchLoadTarget = (relativePath: string, specifier: string): boolean => {
+  if (specifier === "minisearch" || specifier.startsWith("minisearch/")) return true;
+  if (!specifier.startsWith(".")) return false;
+  const resolved = posix.normalize(posix.join(posix.dirname(relativePath), specifier));
+  return SEARCH_LOAD_TARGETS.some((target) => target.test(resolved));
+};
+
+/**
+ * Imports that load the search engine, MiniSearch or the committed surface outside the places
+ * allowed to: a runtime import only from the engine itself and `make-command-search.ts`, a dynamic
+ * import only from the command search layer. An import that names only types loads nothing.
+ */
+export function findSearchEngineLoads(relativePath: string, source: string): Array<string> {
+  const runtimeAllowed = SEARCH_LOAD_RUNTIME_IMPORTERS.some((importer) =>
+    importer.test(relativePath),
+  );
+  // The scanner rejects a shebang line, which a bin entry point starts with; it holds no import.
+  const code = source.replace(/^#!.*/, "");
+  return importScanner.scanImports(code).flatMap(({ kind, path: specifier }) => {
+    if (!isSearchLoadTarget(relativePath, specifier)) return [];
+    if (kind === "dynamic-import") {
+      return relativePath === SEARCH_LOAD_DYNAMIC_IMPORTER
+        ? []
+        : [`imports ${specifier} dynamically`];
+    }
+    return runtimeAllowed ? [] : [`imports ${specifier} at runtime`];
+  });
+}
+
 const isAnyTypeScript = (filePath: string): boolean => filePath.endsWith(".ts");
 
 const scanSource = (
@@ -528,6 +580,16 @@ layer(Platform.layer)("code structure", (it) => {
     }),
   );
 
+  it.effect(
+    "loads the search engine, MiniSearch and the committed surface only through the command search layer",
+    () =>
+      Effect.gen(function* () {
+        const files = (yield* walk(srcDir)).filter(isSourceFile);
+        const violations = yield* scanSource(files, findSearchEngineLoads);
+        expect(violations).toEqual([]);
+      }),
+  );
+
   it.effect("never imports loadCliProjectEnvironment, even in tests", () =>
     Effect.gen(function* () {
       const files = (yield* walk(srcDir)).filter(isAnyTypeScript);
@@ -719,5 +781,75 @@ describe("target guard rules", () => {
     ).toHaveLength(1);
     expect(findAdHocTargetLines("`Connecting to ${target.host} ${target.port}`")).toEqual([]);
     expect(findAdHocTargetLines('// "Connecting to local database"')).toEqual([]);
+  });
+});
+
+describe("search engine load guard rules", () => {
+  const engine = "../../command-search/engine/engine.ts";
+
+  it("flags static imports, allows type imports and the layer's dynamic import", () => {
+    const from = "commands/search/search.command.ts";
+    expect(findSearchEngineLoads(from, `import { searchIndex } from "${engine}";`)).toHaveLength(1);
+    expect(findSearchEngineLoads(from, `import {\n  a,\n  b,\n} from "${engine}";`)).toHaveLength(
+      1,
+    );
+    expect(findSearchEngineLoads(from, `export * from "${engine}";`)).toHaveLength(1);
+    expect(
+      findSearchEngineLoads(from, 'import "../../../contract/surface/manifest.ts";'),
+    ).toHaveLength(1);
+    expect(
+      findSearchEngineLoads(
+        from,
+        'import { makeCommandSearch } from "../../command-search/make-command-search.ts";',
+      ),
+    ).toHaveLength(1);
+    expect(findSearchEngineLoads(from, 'import MiniSearch from "minisearch";')).toHaveLength(1);
+    expect(findSearchEngineLoads(from, `const m = await import("${engine}");`)).toHaveLength(1);
+    expect(findSearchEngineLoads(from, `const m = await import(\`${engine}\`);`)).toHaveLength(1);
+    expect(findSearchEngineLoads(from, "const m = await import(`minisearch`);")).toHaveLength(1);
+
+    expect(findSearchEngineLoads(from, `import type { SearchOutcome } from "${engine}";`)).toEqual(
+      [],
+    );
+    expect(findSearchEngineLoads(from, `export type { SearchOutcome } from "${engine}";`)).toEqual(
+      [],
+    );
+    // Bun drops an import whose specifiers are all types, so it loads nothing either.
+    expect(findSearchEngineLoads(from, `import { type SearchOutcome } from "${engine}";`)).toEqual(
+      [],
+    );
+    expect(findSearchEngineLoads(from, `// import { searchIndex } from "${engine}";`)).toEqual([]);
+    expect(
+      findSearchEngineLoads(
+        from,
+        'import { SearchEntry } from "../../command-search/surface/surface.schema.ts";',
+      ),
+    ).toEqual([]);
+
+    const layer = "command-search/command-search.layer.ts";
+    expect(
+      findSearchEngineLoads(
+        layer,
+        'await import("./make-command-search.ts"); await import("../../contract/surface/manifest.ts");',
+      ),
+    ).toEqual([]);
+    expect(
+      findSearchEngineLoads(layer, 'import { loadCommandSearch } from "./make-command-search.ts";'),
+    ).toHaveLength(1);
+  });
+
+  it("allows the engine and its constructor to import each other's parts at runtime", () => {
+    expect(
+      findSearchEngineLoads(
+        "command-search/engine/engine.ts",
+        'import { shownCommands } from "./rank.ts"; import MiniSearch from "minisearch";',
+      ),
+    ).toEqual([]);
+    expect(
+      findSearchEngineLoads(
+        "command-search/make-command-search.ts",
+        'import { searchIndex } from "./engine/engine.ts";',
+      ),
+    ).toEqual([]);
   });
 });
