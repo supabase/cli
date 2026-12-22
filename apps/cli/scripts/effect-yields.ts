@@ -106,7 +106,9 @@ export const effectYieldsPlugin: Bun.BunPlugin = {
   setup(build) {
     let api: API | undefined;
     let snapshot: Awaited<ReturnType<API["createSnapshot"]>> | undefined;
+    let rewrittenFiles = 0;
     build.onStart(async () => {
+      rewrittenFiles = 0;
       api = new API();
       try {
         snapshot = await api.createSnapshot({ openProjects: [config] });
@@ -116,10 +118,13 @@ export const effectYieldsPlugin: Bun.BunPlugin = {
         throw error;
       }
     });
-    build.onEnd(async () => {
+    build.onEnd(async (result) => {
       await api?.close();
       api = undefined;
       snapshot = undefined;
+      // Throwing on a failed build would replace its compile errors.
+      if (result.success && rewrittenFiles === 0)
+        throw new Error("effect-yields rewrote no files; recheck how it matches Effect yields");
     });
     build.onLoad({ filter: /\.[cm]?ts$/ }, ({ path }) =>
       Effect.runPromise(
@@ -135,12 +140,12 @@ export const effectYieldsPlugin: Bun.BunPlugin = {
           const text = source.text;
           const contents = yield* transform(project.checker, source, text);
           // Strip types into spaces so AOT retains TypeScript line and column locations.
-          return contents === text
-            ? undefined
-            : {
-                contents: transformSync(contents, { mode: "strip-only" }).code,
-                loader: "js" as const,
-              };
+          if (contents === text) return;
+          rewrittenFiles += 1;
+          return {
+            contents: transformSync(contents, { mode: "strip-only" }).code,
+            loader: "js" as const,
+          };
         }),
       ),
     );
