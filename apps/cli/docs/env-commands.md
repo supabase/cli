@@ -17,6 +17,50 @@ enabled = true
 The environment variable accepts the same booleans as other experimental switches. When it is
 unset or empty, the config file is used. Unrelated commands do not resolve it.
 
+## `supabase env list`
+
+```sh
+supabase env list --environment <production|development>
+```
+
+Lists the secrets and variables of one environment, sorted by name. Variables show their values.
+Secrets show `(secret)`, because their values can never be read back. `--environment` is required.
+
+```text
+ NAME               VALUE                         UPDATED AT (UTC)
+ SITE_URL           https://preview.example.com   2026-12-01 10:22:05
+ STRIPE_SECRET_KEY  (secret)                      2026-11-30 08:01:44
+```
+
+With `--output-format json` or `stream-json`, the result is one object. Secrets have no `value`
+key:
+
+```json
+{
+  "project_ref": "abcdefghijklmnopqrst",
+  "environment": "development",
+  "entries": [
+    {
+      "name": "SITE_URL",
+      "kind": "variable",
+      "value": "https://preview.example.com",
+      "created_at": "2026-12-01T10:22:05Z",
+      "updated_at": "2026-12-01T10:22:05Z"
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "kind": "secret",
+      "created_at": "2026-11-30T08:01:44Z",
+      "updated_at": "2026-11-30T08:01:44Z"
+    }
+  ]
+}
+```
+
+`-o`/`--output` is not supported; use `--output-format`. Like `env set`, `env list` acts on the
+parent project. Listing needs permission to read both the secrets and the variables: an OAuth app
+needs the `secrets:read` and `environment:read` scopes.
+
 ## `supabase env set`
 
 ```sh
