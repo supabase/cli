@@ -137,6 +137,18 @@ selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the
 only the leading `target` field to be added to the historical error. Plain-text errors and errors
 before target resolution remain unchanged.
 
+## Approved SSO Failure Difference (CLI-3417)
+
+The `sso` scenario covers all six commands. For JSON and stream-JSON, the five `mixed-denied`
+cases and `show` with `-o env` gain only a leading `target` field after project resolution.
+The [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-4e4f143b)
+requires the remaining bytes, stderr, exit status and ordered requests to match the original captures.
+
+`sso-failures` checks text 403 responses and missing credentials for all five API-backed commands.
+With `--agent=yes -o yaml --output-format stream-json`, the [approved exception](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-a3453129)
+moves the sign-up hint from a stdout info event to stderr. The hint text, error event, exit code
+and request sequence must match the captures. JSON and text compare without adjustment.
+
 ## Approved `projects list` difference (CLI-3555)
 
 The historical captures stay unchanged. Listing projects does not need a linked project, so the CLI
