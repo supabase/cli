@@ -1,3 +1,6 @@
+import { warnOnce } from "../../../config/command-settings.layer.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
+import { Output } from "../../../shared/output/output.service.ts";
 import { registerSsoProject } from "../sso.project.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { operationDefinitions, type SupabaseApiError } from "@supabase/api/effect";
@@ -157,6 +160,7 @@ function mergeDomains(
 export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlags) {
   const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
+  const settings = yield* CommandSettings;
 
   const stdio = yield* Stdio.Stdio;
   const rawArgs = yield* stdio.args;
@@ -204,6 +208,16 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
   // and mutex checks. Where the scan and parser agree this resolves to
   // `none` and the config layer's apiUrl is already correct.
   const reconciledProfile = yield* resolveArgvProfile(scan);
+  // Warn about the profile this command actually uses, which the settings layer may not have.
+  if (Option.isSome(reconciledProfile)) {
+    const output = yield* Output;
+    for (const warning of reconciledProfile.value.warnings) yield* warnOnce(output, warning);
+  }
+  // The printed SAML URLs follow the same profile as the request.
+  const projectHost = Option.match(reconciledProfile, {
+    onNone: () => settings.projectHost,
+    onSome: (profile) => profile.projectHost,
+  });
 
   // Validate the effective `--workdir` after arity but before the mutex
   // checks: it loses to an arity violation but beats a mutex violation and
@@ -339,6 +353,7 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
   return {
     payload: rawBody,
     ref,
+    projectHost,
     provider: {
       ...provider,
       saml:

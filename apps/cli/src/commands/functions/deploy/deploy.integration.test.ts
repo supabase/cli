@@ -1998,6 +1998,7 @@ describe("functions deploy", () => {
       readonly confirmResponses?: ReadonlyArray<boolean>;
       readonly format?: "text" | "json";
       readonly handler?: ApiHandler;
+      readonly dashboardUrl?: string;
     }) => {
       const out = mockOutput({
         format: opts.format ?? "text",
@@ -2012,7 +2013,10 @@ describe("functions deploy", () => {
         buildTestRuntime({
           out,
           api,
-          cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+          cliSettings: mockCommandSettings({
+            workdir: tempRoot.current,
+            dashboardUrl: opts.dashboardUrl,
+          }),
           runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
           tty: mockTty({
             stdinIsTty: opts.interactive ?? false,
@@ -2130,6 +2134,8 @@ describe("functions deploy", () => {
       const { out, layer } = setupPrune({
         yes: true,
         format: "json",
+        // A profile's dashboard URL: the link uses its host and path but never its credentials.
+        dashboardUrl: "https://user:secret@dashboard.example.test/dash/",
         handler: (request, recorded) => {
           if (request.method === "DELETE") messagesWhenDeleting = out.stdoutText.length;
           return pruneApiHandler(request, recorded);
@@ -2146,7 +2152,7 @@ describe("functions deploy", () => {
         expect(yield* decodeJson(out.stdoutText)).toEqual({
           project_ref: VALID_REF,
           functions: ["hello-world"],
-          dashboard_url: `https://supabase.com/dashboard/project/${VALID_REF}/functions`,
+          dashboard_url: `https://dashboard.example.test/dash/project/${VALID_REF}/functions`,
           message: "Deployed Functions.",
         });
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));

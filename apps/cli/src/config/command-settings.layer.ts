@@ -20,6 +20,7 @@ import {
   type ProfileLoadError,
 } from "../command-internal/profile-load.ts";
 import { DebugLogger, type DebugLoggerShape } from "../shared/output/debug-logger.service.ts";
+import { Output } from "../shared/output/output.service.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { CliEnvNames } from "./cli-config-keys.ts";
 import { CommandSettings } from "./command-settings.service.ts";
@@ -38,6 +39,33 @@ export class ApiMaxRetriesError extends Data.TaggedError("ApiMaxRetriesError")<{
     return actionability.invalidConfig;
   }
 }
+
+/** `SUPABASE_API_URL` is read only by `packages/api` tooling; commands take the profile's `api_url`. */
+const API_URL_ENV_WARNING =
+  "SUPABASE_API_URL has no effect on CLI commands. To use another API, set SUPABASE_PROFILE to a " +
+  "profile file.";
+
+// Settings can load more than once in a command. Keying on the command's `Output` prints each
+// warning once per command, and a new command (or test) with its own `Output` starts fresh.
+const printedWarnings = new WeakMap<object, Set<string>>();
+
+/**
+ * Prints a settings warning once per command. Writes to stderr in every output mode, so warnings
+ * never mix into a command's stdout payload.
+ */
+export const warnOnce = (
+  output: { readonly raw: (text: string, stream?: "stdout" | "stderr") => Effect.Effect<void> },
+  message: string,
+) => {
+  let printed = printedWarnings.get(output);
+  if (printed === undefined) {
+    printed = new Set();
+    printedWarnings.set(output, printed);
+  }
+  if (printed.has(message)) return Effect.void;
+  printed.add(message);
+  return output.raw(`WARN: ${message}\n`, "stderr");
+};
 
 function unknownMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -157,6 +185,7 @@ export const commandSettingsLayer = Layer.unwrap(
           poolerHost,
           dashboardUrl,
           source: profileSource,
+          warnings: profileWarnings,
         } = yield* resolveProfile(
           profileFlag,
           explicitProfileFlag,
@@ -165,6 +194,15 @@ export const commandSettingsLayer = Layer.unwrap(
           path.join(resolvedSupabaseHome, "profile"),
           debugLogger,
         );
+
+        const apiUrlEnvValue = yield* read(Config.option(Config.String("SUPABASE_API_URL")));
+        const output = yield* Effect.serviceOption(Output);
+        if (Option.isSome(output)) {
+          for (const warning of profileWarnings) yield* warnOnce(output.value, warning);
+          if (Option.exists(apiUrlEnvValue, (value) => value.length > 0)) {
+            yield* warnOnce(output.value, API_URL_ENV_WARNING);
+          }
+        }
 
         const rawGithubToken = yield* read(Config.option(Config.String("GITHUB_TOKEN")));
         const githubToken = Option.filter(rawGithubToken, (value) => value.length > 0).pipe(
