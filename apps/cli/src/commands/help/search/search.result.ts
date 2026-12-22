@@ -15,12 +15,17 @@ const HelpSearchAvailability = Schema.Struct({
   enable: Schema.NullOr(Schema.String),
 });
 
+/** What running the command does to state: `read`, `write` or `destructive`. */
+const HelpSearchEffect = Schema.Literals(["read", "write", "destructive"]);
+
 const HelpSearchMatch = Schema.Struct({
   path: Schema.Array(Schema.String),
   command: Schema.String,
   summary: Schema.String,
   runnable: Schema.Boolean,
   target: Schema.NullOr(Schema.Literals(["local-only", "account", "hosted", "selectable"])),
+  /** The command's impact with the suggested flags set, or null for a group. */
+  effect: Schema.NullOr(HelpSearchEffect),
   stability: Schema.Literals(["stable", "experimental"]),
   availability: HelpSearchAvailability,
   flags: Schema.Array(HelpSearchFlag),

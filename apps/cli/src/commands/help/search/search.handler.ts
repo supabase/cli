@@ -13,6 +13,18 @@ import {
 } from "../../../shared/telemetry/event-catalog.ts";
 import { recordCommandTelemetry } from "../../../telemetry/command-telemetry-attributes.ts";
 
+/**
+ * The impact the command declares for the flags the match suggests: the first condition whose flag
+ * is suggested, else the default. A group declares none.
+ */
+const effectOf = (
+  { runnable, impact }: SearchOutcome["matches"][number]["entry"],
+  suggested: ReadonlySet<string>,
+): HelpSearchMatch["effect"] =>
+  runnable && impact !== undefined
+    ? (impact.when?.find(({ flag }) => suggested.has(flag))?.impact ?? impact.default)
+    : null;
+
 const toMatch = (
   { entry, flags }: SearchOutcome["matches"][number],
   availability: (feature: ExperimentalFeature | undefined) => HelpSearchMatch["availability"],
@@ -22,6 +34,7 @@ const toMatch = (
   summary: entry.summary,
   runnable: entry.runnable,
   target: entry.runnable ? (entry.target ?? null) : null,
+  effect: effectOf(entry, new Set(flags.map(({ flag }) => flag.name))),
   stability: entry.stability,
   availability: availability(entry.gate),
   flags: flags.map(({ flag, value }) => ({

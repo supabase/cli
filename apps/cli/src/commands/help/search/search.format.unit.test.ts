@@ -9,6 +9,7 @@ const branchesCreate: HelpSearchMatch = {
   summary: "Create a preview branch",
   runnable: true,
   target: "hosted",
+  effect: "write",
   stability: "stable",
   availability: { enabled: true, requires: null, enable: null },
   flags: [{ name: "with-data", summary: "Clone data from the parent project" }],
@@ -21,6 +22,7 @@ const branches: HelpSearchMatch = {
   summary: "Manage preview branches",
   runnable: false,
   target: null,
+  effect: null,
   flags: [],
 };
 
@@ -30,6 +32,7 @@ const warehouseQuery: HelpSearchMatch = {
   summary: "Query the data warehouse",
   runnable: true,
   target: "hosted",
+  effect: "read",
   stability: "experimental",
   availability: {
     enabled: false,
@@ -42,10 +45,10 @@ const warehouseQuery: HelpSearchMatch = {
 const FOOTER = "Run `supabase <command> --help` for its flags and what it returns.";
 
 describe("formatHelpSearch", () => {
-  it("prints one aligned line per match with its flags indented beneath", () => {
+  it("prints one aligned line per match with its flags indented beneath, and what a match changes", () => {
     expect(formatHelpSearch({ matches: [branchesCreate, branches], confident: true })).toBe(
       [
-        "supabase branches create   Create a preview branch   hosted",
+        "supabase branches create   Create a preview branch   hosted · write",
         "    --with-data            Clone data from the parent project",
         "supabase branches          Manage preview branches   (group)",
         "",

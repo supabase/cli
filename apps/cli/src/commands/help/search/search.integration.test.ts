@@ -50,6 +50,7 @@ const fixtureSearch = Layer.effect(
       entry("branches create", {
         summary: "Create a preview branch",
         target: "hosted",
+        impact: { default: "write" },
         flags: [{ name: "with-data", description: "Clone data from the parent project" }],
         hints: { intents: ["create a preview branch"], keywords: [] },
       }),
@@ -72,6 +73,25 @@ const fixtureSearch = Layer.effect(
         selection: "stack",
         stability: "experimental",
         hints: { intents: ["start local development"], keywords: [] },
+      }),
+    ]),
+  ),
+);
+
+/** A command whose flag changes what it does to state. */
+const impactSearch = Layer.effect(
+  CommandSearch,
+  makeCommandSearch(
+    shardsOf([
+      entry("db push", {
+        summary: "Push new migrations to the remote database",
+        target: "hosted",
+        impact: { default: "destructive", when: [{ flag: "dry-run", impact: "read" }] },
+        flags: [
+          { name: "dry-run", description: "Only print the plan" },
+          { name: "include-seed", description: "Also run the seed file" },
+        ],
+        hints: { intents: ["apply migrations to the remote database"], keywords: [] },
       }),
     ]),
   ),
@@ -173,6 +193,7 @@ describe("help search", () => {
           summary: "Create a preview branch",
           runnable: true,
           target: "hosted",
+          effect: "write",
           stability: "stable",
           availability: { enabled: true, requires: null, enable: null },
           flags: [{ name: "with-data", summary: "Clone data from the parent project" }],
@@ -209,6 +230,27 @@ describe("help search", () => {
           [PropSearchConfident]: confident,
         });
       }),
+  );
+
+  it.effect.each([
+    {
+      case: "its default",
+      words: "apply migrations to the remote database",
+      effect: "destructive",
+    },
+    {
+      case: "a suggested flag's",
+      words: "apply migrations to the remote database as a dry run",
+      effect: "read",
+    },
+  ])("reports $case effect for a matched command", ({ words, effect }) =>
+    Effect.gen(function* () {
+      const { out } = yield* run(words, { search: impactSearch });
+
+      const [match] = (yield* decodeResult(out.stdoutText)).matches;
+      expect(match?.path).toEqual(["db", "push"]);
+      expect(match?.effect).toBe(effect);
+    }),
   );
 
   it.effect(

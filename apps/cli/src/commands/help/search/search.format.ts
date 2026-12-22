@@ -10,9 +10,11 @@ const FOOTER = "Run `supabase <command> --help` for its flags and what it return
 const flagLabel = ({ name, value }: HelpSearchMatch["flags"][number]): string =>
   `${INDENT}--${name}${value === undefined ? "" : ` ${value}`}`;
 
+/** Target, then what the command changes (read is the quiet default), then experimental. */
 const matchTail = (match: HelpSearchMatch): string =>
   [
     match.runnable ? (match.target ?? "") : "(group)",
+    match.effect === "write" || match.effect === "destructive" ? `· ${match.effect}` : "",
     match.stability === "experimental" ? "· experimental" : "",
   ]
     .filter((part) => part !== "")
