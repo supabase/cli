@@ -1122,7 +1122,7 @@ function renderSchemaSource(
           throw new Error("Expected an exported operation schema declaration");
         }
         const name = binding.preferredName;
-        return `const get${name} = lazySchema(() => ${code.slice(prefix.length)});\nexport const ${name} = /* @__PURE__ */ get${name}();`;
+        return `const get${name} = /* @__PURE__ */ lazySchema(() => ${code.slice(prefix.length)});\nexport const ${name} = /* @__PURE__ */ get${name}();`;
       })
       .join("\n");
   };
@@ -1151,7 +1151,7 @@ function renderSchemaSource(
     parts.push("// operation schemas");
     parts.push(
       "const lazySchema = <A>(make: () => A): (() => A) => { let cached: A | undefined; return () => (cached ??= make()); };",
-      "// PURE lets Bun discard an eager named binding when a schema is only reached through operationDefinitions.",
+      "// PURE lets Bun discard unused lazy factories and named schemas when importing a single operation schema.",
     );
     parts.push(...operationDeclarations.map(renderDeclaration));
   }
