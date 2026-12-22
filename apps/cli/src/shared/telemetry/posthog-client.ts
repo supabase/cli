@@ -16,11 +16,13 @@ type PostHogFetch = NonNullable<PostHogOptions["fetch"]>;
 type PostHogFetchOptions = Parameters<PostHogFetch>[1];
 type PostHogFetchResponse = Awaited<ReturnType<PostHogFetch>>;
 
+// The SDK's capture sender requires a `results` object in a successful reply.
+const DELIVERED_BODY = `{"results":{}}`;
+
 const delivered: PostHogFetchResponse = {
   status: 200,
-  // The SDK's capture sender reads this body and requires a `results` object.
-  text: () => Promise.resolve(`{"results":{}}`),
-  json: () => Promise.resolve({}),
+  text: () => Promise.resolve(DELIVERED_BODY),
+  json: () => new Response(DELIVERED_BODY).json(),
 };
 
 function toPostHogResponse(

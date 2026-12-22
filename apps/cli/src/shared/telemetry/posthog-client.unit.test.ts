@@ -135,7 +135,7 @@ describe("makePosthogFetch", () => {
 
       expect(response.status).toBe(200);
       expect(yield* Effect.promise(() => response.text())).toBe(`{"results":{}}`);
-      expect(yield* Effect.promise(() => response.json())).toEqual({});
+      expect(yield* Effect.promise(() => response.json())).toEqual({ results: {} });
     }).pipe(
       Effect.provide(
         Layer.succeed(
@@ -170,6 +170,40 @@ describe("makePosthogFetch", () => {
   );
 });
 
+/** Captures one event against a collector that fails when `reply` is absent, then drains. */
+const captureOneEvent = (
+  reply: { readonly status: number; readonly body: string } | undefined,
+  observe: (client: PostHog) => void = () => {},
+) =>
+  Effect.gen(function* () {
+    let requests = 0;
+    const collector = HttpClient.make((request) =>
+      Effect.suspend(() => {
+        requests += 1;
+        return reply === undefined
+          ? Effect.fail(
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.TransportError({ request }),
+              }),
+            )
+          : Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(reply.body, { status: reply.status }),
+              ),
+            );
+      }),
+    );
+
+    yield* Effect.gen(function* () {
+      const client = yield* scopedPosthogClient("phc_test", "https://collector.invalid");
+      observe(client);
+      client.capture({ event: "verify_event", distinctId: "device-1" });
+    }).pipe(Effect.scoped, Effect.provideService(HttpClient.HttpClient, collector));
+
+    return requests;
+  });
+
 describe("scopedPosthogClient", () => {
   it.live("captures and shuts down cleanly against an unreachable host", () =>
     Effect.gen(function* () {
@@ -182,8 +216,21 @@ describe("scopedPosthogClient", () => {
   it.live.each([
     { collector: "is unreachable", reply: undefined },
     { collector: "rejects the batch", reply: { status: 500, body: "Internal Server Error" } },
-    { collector: "answers with a page instead", reply: { status: 200, body: "<html></html>" } },
-  ])("prints nothing when the collector $collector", ({ reply }) =>
+  ])("has the SDK accept the stand-in reply when the collector $collector", ({ reply }) =>
+    Effect.gen(function* () {
+      const errors: Array<unknown> = [];
+
+      const requests = yield* captureOneEvent(reply, (client) => {
+        client.on("error", (error) => errors.push(error));
+      });
+
+      expect(requests).toBe(1);
+      expect(errors).toEqual([]);
+    }),
+  );
+
+  // No `error` listener here: one added by the test would silence the SDK by itself.
+  it.live("prints nothing when the collector answers with a page instead", () =>
     Effect.gen(function* () {
       const printed = yield* Effect.acquireRelease(
         Effect.sync(() => [
@@ -192,29 +239,8 @@ describe("scopedPosthogClient", () => {
         ]),
         (spies) => Effect.sync(() => spies.forEach((spy) => spy.mockRestore())),
       );
-      let requests = 0;
-      const collector = HttpClient.make((request) =>
-        Effect.suspend(() => {
-          requests += 1;
-          return reply === undefined
-            ? Effect.fail(
-                new HttpClientError.HttpClientError({
-                  reason: new HttpClientError.TransportError({ request }),
-                }),
-              )
-            : Effect.succeed(
-                HttpClientResponse.fromWeb(
-                  request,
-                  new Response(reply.body, { status: reply.status }),
-                ),
-              );
-        }),
-      );
 
-      yield* Effect.gen(function* () {
-        const client = yield* scopedPosthogClient("phc_test", "https://collector.invalid");
-        client.capture({ event: "verify_event", distinctId: "device-1" });
-      }).pipe(Effect.scoped, Effect.provideService(HttpClient.HttpClient, collector));
+      const requests = yield* captureOneEvent({ status: 200, body: "<html></html>" });
 
       expect(requests).toBe(1);
       expect(printed.flatMap((spy) => spy.mock.calls)).toEqual([]);
