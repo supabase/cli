@@ -1069,7 +1069,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
         message: `failed to read file: open ${relativePath}: invalid argument`,
       });
     }
-    yield* outputRaw(`Uploading asset (${config.slug}): ${relativePath}\n`);
+    yield* outputRaw(`Reading asset (${config.slug}): ${relativePath}\n`);
     files.push(new File([contents], relativePath));
   });
 
@@ -1800,6 +1800,10 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   const sourceSha256 = yield* calculateSourceChecksum(metadata, files);
   if (!forceBundle && remote?.source_sha256 === sourceSha256) {
     if (remote?.verify_jwt !== metadata?.verify_jwt) {
+      yield* output.raw(
+        `Metadata changes found in Function: ${config.slug}, skipping upload\n`,
+        "stderr",
+      );
       return {
         status: "MetadataOnly" as const,
         fn: {
@@ -1809,10 +1813,11 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
       };
     }
 
-    yield* output.raw(`No change found in Function: ${config.slug}\n`);
+    yield* output.raw(`No change found in Function: ${config.slug}\n`, "stderr");
     return { status: "Skipped" as const };
   }
 
+  yield* output.raw(`Uploading Function: ${config.slug}\n`, "stderr");
   const response = yield* rateLimitedRequest(
     `deploying function ${config.slug}`,
     apiMaxRetries,
@@ -1906,7 +1911,7 @@ const toBulkUpdateItem = Effect.fnUntraced(function* (
     ...(remote.entrypoint_path == null ? {} : { entrypoint_path: remote.entrypoint_path }),
     ...(remote.import_map_path == null ? {} : { import_map_path: remote.import_map_path }),
     ...(remote.ezbr_sha256 == null ? {} : { ezbr_sha256: remote.ezbr_sha256 }),
-    ...(remote.source_sha256 === undefined ? {} : { source_sha256: remote.source_sha256 }),
+    ...(!remote.source_sha256 ? {} : { source_sha256: remote.source_sha256 }),
   } satisfies BulkUpdateFunction;
 });
 
@@ -2336,7 +2341,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     enabled,
     (config) =>
       Effect.gen(function* () {
-        yield* output.raw(`Deploying Function: ${config.slug}\n`, "stderr");
+        yield* output.raw(`Checking Function: ${config.slug}\n`, "stderr");
         return yield* uploadFunctionSource(
           api,
           projectRef,
@@ -2385,6 +2390,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     return;
   }
 
+  yield* output.raw(`Updating ${deployed.length} Function\n`, "stderr");
   const updated = yield* bulkUpdateRemoteFunctions(api, projectRef, deployed, apiMaxRetries).pipe(
     Effect.map(() => ({ success: true as const })),
     Effect.catch((error) => Effect.succeed({ success: false as const, error })),
