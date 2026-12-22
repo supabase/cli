@@ -160,6 +160,7 @@ export const BranchResponse_Output = Schema.Struct({
   name: Schema.String,
   project_ref: Schema.String,
   parent_project_ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   is_default: Schema.Boolean,
   git_branch: Schema.optionalKey(Schema.String),
   pr_number: Schema.optionalKey(
@@ -372,12 +373,37 @@ export const ThirdPartyAuth_Output = Schema.Struct({
   type: Schema.String,
   oidc_issuer_url: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   jwks_url: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
-  custom_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
+  custom_jwks: Schema.optionalKey(
+    Schema.Json.annotate({
+      expected: "JSON value",
+      description:
+        "Deprecated: has no effect. Signing keys are only resolved from `jwks_url` or `oidc_issuer_url`.",
+    }),
+  ),
   resolved_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
   inserted_at: Schema.String,
   updated_at: Schema.String,
   resolved_at: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 }).annotate({ identifier: "ThirdPartyAuth_Output" });
+export const ActionRunApiError = Schema.Struct({
+  step: Schema.Literals(["clone", "pull", "health", "configure", "migrate", "seed", "deploy"]),
+  method: Schema.String.check(
+    Schema.isMaxCodePoints(16).annotate({ expected: "a string with at most 16 code points" }),
+  ),
+  path: Schema.String.check(
+    Schema.isMaxCodePoints(512).annotate({ expected: "a string with at most 512 code points" }),
+  ),
+  status_code: Schema.Number.annotate({
+    description: "HTTP status code of the response, or 0 if the request timed out",
+  })
+    .check(Schema.isInt().annotate({ expected: "an integer" }))
+    .check(
+      Schema.isGreaterThanOrEqualTo(0).annotate({ expected: "a value greater than or equal to 0" }),
+    )
+    .check(
+      Schema.isLessThanOrEqualTo(599).annotate({ expected: "a value less than or equal to 599" }),
+    ),
+}).annotate({ identifier: "ActionRunApiError" });
 // binary input helpers
 export const BinaryInput = Schema.Union([
   Schema.Uint8Array,
@@ -765,7 +791,8 @@ export const V1AuthorizeUserInput = Schema.Struct({
         }),
       ),
   ),
-  target_flow: Schema.optionalKey(Schema.String),
+  target_flow: Schema.optionalKey(Schema.Literal("chatgpt_siwc")),
+  idp_hint: Schema.optionalKey(Schema.Literal("claude")),
   resource: Schema.optionalKey(Schema.String.annotate({ format: "uri" })),
 });
 export const V1BulkCreateSecretsInput = Schema.Struct({
@@ -1054,6 +1081,7 @@ export const V1CreateABranchOutput = Schema.Struct({
   name: Schema.String,
   project_ref: Schema.String,
   parent_project_ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   is_default: Schema.Boolean,
   git_branch: Schema.optionalKey(Schema.String),
   pr_number: Schema.optionalKey(
@@ -1880,7 +1908,13 @@ export const V1CreateProjectTpaIntegrationInput = Schema.Struct({
     ),
   oidc_issuer_url: Schema.optionalKey(Schema.String),
   jwks_url: Schema.optionalKey(Schema.String),
-  custom_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
+  custom_jwks: Schema.optionalKey(
+    Schema.Json.annotate({
+      expected: "JSON value",
+      description:
+        "Deprecated: has no effect. Signing keys are only resolved from `jwks_url` or `oidc_issuer_url`.",
+    }),
+  ),
 });
 export const V1CreateProjectTpaIntegrationOutput = Schema.Struct({
   id: Schema.String.annotate({ format: "uuid" }).check(
@@ -1897,7 +1931,13 @@ export const V1CreateProjectTpaIntegrationOutput = Schema.Struct({
   type: Schema.String,
   oidc_issuer_url: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   jwks_url: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
-  custom_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
+  custom_jwks: Schema.optionalKey(
+    Schema.Json.annotate({
+      expected: "JSON value",
+      description:
+        "Deprecated: has no effect. Signing keys are only resolved from `jwks_url` or `oidc_issuer_url`.",
+    }),
+  ),
   resolved_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
   inserted_at: Schema.String,
   updated_at: Schema.String,
@@ -2303,7 +2343,13 @@ export const V1DeleteProjectTpaIntegrationOutput = Schema.Struct({
   type: Schema.String,
   oidc_issuer_url: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   jwks_url: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
-  custom_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
+  custom_jwks: Schema.optionalKey(
+    Schema.Json.annotate({
+      expected: "JSON value",
+      description:
+        "Deprecated: has no effect. Signing keys are only resolved from `jwks_url` or `oidc_issuer_url`.",
+    }),
+  ),
   resolved_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
   inserted_at: Schema.String,
   updated_at: Schema.String,
@@ -2329,6 +2375,7 @@ export const V1DeployAFunctionInput = Schema.Struct({
     ),
   ),
   bundleOnly: Schema.optionalKey(Schema.Union([Schema.String, Schema.Boolean])),
+  forceBundle: Schema.optionalKey(Schema.Union([Schema.String, Schema.Boolean])),
   body: Schema.Struct({
     file: Schema.Array(BinaryInput),
     metadata: Schema.Struct({
@@ -2535,6 +2582,63 @@ export const V1ExchangeOauthTokenOutput = Schema.Struct({
     Schema.Null,
   ]),
 });
+export const V1ExchangeProjectTokenInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  body: Schema.Struct({
+    grant_type: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "Must be urn:ietf:params:oauth:grant-type:token-exchange.",
+      }),
+    ),
+    subject_token: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "Token to exchange. Beta - accepts Vercel Integrations OIDC tokens.",
+      }),
+    ),
+    subject_token_type: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Accepted values depend on the issuer. Vercel Integrations uses urn:ietf:params:oauth:token-type:jwt.",
+      }),
+    ),
+    requested_token_type: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "Only urn:ietf:params:oauth:token-type:access_token is supported.",
+      }),
+    ),
+    audience: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "When given, must equal the project ref in the path.",
+      }),
+    ),
+  }),
+});
+export const V1ExchangeProjectTokenOutput = Schema.Struct({
+  access_token: Schema.String.annotate({ description: "JWT signed with the project key." }),
+  issued_token_type: Schema.Literal("urn:ietf:params:oauth:token-type:access_token"),
+  token_type: Schema.Literal("Bearer"),
+  expires_in: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+    .check(
+      Schema.isGreaterThanOrEqualTo(-9007199254740991).annotate({
+        expected: "a value greater than or equal to -9007199254740991",
+      }),
+    )
+    .check(
+      Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+        expected: "a value less than or equal to 9007199254740991",
+      }),
+    ),
+});
 export const V1GenerateTypescriptTypesInput = Schema.Struct({
   included_schemas: Schema.optionalKey(Schema.String),
   ref: Schema.String.check(
@@ -2579,6 +2683,7 @@ export const V1GetABranchOutput = Schema.Struct({
   name: Schema.String,
   project_ref: Schema.String,
   parent_project_ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   is_default: Schema.Boolean,
   git_branch: Schema.optionalKey(Schema.String),
   pr_number: Schema.optionalKey(
@@ -2674,6 +2779,7 @@ export const V1GetABranchConfigInput = Schema.Struct({
 });
 export const V1GetABranchConfigOutput = Schema.Struct({
   ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   postgres_version: Schema.String,
   postgres_engine: Schema.String,
   release_channel: Schema.String,
@@ -3081,6 +3187,7 @@ export const V1GetAllProjectsForOrganizationOutput = Schema.Struct({
           infra_compute_size: Schema.optionalKey(
             Schema.Union([
               Schema.Literals([
+                "spark",
                 "pico",
                 "nano",
                 "micro",
@@ -3830,7 +3937,10 @@ export const V1GetAvailableRegionsOutput = Schema.Struct({
           OpenString,
         ]),
         type: Schema.Literal("specific"),
-        provider: Schema.Union([Schema.Literals(["AWS", "AWS_K8S", "AWS_NIMBUS"]), OpenString]),
+        provider: Schema.Union([
+          Schema.Literals(["AWS", "AWS_K8S", "AWS_NIMBUS", "AWS_SPARK"]),
+          OpenString,
+        ]),
         status: Schema.optionalKey(
           Schema.Union([Schema.Literals(["capacity", "other"]), OpenString]),
         ),
@@ -3872,7 +3982,10 @@ export const V1GetAvailableRegionsOutput = Schema.Struct({
           OpenString,
         ]),
         type: Schema.Literal("specific"),
-        provider: Schema.Union([Schema.Literals(["AWS", "AWS_K8S", "AWS_NIMBUS"]), OpenString]),
+        provider: Schema.Union([
+          Schema.Literals(["AWS", "AWS_K8S", "AWS_NIMBUS", "AWS_SPARK"]),
+          OpenString,
+        ]),
         status: Schema.optionalKey(
           Schema.Union([Schema.Literals(["capacity", "other"]), OpenString]),
         ),
@@ -4918,6 +5031,13 @@ export const V1GetPostgresUpgradeEligibilityOutput = Schema.Struct({
         column_name: Schema.String,
         type_name: Schema.String,
       }),
+      Schema.Struct({
+        type: Schema.Literal("table_using_aclitem_type"),
+        schema_name: Schema.String,
+        table_name: Schema.String,
+        column_name: Schema.String,
+        type_name: Schema.String,
+      }),
       Schema.Struct({ type: Schema.Literal("x86_architecture") }),
       Schema.Struct({ type: Schema.Literal("project_hibernating") }),
     ]),
@@ -5092,7 +5212,7 @@ export const V1GetPostgrestServiceConfigOutput = Schema.Struct({
 export const V1GetProfileInput = Schema.Record(Schema.String, Schema.Never);
 export const V1GetProfileOutput = Schema.Struct({
   gotrue_id: Schema.String,
-  primary_email: Schema.String,
+  primary_email: Schema.Union([Schema.String, Schema.Null]),
   username: Schema.String,
 });
 export const V1GetProjectInput = Schema.Struct({
@@ -5628,7 +5748,13 @@ export const V1GetProjectTpaIntegrationOutput = Schema.Struct({
   type: Schema.String,
   oidc_issuer_url: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   jwks_url: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
-  custom_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
+  custom_jwks: Schema.optionalKey(
+    Schema.Json.annotate({
+      expected: "JSON value",
+      description:
+        "Deprecated: has no effect. Signing keys are only resolved from `jwks_url` or `oidc_issuer_url`.",
+    }),
+  ),
   resolved_jwks: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
   inserted_at: Schema.String,
   updated_at: Schema.String,
@@ -8250,8 +8376,24 @@ export const V1ScrapeProjectMetricsInput = Schema.Struct({
         expected: "a string matching the RegExp ^[a-z]+$",
       }),
     ),
+  instance_id: Schema.optionalKey(Schema.String),
 });
 export const V1ScrapeProjectMetricsOutput = Schema.String;
+export const V1ScrapeProjectMetricsLegacyInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  instance_id: Schema.optionalKey(Schema.String),
+});
+export const V1ScrapeProjectMetricsLegacyOutput = Schema.String;
 export const V1SetupAReadReplicaInput = Schema.Struct({
   ref: Schema.String.check(
     Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -8382,6 +8524,7 @@ export const V1UpdateABranchConfigOutput = Schema.Struct({
   name: Schema.String,
   project_ref: Schema.String,
   parent_project_ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   is_default: Schema.Boolean,
   git_branch: Schema.optionalKey(Schema.String),
   pr_number: Schema.optionalKey(
@@ -8691,41 +8834,7 @@ export const V1UpdateActionRunStatusInput = Schema.Struct({
     Schema.Literals(["CREATED", "DEAD", "EXITED", "PAUSED", "REMOVING", "RESTARTING", "RUNNING"]),
   ),
   api_errors: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        step: Schema.Literals([
-          "clone",
-          "pull",
-          "health",
-          "configure",
-          "migrate",
-          "seed",
-          "deploy",
-        ]),
-        method: Schema.String.check(
-          Schema.isMaxCodePoints(16).annotate({ expected: "a string with at most 16 code points" }),
-        ),
-        path: Schema.String.check(
-          Schema.isMaxCodePoints(512).annotate({
-            expected: "a string with at most 512 code points",
-          }),
-        ),
-        status_code: Schema.Number.annotate({
-          description: "HTTP status code of the response, or 0 if the request timed out",
-        })
-          .check(Schema.isInt().annotate({ expected: "an integer" }))
-          .check(
-            Schema.isGreaterThanOrEqualTo(0).annotate({
-              expected: "a value greater than or equal to 0",
-            }),
-          )
-          .check(
-            Schema.isLessThanOrEqualTo(599).annotate({
-              expected: "a value less than or equal to 599",
-            }),
-          ),
-      }),
-    )
+    Schema.Array(ActionRunApiError)
       .annotate({
         description:
           "Management API errors of the run so far. For each step whose status is in the request, these replace its stored errors, or clear them if none are listed. Errors of a step without a status in the request are ignored.",
@@ -11940,6 +12049,7 @@ export const V2CreateABranchOutput = Schema.Struct({
       parent_project_ref: Schema.String.annotate({
         description: "Ref of the project it branches from.",
       }),
+      region: Schema.String.annotate({ description: "Region of the branch database." }),
       is_default: Schema.Boolean.annotate({
         description: "Whether this is the default branch of the project.",
       }),
@@ -12126,7 +12236,7 @@ export const V2CreateLogDrainOutput = Schema.Struct({
     id: Schema.String,
     attributes: Schema.Struct({
       name: Schema.String,
-      description: Schema.optionalKey(Schema.String),
+      description: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
       config: Schema.Union([
         Schema.Struct({
           url: Schema.optionalKey(Schema.String),
@@ -12618,7 +12728,7 @@ export const V2CreateOrganizationInvitationsInput = Schema.Struct({
           "no-access",
         ]).annotate({
           description:
-            "Role name to assign. Must be on an Enterprise plan to use the read-only or no-access roles. no-access grants no project visibility until project-scoped roles are assigned separately.",
+            "Role name to assign. The read-only and no-access roles are only available on eligible plans. no-access grants no organization-wide permissions and no project visibility until project-scoped roles are assigned separately.",
         }),
         projects: Schema.optionalKey(
           Schema.Array(
@@ -12697,6 +12807,10 @@ export const V2CreateOrganizationInvitationsOutput = Schema.Struct({
           "project_not_found",
           "project_privatelink_disabled",
           "project_transfer_disabled",
+          "usage_meter_variant_invalid",
+          "usage_time_range_invalid",
+          "usage_query_too_large",
+          "usage_time_range_too_long",
           "delivery_not_found",
           "endpoint_disabled",
           "endpoint_event_type_not_subscribed",
@@ -13499,6 +13613,10 @@ export const V2DeployEnvironmentOutput = Schema.Struct({
           "project_not_found",
           "project_privatelink_disabled",
           "project_transfer_disabled",
+          "usage_meter_variant_invalid",
+          "usage_time_range_invalid",
+          "usage_query_too_large",
+          "usage_time_range_too_long",
           "delivery_not_found",
           "endpoint_disabled",
           "endpoint_event_type_not_subscribed",
@@ -14128,6 +14246,596 @@ export const V2GetNotebookOutput = Schema.Struct({
             { mode: "oneOf" },
           ),
         ),
+      }),
+    }),
+  }),
+});
+export const V2GetOrganizationBillingSubscriptionInput = Schema.Struct({
+  slug: Schema.String.check(
+    Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
+      expected: "a string matching the RegExp ^[\\w-]+$",
+    }),
+  ),
+});
+export const V2GetOrganizationBillingSubscriptionOutput = Schema.Struct({
+  data: Schema.Struct({
+    type: Schema.Literal("billing_subscription").annotate({ description: "Resource type." }),
+    id: Schema.String.annotate({ description: "Organization slug." }),
+    attributes: Schema.Struct({
+      billing_cycle: Schema.Struct({
+        start: Schema.String.annotate({
+          description: "Start of the current billing cycle.",
+          format: "date-time",
+        }),
+        end: Schema.String.annotate({
+          description: "End of the current billing cycle.",
+          format: "date-time",
+        }),
+      }),
+      plan: Schema.Struct({
+        id: Schema.Union([
+          Schema.Literals(["free", "pro", "team", "enterprise", "platform"]).annotate({
+            description: "Plan identifier.",
+          }),
+          OpenString,
+        ]),
+        name: Schema.String.annotate({ description: "Customer-facing plan name." }),
+      }),
+      billed_via: Schema.Union([
+        Schema.Literals(["platform", "aws_marketplace", "vercel_marketplace"]).annotate({
+          description: "Who bills the subscription: the platform itself, or the billing partner.",
+        }),
+        OpenString,
+      ]),
+      net_terms: Schema.Number.annotate({
+        description: "Days between invoice issue and due date. 0 means due on issue.",
+      }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+      rates: Schema.Array(
+        Schema.Struct({
+          meter: Schema.String.annotate({ description: "Usage meter identifier." }),
+          variant: Schema.Union([
+            Schema.String.annotate({
+              description: "Meter variant, or null when the rate is not tied to a variant.",
+            }),
+            Schema.Null,
+          ]),
+          display_name: Schema.String,
+          unit: Schema.Struct({
+            name: Schema.String.annotate({ description: "Unit of the meter." }),
+            base_units: Schema.Number.annotate({
+              description: "Number of the meter base units in one unit.",
+            }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          }),
+          price: Schema.Union(
+            [
+              Schema.Struct({
+                model: Schema.Literal("unit"),
+                unit_price: Schema.String.annotate({ description: "Price per unit." }).check(
+                  Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                    expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+                  }),
+                ),
+              }),
+              Schema.Struct({
+                model: Schema.Literal("package"),
+                package_size: Schema.Number.annotate({
+                  description: "Package size in base units.",
+                }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+                package_price: Schema.String.annotate({
+                  description: "Price per started package.",
+                }).check(
+                  Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                    expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+                  }),
+                ),
+              }),
+              Schema.Struct({
+                model: Schema.Literal("tiered"),
+                tiers: Schema.Array(
+                  Schema.Struct({
+                    up_to: Schema.Union([
+                      Schema.Number.annotate({
+                        description:
+                          "Upper bound of the tier in base units, or null for the last tier.",
+                      }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+                      Schema.Null,
+                    ]),
+                    unit_price: Schema.String.annotate({
+                      description: "Price per unit within the tier.",
+                    }).check(
+                      Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                        expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+                      }),
+                    ),
+                  }),
+                ),
+              }),
+            ],
+            { mode: "oneOf" },
+          ).annotate({ description: "Price of the rate, or null when usage is not charged." }),
+          included: Schema.Union([
+            Schema.Struct({
+              quantity: Schema.Number.annotate({
+                description: "Included quantity in base units.",
+              }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+              scope: Schema.Union([
+                Schema.Literals(["organization", "project"]).annotate({
+                  description:
+                    "Whether the quantity is included once for the whole organization, or for each project.",
+                }),
+                OpenString,
+              ]),
+            }).annotate({
+              description: "Usage included per billing cycle, or null when none is included.",
+            }),
+            Schema.Null,
+          ]),
+          discounts: Schema.Array(
+            Schema.Union(
+              [
+                Schema.Struct({
+                  type: Schema.Literal("amount"),
+                  amount: Schema.String.annotate({
+                    description: "Amount taken off per billing cycle.",
+                  }).check(
+                    Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                      expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+                    }),
+                  ),
+                  interval: Schema.Literal("billing_cycle"),
+                }),
+                Schema.Struct({
+                  type: Schema.Literal("percentage"),
+                  percent: Schema.String.annotate({
+                    description: "Percentage taken off, between 0 and 100.",
+                  }).check(
+                    Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                      expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+                    }),
+                  ),
+                }),
+              ],
+              { mode: "oneOf" },
+            ),
+          ).annotate({ description: "Discounts on this rate only." }),
+          overage_behaviour: Schema.Union([
+            Schema.Literals([
+              "billed",
+              "billed_in_future",
+              "fair_use",
+              "service_restriction",
+            ]).annotate({
+              description:
+                "What happens to usage beyond the included quantity. `billed`: charged at the price. `billed_in_future`: not charged yet, but billing is planned. `fair_use`: only the feature is restricted. `service_restriction`: the project gets restricted after a grace period.",
+            }),
+            OpenString,
+          ]),
+          effective_to: Schema.Union([
+            Schema.String.annotate({
+              description: "When this entry stops applying, or null when it has no end.",
+              format: "date-time",
+            }),
+            Schema.Null,
+          ]),
+        }),
+      ).annotate({ description: "Usage rates of the subscription." }),
+      fees: Schema.Array(
+        Schema.Struct({
+          id: Schema.String.annotate({
+            description: "Fee identifier, as referenced by the fees of a selector.",
+          }),
+          type: Schema.Union([Schema.Literals(["plan", "org_addon"]), OpenString]),
+          display_name: Schema.String,
+          amount: Schema.String.annotate({ description: "Amount per unit per interval." }).check(
+            Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+              expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+            }),
+          ),
+          quantity: Schema.Number.annotate({ description: "Number of units billed." }).check(
+            Schema.isFinite().annotate({ expected: "a finite number" }),
+          ),
+          interval: Schema.Union([Schema.Literals(["month", "quarter", "year"]), OpenString]),
+          discounts: Schema.Array(
+            Schema.Union(
+              [
+                Schema.Struct({
+                  type: Schema.Literal("amount"),
+                  amount: Schema.String.annotate({
+                    description: "Amount taken off per billing cycle.",
+                  }).check(
+                    Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                      expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+                    }),
+                  ),
+                  interval: Schema.Literal("billing_cycle"),
+                }),
+                Schema.Struct({
+                  type: Schema.Literal("percentage"),
+                  percent: Schema.String.annotate({
+                    description: "Percentage taken off, between 0 and 100.",
+                  }).check(
+                    Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                      expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+                    }),
+                  ),
+                }),
+              ],
+              { mode: "oneOf" },
+            ),
+          ).annotate({ description: "Discounts on this fee only." }),
+          effective_to: Schema.Union([
+            Schema.String.annotate({
+              description: "When this entry stops applying, or null when it has no end.",
+              format: "date-time",
+            }),
+            Schema.Null,
+          ]),
+        }),
+      ).annotate({ description: "Recurring fees of the subscription." }),
+      discounts: Schema.Array(
+        Schema.Struct({
+          type: Schema.Union([Schema.Literals(["amount", "percentage", "usage"]), OpenString]),
+          amount: Schema.optionalKey(
+            Schema.String.annotate({ description: "Amount taken off per billing cycle." }).check(
+              Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+              }),
+            ),
+          ),
+          percent: Schema.optionalKey(
+            Schema.String.annotate({
+              description: "Percentage taken off, between 0 and 100.",
+            }).check(
+              Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+                expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+              }),
+            ),
+          ),
+          quantity: Schema.optionalKey(
+            Schema.Number.annotate({ description: "Usage quantity taken off." }).check(
+              Schema.isFinite().annotate({ expected: "a finite number" }),
+            ),
+          ),
+          interval: Schema.optionalKey(Schema.Literal("billing_cycle")),
+          applies_to: Schema.Struct({
+            all: Schema.optionalKey(
+              Schema.Literal(true).annotate({ description: "Applies to all charges." }),
+            ),
+            charge_types: Schema.optionalKey(
+              Schema.Array(
+                Schema.Struct({
+                  type: Schema.Union([Schema.Literals(["usage", "fee"]), OpenString]),
+                }),
+              ).annotate({ description: "Charge types the entry applies to." }),
+            ),
+            meters: Schema.optionalKey(
+              Schema.Array(Schema.Struct({ id: Schema.String })).annotate({
+                description: "Meters the entry applies to, across all of their variants.",
+              }),
+            ),
+            rates: Schema.optionalKey(
+              Schema.Array(
+                Schema.Struct({
+                  meter: Schema.String,
+                  variant: Schema.Union([Schema.String, Schema.Null]),
+                }),
+              ).annotate({ description: "Rates the entry applies to." }),
+            ),
+            fees: Schema.optionalKey(
+              Schema.Array(Schema.Struct({ id: Schema.String })).annotate({
+                description: "Fees the entry applies to.",
+              }),
+            ),
+            exclude: Schema.optionalKey(
+              Schema.Struct({
+                charge_types: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      type: Schema.Union([Schema.Literals(["usage", "fee"]), OpenString]),
+                    }),
+                  ).annotate({ description: "Charge types the entry applies to." }),
+                ),
+                meters: Schema.optionalKey(
+                  Schema.Array(Schema.Struct({ id: Schema.String })).annotate({
+                    description: "Meters the entry applies to, across all of their variants.",
+                  }),
+                ),
+                rates: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      meter: Schema.String,
+                      variant: Schema.Union([Schema.String, Schema.Null]),
+                    }),
+                  ).annotate({ description: "Rates the entry applies to." }),
+                ),
+                fees: Schema.optionalKey(
+                  Schema.Array(Schema.Struct({ id: Schema.String })).annotate({
+                    description: "Fees the entry applies to.",
+                  }),
+                ),
+              }).annotate({ description: "Charges excluded from the selection." }),
+            ),
+          }).annotate({ description: "Charges the entry applies to." }),
+          effective_to: Schema.Union([
+            Schema.String.annotate({
+              description: "When this entry stops applying, or null when it has no end.",
+              format: "date-time",
+            }),
+            Schema.Null,
+          ]),
+        }),
+      ).annotate({ description: "Discounts that apply to more than a single rate or fee." }),
+      minimums: Schema.Array(
+        Schema.Struct({
+          amount: Schema.String.annotate({
+            description: "Minimum amount per billing cycle.",
+          }).check(
+            Schema.isPattern(new RegExp("^\\d+(\\.\\d+)?$", "u")).annotate({
+              expected: "a string matching the RegExp ^\\d+(\\.\\d+)?$",
+            }),
+          ),
+          interval: Schema.Literal("billing_cycle"),
+          level: Schema.Union([Schema.Literals(["invoice", "line"]), OpenString]),
+          applies_to: Schema.Struct({
+            all: Schema.optionalKey(
+              Schema.Literal(true).annotate({ description: "Applies to all charges." }),
+            ),
+            charge_types: Schema.optionalKey(
+              Schema.Array(
+                Schema.Struct({
+                  type: Schema.Union([Schema.Literals(["usage", "fee"]), OpenString]),
+                }),
+              ).annotate({ description: "Charge types the entry applies to." }),
+            ),
+            meters: Schema.optionalKey(
+              Schema.Array(Schema.Struct({ id: Schema.String })).annotate({
+                description: "Meters the entry applies to, across all of their variants.",
+              }),
+            ),
+            rates: Schema.optionalKey(
+              Schema.Array(
+                Schema.Struct({
+                  meter: Schema.String,
+                  variant: Schema.Union([Schema.String, Schema.Null]),
+                }),
+              ).annotate({ description: "Rates the entry applies to." }),
+            ),
+            fees: Schema.optionalKey(
+              Schema.Array(Schema.Struct({ id: Schema.String })).annotate({
+                description: "Fees the entry applies to.",
+              }),
+            ),
+            exclude: Schema.optionalKey(
+              Schema.Struct({
+                charge_types: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      type: Schema.Union([Schema.Literals(["usage", "fee"]), OpenString]),
+                    }),
+                  ).annotate({ description: "Charge types the entry applies to." }),
+                ),
+                meters: Schema.optionalKey(
+                  Schema.Array(Schema.Struct({ id: Schema.String })).annotate({
+                    description: "Meters the entry applies to, across all of their variants.",
+                  }),
+                ),
+                rates: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      meter: Schema.String,
+                      variant: Schema.Union([Schema.String, Schema.Null]),
+                    }),
+                  ).annotate({ description: "Rates the entry applies to." }),
+                ),
+                fees: Schema.optionalKey(
+                  Schema.Array(Schema.Struct({ id: Schema.String })).annotate({
+                    description: "Fees the entry applies to.",
+                  }),
+                ),
+              }).annotate({ description: "Charges excluded from the selection." }),
+            ),
+          }).annotate({ description: "Charges the entry applies to." }),
+          effective_to: Schema.Union([
+            Schema.String.annotate({
+              description: "When this entry stops applying, or null when it has no end.",
+              format: "date-time",
+            }),
+            Schema.Null,
+          ]),
+        }),
+      ).annotate({ description: "Minimum spend commitments." }),
+    }),
+  }),
+});
+export const V2GetOrganizationUsageMeterInput = Schema.Struct({
+  slug: Schema.String.check(
+    Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
+      expected: "a string matching the RegExp ^[\\w-]+$",
+    }),
+  ),
+  meter: Schema.Literals([
+    "compute_hours",
+    "replica_compute_hours",
+    "branching_compute_hours",
+    "active_compute_minutes",
+    "disk_size_provisioned",
+    "disk_iops_provisioned",
+    "disk_throughput_provisioned",
+    "database_size",
+    "storage_size",
+    "image_transformations",
+    "egress",
+    "custom_domains",
+    "ipv4_addresses",
+    "realtime_peak_connections",
+    "realtime_messages",
+    "function_invocations",
+    "monthly_active_users",
+    "auth_mfa_phone",
+    "auth_mfa_web_authn",
+    "point_in_time_recovery",
+    "log_drains",
+    "log_drain_events",
+    "logs_ingested",
+    "logs_queried",
+    "pipelines",
+    "pipeline_data_transfer",
+  ]),
+  start_at: Schema.String.annotate({ format: "date-time" }),
+  end_at: Schema.String.annotate({ format: "date-time" }),
+  project_refs: Schema.optionalKey(Schema.String),
+  variants: Schema.optionalKey(Schema.String),
+});
+export const V2GetOrganizationUsageMeterOutput = Schema.Struct({
+  data: Schema.Struct({
+    type: Schema.Literal("organization_usage_meter").annotate({ description: "Resource type." }),
+    id: Schema.Union([
+      Schema.Literals([
+        "compute_hours",
+        "replica_compute_hours",
+        "branching_compute_hours",
+        "active_compute_minutes",
+        "disk_size_provisioned",
+        "disk_iops_provisioned",
+        "disk_throughput_provisioned",
+        "database_size",
+        "storage_size",
+        "image_transformations",
+        "egress",
+        "custom_domains",
+        "ipv4_addresses",
+        "realtime_peak_connections",
+        "realtime_messages",
+        "function_invocations",
+        "monthly_active_users",
+        "auth_mfa_phone",
+        "auth_mfa_web_authn",
+        "point_in_time_recovery",
+        "log_drains",
+        "log_drain_events",
+        "logs_ingested",
+        "logs_queried",
+        "pipelines",
+        "pipeline_data_transfer",
+      ]).annotate({ description: "Usage meter identifier." }),
+      OpenString,
+    ]),
+    attributes: Schema.Struct({
+      start_at: Schema.String.annotate({
+        description: "Start of the usage window, rounded down to the hour.",
+        format: "date-time",
+      }),
+      end_at: Schema.String.annotate({
+        description: "End of the usage window, rounded up to the hour.",
+        format: "date-time",
+      }),
+      granularity: Schema.Union([
+        Schema.Literals(["hour", "day", "week"]).annotate({
+          description:
+            "Length of the buckets, chosen from the length of the window: hourly up to 2 days, daily up to 31 days, weekly beyond. Days and weeks start at midnight UTC, weeks on Monday.",
+        }),
+        OpenString,
+      ]),
+      aggregation: Schema.Union([
+        Schema.Literals(["sum", "max", "last"]).annotate({
+          description:
+            "How hourly values combine into a bucket and buckets into the summary: `sum` adds them, `max` takes the peak and `last` the latest value.",
+        }),
+        OpenString,
+      ]),
+      summary: Schema.Struct({
+        quantity: Schema.Number.annotate({
+          description: "Usage in the base unit of the meter.",
+        }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+        breakdown: Schema.Array(
+          Schema.Struct({
+            key: Schema.String.annotate({
+              description: "Breakdown key, as listed for the meter in the usage meter catalog.",
+            }),
+            quantity: Schema.Number.annotate({
+              description: "Usage in the base unit of the meter.",
+            }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          }),
+        ).annotate({
+          description: "Usage split by the breakdown of the meter. Empty for meters without one.",
+        }),
+        variants: Schema.Array(
+          Schema.Struct({
+            variant: Schema.String.annotate({
+              description: "Variant, as listed for the meter in the usage meter catalog.",
+            }),
+            quantity: Schema.Number.annotate({
+              description: "Usage in the base unit of the meter.",
+            }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+            breakdown: Schema.Array(
+              Schema.Struct({
+                key: Schema.String.annotate({
+                  description: "Breakdown key, as listed for the meter in the usage meter catalog.",
+                }),
+                quantity: Schema.Number.annotate({
+                  description: "Usage in the base unit of the meter.",
+                }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+              }),
+            ).annotate({
+              description:
+                "Usage split by the breakdown of the meter. Empty for meters without one.",
+            }),
+          }),
+        ).annotate({ description: "Usage per variant. Empty for meters without variants." }),
+      }).annotate({ description: "Usage over the whole window." }),
+      buckets: Schema.Array(
+        Schema.Struct({
+          start_at: Schema.String.annotate({
+            description: "Start of the bucket, inclusive.",
+            format: "date-time",
+          }),
+          end_at: Schema.String.annotate({
+            description: "End of the bucket, exclusive.",
+            format: "date-time",
+          }),
+          quantity: Schema.Number.annotate({
+            description: "Usage in the base unit of the meter.",
+          }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          breakdown: Schema.Array(
+            Schema.Struct({
+              key: Schema.String.annotate({
+                description: "Breakdown key, as listed for the meter in the usage meter catalog.",
+              }),
+              quantity: Schema.Number.annotate({
+                description: "Usage in the base unit of the meter.",
+              }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+            }),
+          ).annotate({
+            description: "Usage split by the breakdown of the meter. Empty for meters without one.",
+          }),
+          variants: Schema.Array(
+            Schema.Struct({
+              variant: Schema.String.annotate({
+                description: "Variant, as listed for the meter in the usage meter catalog.",
+              }),
+              quantity: Schema.Number.annotate({
+                description: "Usage in the base unit of the meter.",
+              }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+              breakdown: Schema.Array(
+                Schema.Struct({
+                  key: Schema.String.annotate({
+                    description:
+                      "Breakdown key, as listed for the meter in the usage meter catalog.",
+                  }),
+                  quantity: Schema.Number.annotate({
+                    description: "Usage in the base unit of the meter.",
+                  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+                }),
+              ).annotate({
+                description:
+                  "Usage split by the breakdown of the meter. Empty for meters without one.",
+              }),
+            }),
+          ).annotate({ description: "Usage per variant. Empty for meters without variants." }),
+        }),
+      ).annotate({
+        description:
+          "Usage per bucket, in time order. The first and last buckets are cut to the window. Buckets without usage have a quantity of 0.",
       }),
     }),
   }),
@@ -14884,6 +15592,149 @@ export const V2GetTraceOutput = Schema.Struct({
       description: "Spans that are untagged or sampled are missing",
     }),
   }),
+});
+export const V2GetUsageMeterCatalogInput = Schema.Record(Schema.String, Schema.Never);
+export const V2GetUsageMeterCatalogOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("usage_meter").annotate({ description: "Resource type." }),
+      id: Schema.String.annotate({
+        description: "Stable meter identifier. Never renamed or reused.",
+      }),
+      attributes: Schema.Struct({
+        display_name: Schema.String.annotate({ description: "Customer-facing meter name." }),
+        description: Schema.String.annotate({ description: "What the meter measures." }),
+        service: Schema.Union([
+          Schema.Literals([
+            "database",
+            "storage",
+            "realtime",
+            "functions",
+            "auth",
+            "networking",
+            "observability",
+          ]).annotate({ description: "Product the meter belongs to." }),
+          OpenString,
+        ]),
+        kind: Schema.Union([
+          Schema.Literals(["counter", "gauge_max", "gauge_last"]).annotate({
+            description:
+              "How hourly values combine. `counter` values add up, `gauge_max` values are peaks, and `gauge_last` values are cycle-to-date totals where only the latest hour counts.",
+          }),
+          OpenString,
+        ]),
+        unit: Schema.Union([
+          Schema.Literals([
+            "hour",
+            "byte",
+            "gigabyte",
+            "iops",
+            "mbps",
+            "connection",
+            "message",
+            "event",
+            "invocation",
+            "minute",
+            "user",
+            "image",
+          ]).annotate({ description: "Base unit of recorded quantities." }),
+          OpenString,
+        ]),
+        display_unit: Schema.String.annotate({ description: "Unit to show to customers." }),
+        display_divisor: Schema.Number.annotate({
+          description: "Divide a quantity in the base unit by this to get the display unit.",
+        }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+        cycle_display_unit: Schema.Union([
+          Schema.String.annotate({
+            description:
+              "Unit of the billing-cycle total for meters billed in unit-hours, or null for other meters.",
+          }),
+          Schema.Null,
+        ]),
+        hour_value: Schema.Union([
+          Schema.Union([Schema.Literals(["max_in_hour", "last_in_hour"]), Schema.Null]).annotate({
+            description:
+              "How the value of an hour is reduced for meters that record a level, or null for other meters.",
+          }),
+          OpenString,
+        ]),
+        cycle_aggregation: Schema.Union([
+          Schema.Literals(["sum", "max", "last"]).annotate({
+            description: "How hourly values are aggregated over a billing cycle.",
+          }),
+          OpenString,
+        ]),
+        display_aggregation: Schema.Union([
+          Schema.Literals(["sum", "max", "last"]).annotate({
+            description:
+              "What to show as current usage: the cycle-to-date sum, the peak so far, or the latest level.",
+          }),
+          OpenString,
+        ]),
+        resource_type: Schema.Union([
+          Schema.Literals(["database", "none"]).annotate({
+            description: "What the resource identifier of a usage record refers to.",
+          }),
+          OpenString,
+        ]),
+        variants: Schema.Array(
+          Schema.Struct({
+            id: Schema.String.annotate({
+              description: "Variant identifier, unique within the meter.",
+            }),
+            display_name: Schema.String.annotate({ description: "Customer-facing variant name." }),
+            status: Schema.Union([
+              Schema.Literals(["active", "deprecated"]).annotate({
+                description: "Whether the variant is still produced.",
+              }),
+              OpenString,
+            ]),
+          }),
+        ).annotate({ description: "Priced variants of the meter." }),
+        breakdown: Schema.Union([
+          Schema.Struct({
+            name: Schema.String.annotate({ description: "Name of the breakdown." }),
+            description: Schema.String.annotate({
+              description: "What the breakdown splits the quantity by.",
+            }),
+            keys: Schema.Array(
+              Schema.Struct({
+                key: Schema.String.annotate({ description: "Breakdown key." }),
+                display_name: Schema.String.annotate({
+                  description: "Customer-facing name of the key.",
+                }),
+              }),
+            ).annotate({ description: "Keys a usage record can carry in this breakdown." }),
+          }).annotate({
+            description: "Display-only split of the quantity, or null when the meter has none.",
+          }),
+          Schema.Null,
+        ]),
+        price_unit: Schema.Union([
+          Schema.Struct({
+            unit: Schema.String.annotate({ description: "Unit the meter is priced in." }),
+          }).annotate({ description: "The unit the meter is priced in, or null when not known." }),
+          Schema.Null,
+        ]),
+        replaced_by: Schema.Union([
+          Schema.String.annotate({
+            description: "Identifier of the meter that replaces this one, for deprecated meters.",
+          }),
+          Schema.Null,
+        ]),
+        docs_url: Schema.Union([
+          Schema.String.annotate({ description: "Documentation of the meter, if any." }),
+          Schema.Null,
+        ]),
+        status: Schema.Union([
+          Schema.Literals(["active", "deprecated"]).annotate({
+            description: "Whether the meter is still produced.",
+          }),
+          OpenString,
+        ]),
+      }),
+    }),
+  ),
 });
 export const V2GetWarehouseCapacityInput = Schema.Struct({
   ref: Schema.String.check(
@@ -16917,7 +17768,7 @@ export const V2ListLogDrainsOutput = Schema.Struct({
       id: Schema.String,
       attributes: Schema.Struct({
         name: Schema.String,
-        description: Schema.optionalKey(Schema.String),
+        description: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
         config: Schema.Union([
           Schema.Struct({
             url: Schema.optionalKey(Schema.String),
@@ -17428,6 +18279,147 @@ export const V2ListOrganizationInvitationsOutput = Schema.Struct({
     ),
   }),
 });
+export const V2ListOrganizationInvoicesInput = Schema.Struct({
+  slug: Schema.String.check(
+    Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
+      expected: "a string matching the RegExp ^[\\w-]+$",
+    }),
+  ),
+  page: Schema.optionalKey(
+    Schema.Struct({
+      offset: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Offset for offset-based pagination.\n\nOffset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend.",
+        }).check(
+          Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^\\d+$",
+          }),
+        ),
+      ),
+      limit: Schema.optionalKey(
+        Schema.String.annotate({ description: "Up to how many records to return." }).check(
+          Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^\\d+$",
+          }),
+        ),
+      ),
+    }),
+  ),
+  start_at: Schema.optionalKey(Schema.String.annotate({ format: "date-time" })),
+  end_at: Schema.optionalKey(Schema.String.annotate({ format: "date-time" })),
+});
+export const V2ListOrganizationInvoicesOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("invoice").annotate({ description: "Resource type." }),
+      id: Schema.String.annotate({ description: "Invoice ID." }),
+      attributes: Schema.Struct({
+        invoice_number: Schema.String,
+        status: Schema.Union([
+          Schema.Literals(["open", "issued", "paid", "uncollectible", "void"]),
+          OpenString,
+        ]),
+        invoice_date: Schema.String.annotate({ format: "date-time" }),
+        due_date: Schema.Union([Schema.String.annotate({ format: "date-time" }), Schema.Null]),
+        subtotal: Schema.String.annotate({
+          description: "Amount before discounts and taxes. Decimal string in USD.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+(\\.\\d+)?$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+(\\.\\d+)?$",
+          }),
+        ),
+        total: Schema.String.annotate({
+          description: "Amount after discounts and taxes. Decimal string in USD.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+(\\.\\d+)?$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+(\\.\\d+)?$",
+          }),
+        ),
+        amount_due: Schema.String.annotate({
+          description:
+            "Amount left to pay after credits and the customer balance. Decimal string in USD.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+(\\.\\d+)?$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+(\\.\\d+)?$",
+          }),
+        ),
+        prepaid_credits_applied: Schema.String.annotate({
+          description: "Prepaid credits applied to the invoice. Decimal string in USD.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+(\\.\\d+)?$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+(\\.\\d+)?$",
+          }),
+        ),
+        amount_refunded: Schema.String.annotate({
+          description: "Amount refunded. Decimal string in USD.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+(\\.\\d+)?$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+(\\.\\d+)?$",
+          }),
+        ),
+        credit_notes_applied: Schema.String.annotate({
+          description: "Credit notes applied to the invoice. Decimal string in USD.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+(\\.\\d+)?$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+(\\.\\d+)?$",
+          }),
+        ),
+        payment_attempted: Schema.Boolean.annotate({
+          description: "Whether a payment of the invoice was attempted, successfully or not.",
+        }),
+        payment_is_processing: Schema.Boolean.annotate({
+          description:
+            "Whether a payment of the invoice was started and has not completed or failed yet.",
+        }),
+        payment_details: Schema.Union([
+          Schema.Struct({
+            type: Schema.Literal("card"),
+            card: Schema.Struct({
+              brand: Schema.String,
+              exp_month: Schema.Number.check(
+                Schema.isFinite().annotate({ expected: "a finite number" }),
+              ),
+              exp_year: Schema.Number.check(
+                Schema.isFinite().annotate({ expected: "a finite number" }),
+              ),
+              last4: Schema.String,
+              funding: Schema.String,
+              fingerprint: Schema.Union([Schema.String, Schema.Null]),
+              country: Schema.Union([Schema.String, Schema.Null]),
+            }),
+          }).annotate({
+            description:
+              "Card of the latest succeeded payment of the invoice, or null when it was not paid by card.",
+          }),
+          Schema.Null,
+        ]),
+      }),
+    }),
+  ),
+  links: Schema.Struct({
+    first: Schema.optionalKey(
+      Schema.Union([
+        Schema.String.annotate({ description: "URL path to the first page if available." }),
+        Schema.Null,
+      ]),
+    ),
+    prev: Schema.Union([
+      Schema.String.annotate({ description: "URL path to the previous page." }),
+      Schema.Null,
+    ]),
+    next: Schema.Union([
+      Schema.String.annotate({ description: "URL path to the next page." }),
+      Schema.Null,
+    ]),
+    last: Schema.optionalKey(
+      Schema.Union([
+        Schema.String.annotate({ description: "URL path to the last page if available." }),
+        Schema.Null,
+      ]),
+    ),
+  }),
+});
 export const V2ListOrganizationMaintenanceWindowsInput = Schema.Struct({
   slug: Schema.String.check(
     Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -17761,6 +18753,7 @@ export const V2ListOrganizationProjectsOutput = Schema.Struct({
             infra_compute_size: Schema.optionalKey(
               Schema.Union([
                 Schema.Literals([
+                  "spark",
                   "pico",
                   "nano",
                   "micro",
@@ -17839,6 +18832,160 @@ export const V2ListOrganizationRolesOutput = Schema.Struct({
       attributes: Schema.Struct({ name: Schema.String.annotate({ description: "Role name." }) }),
     }),
   ),
+});
+export const V2ListOrganizationUsageMeterTopProjectsInput = Schema.Struct({
+  slug: Schema.String.check(
+    Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
+      expected: "a string matching the RegExp ^[\\w-]+$",
+    }),
+  ),
+  meter: Schema.Literals([
+    "compute_hours",
+    "replica_compute_hours",
+    "branching_compute_hours",
+    "active_compute_minutes",
+    "disk_size_provisioned",
+    "disk_iops_provisioned",
+    "disk_throughput_provisioned",
+    "database_size",
+    "storage_size",
+    "image_transformations",
+    "egress",
+    "custom_domains",
+    "ipv4_addresses",
+    "realtime_peak_connections",
+    "realtime_messages",
+    "function_invocations",
+    "monthly_active_users",
+    "auth_mfa_phone",
+    "auth_mfa_web_authn",
+    "point_in_time_recovery",
+    "log_drains",
+    "log_drain_events",
+    "logs_ingested",
+    "logs_queried",
+    "pipelines",
+    "pipeline_data_transfer",
+  ]),
+  page: Schema.optionalKey(
+    Schema.Struct({
+      before: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+        }).check(
+          Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+        ),
+      ),
+      after: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+        }).check(
+          Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+        ),
+      ),
+      size: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 20.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+$",
+          }),
+        ),
+      ),
+    }),
+  ),
+  start_at: Schema.String.annotate({ format: "date-time" }),
+  end_at: Schema.String.annotate({ format: "date-time" }),
+  project_refs: Schema.optionalKey(Schema.String),
+  variants: Schema.optionalKey(Schema.String),
+});
+export const V2ListOrganizationUsageMeterTopProjectsOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("organization_usage_meter_project").annotate({
+        description: "Resource type.",
+      }),
+      id: Schema.String.annotate({ description: "Project ref." }),
+      attributes: Schema.Struct({
+        name: Schema.Union([
+          Schema.String.annotate({
+            description: "Project name, or null when the project no longer exists.",
+          }),
+          Schema.Null,
+        ]),
+        parent_project_ref: Schema.Union([
+          Schema.String.annotate({
+            description:
+              "Project the branch was branched from, or null when the project is not a branch.",
+          }),
+          Schema.Null,
+        ]),
+        quantity: Schema.Number.annotate({
+          description: "Usage in the base unit of the meter.",
+        }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+        breakdown: Schema.Array(
+          Schema.Struct({
+            key: Schema.String.annotate({
+              description: "Breakdown key, as listed for the meter in the usage meter catalog.",
+            }),
+            quantity: Schema.Number.annotate({
+              description: "Usage in the base unit of the meter.",
+            }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          }),
+        ).annotate({
+          description: "Usage split by the breakdown of the meter. Empty for meters without one.",
+        }),
+        variants: Schema.Array(
+          Schema.Struct({
+            variant: Schema.String.annotate({
+              description: "Variant, as listed for the meter in the usage meter catalog.",
+            }),
+            quantity: Schema.Number.annotate({
+              description: "Usage in the base unit of the meter.",
+            }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+            breakdown: Schema.Array(
+              Schema.Struct({
+                key: Schema.String.annotate({
+                  description: "Breakdown key, as listed for the meter in the usage meter catalog.",
+                }),
+                quantity: Schema.Number.annotate({
+                  description: "Usage in the base unit of the meter.",
+                }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+              }),
+            ).annotate({
+              description:
+                "Usage split by the breakdown of the meter. Empty for meters without one.",
+            }),
+          }),
+        ).annotate({ description: "Usage per variant. Empty for meters without variants." }),
+      }),
+    }),
+  ),
+  links: Schema.Struct({
+    first: Schema.optionalKey(
+      Schema.Union([
+        Schema.String.annotate({ description: "URL path to the first page if available." }),
+        Schema.Null,
+      ]),
+    ),
+    prev: Schema.Union([
+      Schema.String.annotate({ description: "URL path to the previous page." }),
+      Schema.Null,
+    ]),
+    next: Schema.Union([
+      Schema.String.annotate({ description: "URL path to the next page." }),
+      Schema.Null,
+    ]),
+    last: Schema.optionalKey(
+      Schema.Union([
+        Schema.String.annotate({ description: "URL path to the last page if available." }),
+        Schema.Null,
+      ]),
+    ),
+  }),
 });
 export const V2ListPrivateLinkAssociationsInput = Schema.Struct({
   ref: Schema.String.check(
@@ -21937,7 +23084,7 @@ export const V2UpdateLogDrainOutput = Schema.Struct({
     id: Schema.String,
     attributes: Schema.Struct({
       name: Schema.String,
-      description: Schema.optionalKey(Schema.String),
+      description: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
       config: Schema.Union([
         Schema.Struct({
           url: Schema.optionalKey(Schema.String),
@@ -22846,6 +23993,7 @@ export const openApiOperationIdMap = {
   "v1-disable-readonly-mode-temporarily": "v1DisableReadonlyModeTemporarily",
   "v1-enable-database-webhook": "v1EnableDatabaseWebhook",
   "v1-exchange-oauth-token": "v1ExchangeOauthToken",
+  "v1-exchange-project-token": "v1ExchangeProjectToken",
   "v1-generate-typescript-types": "v1GenerateTypescriptTypes",
   "v1-get-a-branch": "v1GetABranch",
   "v1-get-a-branch-config": "v1GetABranchConfig",
@@ -22946,6 +24094,7 @@ export const openApiOperationIdMap = {
   "v1-rollback-migrations": "v1RollbackMigrations",
   "v1-run-a-query": "v1RunAQuery",
   "v1-scrape-project-metrics": "v1ScrapeProjectMetrics",
+  "v1-scrape-project-metrics-legacy": "v1ScrapeProjectMetricsLegacy",
   "v1-setup-a-read-replica": "v1SetupAReadReplica",
   "v1-shutdown-realtime": "v1ShutdownRealtime",
   "v1-undo": "v1Undo",
@@ -22999,8 +24148,11 @@ export const openApiOperationIdMap = {
   "v2-enable-warehouse": "v2EnableWarehouse",
   "v2-get-a-compute-instance": "v2GetAComputeInstance",
   "v2-get-notebook": "v2GetNotebook",
+  "v2-get-organization-billing-subscription": "v2GetOrganizationBillingSubscription",
+  "v2-get-organization-usage-meter": "v2GetOrganizationUsageMeter",
   "v2-get-project-config": "v2GetProjectConfig",
   "v2-get-trace": "v2GetTrace",
+  "v2-get-usage-meter-catalog": "v2GetUsageMeterCatalog",
   "v2-get-warehouse-capacity": "v2GetWarehouseCapacity",
   "v2-get-warehouse-connection": "v2GetWarehouseConnection",
   "v2-get-warehouse-ingestion-stats": "v2GetWarehouseIngestionStats",
@@ -23018,10 +24170,12 @@ export const openApiOperationIdMap = {
   "v2-list-notebooks": "v2ListNotebooks",
   "v2-list-organization-github-connections": "v2ListOrganizationGithubConnections",
   "v2-list-organization-invitations": "v2ListOrganizationInvitations",
+  "v2-list-organization-invoices": "v2ListOrganizationInvoices",
   "v2-list-organization-maintenance-windows": "v2ListOrganizationMaintenanceWindows",
   "v2-list-organization-members": "v2ListOrganizationMembers",
   "v2-list-organization-projects": "v2ListOrganizationProjects",
   "v2-list-organization-roles": "v2ListOrganizationRoles",
+  "v2-list-organization-usage-meter-top-projects": "v2ListOrganizationUsageMeterTopProjects",
   "v2-list-private-link-associations": "v2ListPrivateLinkAssociations",
   "v2-list-warehouse-tables": "v2ListWarehouseTables",
   "v2-organizations-slug-webhooks-deliveries-id-get": "v2OrganizationsSlugWebhooksDeliveriesIdGet",
@@ -23176,6 +24330,7 @@ export const operationDefinitions = {
       "organization_slug",
       "project_ref",
       "target_flow",
+      "idp_hint",
       "resource",
     ],
     headerParams: [],
@@ -23707,7 +24862,7 @@ export const operationDefinitions = {
     method: "POST",
     path: "/v1/projects/{ref}/functions/deploy",
     pathParams: ["ref"],
-    queryParams: ["slug", "bundleOnly"],
+    queryParams: ["slug", "bundleOnly", "forceBundle"],
     headerParams: [],
     requestBody: { kind: "body", contentType: "multipart/form-data", field: "body" },
     response: { kind: "json" },
@@ -23781,6 +24936,20 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V1ExchangeOauthTokenInput,
     outputSchema: V1ExchangeOauthTokenOutput,
+  },
+  v1ExchangeProjectToken: {
+    id: "v1ExchangeProjectToken",
+    description:
+      "RFC 8693 token exchange (`urn:ietf:params:oauth:grant-type:token-exchange`). Trades a Vercel Integrations OIDC token for a short-lived JWT signed with the project key, which project services such as Auth admin and Edge Functions accept. Needs no client credentials: the subject token is the credential. Use `/v1/oauth/token` for Management API tokens.\n\nThis endpoint is currently in its **Beta** stage.",
+    method: "POST",
+    path: "/v1/projects/{ref}/oauth/token",
+    pathParams: ["ref"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "body", contentType: "application/x-www-form-urlencoded", field: "body" },
+    response: { kind: "json" },
+    inputSchema: V1ExchangeProjectTokenInput,
+    outputSchema: V1ExchangeProjectTokenOutput,
   },
   v1GenerateTypescriptTypes: {
     id: "v1GenerateTypescriptTypes",
@@ -24062,8 +25231,7 @@ export const operationDefinitions = {
   },
   v1GetJitAccessConfig: {
     id: "v1GetJitAccessConfig",
-    description:
-      "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+    description: "Get project's temporary access configuration.",
     method: "GET",
     path: "/v1/projects/{ref}/jit-access",
     pathParams: ["ref"],
@@ -25186,16 +26354,30 @@ export const operationDefinitions = {
   v1ScrapeProjectMetrics: {
     id: "v1ScrapeProjectMetrics",
     description:
-      "Prometheus scrape endpoint. Returns metrics of a customer project in the Prometheus open exposition format.",
+      "This Prometheus scrape endpoint returns the metrics of a project in the Prometheus or OpenMetrics text format. It accepts a Management API access token.\n\nUse a scoped access token with **Logs** set to **Read only**. By default, this endpoint accepts up to 10 requests per minute for each user and project. All the scrape jobs that use your tokens for the same project share this limit, so keep the scrapes of one project at 10 requests per minute or fewer.\n\nWithout `instance_id`, the response contains the metrics of the primary database. Set `instance_id` to the project ref for the primary database, or to the identifier of an active read replica of the project. Any other value returns a 404.\n\nThe endpoint returns the full set of metrics on each request, so scrape once per minute.\n\nExample Prometheus scrape configuration:\n\n```yaml\nscrape_configs:\n  - job_name: supabase\n    scrape_interval: 60s\n    scrape_timeout: 15s\n    scheme: https\n    metrics_path: /v1/projects/YOUR_PROJECT_REF/analytics/metrics\n    authorization:\n      type: Bearer\n      credentials: 'YOUR_ACCESS_TOKEN'\n    static_configs:\n      - targets: ['api.supabase.com:443']\n  # To scrape a read replica, uncomment this job:\n  # - job_name: supabase-read-replica\n  #   scrape_interval: 60s\n  #   scrape_timeout: 15s\n  #   scheme: https\n  #   metrics_path: /v1/projects/YOUR_PROJECT_REF/analytics/metrics\n  #   params:\n  #     instance_id: ['YOUR_READ_REPLICA_ID']\n  #   authorization:\n  #     type: Bearer\n  #     credentials: 'YOUR_ACCESS_TOKEN'\n  #   static_configs:\n  #     - targets: ['api.supabase.com:443']\n```\n\nReplace `YOUR_PROJECT_REF` with your project ref, and `YOUR_ACCESS_TOKEN` with your token.\n\nThe request to the project times out after 10 seconds, so set `scrape_timeout` to more than 10 seconds.\n\nTo scrape a read replica, uncomment the `supabase-read-replica` job and replace `YOUR_READ_REPLICA_ID` with the identifier of the read replica. The job sends it as the `instance_id` query parameter.\n\nFor setup guides and dashboards, see the [Metrics API documentation](https://supabase.com/docs/guides/observability/metrics).",
     method: "GET",
-    path: "/v1/projects/{ref}/analytics/endpoints/metrics",
+    path: "/v1/projects/{ref}/analytics/metrics",
     pathParams: ["ref"],
-    queryParams: [],
+    queryParams: ["instance_id"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "text" },
     inputSchema: V1ScrapeProjectMetricsInput,
     outputSchema: V1ScrapeProjectMetricsOutput,
+  },
+  v1ScrapeProjectMetricsLegacy: {
+    id: "v1ScrapeProjectMetricsLegacy",
+    description:
+      "This path is deprecated. Use `GET /v1/projects/{ref}/analytics/metrics` instead. Both paths return the same response and share one rate limit.",
+    method: "GET",
+    path: "/v1/projects/{ref}/analytics/endpoints/metrics",
+    pathParams: ["ref"],
+    queryParams: ["instance_id"],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "text" },
+    inputSchema: V1ScrapeProjectMetricsLegacyInput,
+    outputSchema: V1ScrapeProjectMetricsLegacyOutput,
   },
   v1SetupAReadReplica: {
     id: "v1SetupAReadReplica",
@@ -25641,8 +26823,7 @@ export const operationDefinitions = {
   },
   v1UpdateJitAccessConfig: {
     id: "v1UpdateJitAccessConfig",
-    description:
-      "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+    description: "Update project's temporary access configuration.",
     method: "PUT",
     path: "/v1/projects/{ref}/jit-access",
     pathParams: ["ref"],
@@ -26285,6 +27466,34 @@ export const operationDefinitions = {
     inputSchema: V2GetNotebookInput,
     outputSchema: V2GetNotebookOutput,
   },
+  v2GetOrganizationBillingSubscription: {
+    id: "v2GetOrganizationBillingSubscription",
+    description:
+      "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "GET",
+    path: "/v2/organizations/{slug}/billing/subscription",
+    pathParams: ["slug"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2GetOrganizationBillingSubscriptionInput,
+    outputSchema: V2GetOrganizationBillingSubscriptionOutput,
+  },
+  v2GetOrganizationUsageMeter: {
+    id: "v2GetOrganizationUsageMeter",
+    description:
+      "Returns the usage of one meter over a window of at most 60 days, as a summary and as hourly, daily or weekly buckets, each split by variant and by the breakdown of the meter.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "GET",
+    path: "/v2/organizations/{slug}/usage/meters/{meter}",
+    pathParams: ["slug", "meter"],
+    queryParams: ["start_at", "end_at", "project_refs", "variants"],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2GetOrganizationUsageMeterInput,
+    outputSchema: V2GetOrganizationUsageMeterOutput,
+  },
   v2GetProjectConfig: {
     id: "v2GetProjectConfig",
     description:
@@ -26312,6 +27521,20 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V2GetTraceInput,
     outputSchema: V2GetTraceOutput,
+  },
+  v2GetUsageMeterCatalog: {
+    id: "v2GetUsageMeterCatalog",
+    description:
+      "Returns the definition of every usage meter: unit, aggregation semantics, variants, breakdown and docs link. The catalog describes usage only. It holds no prices or quotas.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "GET",
+    path: "/v2/public/usage-meter-catalog",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2GetUsageMeterCatalogInput,
+    outputSchema: V2GetUsageMeterCatalogOutput,
   },
   v2GetWarehouseCapacity: {
     id: "v2GetWarehouseCapacity",
@@ -26550,6 +27773,20 @@ export const operationDefinitions = {
     inputSchema: V2ListOrganizationInvitationsInput,
     outputSchema: V2ListOrganizationInvitationsOutput,
   },
+  v2ListOrganizationInvoices: {
+    id: "v2ListOrganizationInvoices",
+    description:
+      "Returns the invoices of an organization, newest first, optionally restricted to an invoice date range. Drafts are not listed.\n\nUse `page[offset]` and `page[limit]` to navigate pages.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "GET",
+    path: "/v2/organizations/{slug}/billing/invoices",
+    pathParams: ["slug"],
+    queryParams: ["page", "start_at", "end_at"],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2ListOrganizationInvoicesInput,
+    outputSchema: V2ListOrganizationInvoicesOutput,
+  },
   v2ListOrganizationMaintenanceWindows: {
     id: "v2ListOrganizationMaintenanceWindows",
     description:
@@ -26604,6 +27841,20 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V2ListOrganizationRolesInput,
     outputSchema: V2ListOrganizationRolesOutput,
+  },
+  v2ListOrganizationUsageMeterTopProjects: {
+    id: "v2ListOrganizationUsageMeterTopProjects",
+    description:
+      "Returns the projects of an organization ranked by their usage of one meter over a window of at most 60 days, highest first, each split by variant and by the breakdown of the meter. Branches are ranked on their own.\n\nUse `page[after]` and `page[before]` to navigate pages and `page[size]` to control the number of projects returned per page.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "GET",
+    path: "/v2/organizations/{slug}/usage/meters/{meter}/top-projects",
+    pathParams: ["slug", "meter"],
+    queryParams: ["page", "start_at", "end_at", "project_refs", "variants"],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2ListOrganizationUsageMeterTopProjectsInput,
+    outputSchema: V2ListOrganizationUsageMeterTopProjectsOutput,
   },
   v2ListPrivateLinkAssociations: {
     id: "v2ListPrivateLinkAssociations",
