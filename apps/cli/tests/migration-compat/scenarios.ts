@@ -29,6 +29,7 @@ import {
   postgresConfigMixedFailures,
   postgresConfigStandalone,
 } from "./postgres-config.scenario.ts";
+import { domains } from "./domains.scenario.ts";
 import { encryption } from "./encryption.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
@@ -78,6 +79,7 @@ export const scenarios: readonly Scenario[] = [
   postgresConfigMissingToken,
   postgresConfigMixedFailures,
   postgresConfigStandalone,
+  domains,
   encryption,
   networkBansGet,
   networkBansRemove,

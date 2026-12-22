@@ -36,6 +36,9 @@
       "summary": "Disable telemetry",
       "description": "Disable CLI telemetry.",
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -61,6 +64,9 @@
       "summary": "Enable telemetry",
       "description": "Enable CLI telemetry.",
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -85,6 +91,9 @@
       "summary": "Show telemetry status",
       "description": "Show CLI telemetry status.",
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

@@ -1,6 +1,7 @@
 import { Effect, Option, Schema } from "effect";
 import type { Command, Param } from "effect/cli";
 import { readExperimentalAccess } from "../../command-internal/command-access-policy.ts";
+import { readImpact, type CommandImpact } from "../../command-internal/command-impact.ts";
 import { DOCS_SIDEBAR_CATEGORIES, readSidebar } from "../../command-internal/command-sidebar.ts";
 import { flagDocumentation } from "../../command-internal/flag-documentation.ts";
 import { unwrapParam } from "../../command-internal/param-introspection.ts";
@@ -25,6 +26,7 @@ import type {
   SearchSelection,
   SearchSurfaceShard,
 } from "./surface.schema.ts";
+import { compareText, comparePath } from "./surface-order.ts";
 
 export class SurfaceExtractionError extends Schema.TaggedError<
   SurfaceExtractionError,
@@ -56,23 +58,17 @@ export interface SurfaceInput {
 
 const pathKey = (path: ReadonlyArray<string>): string => path.join(" ");
 
-/** Orders by UTF-16 code unit, so the output does not depend on the machine's locale. */
-const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-const comparePath = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): number => {
-  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
-    const order = compareText(a[index] ?? "", b[index] ?? "");
-    if (order !== 0) return order;
-  }
-  return a.length - b.length;
-};
-
 /** Descriptions are markdown; search ranks and shows plain words. */
 const plainText = (text: string): string => renderDescriptionMarkdown(text, false).trim();
 
 const hintSet = ({ intents, keywords }: SearchHints): SearchEntry["hints"] => ({
   intents,
   keywords,
+});
+
+const impactOf = ({ default: level, when }: CommandImpact): NonNullable<SearchEntry["impact"]> => ({
+  default: level,
+  ...(when.length === 0 ? {} : { when }),
 });
 
 /** Every visible, non-deprecated path of a tree. */
@@ -205,6 +201,11 @@ const entriesOf = (source: SurfaceRoot, problems: Array<string>): SelectionTree 
         ? policy.value.group
         : undefined;
 
+    const impact = readImpact(command);
+    if (runnable && Option.isNone(impact)) {
+      problems.push(`${where}: runnable command declares no impact; add withImpact`);
+    }
+
     const hints = readSearchHints(command.annotations);
     if (Option.isNone(hints)) problems.push(`${where}: no search hints; add withSearchHints`);
 
@@ -239,6 +240,7 @@ const entriesOf = (source: SurfaceRoot, problems: Array<string>): SelectionTree 
       ...(positional.length === 0 ? {} : { arguments: positional }),
       ...(flags.length === 0 ? {} : { flags }),
       ...(target === undefined ? {} : { target }),
+      ...(runnable && Option.isSome(impact) ? { impact: impactOf(impact.value) } : {}),
       stability:
         gate !== undefined || Option.isSome(readExperimentalAccess(command))
           ? "experimental"
@@ -311,7 +313,7 @@ const gateAdvice = (
 /**
  * Projects the command trees onto what search ranks and returns, one shard per top-level command.
  * Unlisted and deprecated commands and hidden and target flags are left out. Fails with every
- * problem found when a runnable command declares no target or a command has no hints.
+ * problem found when a runnable command declares no target or no impact, or a command has no hints.
  */
 export const extractSearchSurface = (
   input: SurfaceInput,

@@ -87,7 +87,7 @@ export interface ResultReadyContext {
  */
 interface ManagedHooks<Flags, A, E> {
   /** May reject parsed input before required services are acquired or a project is resolved. */
-  readonly onFlagsParsed?: (flags: Flags) => Effect.Effect<void, E>;
+  readonly onFlagsParsed?: (flags: Flags) => Effect.Effect<void, E | RemovedSurfaceError>;
   /**
    * Runs once in every output mode after the handler returns and required cleanup succeeds.
    * Failure or interruption before that point skips the hook.

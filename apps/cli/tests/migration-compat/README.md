@@ -52,6 +52,13 @@ empty stderr, request sequence, and exit code 1 still match the capture. The cre
 before profile persistence failed and is not rolled back. Every other login case compares
 against its capture without this adjustment.
 
+## Approved branch region difference
+
+The Management API returns a required `region` on branches, which the historical captures predate.
+For successful `branches-selector` and `branches-update-standalone` updates, `branch-provisioning`
+creates and populated `hosted-inventory` branch lists, the verifier asserts that machine output
+contains the field and matches the capture once it is removed.
+
 ## Approved inventory failure differences (CLI-3402)
 
 The historical `hosted-inventory` and `inventory-variants` captures stay unchanged. Error output
@@ -65,7 +72,8 @@ is not a compatibility contract, so two failure paths differ on purpose:
   now runs before the handler prints the `--stack-id` deprecation line. Stdout, request sequence,
   and exit code still match the capture.
 
-Every other case in both scenarios compares against its capture without adjustment.
+Every other case in both scenarios compares against its capture without adjustment, except the
+`inventory-variants` `projects/*` cases covered by the approved `projects list` difference below.
 
 ## Approved project API key failure differences (CLI-3403)
 
@@ -128,6 +136,13 @@ For `backups-restore`, a resolved target appears in machine errors even when a l
 selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the verifier expects
 only the leading `target` field to be added to the historical error. Plain-text errors and errors
 before target resolution remain unchanged.
+
+## Approved `projects list` difference (CLI-3555)
+
+The historical captures stay unchanged. Listing projects does not need a linked project, so the CLI
+no longer prints `Cannot find project ref. Have you run supabase link?`. For every `projects-list`
+and `projects-list-raw` case and each `inventory-variants` `projects/*` case, the verifier removes
+only that stderr line; stdout, exit code, and request sequence still match.
 
 ## Approved `migration new` difference (CLI-3118)
 
