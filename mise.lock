@@ -112,6 +112,11 @@ checksum = "sha256:4a680c67c2534ead464546ef32f541a74de6559790ff9876e029e937d0dfc
 url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64-baseline.zip"
 url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961075"
 
+[tools.bun."platforms.windows-arm64"]
+checksum = "sha256:57487677cf4310a3770b6eab8758611cb267a40b50df5f13eefd0bcdff2e42c5"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900960601"
+
 [tools.bun."platforms.windows-x64"]
 checksum = "sha256:a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511"
 url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-x64.zip"
@@ -162,6 +167,10 @@ url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-x64.tar.gz"
 [tools.node."platforms.macos-x64-baseline"]
 checksum = "sha256:e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32"
 url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-x64.tar.gz"
+
+[tools.node."platforms.windows-arm64"]
+checksum = "sha256:41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a"
+url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-arm64.zip"
 
 [tools.node."platforms.windows-x64"]
 checksum = "sha256:d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e"
@@ -228,6 +237,12 @@ provenance = "github-attestations"
 checksum = "sha256:9655877c63f33bbb64508871e443fc05a5e4a87641c1becd83a45717a4b15d90"
 url = "https://github.com/pnpm/pnpm/releases/download/v12.23.0/pnpm-darwin-x64.tar.gz"
 url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/779077167"
+provenance = "github-attestations"
+
+[tools.pnpm."platforms.windows-arm64"]
+checksum = "sha256:d38e823fad07b42edbba6206c56dcb3b5bcf1a6e18a6ba7cd0602490c02fb186"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.23.0/pnpm-win32-arm64.zip"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/779077161"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.windows-x64"]

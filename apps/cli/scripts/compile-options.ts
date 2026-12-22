@@ -1,6 +1,7 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { stackSourceDigest } from "@supabase/stack/internal/release";
 import { Effect, Layer } from "effect";
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import { effectYieldsPlugin } from "./effect-yields.ts";
 
@@ -34,6 +35,10 @@ export const bytecodeOptions = (outfile: string, target?: Bun.Build.CompileTarge
 /** Uses AOT only for a matching host runtime. */
 export const compileOptions = (outfile: string, target?: Bun.Build.CompileTarget) => {
   if (target !== undefined && !isNativeTarget(target)) return bytecodeOptions(outfile, target);
+  return aotOptions(outfile, target);
+};
+
+const aotOptions = (outfile: string, target?: Bun.Build.CompileTarget) => {
   return {
     ...sharedOptions,
     plugins: [effectYieldsPlugin],
@@ -64,6 +69,13 @@ export const compileOptions = (outfile: string, target?: Bun.Build.CompileTarget
   } satisfies Partial<Bun.BuildConfig>;
 };
 
+/** Compiles with AOT and fails when the requested target is not the build host. */
+export const nativeCompileOptions = (outfile: string, target: Bun.Build.CompileTarget) => {
+  if (!isNativeTarget(target))
+    throw new Error(`Native AOT target ${target} does not match this build host`);
+  return aotOptions(outfile, target);
+};
+
 const isNativeTarget = (target: Bun.Build.CompileTarget) => {
   const platform = process.platform === "win32" ? "windows" : process.platform;
   const normalized = target.replace(/^bun-/, "").replace(/-baseline(?=-|$)/, "");
@@ -79,14 +91,15 @@ const isNativeTarget = (target: Bun.Build.CompileTarget) => {
     header.glibcVersionRuntime.length > 0
   )
     return normalized === host;
-  return (
-    normalized === `${host}-musl` &&
-    "sharedObjects" in report &&
-    Array.isArray(report.sharedObjects) &&
-    report.sharedObjects.some(
-      (path: unknown) => typeof path === "string" && /\/ld-musl-[^/]+\.so\.1$/.test(path),
-    )
-  );
+  return normalized === `${host}-musl` && readMuslLoaderMap();
+};
+
+const readMuslLoaderMap = () => {
+  try {
+    return /\/ld-musl-[^/]+\.so\.1(?:\s|$)/m.test(readFileSync("/proc/self/maps", "utf8"));
+  } catch {
+    return false;
+  }
 };
 
 /**
