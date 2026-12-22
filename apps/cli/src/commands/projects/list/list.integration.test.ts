@@ -201,11 +201,11 @@ describe("projects list integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("warns on stderr when no project is linked", () => {
+  it.effect("does not warn on stderr when no project is linked", () => {
     const { layer, out } = setup({ response: [SAMPLE_PROJECT], linked: false });
     return Effect.gen(function* () {
       yield* runList;
-      expect(out.stderrText).toContain("Cannot find project ref. Have you run supabase link?");
+      expect(out.stderrText).not.toContain("Cannot find project ref");
     }).pipe(Effect.provide(layer));
   });
 

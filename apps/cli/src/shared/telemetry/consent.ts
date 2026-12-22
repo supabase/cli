@@ -167,7 +167,7 @@ export const writeTelemetryConfig = Effect.fnUntraced(function* (
     encodePrettyJson(encoded),
     platform,
   );
-}, Effect.orDie);
+});
 
 function contextualRenameError(
   cause: unknown,
