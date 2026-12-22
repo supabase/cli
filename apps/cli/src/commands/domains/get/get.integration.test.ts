@@ -436,6 +436,7 @@ describe("domains get integration", () => {
       expect(
         analytics.captured.filter(({ event }) => event === "cli_command_executed"),
       ).toHaveLength(1);
+      expect(analytics.captured.map(({ event }) => event)).not.toContain("cli_upgrade_suggested");
       expect(out.stderrText).not.toContain("Plans and add-ons:");
     }).pipe(Effect.provide(layer));
   });
