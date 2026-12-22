@@ -49,6 +49,9 @@ const BUILT_IN: Readonly<Record<string, ProfileEndpoints>> = {
   },
 };
 
+/** Built-in profile names, in display order. */
+export const BUILTIN_PROFILE_NAMES: ReadonlyArray<string> = Object.keys(BUILT_IN);
+
 /**
  * Exact-match (case-sensitive) built-in profile-name guard. Callers that need
  * case-insensitive matching lower-case the candidate first (all four built-in names are

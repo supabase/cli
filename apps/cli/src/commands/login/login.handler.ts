@@ -2,7 +2,7 @@ import { Effect, FileSystem, Option, Path, Redacted } from "effect";
 
 import { CommandCredentials } from "../../auth/command-credentials.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
-import { saveProfileName } from "../../config/profile-file.ts";
+import { profileValueToSave, saveProfileName } from "../../config/profile-file.ts";
 import {
   LOGIN_SUCCESS_MESSAGE,
   browserLogin,
@@ -18,6 +18,8 @@ import { currentShellPlatform, shellQuoteArgument } from "../../command-internal
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { lastExplicitLongFlagValue } from "../../shared/cli/flag-groups.ts";
 import { ProfileFlag } from "../../command-internal/global-flags.ts";
+import { isBuiltinProfileName } from "../../command-internal/profile.ts";
+import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
@@ -40,13 +42,16 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
   const path = yield* Path.Path;
   const profileFlag = yield* ProfileFlag;
   const commandSettings = yield* CommandSettings;
+  const runtimeInfo = yield* RuntimeInfo;
 
   const claudeHint = suggestClaudePlugin({ stdoutIsTty: tty.stdoutIsTty });
 
-  // Persists the chosen profile to `<SUPABASE_HOME or ~/.supabase>/profile` on success — the
-  // raw token, so a YAML-path profile round-trips; a write failure is fatal. An explicit flag
-  // counts even at its default value and the last occurrence wins, so `login --profile supabase`
-  // persists "supabase", shadowing SUPABASE_PROFILE without re-persisting it.
+  // Persists the chosen profile to `<SUPABASE_HOME or ~/.supabase>/profile` on success: a
+  // built-in name as given, or a profile file path made absolute so later commands find it from
+  // any folder. A write failure is fatal, and in text output a profile other than `supabase` is
+  // confirmed. An explicit flag counts even at its default value and the last occurrence wins, so
+  // `login --profile supabase` persists "supabase", shadowing SUPABASE_PROFILE without
+  // re-persisting it.
   const cliArgs = yield* Effect.serviceOption(CliArgs);
   const explicitProfileFlag = Option.match(cliArgs, {
     onNone: () => undefined,
@@ -61,10 +66,33 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
             commandSettings.profileEnvValue.value.length > 0
           ? commandSettings.profileEnvValue.value
           : undefined;
-  const persistProfileName =
+  const savedProfile =
     profileToken === undefined
+      ? undefined
+      : profileValueToSave(
+          path,
+          runtimeInfo.cwd,
+          profileToken,
+          isBuiltinProfileName(profileToken.toLowerCase()),
+        );
+  const persistProfileName =
+    savedProfile === undefined
       ? Effect.void
-      : saveProfileName(fs, path, path.join(commandSettings.supabaseHome, "profile"), profileToken);
+      : Effect.gen(function* () {
+          yield* saveProfileName(
+            fs,
+            path,
+            path.join(commandSettings.supabaseHome, "profile"),
+            savedProfile,
+          );
+          // Production is the expected state, so only a non-default profile is announced, and
+          // only in text output: JSON and stream-json keep stderr free of extra lines.
+          if (output.format === "text" && savedProfile.toLowerCase() !== "supabase") {
+            yield* output.info(
+              `Saved profile ${JSON.stringify(savedProfile)} as the default for future commands.`,
+            );
+          }
+        });
 
   let tokenName: string | undefined;
   if (Option.isSome(flags.session) || Option.isSome(flags.code)) {
@@ -111,9 +139,9 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
     );
     if ("link" in resolved) {
       const profileArg =
-        profileToken === undefined
+        savedProfile === undefined
           ? ""
-          : ` --profile ${shellQuoteArgument(profileToken, currentShellPlatform())}`;
+          : ` --profile ${shellQuoteArgument(savedProfile, currentShellPlatform())}`;
       return {
         output: {
           message: RELAY_LINK_MESSAGE,

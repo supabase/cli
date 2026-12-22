@@ -6,7 +6,15 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
-import { apiUrl, dashboardUrl, isBuiltinProfileName, poolerHost, projectHost } from "./profile.ts";
+import {
+  BUILTIN_PROFILE_NAMES,
+  apiUrl,
+  dashboardUrl,
+  isBuiltinProfileName,
+  poolerHost,
+  projectHost,
+} from "./profile.ts";
+import { closestWord } from "./target/closest-branch.ts";
 
 /**
  * A profile that fails to load, checked before the workdir check and any other flag
@@ -14,6 +22,8 @@ import { apiUrl, dashboardUrl, isBuiltinProfileName, poolerHost, projectHost } f
  */
 export class ProfileLoadError extends Data.TaggedError("ProfileLoadError")<{
   readonly message: string;
+  /** How to fix it, rendered as the error's `Suggestion:` line. */
+  readonly suggestion?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.invalidConfig;
@@ -25,8 +35,9 @@ export class ProfileLoadError extends Data.TaggedError("ProfileLoadError")<{
  * text for each deterministic failure class (config-file-not-found, unsupported extension,
  * unreadable file, unknown keys, missing/malformed required fields) — checked before the
  * workdir check, the required-flag check, the mutex check, and any API request. A token that
- * case-insensitively matches a built-in profile name resolves directly; anything else is
- * read as a YAML config-file path.
+ * case-insensitively matches a built-in profile name resolves directly; any other non-empty value
+ * with no file extension and no `/` or `\` is an unknown profile name; anything else is read as a
+ * YAML config-file path.
  */
 export interface LoadedProfile {
   readonly apiUrl: string;
@@ -75,6 +86,10 @@ export function loadProfile(
     }
 
     const ext = fileExtension(token);
+    // A value with no extension is almost always a mistyped built-in name, not a file path.
+    if (ext === "" && !token.includes("/") && !token.includes("\\")) {
+      return yield* unknownProfileError(token);
+    }
     if (!PROFILE_FILE_EXTS.has(ext)) {
       const quoted = yield* quoteJsonString(ext).pipe(
         Effect.mapError((error) => readError(error.message)),
@@ -100,13 +115,16 @@ export function loadProfile(
 
     let parsed = yield* Effect.try({
       try: (): unknown => parseYaml(content),
-      catch: (cause) => readError(`invalid config file: ${parseDetail(cause)}`),
+      catch: (cause) => readError(`invalid config file: ${parseDetail(cause)}`, YAML_SUGGESTION),
     });
     if (parsed === null || parsed === undefined) {
       parsed = {};
     }
     if (typeof parsed !== "object" || Array.isArray(parsed)) {
-      return yield* failRead("invalid config file: expected a YAML mapping at the top level");
+      return yield* readError(
+        "invalid config file: expected a YAML mapping at the top level",
+        YAML_SUGGESTION,
+      );
     }
     // Configuration keys are lowercased before decoding, so `API_URL:`/`Name:` behave like
     // their lowercase spellings, and unknown-key errors report the lowercased form. A
@@ -175,12 +193,69 @@ export function loadProfile(
   }).pipe(Effect.withSpan("Profile.load"));
 }
 
+/** Where a profile value came from, for the fix a failing value's error suggests. */
+export type ProfileSource =
+  | { readonly kind: "flag" }
+  | { readonly kind: "env" }
+  | { readonly kind: "file"; readonly path: string };
+
+const sourceHint = (source: ProfileSource): string => {
+  switch (source.kind) {
+    case "flag":
+      return "Check the --profile value.";
+    case "env":
+      return "Check the SUPABASE_PROFILE value.";
+    case "file":
+      return (
+        `This profile comes from the saved profile file ${source.path}. Fix or delete that ` +
+        "file, or run `supabase login --profile <name>` to replace it."
+      );
+  }
+};
+
+/** {@link loadProfile}, with a failure's suggestion saying where the value came from. */
+export const loadProfileFrom = (
+  token: string,
+  fs: FileSystem.FileSystem,
+  source: ProfileSource,
+): Effect.Effect<LoadedProfile, ProfileLoadError> =>
+  loadProfile(token, fs).pipe(
+    Effect.mapError((error) => {
+      const hint = sourceHint(source);
+      return new ProfileLoadError({
+        message: error.message,
+        suggestion: error.suggestion === undefined ? hint : `${error.suggestion} ${hint}`,
+      });
+    }),
+  );
+
 const fail = (message: string) => Effect.fail(new ProfileLoadError({ message }));
 
-const readError = (detail: string) =>
-  new ProfileLoadError({ message: `failed to read profile: ${detail}` });
+const readError = (detail: string, suggestion?: string) =>
+  new ProfileLoadError({
+    message: `failed to read profile: ${detail}`,
+    ...(suggestion === undefined ? {} : { suggestion }),
+  });
 
 const failRead = (detail: string) => Effect.fail(readError(detail));
+
+const YAML_SUGGESTION = "Profile files must contain YAML or JSON.";
+
+const BUILTIN_LIST = BUILTIN_PROFILE_NAMES.join(", ");
+
+/** A value that is neither a built-in name nor a file path, with the nearest built-in if any. */
+const unknownProfileError = (token: string) => {
+  const folded = token.toLowerCase();
+  // `staging` and `local` are the short names people reach for.
+  const closest =
+    closestWord(BUILTIN_PROFILE_NAMES, token, 2) ??
+    BUILTIN_PROFILE_NAMES.find((name) => name.endsWith(`-${folded}`));
+  const hint = `Use a built-in profile (${BUILTIN_LIST}) or a path to a .yaml, .yml, or .json profile file.`;
+  return new ProfileLoadError({
+    message: `unknown profile ${JSON.stringify(token)}`,
+    suggestion: closest === undefined ? hint : `Did you mean "${closest}"? ${hint}`,
+  });
+};
 
 const quoteJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
