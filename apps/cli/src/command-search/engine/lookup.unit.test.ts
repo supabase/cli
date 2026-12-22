@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { committedIndex } from "./committed-index.test-helper.ts";
 import { searchIndex } from "./engine.ts";
 import { entry, indexOf } from "./engine.test-helper.ts";
+import { SHARED_FLAG_NAMES } from "./shared-flags.ts";
 
 describe("command search lookups", () => {
   describe("a query that types a command", () => {
@@ -46,6 +47,58 @@ describe("command search lookups", () => {
     });
   });
 
+  describe("a query that spells a flag", () => {
+    const index = indexOf([
+      entry("bearer verify", { summary: "Verify a jwt, verify jwt", description: "jwt verify" }),
+      entry("deploy", {
+        summary: "Ship code",
+        flags: [
+          { name: "alpha", description: "Ship code fast" },
+          { name: "beta", description: "Ship code" },
+          { name: "no-verify-jwt", description: "Ship code" },
+          { name: "to", description: "End" },
+        ],
+      }),
+      entry("serve", { summary: "Run code", flags: [{ name: "beta", description: "Run code" }] }),
+      entry("diff", { summary: "Compare", flags: [{ name: "output", description: "File" }] }),
+      entry("projects list", { summary: "List projects" }),
+    ]);
+    const search = (query: string) => {
+      const { matches, confident } = searchIndex(index, query, { limit: 10 });
+      return {
+        path: matches[0]?.entry.path.join(" "),
+        flags: matches[0]?.flags.map(({ flag }) => flag.name),
+        confident,
+      };
+    };
+
+    it("ranks a command that has the flag first, and is confident when it is the only one", () => {
+      expect(search("--no-verify-jwt")).toMatchObject({ path: "deploy", confident: true });
+      expect(search("--beta")).toMatchObject({ confident: false });
+      expect(search("--beta --no-verify-jwt")).toMatchObject({ path: "deploy", confident: true });
+      expect(search("--beta --missing")).toMatchObject({ confident: false });
+    });
+
+    it("finds the command of a flag that is only a stopword", () => {
+      expect(search("--to")).toEqual({ path: "deploy", flags: ["to"], confident: true });
+    });
+
+    it("shows every spelled flag first, in the order of the query", () => {
+      expect(search("deploy ship code --no-verify-jwt --to 3 --beta").flags).toEqual([
+        "no-verify-jwt",
+        "to",
+        "beta",
+      ]);
+      expect(search("deploy ship code fast --to 3").flags).toEqual(["to", "alpha"]);
+    });
+
+    it("does not rank a command first for a flag that most commands take", () => {
+      expect(search("list projects --output json").path).toBe("projects list");
+      expect(search("--output").confident).toBe(false);
+      expect(search("diff --output json")).toMatchObject({ path: "diff", flags: ["output"] });
+    });
+  });
+
   describe.each(["legacy", "stack"] as const)("on the committed %s surface", (backend) => {
     const index = committedIndex(backend);
     const runnable = index.entries.filter(({ entry: { runnable: runs } }) => runs);
@@ -57,6 +110,31 @@ describe("command search lookups", () => {
       });
 
       expect(runnable.length).toBeGreaterThan(150);
+      expect(missed).toEqual([]);
+    });
+
+    it("shows a flag first on the command a query types before it", () => {
+      const missed = runnable.flatMap(({ key, entry: { flags } }) =>
+        (flags ?? []).flatMap(({ name }) => {
+          const [match] = searchIndex(index, `${key} --${name}`, { limit: 1 }).matches;
+          return match?.entry.path.join(" ") === key && match.flags[0]?.flag.name === name
+            ? []
+            : [`${key} --${name}`];
+        }),
+      );
+
+      expect(missed).toEqual([]);
+    });
+
+    it("finds a command that has the flag for a query of one flag", () => {
+      const names = new Set(index.flagEntries.map(({ flag }) => flag.name));
+      const missed = [...names].flatMap((name) => {
+        if (SHARED_FLAG_NAMES.has(name)) return [];
+        const [match] = searchIndex(index, `--${name}`, { limit: 1 }).matches;
+        return match?.flags[0]?.flag.name === name ? [] : [name];
+      });
+
+      expect(names.size).toBeGreaterThan(100);
       expect(missed).toEqual([]);
     });
   });

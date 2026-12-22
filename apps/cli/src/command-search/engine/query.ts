@@ -17,7 +17,7 @@ export interface QueryReading {
   readonly negated: ReadonlyArray<string>;
   /** The value given right after a flag the query spells out, by flag name: `--size large`. */
   readonly given: ReadonlyMap<string, string>;
-  /** The flags the query spells out among the kept terms, by name: `--import-map`. */
+  /** The flags the query spells out up to its last kept term, by name: `--import-map`. */
   readonly spelled: ReadonlySet<string>;
   /** The words before the first flag, as a command line would name the command: `db push`. */
   readonly typedPath: string;
@@ -38,10 +38,10 @@ interface QueryWord {
   readonly flag?: string;
 }
 
-const QUERY_TOKEN = /--[a-z0-9][a-z0-9-]*|[a-z0-9]+|[.,;:()]/g;
+const QUERY_TOKEN = /--[a-z0-9]+(?:[:-][a-z0-9]+)*|[a-z0-9]+|[.,;:()]/g;
 
 /** A flag spelled out with a value after it: `--size large`, `--level=log`. */
-const SPELLED_FLAG = /--([a-z0-9][a-z0-9-]*)(?:=|\s+)([a-z0-9][a-z0-9_.-]*)/gi;
+const SPELLED_FLAG = /--([a-z0-9]+(?:[:-][a-z0-9]+)*)(?:=|\s+)([a-z0-9][a-z0-9_.-]*)/gi;
 
 /** The value after each flag spelled out before `readUpTo`, as written, for matching to choices. */
 const givenValues = (text: string, readUpTo: number): ReadonlyMap<string, string> => {
@@ -110,11 +110,15 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
   const significant = joined.filter(({ word }) => word.length >= 2 && !isStopword(word));
   const kept = significant.slice(0, MAX_QUERY_TERMS);
   const readUpTo = significant[MAX_QUERY_TERMS]?.at ?? text.length;
+  // Read from the words before stopwords are dropped: `--from` and `--to` are flags too.
+  const lastRead = significant.length > MAX_QUERY_TERMS ? (kept.at(-1)?.at ?? 0) : text.length;
   return {
     terms: kept.map(({ word }) => word),
     negated: kept.filter(({ negated }) => negated).map(({ word }) => word),
     given: givenValues(text, readUpTo),
-    spelled: new Set(kept.flatMap(({ flag }) => (flag === undefined ? [] : [flag]))),
+    spelled: new Set(
+      raw.flatMap(({ flag, at }) => (flag === undefined || at > lastRead ? [] : [flag])),
+    ),
     typedPath: typedPathOf(text),
   };
 };

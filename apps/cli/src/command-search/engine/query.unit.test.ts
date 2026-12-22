@@ -93,6 +93,9 @@ describe("command search query terms", () => {
       "import-map",
     ]);
     expect(spelled("deploy no verify jwt")).toEqual([]);
+    // Both words of the query are stopwords, and the last name holds a colon.
+    expect(spelled("logs --from --to")).toEqual(["from", "to"]);
+    expect(spelled("compute push --secrets-scope:custom")).toEqual(["secrets-scope:custom"]);
     expect(spelled(`${padding(32)}--import-map`)).toEqual([]);
   });
 });

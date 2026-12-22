@@ -1,5 +1,9 @@
+import type { SearchEntry } from "../surface/surface.schema.ts";
+import { comparePath } from "../surface/surface-order.ts";
 import type { SearchIndex } from "./build-index.ts";
+import type { QueryReading } from "./query.ts";
 import type { CommandHit } from "./rank.ts";
+import { SHARED_FLAG_NAMES } from "./shared-flags.ts";
 import { tokenize } from "./text.ts";
 
 /** The hit of an entry, or an empty one when no word of the query matched it. */
@@ -31,3 +35,50 @@ export const typedCommand = (
       ({ entry, key }) => entry.runnable && tokenize(key).join(" ") === typedPath,
     ),
   );
+
+/** How many of the names are flags of the entry. */
+const ownedCount = ({ flags }: SearchEntry, names: ReadonlyArray<string>): number =>
+  names.filter((name) => flags?.some((flag) => flag.name === name)).length;
+
+/** The flags a query spells out that say which command it means. */
+const tellingFlags = (spelled: ReadonlySet<string>): ReadonlyArray<string> =>
+  [...spelled].filter((name) => !SHARED_FLAG_NAMES.has(name));
+
+/**
+ * The hits with the commands that have the most of the spelled flags first, each group in its
+ * ranked order, and then the commands that have one but matched no word of the query.
+ */
+export const flagOwnersFirst = (
+  index: SearchIndex,
+  hits: ReadonlyArray<CommandHit>,
+  spelled: ReadonlySet<string>,
+): ReadonlyArray<CommandHit> => {
+  const names = tellingFlags(spelled);
+  if (names.length === 0) return hits;
+  const known = new Set(hits.map(({ entryIndex }) => entryIndex));
+  const unmatched = index.entries
+    .flatMap((indexed, entryIndex): Array<CommandHit> =>
+      known.has(entryIndex) || ownedCount(indexed.entry, names) === 0
+        ? []
+        : [{ entryIndex, indexed, score: 0, match: {} }],
+    )
+    .toSorted((a, b) => comparePath(a.indexed.entry.path, b.indexed.entry.path));
+  return [...hits, ...unmatched].toSorted(
+    (a, b) => ownedCount(b.indexed.entry, names) - ownedCount(a.indexed.entry, names),
+  );
+};
+
+/**
+ * How many commands a query that starts with a flag can mean: those with every flag it spells, or
+ * none when it spells only shared ones. Undefined when the query starts with words.
+ */
+export const flagOwnerCount = (
+  index: SearchIndex,
+  { spelled, typedPath }: QueryReading,
+): number | undefined => {
+  if (typedPath !== "" || spelled.size === 0) return undefined;
+  const names = tellingFlags(spelled);
+  return names.length === 0
+    ? 0
+    : index.entries.filter(({ entry }) => ownedCount(entry, names) === names.length).length;
+};

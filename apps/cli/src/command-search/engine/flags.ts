@@ -356,6 +356,15 @@ export const admittedCommands = (
   return [...admitted.values()];
 };
 
+/** The choice given right after a flag the query spells out, as on a command line: `--size large`. */
+const givenChoice = (
+  { name, choices }: SearchFlag,
+  { given }: QueryReading,
+): string | undefined => {
+  const value = given.get(name);
+  return choices?.find((choice) => choice.toLowerCase() === value);
+};
+
 /**
  * Sorts a command's matching flags into the one suggested with a value, the ones the query names
  * outright, and the rest. At most one flag is suggested with a value. A flag the query spells out
@@ -383,7 +392,7 @@ const classify = (
   const analysed = flagHits.flatMap((flagHit) => {
     const analysis = analyse(flagHit, variants, terms);
     // A flag the query spells out is what the user asked for, whatever the prose around it says.
-    if (spelled.has(flagHit.flag.name.toLowerCase())) return [{ ...analysis, favoured: false }];
+    if (spelled.has(flagHit.flag.name)) return [{ ...analysis, favoured: false }];
     const reads = polarity(flagHit, own, negatedWordOf);
     const flag = { ...analysis, favoured: reads === "favoured" };
     return reads !== "dropped" && isAskedFor(flag, hit.indexed.entry, variants, own, asksToDelete)
@@ -409,10 +418,8 @@ const classify = (
       given.length > 0 ? resolveValue(flag.flagHit.flag.choices ?? [], given, terms) : undefined;
     return value === undefined ? [] : [{ flagHit: flag.flagHit, value }];
   });
-  // A choice given right after its flag, as on a command line ("--size large"), wins outright.
   const [spelledChoice] = analysed.flatMap(({ flagHit }) => {
-    const given = reading.given.get(flagHit.flag.name.toLowerCase());
-    const value = flagHit.flag.choices?.find((choice) => choice.toLowerCase() === given);
+    const value = givenChoice(flagHit.flag, reading);
     return value === undefined ? [] : [{ flagHit, value }];
   });
   const suggestion =
@@ -434,17 +441,27 @@ const classify = (
 };
 
 /**
- * The flags to show under a matched command, suggested first, then named, then the rest; within
- * each, a flag that turns off what the query turns off comes first.
+ * The flags to show under a matched command: every one the query spells out, in its order, then up
+ * to the limit the suggested, the named and the rest; within each, a flag that turns off what the
+ * query turns off comes first.
  */
 export const attachFlags = (
   hit: CommandHit,
   flagHits: ReadonlyArray<FlagHit>,
   reading: QueryReading,
-): ReadonlyArray<MatchedFlag> =>
-  classify(hit, flagHits, reading)
-    .toSorted(
-      (a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || Number(b.favoured) - Number(a.favoured),
-    )
-    .slice(0, FLAGS_PER_MATCH)
+): ReadonlyArray<MatchedFlag> => {
+  const classified = classify(hit, flagHits, reading).toSorted(
+    (a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || Number(b.favoured) - Number(a.favoured),
+  );
+  const spelled = [...reading.spelled].flatMap((name) => {
+    const flag = hit.indexed.entry.flags?.find((own) => own.name === name);
+    if (flag === undefined) return [];
+    const value =
+      givenChoice(flag, reading) ?? classified.find((other) => other.flag === flag)?.value;
+    return [{ flag, value }];
+  });
+  const rest = classified.filter(({ flag }) => !reading.spelled.has(flag.name));
+  return [...spelled, ...rest]
+    .slice(0, Math.max(FLAGS_PER_MATCH, spelled.length))
     .map(({ flag, value }) => (value === undefined ? { flag } : { flag, value }));
+};
