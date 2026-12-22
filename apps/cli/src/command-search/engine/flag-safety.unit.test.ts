@@ -3,6 +3,7 @@ import type { SearchIndex } from "./build-index.ts";
 import { committedIndex } from "./committed-index.test-helper.ts";
 import { searchIndex } from "./engine.ts";
 import { entry, indexOf } from "./engine.test-helper.ts";
+import { isDeleting, isNegating, tokenize } from "./text.ts";
 
 const flagNames = (index: SearchIndex, query: string) =>
   searchIndex(index, query, { limit: 10 }).matches[0]?.flags.map(({ flag }) => flag.name);
@@ -97,9 +98,32 @@ describe("command search flag safety", () => {
         flags.map(({ flag }) => `${path.join(" ")} --${flag.name}`),
       );
 
+    it("suggests no off switch or destructive flag for a command's summary unless it asks for one", () => {
+      const asksFor = (summary: string, flag: string) =>
+        tokenize(summary).some(
+          (word) => isDeleting(word) || (tokenize(flag).includes(word) && !isNegating(word)),
+        );
+      const unsafe = index.entries.flatMap(({ entry: { summary } }) =>
+        searchIndex(index, summary, { limit: 10 }).matches.flatMap(({ entry: match, flags }) => {
+          const destructive = (match.impact?.when ?? []).flatMap(({ flag, impact }) =>
+            impact === "destructive" ? [flag] : [],
+          );
+          return flags
+            .map(({ flag: { name } }) => name)
+            .filter((name) => /^(?:no|skip|disable)-/.test(name) || destructive.includes(name))
+            .filter((name) => !asksFor(summary, name))
+            .map((name) => `${summary}: ${match.path.join(" ")} --${name}`);
+        }),
+      );
+
+      expect(unsafe).toEqual([]);
+    });
+
     it.each([
       ["deploy my function", "functions deploy --no-verify-jwt"],
       ["ship my function", "functions deploy --no-verify-jwt"],
+      // "disable" says to turn something off, not that it is SSL enforcement.
+      ["disable telemetry", "ssl-enforcement update --disable-db-ssl-enforcement"],
       ["new edge function", "functions deploy --no-verify-jwt"],
       ["deploy all functions but keep remote ones", "functions deploy --prune"],
       // "not locally" is in the description of `--prune`, so the query negates a word it negates.

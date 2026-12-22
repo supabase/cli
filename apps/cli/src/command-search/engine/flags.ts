@@ -289,7 +289,10 @@ const isAskedFor = (
   if (isDestructive(entry, flag.flagHit.flag)) {
     return asksToDelete || (offSwitch ? flag.favoured : hasNameWord(flag, variants));
   }
-  return !offSwitch || flag.favoured || isNamed(flag, variants, own);
+  if (!offSwitch || flag.favoured) return true;
+  // The word that turns something off does not say what: "disable telemetry" names no SSL flag.
+  const naming = flag.matches.filter(([term]) => !isNegating(term));
+  return isNamed({ ...flag, matches: naming }, variants, own);
 };
 
 /** The value the query asks for, when it may be shown: a distinctive one, or any when the query names its context. */
