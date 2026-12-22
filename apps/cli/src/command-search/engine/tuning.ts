@@ -45,7 +45,9 @@ export const MIN_DISTINCTIVE_VALUE_LENGTH = 4;
 
 /** Choice values that are also everyday words, attached only when the query names what the flag is for. */
 export const COMMON_VALUE_WORDS: ReadonlySet<string> = new Set([
+  "agent",
   "auto",
+  "blocker",
   "builds",
   "debug",
   "editor",
@@ -55,15 +57,18 @@ export const COMMON_VALUE_WORDS: ReadonlySet<string> = new Set([
   "internal",
   "large",
   "medium",
+  "minor",
   "native",
   "none",
   "notice",
   "other",
   "public",
+  "slow",
   "small",
   "user",
   "wait",
   "warn",
+  "workaround",
 ]);
 
 /** The most of a query that is read; the rest is ignored, so a pasted wall of text cannot make a search slow. */
