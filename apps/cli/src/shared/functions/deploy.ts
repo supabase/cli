@@ -1027,7 +1027,7 @@ const resolveImportMapAllowedRoots = Effect.fnUntraced(function* (
     const contents = yield* hostReadFile(importMapPath);
     const parsed = yield* parseImportMapContents(contents);
     const importMap = yield* ImportMapFile.fromUnknown(parsed);
-    if (importMap.importMapReference.length > 0) {
+    if (importMap.isReference()) {
       const referencedImportMapPath = yield* hostRealPath(
         path.join(path.dirname(importMapPath), importMap.importMapReference),
       );
@@ -1049,7 +1049,6 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
   const path = yield* Path.Path;
   const files: Array<File> = [];
   const realSourceRoot = yield* hostRealPath(sourceRoot);
-  const importMapAllowedRoots = yield* resolveImportMapAllowedRoots(sourceRoot, config.importMap);
   const uploadedAssets = new Set<string>();
 
   const appendAsset = Effect.fnUntraced(function* (
@@ -1083,25 +1082,12 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
     yield* appendAsset(pathname, contents, realPathname);
   });
 
-  const uploadImportMapAsset = Effect.fnUntraced(function* (
-    pathname: string,
-    contents: Uint8Array,
-  ) {
-    const realPathname = yield* hostRealPath(pathname);
-    if (!isContainedInAnyPath(path, importMapAllowedRoots, realPathname)) {
-      return yield* new FunctionDeployError({
-        message: `refusing to upload import map outside allowed roots: ${pathname}`,
-      });
-    }
-    yield* appendAsset(pathname, contents, realPathname);
-  });
-
   const uploadImportMapTargetAsset = Effect.fnUntraced(function* (
     pathname: string,
     contents: Uint8Array,
   ) {
     const realPathname = yield* hostRealPath(pathname);
-    if (!isContainedInAnyPath(path, importMapAllowedRoots, realPathname)) {
+    if (!isContainedPath(path, realSourceRoot, realPathname)) {
       yield* outputRaw(`WARN: Skipping import path outside source root: ${pathname}\n`);
       return;
     }
@@ -1125,7 +1111,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
       return;
     }
     const { resolvedPath, pathInfo } = target.value;
-    if (!isContainedInAnyPath(path, importMapAllowedRoots, resolvedPath)) {
+    if (!isContainedPath(path, realSourceRoot, resolvedPath)) {
       yield* outputRaw(`WARN: Skipping import path outside source root: ${pathname}\n`);
       return;
     }
@@ -1134,7 +1120,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
       yield* walkLocalImportMapTargetImports(
         importMap,
         pathname,
-        importMapAllowedRoots,
+        [realSourceRoot],
         workdir,
         uploadImportMapTargetAsset,
         outputRaw,
@@ -1147,7 +1133,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
         continue;
       }
       const resolvedNestedPath = yield* hostRealPath(nestedPath);
-      if (!isContainedInAnyPath(path, importMapAllowedRoots, resolvedNestedPath)) {
+      if (!isContainedPath(path, realSourceRoot, resolvedNestedPath)) {
         yield* outputRaw(`WARN: Skipping import path outside source root: ${nestedPath}\n`);
         continue;
       }
@@ -1156,7 +1142,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
   });
 
   if (metadata.import_map_path !== undefined && metadata.import_map_path.length > 0) {
-    yield* loadImportMapFile(config.importMap, uploadImportMapAsset);
+    yield* loadImportMapFile(config.importMap, uploadAsset);
   }
 
   for (const pattern of config.staticFiles) {
