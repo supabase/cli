@@ -12,11 +12,6 @@ on:
         required: false
         type: string
         default: ""
-      include_github_cache:
-        description: Also save the GitHub-hosted release artifact cache
-        required: false
-        type: boolean
-        default: false
     secrets:
       POSTHOG_API_KEY:
         required: false
@@ -68,6 +63,7 @@ jobs:
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
           tools: node bun pnpm
+          pnpm-store-cache: "false"
 
       - name: Sync versions
         shell: bash
@@ -87,13 +83,9 @@ jobs:
           retention-days: 7
 
   assemble:
-    name: Package native CLI binaries (${{ matrix.producer }})
+    name: Package native CLI binaries
     needs: compile
-    strategy:
-      fail-fast: false
-      matrix:
-        producer: ${{ fromJSON(inputs.include_github_cache && '["blacksmith", "github"]' || '["blacksmith"]') }}
-    runs-on: ${{ matrix.producer == 'github' && 'large-linux-x86' || 'blacksmith-32vcpu-ubuntu-2404' }}
+    runs-on: large-linux-x86
     timeout-minutes: 45
     env:
       VERSION: ${{ inputs.version }}
@@ -110,6 +102,7 @@ jobs:
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
           tools: node bun pnpm
+          pnpm-store-cache: "false"
 
       - name: Install nfpm
         env:
@@ -202,23 +195,14 @@ jobs:
             fi
           fi
 
-      - name: Check existing build artifacts cache
-        id: build-artifacts-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Upload CLI build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: cli-build
           path: |
             packages/cli-*/bin/
             dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}${{ matrix.producer == 'github' && '-github' || '' }}-v1
-          enableCrossOsArchive: true
-          lookup-only: true
-
-      - name: Save build artifacts cache
-        if: steps.build-artifacts-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            packages/cli-*/bin/
-            dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}${{ matrix.producer == 'github' && '-github' || '' }}-v1
-          enableCrossOsArchive: true
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 7
+          overwrite: true
