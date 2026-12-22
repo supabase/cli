@@ -1,5 +1,6 @@
 import { Effect, type Exit, Layer } from "effect";
 import { Command } from "effect/cli";
+import { rootDescription } from "./root-help.ts";
 import { backupsCommand } from "../commands/backups/backups.command.ts";
 import { bootstrapCommand } from "../commands/bootstrap/bootstrap.command.ts";
 import { branchesCommand } from "../commands/branches/branches.command.ts";
@@ -71,7 +72,7 @@ import { tracesCommand } from "../commands/experimental/traces/traces.command.ts
 import { unlinkCommand } from "../commands/unlink/unlink.command.ts";
 import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-subdomains.command.ts";
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
-import { CLI_VERSION, cliBuildChannel } from "../shared/cli/version.ts";
+import { CLI_VERSION } from "../shared/cli/version.ts";
 import { commandExecutorLayer } from "../command-internal/command-executor.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
 import { machineErrorContextLayer } from "../shared/output/machine-error-context.layer.ts";
@@ -125,22 +126,6 @@ export const stackStopAliasCommand = stackStopCommand.pipe(
     },
   ]),
 );
-/** Stable builds carry no label; other builds say what they are so help output never claims stability it lacks. */
-export function rootDescription(version: string): string {
-  switch (cliBuildChannel(version)) {
-    case "stable":
-      return "Supabase CLI.";
-    case "beta":
-      return "Supabase CLI (beta channel).";
-    case "next":
-      return "Supabase CLI (next channel).";
-    case "preview":
-      return "Supabase CLI (preview build).";
-    case "development":
-      return "Supabase CLI (development build).";
-  }
-}
-
 interface RootCommandFeatures {
   readonly projectState?: Exit.Exit<ProjectStateMode, ExperimentalFeatureFlagError>;
   readonly stackBackend?: StackBackend;

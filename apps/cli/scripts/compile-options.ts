@@ -103,13 +103,15 @@ const readMuslLoaderMap = () => {
   }
 };
 
-/**
- * Embeds the stack release of the sources being compiled, so the binary drives exactly the owners
- * started from the same stack sources, whether compiled or run from source.
- */
-export const stackReleaseDefine = () =>
-  Effect.runPromise(
-    stackSourceDigest.pipe(Effect.provide(Layer.merge(BunServices.layer, BunCrypto.layerDigest))),
-  ).then((digest) => ({
+/** Embeds root help and the stack digest that identifies owners started from the same sources. */
+export const cliBuildDefines = Effect.fn("Build.cliDefines")(function* () {
+  const digest = yield* stackSourceDigest.pipe(
+    Effect.provide(Layer.merge(BunServices.layer, BunCrypto.layerDigest)),
+  );
+  const { rootCommand } = yield* Effect.promise(() => import("../src/cli/root.ts"));
+  const { rootHelpEntries } = yield* Effect.promise(() => import("../src/cli/root-help.ts"));
+  return {
     SUPABASE_STACK_BUILD_ID: JSON.stringify(digest),
-  }));
+    SUPABASE_CLI_ROOT_HELP: JSON.stringify(rootHelpEntries(rootCommand)),
+  };
+});
