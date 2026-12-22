@@ -92,6 +92,8 @@ jobs:
 
       - name: Download CLI artifacts
         uses: ./.github/actions/download-cli-artifacts
+        with:
+          version: ${{ inputs.version }}
 
       # Docker's classic image store keeps a single platform manifest per tag, so pulling
       # `alpine:3.21` for amd64 then arm64 leaves only the most recent in the local store, and
@@ -229,6 +231,8 @@ jobs:
 
       - name: Download CLI artifacts
         uses: ./.github/actions/download-cli-artifacts
+        with:
+          version: ${{ inputs.version }}
 
       - name: Sync versions
         run: bun apps/cli/scripts/sync-versions.ts --version "${VERSION}"

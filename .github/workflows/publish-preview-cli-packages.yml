@@ -72,6 +72,8 @@ jobs:
 
       - name: Download CLI artifacts
         uses: ./.github/actions/download-cli-artifacts
+        with:
+          version: ${{ env.PREVIEW_VERSION }}
 
       - name: Prepare package files
         run: |

@@ -22,8 +22,33 @@ permissions:
   contents: read
 
 jobs:
+  lookup:
+    name: Check for existing CLI build artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      reuse: ${{ steps.lookup.outputs.reuse }}
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Look up artifact from the first attempt
+        id: lookup
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          reuse="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
+            -f "name=cli-build-${VERSION}" \
+            --jq '.artifacts | any(.[]; .expired == false)')"
+          echo "reuse=${reuse}" >> "$GITHUB_OUTPUT"
+
   compile:
     name: Compile ${{ matrix.pkg }} with native AOT
+    needs: lookup
+    if: needs.lookup.outputs.reuse != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -198,11 +223,10 @@ jobs:
       - name: Upload CLI build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cli-build
+          name: cli-build-${{ inputs.version }}
           path: |
             packages/cli-*/bin/
             dist/
           if-no-files-found: error
           compression-level: 1
           retention-days: 7
-          overwrite: true

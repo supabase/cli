@@ -519,9 +519,9 @@ When upgrading Bun, update the pinned multi-architecture Alpine image in the bui
 
 **Assembly and package smoke tests**
 
-One GitHub-hosted Linux assembly job downloads the same eight binaries, restores executable permissions and runs `build.ts --package-only`. It [signs the macOS binaries](#code-signing-macos), builds six Linux packages with `nfpm`, creates the tar and zip archives and writes `dist/checksums.txt`. A missing binary blocks packaging. The job uploads a `cli-build` artifact containing `packages/cli-*/bin/` and `dist/`, retained for seven days.
+One GitHub-hosted Linux assembly job downloads all eight binaries, restores executable permissions and runs `build.ts --package-only`. It [signs the macOS binaries](#code-signing-macos), builds six Linux packages with `nfpm`, creates the tar and zip archives and writes `dist/checksums.txt`. A missing binary blocks packaging. The job uploads a `cli-build-<version>` artifact containing `packages/cli-*/bin/` and `dist/`, retained for seven days.
 
-GitHub-hosted Linux, Windows and macOS smoke jobs download that artifact and run `pnpm run test:smoke` from `apps/cli`. Publishing uses the same artifact once all three jobs pass. Preview runs build their own `cli-build` artifact and smoke test the published preview command.
+GitHub-hosted Linux, Windows and macOS smoke jobs download that artifact and run `pnpm run test:smoke` from `apps/cli`. Publishing uses the same artifact once all three jobs pass. Preview runs build their own versioned `cli-build-<version>` artifact and smoke test the published preview command.
 
 **Publish** (Ubuntu, unless `dry_run` is set)
 
@@ -532,7 +532,7 @@ GitHub-hosted Linux, Windows and macOS smoke jobs download that artifact and run
 5. `upload-release-assets.ts verify` compares `gh release view --json assets` with the expected asset names. The job fails if any asset is missing or not `uploaded`, so a partial set is never published.
 6. `gh release edit v<version> --draft=false` finalises it (immutable from this point). Maintenance releases add `--latest=false` so `releases/latest` keeps pointing at the current major.
 
-If publishing fails, rerun only the failed jobs within seven days to reuse the original artifact. Rerunning the entire workflow rebuilds the binaries and can change their checksums. npm publish, the tag push and the channel-note push skip completed work. When npm rejects a re-publish because an earlier attempt's upload is still staged, `publish.ts` waits for it to become installable and requires its checksum to match this run's build.
+If publishing fails, rerun the failed jobs within seven days. Even a full rerun skips compilation and packaging when the same run still has an artifact for the requested version. This preserves the checksums of packages already staged on npm. If npm rejects a repeat upload, `publish.ts` waits for the staged version to become installable and checks its integrity against the original build.
 
 ### Post-publish: Homebrew + Scoop
 

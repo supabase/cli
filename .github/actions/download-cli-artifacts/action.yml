@@ -2,13 +2,18 @@ name: Download CLI artifacts
 
 description: Download this workflow run's packaged CLI binaries and archives
 
+inputs:
+  version:
+    description: CLI package version to download
+    required: true
+
 runs:
   using: composite
   steps:
     - name: Download CLI build artifact
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        name: cli-build
+        name: cli-build-${{ inputs.version }}
 
     - name: Fix binary permissions
       if: runner.os != 'Windows'
