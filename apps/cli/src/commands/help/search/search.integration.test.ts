@@ -14,8 +14,10 @@ import {
   Tracer,
 } from "effect";
 
-import { useTempWorkdir } from "../../../../tests/helpers/command-mocks.ts";
-import { mockTelemetryStateLayer } from "../../../../tests/helpers/command-mocks.ts";
+import {
+  mockTelemetryStateLayer,
+  useTempWorkdir,
+} from "../../../../tests/helpers/command-mocks.ts";
 import {
   mockContextualAnalytics,
   mockOutput,
@@ -323,7 +325,7 @@ describe("help search", () => {
       Effect.gen(function* () {
         const { exit, out } = yield* run(words, {
           format,
-          env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "bogus" },
+          env: { SUPABASE_EXPERIMENTAL_WAREHOUSE_ENABLED: "bogus" },
         });
 
         expect(Exit.isSuccess(exit)).toBe(true);
@@ -331,6 +333,43 @@ describe("help search", () => {
         if (format === "json") {
           const [match] = (yield* decodeResult(out.stdoutText)).matches;
           expect(match?.availability.enabled).toBe(false);
+        }
+      }),
+  );
+
+  it.effect("keeps the stack backend when an unrelated opt-in setting cannot be read", () =>
+    Effect.gen(function* () {
+      yield* writeConfig(`project_id = "demo"\n[experimental.stack]\nenabled = true\n`);
+
+      const { out } = yield* run("start local development", {
+        format: "text",
+        env: { SUPABASE_EXPERIMENTAL_WAREHOUSE_ENABLED: "bogus" },
+      });
+
+      expect(out.stdoutText).toContain("Start the local stack");
+      expect(out.stderrText).toBe("");
+    }),
+  );
+
+  it.effect.each([
+    { format: "text", warnings: 1 },
+    { format: "json", warnings: 0 },
+  ] as const)(
+    "falls back to the default backend's variant when the backend setting cannot be read, with $warnings warning in $format",
+    ({ format, warnings }) =>
+      Effect.gen(function* () {
+        const { exit, out } = yield* run("start local development", {
+          format,
+          env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "bogus" },
+        });
+
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(out.stderrText.match(/^Warning: /gm) ?? []).toHaveLength(warnings);
+        if (format === "json") {
+          const result = yield* decodeResult(out.stdoutText);
+          expect(result.matches.map((match) => match.summary)).toEqual([
+            "Start the legacy containers",
+          ]);
         }
       }),
   );

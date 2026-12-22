@@ -71,10 +71,25 @@ export const helpSearch = Effect.fn("help.search")(function* (flags: HelpSearchF
     [PropSearchResultCount]: output.matches.length,
     [PropSearchConfident]: output.confident,
   });
-  // Only a gated match is affected when the settings cannot be read, so only then is it worth a warning.
-  if (Option.isSome(availability.unresolved) && gates.length > 0) {
+  // A setting that could not be read is worth a warning only when a shown match depends on it.
+  const gateFailures = new Set(
+    gates.flatMap((gate) => {
+      const message = availability.unresolvedGates.get(gate);
+      return message === undefined ? [] : [message];
+    }),
+  );
+  for (const message of gateFailures) {
     yield* ux.writeStderrLine(
-      `Warning: experimental commands show as not enabled, because ${availability.unresolved.value}`,
+      `Warning: experimental commands show as not enabled, because ${message}`,
+      { suppressInMachineMode: true },
+    );
+  }
+  if (
+    Option.isSome(availability.backendUnresolved) &&
+    outcome.matches.some(({ entry }) => entry.selection !== "all")
+  ) {
+    yield* ux.writeStderrLine(
+      `Warning: matches show the default backend's commands, because ${availability.backendUnresolved.value}`,
       { suppressInMachineMode: true },
     );
   }
