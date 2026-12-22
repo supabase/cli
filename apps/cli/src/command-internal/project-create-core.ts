@@ -20,7 +20,6 @@ import {
   ProjectsCreateUnexpectedStatusError,
 } from "../commands/projects/projects.errors.ts";
 import {
-  dashboardUrlForProfile,
   readProjectField,
   renderProjectCreateTable,
 } from "../commands/projects/projects.format.ts";
@@ -30,6 +29,7 @@ import {
   promptProjectName,
   promptProjectRegion,
 } from "../commands/projects/projects.prompt.ts";
+import { appendPathWithoutCredentials } from "./append-path-without-credentials.ts";
 
 type CreateInput = typeof V1CreateAProjectInput.Type;
 
@@ -162,7 +162,7 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
   };
   yield* Effect.annotateCurrentSpan("project.ref", id);
 
-  const projectUrl = `${dashboardUrlForProfile(cliSettings.profile)}/project/${id}`;
+  const projectUrl = appendPathWithoutCredentials(cliSettings.dashboardUrl, `project/${id}`);
   return { ...result, created, projectUrl, projectHost: cliSettings.projectHost };
 });
 

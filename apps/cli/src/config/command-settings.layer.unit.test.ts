@@ -16,7 +16,7 @@ import { vi } from "vitest";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import { DebugFlag, ProfileFlag, WorkdirFlag } from "../command-internal/global-flags.ts";
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
-import { mockRuntimeInfo } from "../../tests/helpers/mocks.ts";
+import { mockOutput, mockRuntimeInfo } from "../../tests/helpers/mocks.ts";
 import { debugLoggerLayer } from "../command-internal/debug-logger.layer.ts";
 import { ProfileLoadError } from "../command-internal/profile-load.ts";
 import { ApiMaxRetriesError, commandSettingsLayer } from "./command-settings.layer.ts";
@@ -33,10 +33,13 @@ function makeLayer(opts: {
   debug?: boolean;
   /** Raw argv for explicit `--profile` detection. */
   argv?: ReadonlyArray<string>;
+  /** Captures settings warnings; without it, warnings are skipped. */
+  output?: ReturnType<typeof mockOutput>;
 }) {
   const profileFlag = opts.profileFlag ?? "supabase";
   const workdirFlag = opts.workdirFlag ?? Option.none<string>();
   return commandSettingsLayer.pipe(
+    Layer.provide(opts.output?.layer ?? Layer.empty),
     Layer.provide(debugLoggerLayer),
     Layer.provide(Layer.succeed(DebugFlag, opts.debug ?? false)),
     Layer.provide(Layer.succeed(ProfileFlag, profileFlag)),
@@ -85,6 +88,68 @@ function profileLoadSuggestion(exit: Exit.Exit<unknown, unknown>): string | unde
 }
 
 const tempRoot = useTempWorkdir("supabase-cli-settings-");
+
+describe("commandSettingsLayer warnings", () => {
+  it.effect("warns that ignored profile file keys are deprecated", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const profilePath = path.join(tempRoot.current, "ignored-keys.yaml");
+      yield* fs.writeFileString(
+        profilePath,
+        [
+          "name: ignored",
+          "api_url: https://api.example.test",
+          "dashboard_url: https://dashboard.example.test",
+          "project_host: example.test",
+          "studio_image: studio:latest",
+        ].join("\n"),
+      );
+      const output = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(
+          makeLayer({ env: { SUPABASE_PROFILE: profilePath }, cwd: tempRoot.current, output }),
+        ),
+      );
+      expect(output.stderrText).toBe(
+        `WARN: Profile file ${profilePath}: studio_image is ignored and will be removed in v4. ` +
+          "Delete it from the file.\n",
+      );
+      expect(output.stdoutText).toBe("");
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect("warns once per command that SUPABASE_API_URL has no effect", () =>
+    Effect.gen(function* () {
+      const expected =
+        "WARN: SUPABASE_API_URL has no effect on CLI commands. To use another API, set " +
+        "SUPABASE_PROFILE to a profile file.\n";
+      const env = { SUPABASE_API_URL: "https://api.example.test" };
+      const output = mockOutput();
+      const layer = makeLayer({ env, cwd: tempRoot.current, output });
+      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
+      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
+      expect(output.stderrText).toBe(expected);
+      expect(output.stdoutText).toBe("");
+
+      // A new command gets its own Output, so it warns again.
+      const nextOutput = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(makeLayer({ env, cwd: tempRoot.current, output: nextOutput })),
+      );
+      expect(nextOutput.stderrText).toBe(expected);
+    }),
+  );
+
+  it.effect("does not warn when SUPABASE_API_URL is empty", () =>
+    Effect.gen(function* () {
+      const output = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(makeLayer({ env: { SUPABASE_API_URL: "" }, cwd: tempRoot.current, output })),
+      );
+      expect(output.stderrText).toBe("");
+    }),
+  );
+});
 
 describe("commandSettingsLayer", () => {
   it.effect("reads updated values from a live provider through CommandSettings", () => {

@@ -12,26 +12,11 @@ on:
         required: false
         type: string
         default: ""
-      runner:
-        description: Runner to use for building artifacts
+      include_github_cache:
+        description: Also save the GitHub-hosted release artifact cache
         required: false
-        type: string
-        default: blacksmith-32vcpu-ubuntu-2404
-      cache_key_suffix:
-        description: Suffix to distinguish build artifact cache producers
-        required: false
-        type: string
-        default: ""
-      timeout_minutes:
-        description: Maximum minutes to allow for the build job
-        required: false
-        type: number
-        default: 30
-      build_timeout_minutes:
-        description: Maximum minutes to allow for the artifact build step after setup
-        required: false
-        type: number
-        default: 4
+        type: boolean
+        default: false
     secrets:
       POSTHOG_API_KEY:
         required: false
@@ -42,17 +27,76 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build CLI artifacts
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ inputs.timeout_minutes }}
+  compile:
+    name: Compile ${{ matrix.pkg }} with native AOT
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pkg: cli-darwin-arm64
+            runner: macos-15
+          - pkg: cli-darwin-x64
+            runner: macos-15-intel
+          - pkg: cli-linux-arm64
+            runner: ubuntu-24.04-arm
+          - pkg: cli-linux-x64
+            runner: ubuntu-24.04
+          - pkg: cli-linux-arm64-musl
+            runner: ubuntu-24.04-arm
+          - pkg: cli-linux-x64-musl
+            runner: ubuntu-24.04
+          - pkg: cli-windows-arm64
+            runner: windows-11-arm
+          - pkg: cli-windows-x64
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
     env:
+      PKG: ${{ matrix.pkg }}
       VERSION: ${{ inputs.version }}
       POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
       POSTHOG_ENDPOINT: ${{ vars.POSTHOG_ENDPOINT }}
-      # Fail the build if the macOS signing tool is missing — release artifacts
-      # must be signed (CLI-1621). Local builds without rcodesign degrade to a
-      # warning instead.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
+          tools: node bun pnpm
+
+      - name: Sync versions
+        shell: bash
+        run: bun apps/cli/scripts/sync-versions.ts --version "${VERSION}"
+
+      - name: Build binary
+        shell: bash
+        run: bash .github/scripts/build-native-cli.sh "${PKG}"
+
+      - name: Upload native binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.pkg }}
+          path: packages/${{ matrix.pkg }}/bin/supabase*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  assemble:
+    name: Package native CLI binaries (${{ matrix.producer }})
+    needs: compile
+    strategy:
+      fail-fast: false
+      matrix:
+        producer: ${{ fromJSON(inputs.include_github_cache && '["blacksmith", "github"]' || '["blacksmith"]') }}
+    runs-on: ${{ matrix.producer == 'github' && 'large-linux-x86' || 'blacksmith-32vcpu-ubuntu-2404' }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ inputs.version }}
       SUPABASE_CLI_REQUIRE_SIGNING: "1"
     steps:
       - name: Checkout
@@ -65,6 +109,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
+          tools: node bun pnpm
 
       - name: Install nfpm
         env:
@@ -97,9 +142,26 @@ jobs:
       - name: Sync versions
         run: bun apps/cli/scripts/sync-versions.ts --version "${VERSION}"
 
-      - name: Build CLI artifacts
-        timeout-minutes: ${{ inputs.build_timeout_minutes }}
-        run: bun apps/cli/scripts/build.ts --version "${VERSION}"
+      - name: Download native binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-cli-*
+          path: native-binaries
+
+      - name: Install binaries
+        run: |
+          set -euo pipefail
+          for pkg in cli-darwin-arm64 cli-darwin-x64 cli-linux-arm64 cli-linux-arm64-musl cli-linux-x64 cli-linux-x64-musl cli-windows-arm64 cli-windows-x64; do
+            ext=""
+            [[ "$pkg" == cli-windows-* ]] && ext=".exe"
+            source="native-binaries/native-${pkg}/supabase${ext}"
+            test -s "$source"
+            mkdir -p "packages/${pkg}/bin"
+            install -m 0755 "$source" "packages/${pkg}/bin/supabase${ext}"
+          done
+
+      - name: Build packages and archives
+        run: bun apps/cli/scripts/build.ts --version "${VERSION}" --package-only
 
       - name: Verify build artifacts
         run: |
@@ -110,14 +172,11 @@ jobs:
           done
           echo "Checking dist/..."
           ls -la dist/
-
-          # Every channel ships a single `supabase` binary; no `supabase-go` companion.
           shopt -s nullglob
           for f in packages/*/bin/supabase-go*; do
             echo "::error::${f} is a supabase-go companion binary"
             exit 1
           done
-
           check_listing() {
             local artifact="$1"
             shift
@@ -131,7 +190,6 @@ jobs:
               exit 1
             fi
           }
-
           for a in dist/*.tar.gz dist/*.apk; do check_listing "$a" tar -tzf "$a"; done
           for a in dist/*.zip; do check_listing "$a" unzip -Z1 "$a"; done
           for a in dist/*.deb; do check_listing "$a" dpkg-deb -c "$a"; done
@@ -151,7 +209,7 @@ jobs:
           path: |
             packages/cli-*/bin/
             dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}${{ inputs.cache_key_suffix }}-v1
+          key: cli-build-${{ github.run_id }}-${{ inputs.version }}${{ matrix.producer == 'github' && '-github' || '' }}-v1
           enableCrossOsArchive: true
           lookup-only: true
 
@@ -162,5 +220,5 @@ jobs:
           path: |
             packages/cli-*/bin/
             dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}${{ inputs.cache_key_suffix }}-v1
+          key: cli-build-${{ github.run_id }}-${{ inputs.version }}${{ matrix.producer == 'github' && '-github' || '' }}-v1
           enableCrossOsArchive: true

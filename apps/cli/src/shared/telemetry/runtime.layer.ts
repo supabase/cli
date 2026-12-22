@@ -37,7 +37,9 @@ export const telemetryRuntimeLayer = Layer.effect(
       readonly isFirstRun: boolean;
     };
     if (consent === "granted") {
-      if (Option.isNone(config) && isTty) {
+      const resolved = yield* resolveIdentity(configDir);
+      /* Without saved state every run is a first run, so the notice would repeat forever. */
+      if (resolved.saved && Option.isNone(config) && isTty) {
         yield* Effect.sync(() =>
           note(
             "Supabase collects usage data to improve the CLI.\nYou can opt out at any time:\n\n  supabase telemetry disable\n\nLearn more: https://supabase.com/docs/guides/local-development/cli/getting-started#telemetry",
@@ -45,7 +47,7 @@ export const telemetryRuntimeLayer = Layer.effect(
           ),
         );
       }
-      identity = yield* resolveIdentity(configDir);
+      identity = resolved;
     } else {
       if (Option.isSome(config)) {
         identity = {

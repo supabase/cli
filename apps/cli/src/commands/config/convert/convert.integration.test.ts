@@ -1,3 +1,7 @@
+import {
+  configTestOutput as mockOutput,
+  configConvert,
+} from "../../../../tests/helpers/config-execution.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { parseJsonc } from "@supabase/config/internal";
@@ -11,7 +15,7 @@ import {
   useTempWorkdir,
 } from "../../../../tests/helpers/command-mocks.ts";
 import {
-  mockOutput,
+  mockAnalytics,
   mockRuntimeInfo,
   mockTelemetryRuntime,
   mockTty,
@@ -20,11 +24,6 @@ import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { renderCliConfigTemplate } from "../../../shared/init/project-init.templates.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
-import {
-  CommandTelemetryAttributes,
-  type CommandTelemetryAttributeValues,
-} from "../../../telemetry/command-telemetry-attributes.ts";
-import { configConvert } from "./convert.handler.ts";
 import {
   CONFIG_JSONC_MIN_CLI_VERSION,
   jsoncAppearedMessage,
@@ -54,7 +53,8 @@ interface SetupOpts {
 function setup(opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const telemetry = mockTelemetryStateTracked();
-  const recorded: Array<CommandTelemetryAttributeValues> = [];
+  const analytics = mockAnalytics();
+  const recorded = analytics.captured;
   const layer = Layer.mergeAll(
     out.layer,
     telemetry.layer,
@@ -69,9 +69,7 @@ function setup(opts: SetupOpts = {}) {
     mockRuntimeInfo({ cwd: opts.cwd ?? tempRoot.current }),
     mockTty(),
     mockTelemetryRuntime(),
-    Layer.succeed(CommandTelemetryAttributes, {
-      record: (values) => Effect.sync(() => void recorded.push(values)),
-    }),
+    analytics.layer,
     Platform.layer,
   );
   return { layer, out, telemetry, recorded };
@@ -234,7 +232,9 @@ describe("config convert integration", () => {
           "",
         ]);
         expect(out.stderrText).toBe("");
-        expect(recorded).toContainEqual({ config_format: "toml" });
+        expect(recorded.map((event) => event.properties)).toContainEqual(
+          expect.objectContaining({ config_format: "toml" }),
+        );
         expect(telemetry.flushed).toBe(true);
       }).pipe(Effect.provide(Platform.layer));
     },
@@ -332,8 +332,12 @@ describe("config convert integration", () => {
       const error = yield* run().pipe(Effect.provide(layer), Effect.flip);
       expect(error._tag).toBe("ConfigConvertLoadConfigError");
       expect(error.message).toContain(`failed to parse ${tempRoot.current}/supabase/config.toml`);
-      expect(recorded).toContainEqual({ convert_target: "jsonc" });
-      expect(recorded).toContainEqual({ config_format: "toml" });
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ convert_target: "jsonc" }),
+      );
+      expect(recorded.map((event) => event.properties)).toContainEqual(
+        expect.objectContaining({ config_format: "toml" }),
+      );
     }).pipe(Effect.provide(Platform.layer));
   });
 

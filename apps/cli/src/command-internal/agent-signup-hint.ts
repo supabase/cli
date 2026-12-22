@@ -8,6 +8,7 @@ import {
 } from "../shared/telemetry/relay-login-arm.service.ts";
 import { emitNudge } from "./nudge.ts";
 import { DEFAULT_PROFILE, dashboardUrl } from "./profile.ts";
+import { appendPathWithoutCredentials } from "./append-path-without-credentials.ts";
 
 const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
   "AccessTokenRequiredError",
@@ -57,13 +58,11 @@ export const resolveRelayArmForHint = Effect.fnUntraced(function* (options: {
   relayArms.set(error, yield* readRelayArmForHint);
 });
 
-const signUpUrl = (dashboard: string): string => {
-  const url = URL.canParse(dashboard) ? new URL(dashboard) : new URL(dashboardUrl(DEFAULT_PROFILE));
-  url.pathname = `${url.pathname.replace(/\/+$/, "")}/sign-up`;
-  url.username = "";
-  url.password = "";
-  return url.href;
-};
+const signUpUrl = (dashboard: string): string =>
+  appendPathWithoutCredentials(
+    URL.canParse(dashboard) ? dashboard : dashboardUrl(DEFAULT_PROFILE),
+    "sign-up",
+  );
 
 /** Does not check agent mode: callers must, or humans see the hint. */
 export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {

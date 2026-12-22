@@ -13,8 +13,8 @@ interface CommandSettingsShape {
   /** Resolved global state directory used for profiles and credentials. */
   readonly supabaseHome: string;
   /**
-   * Project subdomain host for the active profile. Used to build the
-   * expected CNAME target (`<ref>.<projectHost>`) in `domains create`.
+   * Project subdomain host for the active profile, used to build project URLs
+   * (`https://<ref>.<projectHost>`) and hostnames such as the `domains create` CNAME target.
    * Defaults to `supabase.co` for the built-in `supabase` profile.
    */
   readonly projectHost: string;
@@ -24,7 +24,7 @@ interface CommandSettingsShape {
    * `supabase-local` case).
    */
   readonly poolerHost: string;
-  /** Dashboard base URL for the active profile, used by the connect-failure network-restrictions hint. */
+  /** Dashboard base URL for the active profile, used in dashboard links in output and hints. */
   readonly dashboardUrl: string;
   readonly profileSource: "builtin" | "file";
   readonly accessToken: Option.Option<Redacted.Redacted<string>>;

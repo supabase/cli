@@ -46,6 +46,8 @@ export interface LoadedProfile {
   readonly poolerHost: string;
   readonly dashboardUrl: string;
   readonly source: "builtin" | "file";
+  /** Deprecation warnings to print once the profile is in use; empty for built-ins. */
+  readonly warnings: ReadonlyArray<string>;
 }
 
 /**
@@ -75,6 +77,7 @@ export function loadProfile(
         poolerHost: poolerHost(folded),
         dashboardUrl: dashboardUrl(folded),
         source: "builtin" as const,
+        warnings: [],
       };
     }
 
@@ -180,6 +183,13 @@ export function loadProfile(
       poolerHost: values.get("pooler_host") ?? "",
       dashboardUrl: values.get("dashboard_url") ?? "",
       source: "file" as const,
+      warnings: [
+        ...extensionWarning(token, ext),
+        ...ignoredKeysWarning(
+          token,
+          IGNORED_PROFILE_KEYS.filter((key) => key in config),
+        ),
+      ],
     };
   }).pipe(Effect.withSpan("Profile.load"));
 }
@@ -285,6 +295,48 @@ function fileExtension(token: string): string {
   return "";
 }
 
+/**
+ * Keys the CLI accepts but ignores. Deprecated: loading a profile file that sets one warns, and
+ * the next major version rejects them as unknown keys.
+ */
+const IGNORED_PROFILE_KEYS: ReadonlyArray<string> = [
+  "docs_url",
+  "client_id",
+  "studio_image",
+  "regions",
+];
+
+/** Extensions v4 keeps; every other config extension is deprecated, since all are read as YAML. */
+const KEPT_PROFILE_FILE_EXTS: ReadonlySet<string> = new Set(["yaml", "yml", "json"]);
+
+/** A profile path for a one-line warning, with control characters escaped as `\uXXXX`. */
+const displayPath = (file: string): string =>
+  Array.from(file, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f)
+      ? `\\u${code.toString(16).padStart(4, "0")}`
+      : char;
+  }).join("");
+
+/** The deprecation warning for a profile file extension v4 rejects, if any. */
+function extensionWarning(file: string, ext: string): ReadonlyArray<string> {
+  if (KEPT_PROFILE_FILE_EXTS.has(ext)) return [];
+  return [
+    `Profile file ${displayPath(file)}: the .${ext} extension will not be accepted in v4. Rename the file to ` +
+      "end in .yaml, .yml, or .json.",
+  ];
+}
+
+/** The deprecation warning for the ignored keys a profile file sets, if any. */
+function ignoredKeysWarning(file: string, keys: ReadonlyArray<string>): ReadonlyArray<string> {
+  if (keys.length === 0) return [];
+  const one = keys.length === 1;
+  return [
+    `Profile file ${displayPath(file)}: ${keys.join(", ")} ${one ? "is" : "are"} ignored and will be ` +
+      `removed in v4. Delete ${one ? "it" : "them"} from the file.`,
+  ];
+}
+
 /** Every recognized profile config key. */
 const PROFILE_STRUCT_KEYS: ReadonlySet<string> = new Set([
   "name",
@@ -298,7 +350,7 @@ const PROFILE_STRUCT_KEYS: ReadonlySet<string> = new Set([
   "regions",
 ]);
 
-type FormatTag = "http_url" | "hostname_rfc1123" | "uuid4";
+type FormatTag = "http_url" | "hostname_rfc1123";
 
 interface ProfileStringField {
   readonly key: string;
@@ -314,7 +366,7 @@ const PROFILE_STRING_FIELDS: ReadonlyArray<ProfileStringField> = [
   { key: "name", required: true },
   { key: "api_url", required: true, format: "http_url" },
   { key: "dashboard_url", required: true, format: "http_url" },
-  { key: "docs_url", required: false, format: "http_url" },
+  { key: "docs_url", required: false },
   {
     key: "project_host",
     required: true,
@@ -325,21 +377,17 @@ const PROFILE_STRING_FIELDS: ReadonlyArray<ProfileStringField> = [
     required: false,
     format: "hostname_rfc1123",
   },
-  { key: "client_id", required: false, format: "uuid4" },
+  { key: "client_id", required: false },
   { key: "studio_image", required: false },
 ];
 
 const FORMAT_TAG_DESCRIPTIONS: Record<FormatTag, string> = {
   http_url: "must be an http(s) URL",
   hostname_rfc1123: "must be a valid hostname",
-  uuid4: "must be a lowercase UUID v4",
 };
 
 /** RFC 1123 hostname pattern. */
 const HOSTNAME_RFC1123 = /^([a-zA-Z0-9][a-zA-Z0-9-]{0,62})(\.[a-zA-Z0-9][a-zA-Z0-9-]{0,62})*?$/;
-
-/** Lower-case-only UUIDv4 pattern. */
-const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const FORMAT_TAG_CHECKS: Record<FormatTag, (value: string) => boolean> = {
   http_url: (value) => {
@@ -352,7 +400,6 @@ const FORMAT_TAG_CHECKS: Record<FormatTag, (value: string) => boolean> = {
     return (url.protocol === "http:" || url.protocol === "https:") && url.host.length > 0;
   },
   hostname_rfc1123: (value) => HOSTNAME_RFC1123.test(value),
-  uuid4: (value) => UUID4.test(value),
 };
 
 /**

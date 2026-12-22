@@ -105,6 +105,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -160,6 +163,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -219,6 +225,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

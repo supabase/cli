@@ -75,6 +75,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -157,6 +160,19 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "read",
+        "when": [
+          {
+            "flag": "output",
+            "impact": "destructive"
+          },
+          {
+            "flag": "file",
+            "impact": "write"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -255,6 +271,19 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "read",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          },
+          {
+            "flag": "file",
+            "impact": "destructive"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -331,6 +360,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -393,6 +425,15 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "declarative",
+            "impact": "destructive"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -470,6 +511,15 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -514,6 +564,15 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "read-only",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -572,6 +631,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -680,6 +742,19 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "reset",
+            "impact": "destructive"
+          },
+          {
+            "flag": "overwrite",
+            "impact": "destructive"
+          }
+        ]
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -753,6 +828,15 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "exit-code",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -782,6 +866,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

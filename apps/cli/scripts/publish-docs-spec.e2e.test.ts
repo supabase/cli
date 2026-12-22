@@ -12,7 +12,7 @@ function runScript(
   args: ReadonlyArray<string>,
   stdin: string,
   prependPath?: string,
-): { exitCode: number; stdout: string; stderr: string } {
+): { exitCode: number | null; stdout: string; stderr: string } {
   const { FORCE_COLOR: _forceColor, NO_COLOR: _noColor, ...environment } = process.env;
   const result = Bun.spawnSync(["bun", "scripts/publish-docs-spec.ts", ...args], {
     cwd: cliRoot,

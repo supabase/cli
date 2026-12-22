@@ -45,11 +45,25 @@ import {
 import { rootCommandForFeatures } from "../../../cli/root.ts";
 import { ProfileFlag, YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { Output } from "../../../shared/output/output.service.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { prepareCliArgs } from "../../../shared/cli/run.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import type { SsoUpdateFlags } from "./update.command.ts";
-import { ssoUpdate } from "./update.handler.ts";
+import { ssoUpdateDelivery, type SsoUpdateFlags } from "./update.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoUpdate = (flags: SsoUpdateFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoUpdateDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "update"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const VALID_PROVIDER_ID = "b5ae62f9-ef1d-4f11-a02b-731c8bbb11e8";
 
@@ -118,6 +132,7 @@ const providerRequestUrls = (requests: ReadonlyArray<{ readonly url: string }>) 
     .filter((url) => url.includes("/config/auth/sso/providers/"));
 
 interface SetupOpts {
+  readonly onCache?: Effect.Effect<void>;
   format?: "text" | "json" | "stream-json";
   outputFlag?: "env" | "pretty" | "json" | "toml" | "yaml";
   getStatus?: number;
@@ -161,7 +176,7 @@ function setup(opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const analytics = mockAnalytics();
   const telemetry = mockTelemetryStateTracked();
-  const cache = mockLinkedProjectCacheTracked();
+  const cache = mockLinkedProjectCacheTracked(opts.onCache);
 
   const getStatus = opts.getStatus ?? 200;
   const getBody = opts.getBody ?? EXISTING_PROVIDER;
@@ -274,6 +289,25 @@ function cliArgsFor(flags: SsoUpdateFlags): ReadonlyArray<string> {
 }
 
 describe("sso update integration", () => {
+  it.effect("delivers PUT success before interruption during cache fill", () => {
+    const started = Promise.withResolvers<void>();
+    const { layer, out, cache } = setup({
+      format: "json",
+      onCache: Effect.sync(started.resolve).pipe(
+        Effect.andThen(Effect.interruptible(Effect.never)),
+      ),
+    });
+    return Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(ssoUpdate(defaultFlags));
+      yield* Effect.promise(() => started.promise);
+      const delivered = out.stdoutText;
+      yield* Fiber.interrupt(fiber);
+      expect(delivered).toContain(RESPONSE_PROVIDER.id);
+      expect(out.stdoutText).toBe(delivered);
+      expect(cache.cacheCount).toBe(1);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("rejects bad UUID", () => {
     const { layer } = setup();
     return Effect.gen(function* () {
@@ -1436,13 +1470,27 @@ describe("sso update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("--output=json encodes response verbatim", () => {
-    const { layer, out } = setup({ outputFlag: "json" });
-    return Effect.gen(function* () {
-      yield* ssoUpdate(defaultFlags);
-      expect(out.stdoutText).toContain(VALID_PROVIDER_ID);
-    }).pipe(Effect.provide(layer));
-  });
+  for (const mode of ["--output", "--output-format"] as const) {
+    it.effect(
+      `${mode}=json returns the PUT data without inheriting dedicated_scope from GET`,
+      () => {
+        const { layer, out } = setup({
+          ...(mode === "--output" ? { outputFlag: "json" } : { format: "json" }),
+          getBody: {
+            ...EXISTING_PROVIDER,
+            saml: { ...EXISTING_PROVIDER.saml, dedicated_scope: true },
+          },
+          putBody: RESPONSE_PROVIDER,
+        });
+        return Effect.gen(function* () {
+          yield* ssoUpdate(defaultFlags);
+          expect(yield* decodeJson(out.stdoutText)).toEqual(
+            mode === "--output" ? RESPONSE_PROVIDER : { ...RESPONSE_PROVIDER, message: "" },
+          );
+        }).pipe(Effect.provide(layer));
+      },
+    );
+  }
 
   it.effect("Go --output=json keeps response keys outside the OpenAPI schema", () => {
     const { layer, out } = setup({
@@ -1459,7 +1507,10 @@ describe("sso update integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* ssoUpdate(defaultFlags);
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        message: "",
+        id: expect.any(String),
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -1615,7 +1666,11 @@ describe("sso update integration", () => {
           expect(api.requests.some((r) => r.url.startsWith("http://first.example/"))).toBe(false);
           expect(get?.headers["authorization"]).toMatch(/^Bearer sbp_/);
           expect(put?.headers["authorization"]).toMatch(/^Bearer sbp_/);
+          expect(cache.cacheCount).toBe(1);
           expect(cache.cachedApiUrl).toBe("http://second.example");
+          expect(
+            `Bearer ${Redacted.value(Option.getOrThrow(cache.cachedAccessToken ?? Option.none()))}`,
+          ).toBe(put?.headers["authorization"]);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.provide(Platform.layer)),
   );
@@ -1624,7 +1679,12 @@ describe("sso update integration", () => {
     Effect.gen(function* () {
       const first = yield* writeProfileYaml("first-notoken.yml", "http://first.example");
       const second = yield* writeProfileYaml("second-notoken.yml", "http://second.example");
-      const { layer, api } = setup({
+      const order: string[] = [];
+      const { layer, api, cache } = setup({
+        format: "json",
+        onCache: Effect.sync(() => {
+          order.push("cache");
+        }),
         accessToken: Option.none(),
         cliArgs: [
           "sso",
@@ -1640,7 +1700,17 @@ describe("sso update integration", () => {
         profileFlag: first,
       });
       return yield* Effect.gen(function* () {
-        const exit = yield* Effect.exit(ssoUpdate({ ...defaultFlags, addDomains: ["new.com"] }));
+        const exit = yield* ssoUpdate({ ...defaultFlags, addDomains: ["new.com"] }).pipe(
+          Effect.updateService(Output, (writer) => ({
+            ...writer,
+            fail: (error) =>
+              Effect.sync(() => order.push("error")).pipe(Effect.andThen(writer.fail(error))),
+          })),
+          Effect.exit,
+        );
+        expect(order).toEqual(["cache", "error"]);
+        expect(cache.cacheCount).toBe(1);
+        expect(cache.cachedAccessToken).toEqual(Option.none());
         expect(Exit.isFailure(exit)).toBe(true);
         if (Exit.isFailure(exit)) {
           const dump = Cause.pretty(exit.cause);

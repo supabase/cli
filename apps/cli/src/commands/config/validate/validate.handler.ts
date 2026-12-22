@@ -1,3 +1,6 @@
+import type { ConfigValidateFlags } from "./validate.command.ts";
+import { ManagedExit } from "../../../command-internal/command-executor.ts";
+import { configResult } from "../config.delivery.ts";
 import {
   CliConfigFileConflictError,
   CliConfigParseError,
@@ -11,7 +14,7 @@ import {
   parseCliConfigDocumentFile,
   type ParsedCliConfigDocument,
 } from "@supabase/config/internal";
-import { Effect, FileSystem, Option, Result } from "effect";
+import { Effect, FileSystem, Option, Predicate, Result } from "effect";
 
 import {
   aqua,
@@ -43,9 +46,6 @@ import {
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { type CliConfigLoadError } from "../../../shared/config/cli-config-load.errors.ts";
 import { configParseCauseMessage } from "../../../shared/output/normalize-error.ts";
-import { Output } from "../../../shared/output/output.service.ts";
-import { ProcessControl } from "../../../shared/runtime/process-control.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import {
   ConfigValidateLoadError,
   ConfigValidateOutputFlagUnsupportedError,
@@ -105,7 +105,7 @@ function removedKeyProblems(
 }
 
 const numberField = (cause: unknown, field: string): number | undefined => {
-  const value = typeof cause === "object" && cause !== null ? Reflect.get(cause, field) : undefined;
+  const value = Predicate.hasProperty(cause, field) ? cause[field] : undefined;
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 };
 
@@ -269,14 +269,9 @@ const runReport = (
   complete: run.complete,
 });
 
-export const configValidate = Effect.fn("config.validate")(function* (flags: {
-  readonly resolveEnv: boolean;
-}) {
-  const output = yield* Output;
-  const telemetryState = yield* TelemetryState;
+export const configValidate = Effect.fn("config.validate")(function* (flags: ConfigValidateFlags) {
   const cliSettings = yield* CommandSettings;
   const outputFlag = yield* OutputFlag;
-  const processControl = yield* ProcessControl;
   const fs = yield* FileSystem.FileSystem;
   const { workdir } = cliSettings;
   const mode = flags.resolveEnv ? "resolve-env" : "default";
@@ -302,12 +297,12 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
       "config.unknown_value_count": full.unknownValues,
       "config.resolve_env": flags.resolveEnv,
     });
-    if (output.format !== "text") {
-      yield* output.success(validateSummaryMessage(full), validateJsonPayload(full));
-    } else {
-      yield* output.raw(validateReport(full, reportStyle(process.stdout)));
-    }
-    if (errors.length > 0) yield* processControl.setExitCode(1);
+    return {
+      ...configResult(validateSummaryMessage(full), validateJsonPayload(full), {
+        text: () => validateReport(full, reportStyle(process.stdout)),
+      }),
+      exit: errors.length > 0 ? ManagedExit.report(1) : undefined,
+    };
   });
 
   const readSource = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
@@ -332,155 +327,153 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
     } satisfies ReportBody;
   });
 
-  yield* Effect.gen(function* () {
-    if (Option.isSome(outputFlag)) {
-      return yield* new ConfigValidateOutputFlagUnsupportedError({
-        message: unsupportedOutputFlagMessage("config validate"),
-      });
-    }
-    yield* validateWorkdirIsDirectory(workdir, fs).pipe(
-      Effect.mapError((error) => new ConfigValidateWorkdirError({ message: error.message })),
-    );
+  if (Option.isSome(outputFlag)) {
+    return yield* new ConfigValidateOutputFlagUnsupportedError({
+      message: unsupportedOutputFlagMessage("config validate"),
+    });
+  }
+  yield* validateWorkdirIsDirectory(workdir, fs).pipe(
+    Effect.mapError((error) => new ConfigValidateWorkdirError({ message: error.message })),
+  );
 
-    const parsedResult = yield* parseCliConfigDocumentFile(workdir, {
-      search: false,
-      tolerateRemovedKeys: true,
-    }).pipe(Effect.result, Effect.withSpan("config.validate.read"));
-    if (Result.isFailure(parsedResult)) {
-      const error = parsedResult.failure;
-      if (error instanceof CliConfigFileConflictError) {
-        const [first] = error.paths;
-        const shown = error.paths.map((path) => workdirRelativeFile(workdir, path));
-        return yield* emit(
-          yield* stopReport(
-            first ?? "supabase/config.toml",
-            "json",
-            "file_conflict",
-            [
-              problem("file_conflict", {
-                reason: `${shown.join(" and ")} both exist`,
-                textDisplay: {
-                  subject: first ?? "supabase/config.toml",
-                  reason: `${error.paths.join(" and ")} both exist`,
-                },
-                help: "delete the file you don't use",
-              }),
-            ],
-            { readSource: false },
-          ),
-        );
-      }
-      if (error instanceof CliConfigSchemaVersionError) {
-        const source = yield* readSource(error.path);
-        return yield* emit(
-          yield* stopReport(
-            error.path,
-            error.format,
-            "schema_version",
-            [
-              problem("schema_version", {
-                reason: `${workdirRelativeFile(workdir, error.path)} declares config schema v${error.declaredVersion}, but this version of the Supabase CLI only reads up to v${error.supportedVersion}. Upgrade the Supabase CLI to use this config.`,
-                textDisplay: { subject: error.path, reason: error.message },
-                location: locateSchemaDeclaration(source, reportFormat(error.path, error.format)),
-              }),
-            ],
-            { readSource: true, source },
-          ),
-        );
-      }
-      if (error instanceof CliConfigParseError) {
-        return yield* emit(
-          yield* stopReport(error.path, error.format, "syntax", [syntaxProblem(error)]),
-        );
-      }
-      return yield* new ConfigValidateLoadError({ message: error.message });
-    }
-
-    const parsed = parsedResult.success;
-    if (parsed === null) {
-      return yield* new ConfigValidateLoadError({
-        message: yield* missingProjectConfigMessageEffect(cliSettings),
-      });
-    }
-
-    if (parsed.rawDocument === undefined) {
+  const parsedResult = yield* parseCliConfigDocumentFile(workdir, {
+    search: false,
+    tolerateRemovedKeys: true,
+  }).pipe(Effect.result, Effect.withSpan("config.validate.read"));
+  if (Result.isFailure(parsedResult)) {
+    const error = parsedResult.failure;
+    if (error instanceof CliConfigFileConflictError) {
+      const [first] = error.paths;
+      const shown = error.paths.map((path) => workdirRelativeFile(workdir, path));
       return yield* emit(
         yield* stopReport(
-          parsed.path,
-          parsed.format,
-          "syntax",
-          [problem("syntax", { reason: "the top level must be an object" })],
-          { readSource: false, source: parsed.rawText },
+          first ?? "supabase/config.toml",
+          "json",
+          "file_conflict",
+          [
+            problem("file_conflict", {
+              reason: `${shown.join(" and ")} both exist`,
+              textDisplay: {
+                subject: first ?? "supabase/config.toml",
+                reason: `${error.paths.join(" and ")} both exist`,
+              },
+              help: "delete the file you don't use",
+            }),
+          ],
+          { readSource: false },
         ),
       );
     }
-
-    const file = workdirRelativeFile(workdir, parsed.path);
-    const format = reportFormat(file, parsed.format);
-    const rawRemotes = parsed.rawDocument?.["remotes"];
-    const remoteNames = isDocumentRecord(rawRemotes)
-      ? Object.entries(rawRemotes)
-          .filter(([, value]) => isDocumentRecord(value))
-          .map(([name]) => name)
-      : [];
-
-    const notices: Array<ConfigProblem> = [
-      ...removedKeyProblems(parsed, format),
-      ...deprecatedKeyProblems(parsed),
-      ...parsed.ignoredPaths.map((ignored) =>
-        problem("shadowed_file", {
-          subject: workdirRelativeFile(workdir, ignored),
-          reason: `is not validated or used: ${file} takes precedence`,
-          textDisplay: {
-            subject: ignored,
-            reason: `is not validated or used: ${parsed.path} takes precedence`,
-          },
-          help: "delete the file you don't use",
-        }),
-      ),
-      ...unknownKeyProblems(parsed),
-      ...remotesShapeProblems(rawRemotes),
-    ];
-    const declaration = parsed.schemaDeclaration;
-    if (declaration !== undefined && declaration.version === undefined) {
-      notices.push(
-        problem("unrecognized_schema", {
-          severity: "warning",
-          subject: file,
-          reason:
-            "the schema reference is not a Supabase config schema, so the file is read as schema v1",
-          textDisplay: { subject: parsed.path },
-          help: "set it to https://supabase.com/schemas/config/v1.json",
-          location: locateSchemaDeclaration(parsed.rawText, format),
-        }),
+    if (error instanceof CliConfigSchemaVersionError) {
+      const source = yield* readSource(error.path);
+      return yield* emit(
+        yield* stopReport(
+          error.path,
+          error.format,
+          "schema_version",
+          [
+            problem("schema_version", {
+              reason: `${workdirRelativeFile(workdir, error.path)} declares config schema v${error.declaredVersion}, but this version of the Supabase CLI only reads up to v${error.supportedVersion}. Upgrade the Supabase CLI to use this config.`,
+              textDisplay: { subject: error.path, reason: error.message },
+              location: locateSchemaDeclaration(source, reportFormat(error.path, error.format)),
+            }),
+          ],
+          { readSource: true, source },
+        ),
       );
     }
-    const document = scanCliConfigDocument(parsed.rawText, parsed.format);
-    const locatedNotices = notices.map((item) => locatedProblem(item, document));
-
-    const lookup = yield* Effect.gen(function* () {
-      if (!flags.resolveEnv) return undefined;
-      const names = [
-        ...new Set(collectCliConfigEnvReferences(parsed.rawDocument).map((use) => use.name)),
-      ];
-      return yield* loadCliConfigEnvLookup(workdir, names).pipe(Effect.result);
-    }).pipe(Effect.withSpan("config.validate.env"));
-    if (lookup !== undefined && Result.isFailure(lookup)) {
-      return yield* emit({
-        file,
-        path: parsed.path,
-        format,
-        remotes: [],
-        stoppedAt: "env_file",
-        problems: [...locatedNotices, envLoadProblem(lookup.failure)],
-      });
+    if (error instanceof CliConfigParseError) {
+      return yield* emit(
+        yield* stopReport(error.path, error.format, "syntax", [syntaxProblem(error)]),
+      );
     }
+    return yield* new ConfigValidateLoadError({ message: error.message });
+  }
 
-    const run = yield* runConfigValidation(
-      parsed,
-      workdir,
-      lookup === undefined ? undefined : lookup.success,
+  const parsed = parsedResult.success;
+  if (parsed === null) {
+    return yield* new ConfigValidateLoadError({
+      message: yield* missingProjectConfigMessageEffect(cliSettings),
+    });
+  }
+
+  if (parsed.rawDocument === undefined) {
+    return yield* emit(
+      yield* stopReport(
+        parsed.path,
+        parsed.format,
+        "syntax",
+        [problem("syntax", { reason: "the top level must be an object" })],
+        { readSource: false, source: parsed.rawText },
+      ),
     );
-    return yield* emit(runReport(parsed.path, file, format, remoteNames, locatedNotices, run));
-  }).pipe(Effect.ensuring(telemetryState.flush));
+  }
+
+  const file = workdirRelativeFile(workdir, parsed.path);
+  const format = reportFormat(file, parsed.format);
+  const rawRemotes = parsed.rawDocument?.["remotes"];
+  const remoteNames = isDocumentRecord(rawRemotes)
+    ? Object.entries(rawRemotes)
+        .filter(([, value]) => isDocumentRecord(value))
+        .map(([name]) => name)
+    : [];
+
+  const notices: Array<ConfigProblem> = [
+    ...removedKeyProblems(parsed, format),
+    ...deprecatedKeyProblems(parsed),
+    ...parsed.ignoredPaths.map((ignored) =>
+      problem("shadowed_file", {
+        subject: workdirRelativeFile(workdir, ignored),
+        reason: `is not validated or used: ${file} takes precedence`,
+        textDisplay: {
+          subject: ignored,
+          reason: `is not validated or used: ${parsed.path} takes precedence`,
+        },
+        help: "delete the file you don't use",
+      }),
+    ),
+    ...unknownKeyProblems(parsed),
+    ...remotesShapeProblems(rawRemotes),
+  ];
+  const declaration = parsed.schemaDeclaration;
+  if (declaration !== undefined && declaration.version === undefined) {
+    notices.push(
+      problem("unrecognized_schema", {
+        severity: "warning",
+        subject: file,
+        reason:
+          "the schema reference is not a Supabase config schema, so the file is read as schema v1",
+        textDisplay: { subject: parsed.path },
+        help: "set it to https://supabase.com/schemas/config/v1.json",
+        location: locateSchemaDeclaration(parsed.rawText, format),
+      }),
+    );
+  }
+  const document = scanCliConfigDocument(parsed.rawText, parsed.format);
+  const locatedNotices = notices.map((item) => locatedProblem(item, document));
+
+  const lookup = yield* Effect.gen(function* () {
+    if (!flags.resolveEnv) return undefined;
+    const names = [
+      ...new Set(collectCliConfigEnvReferences(parsed.rawDocument).map((use) => use.name)),
+    ];
+    return yield* loadCliConfigEnvLookup(workdir, names).pipe(Effect.result);
+  }).pipe(Effect.withSpan("config.validate.env"));
+  if (lookup !== undefined && Result.isFailure(lookup)) {
+    return yield* emit({
+      file,
+      path: parsed.path,
+      format,
+      remotes: [],
+      stoppedAt: "env_file",
+      problems: [...locatedNotices, envLoadProblem(lookup.failure)],
+    });
+  }
+
+  const run = yield* runConfigValidation(
+    parsed,
+    workdir,
+    lookup === undefined ? undefined : lookup.success,
+  );
+  return yield* emit(runReport(parsed.path, file, format, remoteNames, locatedNotices, run));
 });

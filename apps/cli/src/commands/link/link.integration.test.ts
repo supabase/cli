@@ -112,6 +112,7 @@ const LINK_BRANCH: LinkBranch = {
   name: "feature-branch",
   project_ref: BRANCH_PROJECT_REF,
   parent_project_ref: PARENT_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -177,6 +178,8 @@ interface V1StubResult {
 }
 
 interface SetupOpts {
+  /** The loaded profile's dashboard URL. */
+  readonly dashboardUrl?: string;
   format?: "text" | "json" | "stream-json";
   project?: V1StubResult;
   apiKeys?: V1StubResult;
@@ -276,6 +279,7 @@ function setup(opts: SetupOpts = {}) {
   const cliSettings = mockCommandSettings({
     workdir: tempRoot.current,
     projectId: opts.projectId ?? Option.none(),
+    ...(opts.dashboardUrl === undefined ? {} : { dashboardUrl: opts.dashboardUrl }),
   });
   const layer = Layer.merge(
     buildTestRuntime({
@@ -539,6 +543,21 @@ describe("link integration", () => {
           message: expect.stringContaining("project is paused"),
           suggestion: expect.stringContaining(
             `An admin must unpause it from the Supabase dashboard at https://supabase.com/dashboard/project/${VALID_REF}`,
+          ),
+        });
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("links the paused-project hint to the profile's dashboard", () => {
+      const { layer } = setup({
+        project: { ok: { ...HEALTHY_PROJECT, status: "INACTIVE" } },
+        dashboardUrl: "https://dashboard.example.test",
+      });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(link(flags()));
+        expect(error).toMatchObject({
+          suggestion: expect.stringContaining(
+            `dashboard at https://dashboard.example.test/project/${VALID_REF}`,
           ),
         });
       }).pipe(Effect.provide(layer));

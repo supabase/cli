@@ -103,6 +103,7 @@ export const postgresConfigMissingToken: Scenario = {
       name: `${c.args?.[0]}/${c.format}/missing-token`,
       args: [...(c.args ?? []), "--agent=yes"],
       withoutAccessToken: true,
+      dashboardOnServer: true,
       routes: {},
     })),
 };
