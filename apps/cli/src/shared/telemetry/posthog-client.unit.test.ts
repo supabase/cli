@@ -9,6 +9,7 @@ import {
   HttpClientResponse,
 } from "effect/http";
 import { PostHog } from "posthog-node";
+import { vi } from "vitest";
 import { makePosthogFetch, scopedPosthogClient } from "./posthog-client.ts";
 
 const BATCH_URL = "https://eu.i.posthog.com/batch/";
@@ -133,7 +134,7 @@ describe("makePosthogFetch", () => {
       const response = yield* Effect.promise(() => posthogFetch(BATCH_URL, BATCH_OPTIONS));
 
       expect(response.status).toBe(200);
-      expect(yield* Effect.promise(() => response.text())).toBe("");
+      expect(yield* Effect.promise(() => response.text())).toBe(`{"results":{}}`);
       expect(yield* Effect.promise(() => response.json())).toEqual({});
     }).pipe(
       Effect.provide(
@@ -160,7 +161,7 @@ describe("makePosthogFetch", () => {
       const response = yield* Effect.promise(() => posthogFetch(BATCH_URL, BATCH_OPTIONS));
 
       expect(response.status).toBe(200);
-      expect(yield* Effect.promise(() => response.text())).toBe("");
+      expect(yield* Effect.promise(() => response.text())).toBe(`{"results":{}}`);
     }).pipe(
       Effect.provide(
         respondingClient(() => new Response("Proxy Authentication Required", { status: 407 })),
@@ -176,6 +177,48 @@ describe("scopedPosthogClient", () => {
       expect(client).toBeInstanceOf(PostHog);
       client.capture({ event: "verify_event", distinctId: "device-1" });
     }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
+  );
+
+  it.live.each([
+    { collector: "is unreachable", reply: undefined },
+    { collector: "rejects the batch", reply: { status: 500, body: "Internal Server Error" } },
+    { collector: "answers with a page instead", reply: { status: 200, body: "<html></html>" } },
+  ])("prints nothing when the collector $collector", ({ reply }) =>
+    Effect.gen(function* () {
+      const printed = yield* Effect.acquireRelease(
+        Effect.sync(() => [
+          vi.spyOn(console, "warn").mockImplementation(() => {}),
+          vi.spyOn(console, "error").mockImplementation(() => {}),
+        ]),
+        (spies) => Effect.sync(() => spies.forEach((spy) => spy.mockRestore())),
+      );
+      let requests = 0;
+      const collector = HttpClient.make((request) =>
+        Effect.suspend(() => {
+          requests += 1;
+          return reply === undefined
+            ? Effect.fail(
+                new HttpClientError.HttpClientError({
+                  reason: new HttpClientError.TransportError({ request }),
+                }),
+              )
+            : Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  new Response(reply.body, { status: reply.status }),
+                ),
+              );
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const client = yield* scopedPosthogClient("phc_test", "https://collector.invalid");
+        client.capture({ event: "verify_event", distinctId: "device-1" });
+      }).pipe(Effect.scoped, Effect.provideService(HttpClient.HttpClient, collector));
+
+      expect(requests).toBe(1);
+      expect(printed.flatMap((spy) => spy.mock.calls)).toEqual([]);
+    }),
   );
 
   it.live(
