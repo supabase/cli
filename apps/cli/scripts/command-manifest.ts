@@ -8,6 +8,7 @@ const handler = /\.handler\.ts$/;
 
 // Keep the command's original binding in the parser. A literal require lets Bun bundle the
 // implementation while postponing its evaluation until the selected command calls the binding.
+// Handler modules can export only functions; keep constants and classes in a sibling module.
 const handlerManifest = Effect.fn("Build.handlerManifest")(function* (path: string) {
   const contents = yield* Effect.promise(() => Bun.file(path).text());
   const exports = new Bun.Transpiler({ loader: "ts" }).scan(contents).exports;
