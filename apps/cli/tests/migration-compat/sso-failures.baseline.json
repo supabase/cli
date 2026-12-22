@@ -14,7 +14,7 @@
     "list/json/missing-token": {
       "exitCode": 1,
       "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
-      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at https://dashboard.example.test/app/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
       "requests": []
     },
     "list/stream-json/missing-token": {
@@ -35,7 +35,7 @@
     "show/json/missing-token": {
       "exitCode": 1,
       "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
-      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at https://dashboard.example.test/app/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
       "requests": []
     },
     "show/stream-json/missing-token": {
@@ -56,7 +56,7 @@
     "add/json/missing-token": {
       "exitCode": 1,
       "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
-      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at https://dashboard.example.test/app/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
       "requests": []
     },
     "add/stream-json/missing-token": {
@@ -78,7 +78,7 @@
     "update/json/missing-token": {
       "exitCode": 1,
       "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
-      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at https://dashboard.example.test/app/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
       "requests": []
     },
     "update/stream-json/missing-token": {
@@ -99,7 +99,7 @@
     "remove/json/missing-token": {
       "exitCode": 1,
       "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
-      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at https://dashboard.example.test/app/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
       "requests": []
     },
     "remove/stream-json/missing-token": {

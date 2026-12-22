@@ -28,6 +28,8 @@ export const sso: Scenario = {
           name: `${leaf}/${format}/${name}`,
           format: raw && !failed ? "text" : format,
           exitCode: failed ? 1 : 0,
+          // SAML URLs follow the profile's project host. The captures were recorded on production.
+          projectHost: "supabase.co",
           args: [
             leaf,
             ...(single ? [id] : []),
@@ -105,7 +107,7 @@ export const ssoFailures: Scenario = {
         name: c.name.replace("mixed-denied", "missing-token"),
         args: [...(c.args ?? []), "--agent=yes"],
         withoutAccessToken: true,
-        dashboardUrl: "https://dashboard.example.test/app",
+        dashboardOnServer: true,
         routes: {},
       },
     ];

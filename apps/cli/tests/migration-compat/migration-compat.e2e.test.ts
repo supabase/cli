@@ -171,7 +171,9 @@ for (const scenario of scenarios) {
             const hint = JSON.parse(log ?? "");
             expect(hint).toMatchObject({ type: "log", level: "info", message: expect.any(String) });
             expect(expected.stderr).toBe("");
-            expect(actual.stderr).toBe(`${hint.message}\n`);
+            expect(actual.stderr).toBe(
+              `${hint.message.replace(/127\.0\.0\.1:\d+\/sign-up/, "127.0.0.1:0/sign-up")}\n`,
+            );
             expect(rest).toEqual([""]);
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
             return;

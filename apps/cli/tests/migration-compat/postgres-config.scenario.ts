@@ -103,8 +103,7 @@ export const postgresConfigMissingToken: Scenario = {
       name: `${c.args?.[0]}/${c.format}/missing-token`,
       args: [...(c.args ?? []), "--agent=yes"],
       withoutAccessToken: true,
-      // Not production, so the sign-up link shows it follows the profile's dashboard.
-      dashboardUrl: "https://dashboard.example.test/app",
+      dashboardOnServer: true,
       routes: {},
     })),
 };
