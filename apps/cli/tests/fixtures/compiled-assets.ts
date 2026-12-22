@@ -1,4 +1,5 @@
 import { analyzeForShadow } from "@supabase/pg-delta/sql-order";
+import { builtInRoot } from "../../src/cli/root-help.ts";
 import { CLI_VERSION } from "../../src/shared/cli/version.ts";
 import { Console, Context, Data, Effect, Schema } from "effect";
 
@@ -58,6 +59,9 @@ const output = await Effect.runPromise(
     const failureValue = yield* failure;
     return {
       version: CLI_VERSION,
+      helpCommands: builtInRoot(["--help"])?.subcommands.flatMap((group) =>
+        group.commands.map((command) => command.name),
+      ),
       parserFiles: result.files.length,
       syncValue,
       asyncValue,

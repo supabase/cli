@@ -1,7 +1,6 @@
 {
   "comment-filler-word": {
     "apps/cli-e2e/src/server/request-matcher.ts": 1,
-    "apps/cli/scripts/compile-options.ts": 1,
     "apps/cli/src/cli/agent-output.e2e.test.ts": 1,
     "apps/cli/src/cli/complete.ts": 1,
     "apps/cli/src/command-internal/advisors/advisors.format.ts": 1,

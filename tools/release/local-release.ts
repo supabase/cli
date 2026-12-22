@@ -15,7 +15,7 @@ import { Clock, Console, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import process from "node:process";
 import { parseArgs } from "node:util";
-import { compileOptions, stackReleaseDefine } from "../../apps/cli/scripts/compile-options.ts";
+import { cliBuildDefines, compileOptions } from "../../apps/cli/scripts/compile-options.ts";
 
 const PORT = 4873;
 const REGISTRY = `http://localhost:${PORT}`;
@@ -187,7 +187,7 @@ const main = Effect.fnUntraced(function* () {
     const bunBinary = path.join(tmpPlatformBinDir, `supabase${platform.ext}`);
 
     yield* Console.log("[1/2] Compiling CLI binary...");
-    const define = yield* tryAsync(() => stackReleaseDefine());
+    const define = yield* cliBuildDefines();
     const buildResult = yield* tryAsync(() =>
       Bun.build({
         entrypoints: [entrypoint],
