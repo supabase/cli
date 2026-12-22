@@ -44,6 +44,12 @@ const config = {
     Flag.withDescription("Prints the pg_dump script that would be executed."),
     Flag.withDefault(false),
   ),
+  reveal: Flag.Boolean("reveal").pipe(
+    Flag.withDescription(
+      "Show the database password in the --dry-run script instead of masking it.",
+    ),
+    Flag.withDefault(false),
+  ),
   // Mutually-exclusive-group flags (data-only/role-only/keep-comments) are modelled as
   // `Option` so presence, not value, drives validation — `--data-only=false` still counts as set.
   dataOnly: Flag.Boolean("data-only").pipe(
@@ -152,6 +158,7 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
         operations: [],
         noApiEffectFlags: [
           "dry-run",
+          "reveal",
           "data-only",
           "use-copy",
           "exclude",

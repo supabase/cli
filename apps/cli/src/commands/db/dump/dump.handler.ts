@@ -12,6 +12,7 @@ import { parseConnectionString } from "../../../command-internal/db-config.parse
 import { resolveDbImage } from "../../../command-internal/db-image.ts";
 import { pgDumpFailureSuggestion } from "../../../command-internal/connect-errors.ts";
 import { bold, yellow } from "../../../command-internal/colors.ts";
+import { maskSecret } from "../../../command-internal/mask-secret.ts";
 import { DnsResolverFlag, NetworkIdFlag } from "../../../command-internal/global-flags.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { Tty } from "../../../shared/runtime/tty.service.ts";
@@ -301,7 +302,13 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
     if (flags.dryRun) {
       yield* output.raw("DRY RUN: *only* printing the pg_dump script to console.\n", "stderr");
       yield* output.raw(`Dumping ${mode.verb} from ${db} database...\n`, "stderr");
-      yield* output.raw(`${expandScript(mode.script, modeEnv)}\n`);
+      // An empty password is left as is, so masking doesn't hide that there is none.
+      const password = modeEnv["PGPASSWORD"];
+      const printedEnv =
+        flags.reveal || password === undefined || password === ""
+          ? modeEnv
+          : { ...modeEnv, PGPASSWORD: maskSecret(password) };
+      yield* output.raw(`${expandScript(mode.script, printedEnv)}\n`);
       // Still prints "Dumped <schema|data|roles> to <abs>." on dry-run, without creating/truncating
       // the file.
       if (Option.isSome(fileFlag)) {
