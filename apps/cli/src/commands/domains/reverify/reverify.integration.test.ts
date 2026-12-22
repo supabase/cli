@@ -1,6 +1,6 @@
 import { type V1GetHostnameConfigOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 
 import { mockAnalytics, mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -20,7 +20,17 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { domainsReverify } from "./reverify.handler.ts";
+import { domainsReverifyDelivery, type DomainsReverifyFlags } from "./reverify.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const domainsReverify = (flags: DomainsReverifyFlags) =>
+  CommandExecutor.use((executor) => executor.run(domainsReverifyDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["domains", "reverify"])]),
+  );
 
 const HOSTNAME_RESPONSE: typeof V1GetHostnameConfigOutput.Type = {
   status: "2_initiated",
@@ -107,7 +117,9 @@ describe("domains reverify integration", () => {
       });
       expect(api.requests).toHaveLength(1);
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(
+        analytics.captured.filter(({ event }) => event === "cli_command_executed"),
+      ).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -128,8 +140,8 @@ describe("domains reverify integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* domainsReverify(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ custom_hostname: "shop.acme.dev" });
+      const result = yield* decodeJson(out.stdoutText);
+      expect(result).toMatchObject({ custom_hostname: "shop.acme.dev" });
     }).pipe(Effect.provide(layer));
   });
 
