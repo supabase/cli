@@ -15,7 +15,9 @@ const hitAt = (
   const indexed = index.entries[entryIndex];
   return (
     hits.find((hit) => hit.entryIndex === entryIndex) ??
-    (indexed === undefined ? undefined : { entryIndex, indexed, score: 0, match: {} })
+    (indexed === undefined
+      ? undefined
+      : { entryIndex, indexed, score: 0, match: {}, queryTerms: [] })
   );
 };
 
@@ -60,13 +62,17 @@ export const flagOwnersFirst = (
     .flatMap((indexed, entryIndex): Array<CommandHit> =>
       known.has(entryIndex) || ownedCount(indexed.entry, names) === 0
         ? []
-        : [{ entryIndex, indexed, score: 0, match: {} }],
+        : [{ entryIndex, indexed, score: 0, match: {}, queryTerms: [] }],
     )
     .toSorted((a, b) => comparePath(a.indexed.entry.path, b.indexed.entry.path));
   return [...hits, ...unmatched].toSorted(
     (a, b) => ownedCount(b.indexed.entry, names) - ownedCount(a.indexed.entry, names),
   );
 };
+
+/** Whether the query spells a flag of the entry that says which command it means. */
+export const hasSpelledFlag = (entry: SearchEntry, spelled: ReadonlySet<string>): boolean =>
+  ownedCount(entry, tellingFlags(spelled)) > 0;
 
 /**
  * How many commands a query that starts with a flag can mean: those with every flag it spells, or

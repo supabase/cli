@@ -1,4 +1,5 @@
 import type { SearchIndex } from "./build-index.ts";
+import type { QueryReading } from "./query.ts";
 import type { CommandHit } from "./rank.ts";
 import { GENERIC_SHARE, MIN_COVERAGE, MIN_MARGIN } from "./tuning.ts";
 import { queryTerm, stem, tokenize } from "./text.ts";
@@ -22,7 +23,7 @@ const isFamily = (a: string, b: string): boolean =>
  * example "supabase" or "project") say nothing about which one the user means, so they neither
  * raise nor lower it.
  */
-export const coverage = (
+const coverage = (
   index: SearchIndex,
   top: CommandHit | undefined,
   terms: ReadonlyArray<string>,
@@ -44,7 +45,7 @@ export const coverage = (
  * in "nuke local db" the two words every other command has do not outweigh the one that says what
  * to do. A term also counts as covered when a word it expands to is shown.
  */
-export const rarityCoverage = (
+const rarityCoverage = (
   index: SearchIndex,
   top: CommandHit | undefined,
   terms: ReadonlyArray<string>,
@@ -79,13 +80,28 @@ export const margin = (top: CommandHit | undefined, matches: ReadonlyArray<Comma
 };
 
 /** Whether the query rules the top match out: "never delete the branch" and `branches delete`. */
-export const isRuledOut = (
-  top: CommandHit | undefined,
-  refused: ReadonlyArray<string>,
-): boolean => {
+const isRuledOut = (top: CommandHit | undefined, refused: ReadonlyArray<string>): boolean => {
   const path = new Set(tokenize(top?.indexed.key ?? "").map(stem));
   return refused.some((term) => queryTerm(term)?.some((variant) => path.has(variant)));
 };
 
-export const isConfident = (shown: number, lead: number): boolean =>
-  shown > MIN_COVERAGE && lead >= MIN_MARGIN;
+/**
+ * Why a match is not confident: `ruled-out` when the query asks not to do it, `coverage` when it
+ * shows too few of the words, `margin` when another command is about as good, and `flag` when the
+ * query is only flags that several commands or none can take.
+ */
+export type Weakness = "ruled-out" | "coverage" | "margin" | "flag";
+
+/** What makes the top ranked match weak, if anything. */
+export const weaknessOf = (
+  index: SearchIndex,
+  top: CommandHit | undefined,
+  matches: ReadonlyArray<CommandHit>,
+  { terms, refused }: Pick<QueryReading, "terms" | "refused">,
+): Weakness | undefined => {
+  if (isRuledOut(top, refused)) return "ruled-out";
+  const covered = Math.min(coverage(index, top, terms), rarityCoverage(index, top, terms));
+  if (covered <= MIN_COVERAGE) return "coverage";
+  // Written so that a top match with no score of its own, whose lead is not a number, is weak too.
+  return margin(top, matches) >= MIN_MARGIN ? undefined : "margin";
+};

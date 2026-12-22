@@ -8,6 +8,8 @@ export interface CommandHit {
   readonly indexed: IndexedEntry;
   readonly score: number;
   readonly match: MatchInfo;
+  /** What the query looked up that matched: a term's own stem or a word it expands to. */
+  readonly queryTerms: ReadonlyArray<string>;
 }
 
 /** Best score first; equal scores by path, whatever order the shards came in. */
@@ -18,12 +20,14 @@ const byScoreThenPath = (a: CommandHit, b: CommandHit): number =>
 const commandHits = (index: SearchIndex, terms: ReadonlyArray<string>): ReadonlyArray<CommandHit> =>
   terms.length === 0
     ? []
-    : index.commands.search(terms.join(" ")).flatMap(({ id, score, match }): Array<CommandHit> => {
-        const indexed = itemAt(index.entries, id);
-        return typeof id === "number" && indexed !== undefined
-          ? [{ entryIndex: id, indexed, score, match }]
-          : [];
-      });
+    : index.commands
+        .search(terms.join(" "))
+        .flatMap(({ id, score, match, queryTerms }): Array<CommandHit> => {
+          const indexed = itemAt(index.entries, id);
+          return typeof id === "number" && indexed !== undefined
+            ? [{ entryIndex: id, indexed, score, match, queryTerms }]
+            : [];
+        });
 
 /** Each entry once, at the better of its own and its admitted score, with its own match details. */
 const mergeAdmitted = (

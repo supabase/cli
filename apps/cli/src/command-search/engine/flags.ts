@@ -27,6 +27,8 @@ export interface FlagHit {
   readonly flag: SearchFlag;
   readonly score: number;
   readonly match: MatchInfo;
+  /** What the query looked up that matched: a term's own stem or a word it expands to. */
+  readonly queryTerms: ReadonlyArray<string>;
 }
 
 /** Fields whose match means the query named the flag. */
@@ -149,11 +151,11 @@ export const searchFlags = (
     ? []
     : index.flags
         .search(terms.join(" "))
-        .flatMap(({ id, score, match }): Array<FlagHit> => {
+        .flatMap(({ id, score, match, queryTerms }): Array<FlagHit> => {
           const indexed = itemAt(index.flagEntries, id);
           return indexed === undefined
             ? []
-            : [{ entryIndex: indexed.entryIndex, flag: indexed.flag, score, match }];
+            : [{ entryIndex: indexed.entryIndex, flag: indexed.flag, score, match, queryTerms }];
         })
         .toSorted(byScoreThenName);
 
@@ -354,6 +356,7 @@ export const admittedCommands = (
       indexed,
       score: flagHit.score * weight,
       match: {},
+      queryTerms: [],
     });
   }
   return [...admitted.values()];

@@ -43,5 +43,6 @@ export const hit = (path: string, score: number): CommandHit => {
     indexed: { entry: shown, key: path, kind: "command", category: undefined },
     score,
     match: {},
+    queryTerms: [],
   };
 };
