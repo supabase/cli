@@ -10,7 +10,7 @@ import {
   Option,
   Path,
   Predicate,
-  type Redacted,
+  Redacted,
   Schema,
   Stdio,
 } from "effect";
@@ -39,8 +39,22 @@ import {
 import { ProfileFlag, YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import type { SsoAddFlags } from "./add.command.ts";
-import { ssoAdd } from "./add.handler.ts";
+import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts";
+import { ssoAddDelivery, type SsoAddFlags } from "./add.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoAdd = (flags: SsoAddFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoAddDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "add"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const OTHER_REF = "qrstuvwxyzabcdefghij";
 
@@ -99,6 +113,7 @@ const nonWslFileSystem = Layer.effect(
 const tempRoot = useTempWorkdir("supabase-sso-add-int-");
 
 interface SetupOpts {
+  readonly onCache?: Effect.Effect<void>;
   format?: "text" | "json" | "stream-json";
   outputFlag?: "env" | "pretty" | "json" | "toml" | "yaml";
   status?: number;
@@ -155,7 +170,7 @@ function setup(opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const analytics = mockAnalytics();
   const telemetry = mockTelemetryStateTracked();
-  const cache = mockLinkedProjectCacheTracked();
+  const cache = mockLinkedProjectCacheTracked(opts.onCache);
 
   const status = opts.status ?? 201;
   const body = opts.body ?? RESPONSE_PROVIDER;
@@ -251,6 +266,25 @@ function cliArgsFor(flags: SsoAddFlags): ReadonlyArray<string> {
 }
 
 describe("sso add integration", () => {
+  it.effect("delivers POST success before interruption during cache fill", () => {
+    const started = Promise.withResolvers<void>();
+    const { layer, out, cache } = setup({
+      format: "json",
+      onCache: Effect.sync(started.resolve).pipe(
+        Effect.andThen(Effect.interruptible(Effect.never)),
+      ),
+    });
+    return Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(ssoAdd(defaultFlags));
+      yield* Effect.promise(() => started.promise);
+      const delivered = out.stdoutText;
+      yield* Fiber.interrupt(fiber);
+      expect(delivered).toContain(RESPONSE_PROVIDER.id);
+      expect(out.stdoutText).toBe(delivered);
+      expect(cache.cacheCount).toBe(1);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("POSTs to /v1/projects/{ref}/config/auth/sso/providers with type=saml", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
@@ -468,7 +502,7 @@ describe("sso add integration", () => {
   it.effect(
     "required emulation: a bare --domains consuming --type fails the required-flag check, no POST",
     () => {
-      const { layer, api } = setup({
+      const { layer, api, analytics, telemetry } = setup({
         cliArgs: ["sso", "add", "--domains", "--type", "saml"],
       });
       return Effect.gen(function* () {
@@ -480,6 +514,10 @@ describe("sso add integration", () => {
           expect(dump).toContain('required flag(s) "type" not set');
         }
         expect(api.requests.length).toBe(0);
+        expect(
+          analytics.captured.filter(({ event }) => event === EventCommandExecuted),
+        ).toHaveLength(1);
+        expect(telemetry.flushed).toBe(true);
       }).pipe(Effect.provide(layer));
     },
   );
@@ -1012,7 +1050,10 @@ describe("sso add integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* ssoAdd(defaultFlags);
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        message: "",
+        id: expect.any(String),
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -1340,7 +1381,11 @@ describe("sso add integration", () => {
             `http://reconciled.example/v1/projects/${VALID_REF}/config/auth/sso/providers`,
           );
           expect(posts[0]?.body).toHaveProperty("domains", ["--profile"]);
+          expect(cache.cacheCount).toBe(1);
           expect(cache.cachedApiUrl).toBe("http://reconciled.example");
+          expect(
+            `Bearer ${Redacted.value(Option.getOrThrow(cache.cachedAccessToken ?? Option.none()))}`,
+          ).toBe(posts[0]?.headers["authorization"]);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.provide(Platform.layer)),
   );

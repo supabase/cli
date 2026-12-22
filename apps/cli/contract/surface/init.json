@@ -35,6 +35,15 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "force",
+            "impact": "destructive"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

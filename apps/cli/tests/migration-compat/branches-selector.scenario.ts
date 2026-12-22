@@ -7,6 +7,7 @@ const branch = {
   name: "renamed",
   project_ref: ref,
   parent_project_ref: parent,
+  region: "us-east-1",
   is_default: false,
   persistent: true,
   status: "MIGRATIONS_PASSED",

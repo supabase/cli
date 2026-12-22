@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Option, Schema } from "effect";
+import { Effect, FileSystem, Layer, Option, Schema } from "effect";
 
 import { mockAnalytics, mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -18,7 +18,21 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { ssoInfo } from "./info.handler.ts";
+import { ssoInfoDelivery, type SsoInfoFlags } from "./info.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoInfo = (flags: SsoInfoFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoInfoDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "info"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -77,12 +91,21 @@ describe("sso info integration", () => {
     const { layer, out } = setup({ format: "json", projectHost: "supabase.red" });
     return Effect.gen(function* () {
       yield* ssoInfo({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toEqual({
+      expect(yield* decodeJson(out.stdoutText)).toEqual({
+        message: "",
         acs_url: `https://${VALID_REF}.supabase.red/auth/v1/sso/saml/acs`,
         entity_id: `https://${VALID_REF}.supabase.red/auth/v1/sso/saml/metadata`,
         relay_state: `https://${VALID_REF}.supabase.red`,
       });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("renders the text table on the profile's project host", () => {
+    const { layer, out } = setup({ projectHost: "supabase.red" });
+    return Effect.gen(function* () {
+      yield* ssoInfo({ remote: Option.none(), projectRef: Option.none() });
+      expect(out.stdoutText).toContain(`https://${VALID_REF}.supabase.red/auth/v1/sso/saml/acs`);
+      expect(out.stdoutText).not.toContain("supabase.co");
     }).pipe(Effect.provide(layer));
   });
 
@@ -99,9 +122,8 @@ describe("sso info integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* ssoInfo({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toEqual({
+      expect(yield* decodeJson(out.stdoutText)).toEqual({
+        message: "",
         acs_url: expectedAcsUrl,
         entity_id: expectedEntityId,
         relay_state: expectedRelayState,

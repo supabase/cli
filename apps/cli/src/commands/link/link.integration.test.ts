@@ -112,6 +112,7 @@ const LINK_BRANCH: LinkBranch = {
   name: "feature-branch",
   project_ref: BRANCH_PROJECT_REF,
   parent_project_ref: PARENT_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",

@@ -25,13 +25,48 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../tests/helpers/permission-real-layers.ts";
-import { vanitySubdomainsActivate } from "./activate/activate.handler.ts";
-import { vanitySubdomainsCheckAvailability } from "./check-availability/check-availability.handler.ts";
-import { vanitySubdomainsDelete } from "./delete/delete.handler.ts";
-import { vanitySubdomainsGet } from "./get/get.handler.ts";
+import {
+  vanitySubdomainsActivateDelivery,
+  type VanitySubdomainsActivateFlags,
+} from "./activate/activate.command.ts";
+import {
+  vanitySubdomainsCheckAvailabilityDelivery,
+  type VanitySubdomainsCheckAvailabilityFlags,
+} from "./check-availability/check-availability.command.ts";
+import {
+  vanitySubdomainsDeleteDelivery,
+  type VanitySubdomainsDeleteFlags,
+} from "./delete/delete.command.ts";
+import { vanitySubdomainsGetDelivery, type VanitySubdomainsGetFlags } from "./get/get.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { classifyCliCauseActionability } from "../../shared/telemetry/error-actionability.ts";
 import { YesFlag } from "../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../command-internal/target/target-policy.ts";
+
+const managed = (leaf: string) =>
+  Effect.provide([
+    commandExecutorLayer,
+    commandProjectLayer,
+    commandRuntimeLayer(["vanity-subdomains", leaf]),
+  ]);
+const vanitySubdomainsGet = (flags: VanitySubdomainsGetFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(vanitySubdomainsGetDelivery, flags, Layer.empty),
+  ).pipe(managed("get"));
+const vanitySubdomainsActivate = (flags: VanitySubdomainsActivateFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(vanitySubdomainsActivateDelivery, flags, Layer.empty),
+  ).pipe(managed("activate"));
+const vanitySubdomainsCheckAvailability = (flags: VanitySubdomainsCheckAvailabilityFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(vanitySubdomainsCheckAvailabilityDelivery, flags, Layer.empty),
+  ).pipe(managed("check-availability"));
+const vanitySubdomainsDelete = (flags: VanitySubdomainsDeleteFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(vanitySubdomainsDeleteDelivery, flags, Layer.empty),
+  ).pipe(managed("delete"));
 
 type VanityConfig = typeof V1GetVanitySubdomainConfigOutput.Type;
 type AvailabilityResponse = typeof V1CheckVanitySubdomainAvailabilityOutput.Type;
@@ -205,7 +240,10 @@ describe("vanity-subdomains get", () => {
       expect(api.requests).toHaveLength(1);
       assertPermissionDrift({ command: "vanity-subdomains get", requests: api.requests });
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map(({ event }) => event)).toEqual([
+        "cli_upgrade_suggested",
+        "cli_command_executed",
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -223,7 +261,7 @@ describe("vanity-subdomains get", () => {
       );
       expect(Exit.isFailure(exit)).toBe(true);
       expect(api.requests).toHaveLength(1);
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
       expect(out.stderrText).not.toContain("Plans and add-ons:");
     }).pipe(Effect.provide(layer));
   });
@@ -306,8 +344,7 @@ describe("vanity-subdomains get", () => {
 
     return Effect.gen(function* () {
       yield* vanitySubdomainsGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ status: "custom-domain-used" });
+      expect(yield* decodeJson(out.stdoutText)).toEqual({ ...SAMPLE_GET, message: "" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -318,8 +355,7 @@ describe("vanity-subdomains get", () => {
 
     return Effect.gen(function* () {
       yield* vanitySubdomainsGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ status: "custom-domain-used" });
+      expect(out.events).toMatchObject([{ type: "result", data: { ...SAMPLE_GET, message: "" } }]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -488,8 +524,7 @@ describe("vanity-subdomains check-availability", () => {
         projectRef: Option.none(),
         desiredSubdomain: Option.some("example.com"),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ available: true });
+      expect(yield* decodeJson(out.stdoutText)).toEqual({ ...SAMPLE_CHECK, message: "" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -515,7 +550,10 @@ describe("vanity-subdomains check-availability", () => {
         },
       });
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map(({ event }) => event)).toEqual([
+        "cli_upgrade_suggested",
+        "cli_command_executed",
+      ]);
       expect(requestLines(api)).toEqual([
         `POST ${API_URL}/v1/projects/${VALID_REF}/vanity-subdomain/check-availability`,
       ]);
@@ -551,7 +589,7 @@ describe("vanity-subdomains check-availability", () => {
         `POST ${API_URL}/v1/projects/${VALID_REF}/vanity-subdomain/check-availability`,
       ]);
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -758,8 +796,7 @@ describe("vanity-subdomains activate", () => {
         projectRef: Option.none(),
         desiredSubdomain: Option.some("example.com"),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ custom_domain: "example.com" });
+      expect(yield* decodeJson(out.stdoutText)).toEqual({ ...SAMPLE_ACTIVATE, message: "" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -785,7 +822,10 @@ describe("vanity-subdomains activate", () => {
         },
       });
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map(({ event }) => event)).toEqual([
+        "cli_upgrade_suggested",
+        "cli_command_executed",
+      ]);
       expect(requestLines(api)).toEqual([
         `POST ${API_URL}/v1/projects/${VALID_REF}/vanity-subdomain/activate`,
       ]);
@@ -823,7 +863,7 @@ describe("vanity-subdomains activate", () => {
           `POST ${API_URL}/v1/projects/${VALID_REF}/vanity-subdomain/activate`,
         ]);
         expect(out.stderrText).not.toContain("Plans and add-ons:");
-        expect(analytics.captured).toHaveLength(0);
+        expect(analytics.captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
       }).pipe(Effect.provide(layer));
     },
   );
@@ -849,7 +889,7 @@ describe("vanity-subdomains activate", () => {
         expect(causeText).toContain("VanitySubdomainsActivateNetworkError");
         expect(causeText).toContain("failed activate vanity subdomain");
       }
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -958,8 +998,9 @@ describe("vanity-subdomains delete", () => {
 
     return Effect.gen(function* () {
       yield* vanitySubdomainsDelete({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("Deleted vanity subdomain successfully.");
+      expect(yield* decodeJson(out.stdoutText)).toEqual({
+        message: "Deleted vanity subdomain successfully.",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -973,7 +1014,7 @@ describe("vanity-subdomains delete", () => {
       expect(out.stderrText).toBe(
         unverifiedTargetBanner() + confirmedDelete + "Deleted vanity subdomain successfully.\n",
       );
-      expect(out.messages.find((m) => m.type === "success")).toBeUndefined();
+      expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
   });
 
@@ -1057,8 +1098,7 @@ describe("vanity-subdomains PersistentPostRun parity", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  // The desired-subdomain check runs inside both `Effect.ensuring` wrappers, so telemetry
-  // still flushes and the cache still writes even though it fails before any API call.
+  // Register the project before validating the desired subdomain so failures still cache it.
   it.effect(
     "flushes telemetry and writes linked-project cache on a missing --desired-subdomain",
     () => {
