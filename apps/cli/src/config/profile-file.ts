@@ -34,6 +34,9 @@ export class ProfileSaveError extends Data.TaggedError("ProfileSaveError")<{
  * the one just loaded. On Windows, a drive-relative path (`C:profiles\dev.yaml`) or a path rooted
  * on the current drive (`\profiles\dev.yaml`) has no fixed meaning on its own, so it is resolved
  * against the working directory instead.
+ *
+ * This must name the same file `loadProfile` just read: it reads the token as given, relative to
+ * the working directory. If that read ever switches to `path.resolve`, switch this too.
  */
 export const profileValueToSave = (
   path: Path.Path,

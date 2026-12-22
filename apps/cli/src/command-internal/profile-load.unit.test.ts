@@ -89,9 +89,7 @@ describe("loadProfile", () => {
       const file = yield* writeProfile("profile.yaml", "name: [");
       expect(yield* loadError(file)).toMatch(/^failed to read profile: invalid config file: ./);
       expect(yield* loadError(file)).not.toContain("expected a YAML mapping");
-      expect(yield* loadSuggestion(file)).toBe(
-        "Profile files must contain YAML, even when they end in another supported extension such as .json.",
-      );
+      expect(yield* loadSuggestion(file)).toBe("Profile files must contain YAML or JSON.");
     }).pipe(Effect.provide(Platform.layer)),
   );
 

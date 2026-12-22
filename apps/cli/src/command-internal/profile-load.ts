@@ -230,8 +230,7 @@ const readError = (detail: string, suggestion?: string) =>
 
 const failRead = (detail: string) => Effect.fail(readError(detail));
 
-const YAML_SUGGESTION =
-  "Profile files must contain YAML, even when they end in another supported extension such as .json.";
+const YAML_SUGGESTION = "Profile files must contain YAML or JSON.";
 
 const BUILTIN_LIST = BUILTIN_PROFILE_NAMES.join(", ");
 
