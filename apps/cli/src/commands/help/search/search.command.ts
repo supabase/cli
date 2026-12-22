@@ -32,7 +32,7 @@ const config = {
   ),
   limit: Flag.Int("limit").pipe(
     Flag.withDescription(
-      `How many matches to return, from ${HELP_SEARCH_MIN_LIMIT} to ${HELP_SEARCH_MAX_LIMIT}.`,
+      `The maximum number of matches to return, ${HELP_SEARCH_MIN_LIMIT}-${HELP_SEARCH_MAX_LIMIT}.`,
     ),
     Flag.withDefault(5),
   ),
@@ -73,13 +73,13 @@ export const helpSearchCommand = Command.make("search", config).pipe(
     keywords: ["find command", "lookup", "discover", "which command"],
   }),
   Command.withDescription(
-    "Find the command for a task described in your own words. Matches list the command, its target and the flags that fit the task. Experimental: the ranking and the result fields may change.",
+    "Find the command for a task described in your own words. Matches list the command, its target, what it changes, and the flags that fit the task. The ranking and result fields are experimental and might change.",
   ),
   Command.withShortDescription("Find the command for a task"),
   Command.withExamples([
     {
-      command: "supabase help search create a preview branch",
-      description: "List the commands that create a preview branch",
+      command: "supabase help search reset the local database",
+      description: "List the commands that reset the local database",
     },
     {
       command: "supabase help search --limit 2 deploy an edge function --output-format json",

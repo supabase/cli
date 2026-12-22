@@ -32,11 +32,11 @@
       "runnable": true,
       "hasSubcommands": false,
       "summary": "Find the command for a task",
-      "description": "Find the command for a task described in your own words. Matches list the command, its target and the flags that fit the task. Experimental: the ranking and the result fields may change.",
+      "description": "Find the command for a task described in your own words. Matches list the command, its target, what it changes, and the flags that fit the task. The ranking and result fields are experimental and might change.",
       "examples": [
         {
-          "command": "supabase help search create a preview branch",
-          "description": "List the commands that create a preview branch"
+          "command": "supabase help search reset the local database",
+          "description": "List the commands that reset the local database"
         },
         {
           "command": "supabase help search --limit 2 deploy an edge function --output-format json",
@@ -52,7 +52,7 @@
       "flags": [
         {
           "name": "limit",
-          "description": "How many matches to return, from 1 to 10."
+          "description": "The maximum number of matches to return, 1-10."
         }
       ],
       "target": "local-only",

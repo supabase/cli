@@ -54,7 +54,7 @@
       { "q": "create a preview branch", "rank": 1, "confident": true },
       { "q": "make a staging environment", "rank": 1, "confident": false },
       { "q": "reset without running seed", "rank": 1, "confident": true },
-      { "q": "preview which migrations would run", "rank": 1, "confident": false },
+      { "q": "preview which migrations would run", "rank": 1, "confident": true },
       { "q": "push migrations and seed data", "rank": 1, "confident": true },
       { "q": "deploy function without jwt verification", "rank": 1, "confident": true },
       { "q": "deploy functions without docker", "rank": 1, "confident": true },
