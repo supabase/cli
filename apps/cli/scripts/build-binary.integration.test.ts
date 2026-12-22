@@ -2,7 +2,7 @@ import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { fileURLToPath } from "node:url";
-import { bytecodeOptions, compileOptions } from "./compile-options.ts";
+import { bytecodeOptions, cliBuildDefines, compileOptions } from "./compile-options.ts";
 
 const fixturePath = fileURLToPath(new URL("../tests/fixtures/compiled-assets.ts", import.meta.url));
 const platformLayer = Layer.mergeAll(BunFileSystem.layer, BunPath.layer);
@@ -22,11 +22,12 @@ describe("compiled binary assets", () => {
             prefix: "supabase-compiled-assets-",
           });
           const executable = path.join(directory, "assets-probe");
+          const defines = yield* cliBuildDefines();
           const build = yield* Effect.promise(() =>
             Bun.build({
               entrypoints: [fixturePath],
               ...options(executable),
-              define: { SUPABASE_CLI_VERSION: JSON.stringify("7.8.9-beta.1") },
+              define: { ...defines, SUPABASE_CLI_VERSION: JSON.stringify("7.8.9-beta.1") },
             }),
           );
           expect(build.success, build.logs.map((log) => log.message).join("\n")).toBe(true);
@@ -50,6 +51,7 @@ describe("compiled binary assets", () => {
           const output: unknown = JSON.parse(stdout);
           expect(output).toMatchObject({
             version: "7.8.9-beta.1",
+            helpCommands: expect.arrayContaining(["projects"]),
             parserFiles: 1,
             syncValue: "service:22:2",
             asyncValue: "async",
