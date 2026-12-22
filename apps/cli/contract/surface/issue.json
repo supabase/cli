@@ -76,6 +76,26 @@
           "description": "Expected behavior."
         },
         {
+          "name": "found-how",
+          "description": "How you found the bug.",
+          "choices": [
+            "using-cli",
+            "agent",
+            "reading-code",
+            "other"
+          ]
+        },
+        {
+          "name": "impact",
+          "description": "How much the bug affects your work.",
+          "choices": [
+            "blocker",
+            "workaround",
+            "slow",
+            "minor"
+          ]
+        },
+        {
           "name": "no-browser",
           "description": "Print the issue form URL without opening a browser."
         },
@@ -85,6 +105,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -140,6 +163,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -199,6 +225,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

@@ -1,3 +1,7 @@
+import { Layer } from "effect";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { configOutput } from "../config.delivery.ts";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 
@@ -11,11 +15,10 @@ import { branchTarget } from "../../../command-internal/branch-target.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { configPush } from "./push.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -25,13 +28,8 @@ const config = {
 
 export type ConfigPushFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-const configPushHandler = (flags: ConfigPushFlags) =>
-  configPush(flags).pipe(
-    withCommandTelemetry({
-      flags,
-    }),
-    withJsonErrorHandling,
-  );
+const runtime = managementApiRuntime(["config", "push"]);
+export const configPushDelivery = { config, handler: configPush, output: configOutput.push };
 
 export const configPushCommand = Command.make("push", config).pipe(
   withSearchHints({
@@ -120,9 +118,15 @@ export const configPushCommand = Command.make("push", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler(configPushHandler),
-  Command.provide(managementApiRuntimeLayer(["config", "push"])),
+  withManagedHandler({
+    ...configPushDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );

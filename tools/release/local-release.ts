@@ -191,8 +191,7 @@ const main = Effect.fnUntraced(function* () {
     const buildResult = yield* tryAsync(() =>
       Bun.build({
         entrypoints: [entrypoint],
-        compile: { target: platform.bunTarget, outfile: bunBinary },
-        ...compileOptions,
+        ...compileOptions(bunBinary, platform.bunTarget),
         define,
       }),
     );

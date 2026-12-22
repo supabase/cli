@@ -5,6 +5,7 @@ import { withJsonErrorHandling } from "../../../../shared/output/json-error-hand
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackRestart } from "./restart.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
@@ -42,4 +43,5 @@ export const stackRestartCommand = Command.make("restart", config).pipe(
     stackRestart(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
 );

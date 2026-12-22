@@ -16,6 +16,7 @@ import {
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { resolveUnsetProject, secretsUnset } from "./unset.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -122,4 +123,11 @@ export const secretsUnsetCommand = Command.make("unset", config).pipe(
     runtime: managementApiRuntime(["secrets", "unset"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact({
+    default: "destructive",
+    when: [
+      { flag: "dry-run", impact: "read" },
+      { flag: "all", impact: "destructive" },
+    ],
+  }),
 );

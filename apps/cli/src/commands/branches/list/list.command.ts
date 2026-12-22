@@ -22,6 +22,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -85,4 +86,5 @@ export const branchesListCommand = Command.make("list", config).pipe(
     runtime: managementApiRuntime(["branches", "list"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

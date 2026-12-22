@@ -12,6 +12,7 @@ const BRANCH_UUID = "11111111-1111-4111-8111-111111111111";
 
 const DETAIL: typeof V1GetABranchConfigOutput.Type = {
   ref: BRANCH_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -25,6 +26,7 @@ const FOUND: typeof V1GetABranchOutput.Type = {
   name: "feat-x",
   project_ref: BRANCH_REF,
   parent_project_ref: PARENT_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",

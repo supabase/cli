@@ -54,31 +54,19 @@ on:
       SUPABASE_E2E_CLI_LIVE_STAGING_ACCESS_TOKEN:
         required: false
 jobs:
-  build-blacksmith:
-    name: Build CLI artifacts (Blacksmith)
+  build:
+    name: Build CLI artifacts
     uses: ./.github/workflows/build-cli-artifacts.yml
     with:
       version: ${{ inputs.version }}
-    secrets:
-      POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
-      DF_FIREWALL_TOKEN: ${{ secrets.DF_FIREWALL_TOKEN }}
-
-  build-github:
-    name: Build CLI artifacts (GitHub hosted)
-    uses: ./.github/workflows/build-cli-artifacts.yml
-    with:
-      version: ${{ inputs.version }}
-      runner: large-linux-x86
-      cache_key_suffix: -github
-      timeout_minutes: 45
-      build_timeout_minutes: 20
+      include_github_cache: true
     secrets:
       POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
       DF_FIREWALL_TOKEN: ${{ secrets.DF_FIREWALL_TOKEN }}
 
   smoke-test:
     needs:
-      - build-blacksmith
+      - build
     strategy:
       fail-fast: false
       matrix:
@@ -211,7 +199,7 @@ jobs:
 
   smoke-test-macos:
     needs:
-      - build-github
+      - build
     runs-on: macos-latest
     timeout-minutes: 25
     env:
@@ -258,11 +246,11 @@ jobs:
 
   publish:
     needs:
-      - build-github
+      - build
       - smoke-test
       - smoke-test-macos
       - live-e2e-gate
-    if: ${{ !cancelled() && !inputs.dry_run && needs.build-github.result == 'success' && needs.smoke-test.result == 'success' && needs.smoke-test-macos.result == 'success' && ((inputs.channel != 'stable' && inputs.channel != 'maintenance') || needs.live-e2e-gate.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.dry_run && needs.build.result == 'success' && needs.smoke-test.result == 'success' && needs.smoke-test-macos.result == 'success' && ((inputs.channel != 'stable' && inputs.channel != 'maintenance') || needs.live-e2e-gate.result == 'success') }}
     # npm provenance verification rejects non-GitHub-hosted runners with E422; Blacksmith runners
     # count as self-hosted from sigstore's POV, so this job must stay on a github-hosted runner
     # (it's short and not compute-bound, so the cost is negligible).
@@ -292,7 +280,7 @@ jobs:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
 
       # The cache key includes this run's id, so only this run's build job can have written it.
-      # jactionlint ignore=cache-poisoning
+      # arbitre ignore=cache-poisoning
       - name: Restore build artifacts cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -444,7 +432,7 @@ jobs:
 
       - name: Sync stable release to Linear
         if: ${{ inputs.channel == 'stable' && env.LINEAR_CLI_STABLE_RELEASE_ACCESS_KEY != '' }}
-        uses: linear/linear-release-action@48a14a588ae0eb6ac3703d3fce6ef25abb1ca48d # v0
+        uses: linear/linear-release-action@eaf8d4045a5a3c93622c61803982954f17206b2f # v0
         with:
           access_key: ${{ env.LINEAR_CLI_STABLE_RELEASE_ACCESS_KEY }}
           version: v${{ inputs.version }}
@@ -455,7 +443,7 @@ jobs:
 
       - name: Sync beta release to Linear
         if: ${{ inputs.channel == 'beta' && env.LINEAR_CLI_BETA_RELEASE_ACCESS_KEY != '' }}
-        uses: linear/linear-release-action@48a14a588ae0eb6ac3703d3fce6ef25abb1ca48d # v0
+        uses: linear/linear-release-action@eaf8d4045a5a3c93622c61803982954f17206b2f # v0
         with:
           access_key: ${{ env.LINEAR_CLI_BETA_RELEASE_ACCESS_KEY }}
           version: v${{ inputs.version }}
@@ -496,8 +484,8 @@ jobs:
   publish-homebrew:
     needs: publish
     if: ${{ !cancelled() && !inputs.dry_run && inputs.publish_brew_scoop && needs.publish.result == 'success' }}
-    # github-hosted to share a cache store with build-github/publish, whose
-    # -github-v1 artifacts this job's checksums must match.
+    # GitHub-hosted to share a cache store with publish, whose -github-v1
+    # artifacts this job's checksums must match.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -557,8 +545,8 @@ jobs:
   publish-scoop:
     needs: publish
     if: ${{ !cancelled() && !inputs.dry_run && inputs.publish_brew_scoop && needs.publish.result == 'success' }}
-    # github-hosted to share a cache store with build-github/publish, whose
-    # -github-v1 artifacts this job's checksums must match.
+    # GitHub-hosted to share a cache store with publish, whose -github-v1
+    # artifacts this job's checksums must match.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

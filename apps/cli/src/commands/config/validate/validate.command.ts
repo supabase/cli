@@ -1,16 +1,16 @@
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { configFlagValidation, configHooks, configOutput } from "../config.delivery.ts";
 import type * as CliCommand from "effect/cli/Command";
 import { Layer } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
-import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { configValidate } from "./validate.handler.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -32,12 +32,12 @@ const configValidateRuntimeLayer = Layer.mergeAll(
   commandRuntimeLayer(["config", "validate"]),
 );
 
-const configValidateHandler = (flags: ConfigValidateFlags) =>
-  configValidate(flags).pipe(
-    // The handler rejects `-o/--output` itself with a pointer to `--output-format`.
-    withCommandTelemetry({ flags, outputFormats: GLOBAL_OUTPUT_FORMATS }),
-    withJsonErrorHandling,
-  );
+export const configValidateDelivery = {
+  config,
+  handler: configValidate,
+  output: configOutput.validate,
+  hooks: configHooks,
+};
 
 export const configValidateCommand = Command.make("validate", config).pipe(
   withSearchHints({
@@ -71,8 +71,12 @@ export const configValidateCommand = Command.make("validate", config).pipe(
     },
   ]),
   withPermissions({ operations: [], noApiEffectFlags: ["resolve-env"] }),
-  Command.withHandler(configValidateHandler),
-  Command.provide(configValidateRuntimeLayer),
+  withManagedHandler({
+    ...configValidateDelivery,
+    runtime: { required: Layer.empty, completion: configValidateRuntimeLayer },
+  }),
+  Command.provide(configFlagValidation, { local: true }),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

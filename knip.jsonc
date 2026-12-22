@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  // `jactionlint` comes from mise.
-  "ignoreBinaries": ["jactionlint"],
+  // `arbitre` comes from mise.
+  "ignoreBinaries": ["arbitre"],
   // Spawned through a node_modules/.bin path in tools/release/local-registry.ts and
   // bunx in apps/cli/tests/helpers/npm-registry.ts, which knip cannot trace.
   "ignoreDependencies": ["verdaccio"],

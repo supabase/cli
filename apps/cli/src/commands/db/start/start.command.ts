@@ -11,6 +11,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { dbStart } from "./start.handler.ts";
 import { dbStartRuntimeLayer } from "./start.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import {
   STACK_SELECTOR_FLAGS,
@@ -55,6 +56,7 @@ export const dbStartCommand = Command.make("start", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions({
     operations: [],

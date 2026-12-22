@@ -59,6 +59,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "experimental",
       "gate": "compute",
       "selection": "all",
@@ -90,6 +93,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "compute",
       "selection": "all",
@@ -211,6 +217,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "gate": "compute",
       "selection": "all",
@@ -313,6 +322,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "gate": "compute",
       "selection": "all",
@@ -352,6 +364,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "compute",
       "selection": "all",

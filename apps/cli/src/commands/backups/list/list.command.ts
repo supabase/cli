@@ -26,6 +26,7 @@ import {
   renderLogicalTable,
 } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -101,4 +102,5 @@ export const backupsListCommand = Command.make("list", config).pipe(
     runtime: managementApiRuntime(["backups", "list"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

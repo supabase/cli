@@ -38,6 +38,7 @@ const UPDATED: UpdatedBranch = {
   name: "renamed",
   project_ref: BRANCH_REF,
   parent_project_ref: "bbbbbbbbbbbbbbbbbbbb",
+  region: "us-east-1",
   is_default: false,
   persistent: true,
   status: "MIGRATIONS_PASSED",
@@ -50,6 +51,7 @@ const UPDATED: UpdatedBranch = {
 // stay UUID-shaped to satisfy the oneOf union.
 const BRANCH_CONFIG = {
   ref: BRANCH_UUID,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -234,6 +236,20 @@ describe("branches update integration", () => {
       const patch = api.requests.find((r) => r.method === "PATCH");
       expect(patch?.body).toBeDefined();
       expect(patch?.body).not.toHaveProperty("persistent");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("leaves --status out of the PATCH body", () => {
+    const { layer, api } = setup();
+    return Effect.gen(function* () {
+      yield* runBranchesUpdate({
+        ...baseFlags,
+        branchId: Option.some(BRANCH_UUID),
+        status: Option.some("MIGRATIONS_PASSED"),
+      });
+      const patch = api.requests.find((r) => r.method === "PATCH");
+      expect(patch?.body).toBeDefined();
+      expect(patch?.body).not.toHaveProperty("status");
     }).pipe(Effect.provide(layer));
   });
 

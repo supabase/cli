@@ -36,6 +36,7 @@ import {
   deprecatedProjectIdFlag,
   targetFlags,
 } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import {
   STACK_SELECTOR_FLAGS,
@@ -158,6 +159,7 @@ export const genTypesCommand = Command.make("types", commandConfig).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(commandConfig),
   withTargetPolicy({ group: "selectable", consent: "none", consentExemptReason: "read-only" }),
+  withImpact("read"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     remoteTarget.reduce(

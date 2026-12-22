@@ -133,13 +133,7 @@ export const withStorageProjectCompletion =
   (flags: F) =>
     Effect.gen(function* () {
       const project = yield* CommandProject;
-      return yield* handler(flags).pipe(
-        Effect.ensuring(
-          Effect.flatMap(project.take, (ref) =>
-            ref === undefined ? Effect.void : project.cache(ref),
-          ),
-        ),
-      );
+      return yield* handler(flags).pipe(Effect.ensuring(project.drain));
     }).pipe(Effect.provide(commandProjectLayer));
 
 const STORAGE_STACK_ID = "e".repeat(64);
@@ -445,6 +439,7 @@ export const storageTestBranch = (name: string): Record<string, unknown> => ({
   name,
   project_ref: STORAGE_TEST_BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",

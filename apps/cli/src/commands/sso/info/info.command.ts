@@ -1,3 +1,5 @@
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { ssoRuntime, infoDelivery } from "../sso.delivery.ts";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -8,11 +10,9 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { ssoInfo } from "./info.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -20,6 +20,7 @@ const config = {
 };
 export type SsoInfoFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const ssoInfoDelivery = { config, ...infoDelivery, handler: ssoInfo };
 export const ssoInfoCommand = Command.make("info", config).pipe(
   withSearchHints({
     intents: [
@@ -43,9 +44,7 @@ export const ssoInfoCommand = Command.make("info", config).pipe(
   withPermissions(
     compose({ operations: [] }, projectRefPicker, linkedProjectCache, branchResolution),
   ),
-  Command.withHandler((flags) =>
-    ssoInfo(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["sso", "info"])),
+  withManagedHandler({ ...ssoInfoDelivery, runtime: ssoRuntime("info") }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

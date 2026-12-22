@@ -1,0 +1,631 @@
+{
+  "revision": "963ccc9cf6201cdcb4247b483772eb4cf927b590",
+  "argv": [
+    "postgres-config"
+  ],
+  "cases": {
+    "get/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"shared_buffers\":\"1GB\",\"max_connections\":100,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"shared_buffers\":\"1GB\",\"max_connections\":100,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"max_connections\": 100,\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "shared_buffers: 1GB\nmax_connections: 100\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "max_connections = 100.0\nshared_buffers = \"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "MAX_CONNECTIONS=100\nSHARED_BUFFERS=\"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"shared_buffers\":\"1GB\",\"max_connections\":100,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:27.499Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T12:43:27.611Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T12:43:27.726Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-21T12:43:27.822Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-21T12:43:27.924Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"shared_buffers\":\"1GB\",\"max_connections\":100,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:28.034Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"max_connections\": 100,\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "shared_buffers: 1GB\nmax_connections: 100\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "max_connections = 100.0\nshared_buffers = \"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "MAX_CONNECTIONS=100\nSHARED_BUFFERS=\"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   Parameter       | Value \n  -----------------|-------\n   max_connections | 100   \n   shared_buffers  | 1GB   \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n- Custom Postgres Config -\n- End of Custom Postgres Config -\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"shared_buffers\":\"1GB\",\"max_connections\":120,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"shared_buffers\":\"1GB\",\"max_connections\":120,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"max_connections\": 120,\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "shared_buffers: 1GB\nmax_connections: 120\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "max_connections = 120.0\nshared_buffers = \"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "MAX_CONNECTIONS=120\nSHARED_BUFFERS=\"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/replace": {
+      "exitCode": 0,
+      "stdout": "{\"max_connections\":120,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/no-restart": {
+      "exitCode": 0,
+      "stdout": "{\"shared_buffers\":\"1GB\",\"max_connections\":120,\"restart_database\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"shared_buffers\":\"1GB\",\"max_connections\":120,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:30.042Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T12:43:30.153Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T12:43:30.269Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-21T12:43:30.370Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-21T12:43:30.469Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"shared_buffers\":\"1GB\",\"max_connections\":120,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:30.587Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"max_connections\": 120,\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "shared_buffers: 1GB\nmax_connections: 120\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "max_connections = 120.0\nshared_buffers = \"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "MAX_CONNECTIONS=120\nSHARED_BUFFERS=\"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/replace": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"max_connections\":120,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:31.153Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/no-restart": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"shared_buffers\":\"1GB\",\"max_connections\":120,\"restart_database\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:31.269Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   Parameter       | Value \n  -----------------|-------\n   max_connections | 120   \n   shared_buffers  | 1GB   \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n- Custom Postgres Config -\n- End of Custom Postgres Config -\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"shared_buffers\":\"1GB\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"shared_buffers\":\"1GB\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "shared_buffers: 1GB\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "shared_buffers = \"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "SHARED_BUFFERS=\"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/no-restart": {
+      "exitCode": 0,
+      "stdout": "{\"shared_buffers\":\"1GB\",\"restart_database\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"shared_buffers\":\"1GB\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:32.724Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T12:43:32.836Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T12:43:32.952Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-21T12:43:33.052Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-21T12:43:33.151Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"shared_buffers\":\"1GB\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:33.262Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"shared_buffers\": \"1GB\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "shared_buffers: 1GB\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "shared_buffers = \"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "SHARED_BUFFERS=\"1GB\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/no-restart": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"shared_buffers\":\"1GB\",\"restart_database\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:43:33.832Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   Parameter      | Value \n  ----------------|-------\n   shared_buffers | 1GB   \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n- Custom Postgres Config -\n- End of Custom Postgres Config -\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

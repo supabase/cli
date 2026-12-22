@@ -749,6 +749,7 @@ const mfaRows: ReadonlyArray<ProjectConfigMappingRow> = [
   secondsDurationRow(["auth", "mfa", "phone", "max_frequency"], "mfa_phone_max_frequency"),
   boolRow(["auth", "mfa", "web_authn", "enroll_enabled"], "mfa_web_authn_enroll_enabled"),
   boolRow(["auth", "mfa", "web_authn", "verify_enabled"], "mfa_web_authn_verify_enabled"),
+  /* Unmapped: auth.mfa.recovery_codes has no Management API field yet (supabase/auth#2979). */
 ];
 
 const captchaRows: ReadonlyArray<ProjectConfigMappingRow> = [

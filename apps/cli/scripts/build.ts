@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import { Config, Console, Data, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { bundleServeMainTemplate } from "../src/shared/functions/serve-main-bundler.ts";
-import { compileOptions, stackReleaseDefine } from "./compile-options.ts";
+import { compileOptions, nativeCompileOptions, stackReleaseDefine } from "./compile-options.ts";
 import { darwinBinaries, MACOS_IDENTIFIERS } from "./macos-signing.ts";
 
 const MUSL_TARGETS = [
@@ -13,11 +13,13 @@ const MUSL_TARGETS = [
     bunTarget: "bun-linux-arm64-musl",
     pkg: "cli-linux-arm64-musl",
     nfpmArch: "arm64",
+    ext: "",
   },
   {
     bunTarget: "bun-linux-x64-baseline-musl",
     pkg: "cli-linux-x64-musl",
     nfpmArch: "amd64",
+    ext: "",
   },
 ] as const;
 
@@ -26,6 +28,8 @@ const LINUX_PKG_FORMATS = ["deb", "rpm", "apk"] as const;
 const { values } = parseArgs({
   options: {
     version: { type: "string" },
+    native: { type: "string" },
+    "package-only": { type: "boolean", default: false },
   },
 });
 
@@ -61,6 +65,8 @@ const main = Effect.gen(function* () {
     catch: (cause) => new BuildStepFailed({ cause }),
   });
   const version = values.version ?? packageVersion.version;
+  if (values.native !== undefined && values["package-only"])
+    throw new Error("--native and --package-only cannot be combined");
   if (!version) {
     yield* Console.error("Usage: bun apps/cli/scripts/build.ts [--version <npm-version>]");
     process.exit(1);
@@ -114,32 +120,33 @@ const main = Effect.gen(function* () {
 
   const entrypoint = path.join(root, "apps/cli/src/main.ts");
   const distDir = path.join(root, "dist");
-  const buildDefines = {
-    ...(yield* step(() => stackReleaseDefine())),
-    SUPABASE_FUNCTIONS_SERVE_MAIN_TEMPLATE: yield* encodeJson(yield* bundleServeMainTemplate()),
-    SUPABASE_CLI_POSTHOG_KEY: yield* encodeJson(yield* envOrEmpty("POSTHOG_API_KEY")),
-    SUPABASE_CLI_POSTHOG_HOST: yield* encodeJson(yield* envOrEmpty("POSTHOG_ENDPOINT")),
-    // Skips msgpackr's startup probe for its native addon at the build host's store path, which
-    // on macOS goes through the automounter and can hang every command (supabase/cli#6771).
-    "process.env.MSGPACKR_NATIVE_ACCELERATION_DISABLED": yield* encodeJson("true"),
-  };
+  const allTargets = [...TARGETS, ...MUSL_TARGETS] as const;
+  const buildDefines = yield* Effect.cached(
+    Effect.gen(function* () {
+      return {
+        ...(yield* step(() => stackReleaseDefine())),
+        SUPABASE_FUNCTIONS_SERVE_MAIN_TEMPLATE: yield* encodeJson(yield* bundleServeMainTemplate()),
+        SUPABASE_CLI_POSTHOG_KEY: yield* encodeJson(yield* envOrEmpty("POSTHOG_API_KEY")),
+        SUPABASE_CLI_POSTHOG_HOST: yield* encodeJson(yield* envOrEmpty("POSTHOG_ENDPOINT")),
+        // Avoid msgpackr probing the build host's store path through the macOS automounter (#6771).
+        "process.env.MSGPACKR_NATIVE_ACCELERATION_DISABLED": yield* encodeJson("true"),
+      };
+    }),
+  );
 
   type SignMode = "adhoc" | "off";
 
-  const runBunBuild = Effect.fnUntraced(function* (config: Bun.BuildConfig) {
-    const result = yield* step(() =>
-      Bun.build({
-        ...config,
-        ...compileOptions,
-        plugins: config.plugins ?? [],
-      }),
-    );
+  const runBunBuild = Effect.fn("Release.compile")(function* (config: Bun.BuildConfig) {
+    const result = yield* step(() => Bun.build(config));
     for (const log of result.logs) {
       yield* Console.warn(log);
     }
+    if (!result.success) throw new Error("Bun CLI build failed");
   });
 
-  const buildTarget = Effect.fnUntraced(function* (target: (typeof TARGETS)[number]) {
+  const buildTarget = Effect.fn("Release.buildTarget")(function* (
+    target: (typeof allTargets)[number],
+  ) {
     const binDir = path.join(root, "packages", target.pkg, "bin");
     yield* fs.makeDirectory(binDir, { recursive: true });
 
@@ -148,14 +155,35 @@ const main = Effect.gen(function* () {
     yield* Console.log(`[${target.pkg}] Compiling Bun CLI...`);
     yield* runBunBuild({
       entrypoints: [entrypoint],
-      compile: { target: target.bunTarget, outfile },
+      ...(values.native === target.pkg
+        ? nativeCompileOptions(outfile, target.bunTarget)
+        : compileOptions(outfile, target.bunTarget)),
       define: {
-        ...buildDefines,
+        ...(yield* buildDefines),
         SUPABASE_CLI_VERSION: yield* encodeJson(version),
       },
     });
     yield* Console.log(`[${target.pkg}] Done.`);
   });
+
+  if (values.native !== undefined) {
+    const target = allTargets.find((candidate) => candidate.pkg === values.native);
+    if (!target) throw new Error(`Unknown native target package: ${values.native}`);
+    yield* buildTarget(target);
+    return;
+  }
+
+  if (values["package-only"]) {
+    for (const target of allTargets) {
+      const binary = path.join(root, "packages", target.pkg, "bin", `supabase${target.ext}`);
+      if (!(yield* fs.exists(binary))) throw new Error(`Missing prebuilt CLI binary: ${binary}`);
+      if ((yield* fs.stat(binary)).size === 0n)
+        throw new Error(`Prebuilt CLI binary is empty: ${binary}`);
+    }
+  } else {
+    for (const batch of [TARGETS, MUSL_TARGETS])
+      yield* step(() => Promise.all(batch.map((target) => runJob(buildTarget(target)))));
+  }
 
   /**
    * Decides how to sign macOS binaries. `rcodesign` signs Mach-O binaries from Linux, so signing
@@ -236,34 +264,6 @@ const main = Effect.gen(function* () {
       const files = [`supabase${target.ext}`];
       yield* step(() => $`tar -czf ${archivePath} -C ${binDir} ${files}`);
     }
-  });
-
-  const buildMuslBinaries = Effect.fnUntraced(function* () {
-    yield* step(() =>
-      Promise.all(
-        MUSL_TARGETS.map((target) =>
-          runJob(
-            Effect.gen(function* () {
-              const binDir = path.join(root, "packages", target.pkg, "bin");
-              yield* fs.makeDirectory(binDir, { recursive: true });
-
-              const outfile = path.join(binDir, "supabase");
-              yield* Console.log(`[${target.pkg}] Compiling Bun CLI (musl)...`);
-              yield* runBunBuild({
-                entrypoints: [entrypoint],
-                compile: { target: target.bunTarget, outfile },
-                define: {
-                  ...buildDefines,
-                  SUPABASE_CLI_VERSION: yield* encodeJson(version),
-                },
-              });
-
-              yield* Console.log(`[${target.pkg}] Done.`);
-            }),
-          ),
-        ),
-      ),
-    );
   });
 
   const buildLinuxPackages = Effect.fnUntraced(function* (version: string) {
@@ -352,9 +352,7 @@ const main = Effect.gen(function* () {
     yield* Console.log("Checksums written to dist/checksums.txt");
   });
 
-  yield* Console.log(`Building the CLI for ${TARGETS.length} targets...\n`);
-
-  yield* step(() => Promise.all(TARGETS.map((target) => runJob(buildTarget(target)))));
+  yield* Console.log(`Packaging the CLI for ${allTargets.length} targets...\n`);
 
   // Must run before archiveTarget / buildLinuxPackages / generateChecksums so every
   // distribution channel ships the signed bytes.
@@ -365,7 +363,6 @@ const main = Effect.gen(function* () {
   yield* fs.makeDirectory(distDir, { recursive: true });
   yield* step(() => Promise.all(TARGETS.map((target) => runJob(archiveTarget(target)))));
 
-  yield* buildMuslBinaries();
   yield* buildLinuxPackages(version);
   yield* generateChecksums();
 

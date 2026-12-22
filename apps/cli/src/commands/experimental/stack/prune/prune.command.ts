@@ -8,6 +8,7 @@ import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackPrune } from "./prune.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withFlagSearchHints, withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
@@ -56,4 +57,5 @@ export const stackPruneCommand = Command.make("prune", config).pipe(
   // reading it. `machineErrorContextLayer` lists the stacks destroyed before a partial failure.
   Command.provide(Layer.mergeAll(stdinLayer, machineErrorContextLayer)),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "destructive", when: [{ flag: "dry-run", impact: "read" }] }),
 );
