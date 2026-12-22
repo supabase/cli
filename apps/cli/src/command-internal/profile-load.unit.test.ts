@@ -303,6 +303,8 @@ describe("loadProfile", () => {
       expect(yield* loadError(file)).toBe(
         "failed to parse profile:\nunknown keys: db_url, gotrue_url",
       );
+      // Only removed keys get a hint; ordinary unknown keys don't.
+      expect(yield* loadSuggestion(file)).toBeUndefined();
     }),
   );
 

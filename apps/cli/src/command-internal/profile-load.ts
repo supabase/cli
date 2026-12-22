@@ -142,16 +142,13 @@ export function loadProfile(
     if (invalidKeys.length > 0) {
       const removed = invalidKeys.filter((key) => REMOVED_PROFILE_KEYS.has(key));
       const one = removed.length === 1;
-      return yield* new ProfileLoadError({
-        message: `failed to parse profile:\nunknown keys: ${invalidKeys.join(", ")}`,
-        ...(removed.length === 0
-          ? {}
-          : {
-              suggestion:
-                `${removed.join(", ")} ${one ? "was" : "were"} removed in v4. ` +
-                `Delete ${one ? "it" : "them"} from the file.`,
-            }),
-      });
+      return yield* failDecode(
+        `unknown keys: ${invalidKeys.join(", ")}`,
+        removed.length === 0
+          ? undefined
+          : `${removed.join(", ")} ${one ? "was" : "were"} removed in v4. ` +
+              `Delete ${one ? "it" : "them"} from the file.`,
+      );
     }
 
     // Weak scalar decoding + per-field format validation, in field order.
@@ -268,7 +265,13 @@ const quoteJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.String)
 const encodeJsonValue = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /** Aggregate decode-error template: multiple failing fields render as one block. */
-const failDecode = (detail: string) => fail(`failed to parse profile:\n${detail}`);
+const failDecode = (detail: string, suggestion?: string) =>
+  Effect.fail(
+    new ProfileLoadError({
+      message: `failed to parse profile:\n${detail}`,
+      ...(suggestion === undefined ? {} : { suggestion }),
+    }),
+  );
 
 /** Accepted profile file extensions, checked case-sensitively. Every profile file is read as YAML. */
 const PROFILE_FILE_EXTS: ReadonlySet<string> = new Set(["json", "yaml", "yml"]);
