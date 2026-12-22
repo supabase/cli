@@ -12,6 +12,9 @@
       "summary": "Show versions of all Supabase services",
       "description": "Show versions of all Supabase services.",
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

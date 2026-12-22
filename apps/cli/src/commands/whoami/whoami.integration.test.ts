@@ -161,6 +161,34 @@ describe("whoami integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("shows a placeholder in text mode when the account has no email", () => {
+    const { layer, out } = setup({ response: { ...SAMPLE_PROFILE, primary_email: null } });
+    return Effect.gen(function* () {
+      yield* whoami({});
+      expect(out.stdoutText.split("\n")).toContain(
+        "   5a5c1690-8f6f-4b95-b76c-97b80a8868fc | cli-owner | -     ",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("emits a null email in json mode when the account has no email", () => {
+    const { layer, out } = setup({
+      format: "json",
+      response: { ...SAMPLE_PROFILE, primary_email: null },
+    });
+    return Effect.gen(function* () {
+      yield* whoami({});
+      const payload: unknown = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+        out.stdoutText,
+      );
+      expect(payload).toEqual({
+        id: SAMPLE_PROFILE.gotrue_id,
+        email: null,
+        username: SAMPLE_PROFILE.username,
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("points an unauthorized profile request at re-authenticating", () => {
     const { layer, api } = setup({ status: 401, response: { message: "Unauthorized" } });
     return Effect.gen(function* () {

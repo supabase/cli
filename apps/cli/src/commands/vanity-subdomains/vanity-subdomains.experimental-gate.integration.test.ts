@@ -3,6 +3,7 @@ import { Cause, Effect, Exit, Layer } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
 import { TelemetryRuntime } from "../../shared/telemetry/runtime.service.ts";
 import { makeTelemetryIdentity } from "../../shared/telemetry/identity.ts";
@@ -15,9 +16,8 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import { vanitySubdomainsCommand } from "./vanity-subdomains.command.ts";
 
-// See postgres-config.experimental-gate.integration.test.ts: this proves `--experimental`
-// gates the command pipeline before `managementApiRuntimeLayer`'s eager access-token resolution.
-
+// The experimental gate must run before the executor builds the `required` layer.
+// Otherwise, eager token resolution can report a missing token instead of the gate error.
 const tempRoot = useTempWorkdir("supabase-vanity-subdomains-experimental-int-");
 
 const testRoot = Command.make("supabase").pipe(
@@ -40,9 +40,10 @@ function setup() {
   });
   const layer = Layer.mergeAll(
     runtime,
+    commandExecutorLayer,
     CliOutput.layer(textCliOutputFormatter()),
     // Wipes ambient SUPABASE_ACCESS_TOKEN/SUPABASE_EXPERIMENTAL/keyring so the "gate open"
-    // case's real `managementApiRuntimeLayer` can't pick up host state.
+    // case's real credentials layer can't pick up host state.
     processEnvLayer({ SUPABASE_NO_KEYRING: "1" }),
     Layer.succeed(
       TelemetryRuntime,

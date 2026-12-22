@@ -160,6 +160,7 @@ export const BranchResponse_Output = Schema.Struct({
   name: Schema.String,
   project_ref: Schema.String,
   parent_project_ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   is_default: Schema.Boolean,
   git_branch: Schema.optionalKey(Schema.String),
   pr_number: Schema.optionalKey(
@@ -790,8 +791,8 @@ export const V1AuthorizeUserInput = Schema.Struct({
         }),
       ),
   ),
-  target_flow: Schema.optionalKey(Schema.String),
-  idp_hint: Schema.optionalKey(Schema.String),
+  target_flow: Schema.optionalKey(Schema.Literal("chatgpt_siwc")),
+  idp_hint: Schema.optionalKey(Schema.Literal("claude")),
   resource: Schema.optionalKey(Schema.String.annotate({ format: "uri" })),
 });
 export const V1BulkCreateSecretsInput = Schema.Struct({
@@ -1080,6 +1081,7 @@ export const V1CreateABranchOutput = Schema.Struct({
   name: Schema.String,
   project_ref: Schema.String,
   parent_project_ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   is_default: Schema.Boolean,
   git_branch: Schema.optionalKey(Schema.String),
   pr_number: Schema.optionalKey(
@@ -2681,6 +2683,7 @@ export const V1GetABranchOutput = Schema.Struct({
   name: Schema.String,
   project_ref: Schema.String,
   parent_project_ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   is_default: Schema.Boolean,
   git_branch: Schema.optionalKey(Schema.String),
   pr_number: Schema.optionalKey(
@@ -2776,6 +2779,7 @@ export const V1GetABranchConfigInput = Schema.Struct({
 });
 export const V1GetABranchConfigOutput = Schema.Struct({
   ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   postgres_version: Schema.String,
   postgres_engine: Schema.String,
   release_channel: Schema.String,
@@ -8520,6 +8524,7 @@ export const V1UpdateABranchConfigOutput = Schema.Struct({
   name: Schema.String,
   project_ref: Schema.String,
   parent_project_ref: Schema.String,
+  region: Schema.String.annotate({ description: "Region of the branch database." }),
   is_default: Schema.Boolean,
   git_branch: Schema.optionalKey(Schema.String),
   pr_number: Schema.optionalKey(
@@ -12044,6 +12049,7 @@ export const V2CreateABranchOutput = Schema.Struct({
       parent_project_ref: Schema.String.annotate({
         description: "Ref of the project it branches from.",
       }),
+      region: Schema.String.annotate({ description: "Region of the branch database." }),
       is_default: Schema.Boolean.annotate({
         description: "Whether this is the default branch of the project.",
       }),

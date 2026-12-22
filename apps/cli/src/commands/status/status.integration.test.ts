@@ -123,6 +123,7 @@ const LINKED_BRANCH: LinkedStateBranch = {
   name: "feature-x",
   project_ref: LINKED_BRANCH_REF,
   parent_project_ref: LINKED_PARENT_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",

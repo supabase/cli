@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 
 import { mockAnalytics, mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -19,7 +19,21 @@ import {
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { EventUpgradeSuggested } from "../../../shared/telemetry/event-catalog.ts";
-import { ssoShow } from "./show.handler.ts";
+import { ssoShowDelivery, type SsoShowFlags } from "./show.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoShow = (flags: SsoShowFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoShowDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "show"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const VALID_PROVIDER_ID = "b5ae62f9-ef1d-4f11-a02b-731c8bbb11e8";
 
@@ -266,8 +280,10 @@ UpdatedAt = "2023-03-28T13:50:14.464Z"
         providerId: VALID_PROVIDER_ID,
         metadata: false,
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        id: VALID_PROVIDER_ID,
+        message: "",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -305,6 +321,21 @@ UpdatedAt = "2023-03-28T13:50:14.464Z"
       });
     }).pipe(Effect.provide(layer));
   });
+
+  for (const outputFlag of ["json", "yaml", "toml"] as const) {
+    it.effect(`--metadata overrides -o ${outputFlag} and prints only XML`, () => {
+      const { layer, out } = setup({ outputFlag });
+      return Effect.gen(function* () {
+        yield* ssoShow({
+          remote: Option.none(),
+          projectRef: Option.none(),
+          providerId: VALID_PROVIDER_ID,
+          metadata: true,
+        });
+        expect(out.stdoutText).toBe('<?xml version="2.0"?>\n');
+      }).pipe(Effect.provide(layer));
+    });
+  }
 
   it.effect("--metadata prints empty string + newline when metadata_xml absent", () => {
     const { layer, out } = setup({ body: { id: VALID_PROVIDER_ID } });

@@ -10,6 +10,7 @@ const BRANCH_ROW_DEFAULTS = {
   id: "11111111-2222-4333-8444-555555555555",
   project_ref: BRANCH_PROJECT_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",

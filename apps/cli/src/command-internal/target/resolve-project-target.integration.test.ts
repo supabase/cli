@@ -36,6 +36,7 @@ const BRANCH_UUID = "11111111-2222-4333-8444-555555555555";
 
 const branchConfig = (ref: string, status: string) => ({
   ref,
+  region: "us-east-1",
   status,
   postgres_version: "15",
   postgres_engine: "15",

@@ -154,7 +154,7 @@ export const CONFIG_PULL_PAYLOAD_VERSION = 1;
  * even attempted): a change `planConfigPull` planned to write still ends up unwritten when
  * the run is a dry run or the user declined.
  */
-type ConfigPullChangeSkipReason = ConfigPullSkipReason | "declined" | "dry_run";
+export type ConfigPullChangeSkipReason = ConfigPullSkipReason | "declined" | "dry_run";
 
 /**
  * The collision message (`ConfigPullRemoteLabelCollisionError`), worded differently
