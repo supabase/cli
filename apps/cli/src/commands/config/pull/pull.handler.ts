@@ -1,4 +1,6 @@
-import { Effect, FileSystem, Option, Ref } from "effect";
+import { CommandProject } from "../../../command-internal/command-project.service.ts";
+import { configResult } from "../config.delivery.ts";
+import { Effect, FileSystem, Option } from "effect";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { pathHasUncommittedChanges } from "../../../command-internal/git-status.ts";
@@ -7,8 +9,6 @@ import { resolveProjectTarget } from "../../../command-internal/target/resolve-p
 import type { LinkedTarget } from "../../../command-internal/target/resolve-target.ts";
 import { targetIsBranchAttribute } from "../../../command-internal/target/target-identity.ts";
 import { validateWorkdirIsDirectory } from "../../../command-internal/workdir-validation.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { resolveYes, OutputFlag } from "../../../command-internal/global-flags.ts";
 import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
 import { promptYesNo } from "../../../command-internal/prompt-yes-no.ts";
@@ -83,44 +83,37 @@ export const runConfigPull = Effect.fn("config.pull.run")(function* (input: Conf
     "config.write_count": finalPlan.writes.length,
   });
 
-  // The text one-line disposition drops the caveats (opts.withCaveats: false) since the
-  // change-by-change body above already rendered the same Note: lines; the machine-mode message
-  // keeps them.
-  const emitOutcome = (planForOutput: ConfigPullPlan, outcome: ConfigPullOutcome) =>
-    output.format !== "text"
-      ? withAnnouncedTarget(
-          configPullPayload(changeSet, scope, planForOutput, context, outcome),
-        ).pipe(
-          Effect.flatMap((payload) =>
-            output.success(
-              configPullSummaryMessage(changeSet, scope, planForOutput, outcome),
-              payload,
-            ),
-          ),
-        )
-      : output.raw(
-          `${configPullSummaryMessage(changeSet, scope, planForOutput, outcome, { withCaveats: false })}\n`,
-        );
-
+  // Only a write needs the preview before confirmation. Otherwise deliver the full report
+  // after cleanup. The body already includes the caveats, so omit them from the text summary.
+  const outcomeResult = Effect.fnUntraced(function* (
+    plan: ConfigPullPlan,
+    outcome: ConfigPullOutcome,
+  ) {
+    return configResult(
+      configPullSummaryMessage(changeSet, scope, plan, outcome),
+      yield* withAnnouncedTarget(configPullPayload(changeSet, scope, plan, context, outcome)),
+      {
+        text: () => {
+          const body =
+            outcome.dryRun || !runPlan.hasWork
+              ? renderConfigPullText(changeSet, scope, plan, ref, configFilePath)
+              : "";
+          return `${body}${configPullSummaryMessage(changeSet, scope, plan, outcome, { withCaveats: false })}\n`;
+        },
+      },
+    );
+  });
   // --dry-run previews only: no git check, no prompt, no write. Checked before the hasWork
   // short-circuit below so a planner defect stays visible even on a run that would do nothing.
   if (input.dryRun) {
-    if (output.format === "text") {
-      yield* output.raw(renderConfigPullText(changeSet, scope, finalPlan, ref, configFilePath));
-    }
-    yield* emitOutcome(finalPlan, { dryRun: true, declined: false });
-    return;
+    return yield* outcomeResult(finalPlan, { dryRun: true, declined: false });
   }
 
   // Nothing planned at all (no value write, no block to create) succeeds with no git check and
   // no prompt: a converged run never spawns `git status`, so an uncommitted-but-otherwise-clean
   // file never aborts a pull that wouldn't touch it.
   if (!runPlan.hasWork) {
-    if (output.format === "text") {
-      yield* output.raw(renderConfigPullText(changeSet, scope, finalPlan, ref, configFilePath));
-    }
-    yield* emitOutcome(finalPlan, { dryRun: false, declined: false });
-    return;
+    return yield* outcomeResult(finalPlan, { dryRun: false, declined: false });
   }
 
   // Git dirty guard, reached only when there's work to do. --force skips it entirely; --yes
@@ -176,14 +169,13 @@ export const runConfigPull = Effect.fn("config.pull.run")(function* (input: Conf
   if (!confirmed) {
     // A decline is a normal, expected outcome, not a failure: exit code stays 0 in every format,
     // mirroring config push's own treatment.
-    yield* emitOutcome(planForRender, { dryRun: false, declined: true });
-    return;
+    return yield* outcomeResult(planForRender, { dryRun: false, declined: true });
   }
 
   // Re-read against the baseline, apply, and write.
   yield* applyConfigPullRun({ runPlan, source: input.source });
 
-  yield* emitOutcome(planForRender, { dryRun: false, declined: false });
+  return yield* outcomeResult(planForRender, { dryRun: false, declined: false });
 });
 
 /**
@@ -196,63 +188,42 @@ export const configPull = Effect.fn("config.pull")(function* (flags: ConfigPullF
   const yes = yield* resolveYes;
   const cliSettings = yield* CommandSettings;
   const fs = yield* FileSystem.FileSystem;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
 
   // An empty `--remote-label` value is absent.
   const remoteLabel = Option.getOrUndefined(
     Option.filter(flags.remoteLabel, (value) => value.length > 0),
   );
 
-  // Set once the target resolves, so the linked-project cache write below only fires for
-  // invocations that got that far.
-  const resolvedRef = yield* Ref.make(Option.none<string>());
-
-  yield* Effect.gen(function* () {
-    // Reject -o/--output outright, before anything else: this command only supports
-    // --output-format.
-    if (Option.isSome(outputFlag)) {
-      return yield* new ConfigPullOutputFlagUnsupportedError({
-        message: unsupportedOutputFlagMessage("config pull"),
-      });
-    }
-
-    // Validated before the base config source is opened so a missing workdir surfaces its own
-    // error rather than the generic "no supabase/ project" one.
-    yield* validateWorkdirIsDirectory(cliSettings.workdir, fs).pipe(
-      Effect.mapError((error) => new ConfigPullWorkdirError({ message: error.message })),
-    );
-
-    // Opens the base config source (no [remotes.*] overlay, paired with its on-disk text)
-    // before any network call or target resolution, so a missing file points at supabase init
-    // and a malformed document doesn't burn a branch-resolution round trip.
-    const source = yield* openConfigPullSource();
-
-    const { ref, branch, isDefault } = yield* resolveProjectTarget(flags, { detail: true });
-    yield* Ref.set(resolvedRef, Option.some(ref));
-    yield* Effect.annotateCurrentSpan(targetIsBranchAttribute({ branch, isDefault }));
-
-    yield* runConfigPull({
-      target: { ref, branch },
-      remoteLabel,
-      dryRun: flags.dryRun,
-      force: flags.force,
-      yes,
-      source,
+  // Reject -o/--output outright, before anything else: this command only supports
+  // --output-format.
+  if (Option.isSome(outputFlag)) {
+    return yield* new ConfigPullOutputFlagUnsupportedError({
+      message: unsupportedOutputFlagMessage("config pull"),
     });
-  }).pipe(
-    // Telemetry flushes on every invocation; the linked-project cache write only fires once a
-    // ref has resolved.
-    Effect.ensuring(
-      Ref.get(resolvedRef).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (ref) => linkedProjectCache.cache(ref),
-          }),
-        ),
-      ),
-    ),
-    Effect.ensuring(telemetryState.flush),
+  }
+
+  // Validated before the base config source is opened so a missing workdir surfaces its own
+  // error rather than the generic "no supabase/ project" one.
+  yield* validateWorkdirIsDirectory(cliSettings.workdir, fs).pipe(
+    Effect.mapError((error) => new ConfigPullWorkdirError({ message: error.message })),
   );
+
+  // Opens the base config source (no [remotes.*] overlay, paired with its on-disk text)
+  // before any network call or target resolution, so a missing file points at supabase init
+  // and a malformed document doesn't burn a branch-resolution round trip.
+  const source = yield* openConfigPullSource();
+
+  const { ref, branch, isDefault } = yield* resolveProjectTarget(flags, { detail: true });
+  yield* (yield* CommandProject).register(ref);
+
+  yield* Effect.annotateCurrentSpan(targetIsBranchAttribute({ branch, isDefault }));
+
+  return yield* runConfigPull({
+    target: { ref, branch },
+    remoteLabel,
+    dryRun: flags.dryRun,
+    force: flags.force,
+    yes,
+    source,
+  });
 });
