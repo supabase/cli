@@ -624,6 +624,7 @@ const upgrade = Effect.fn("HttpProxy.upgrade")(
         const onClose = () => abandon(Effect.void);
         // A client leaving before the upstream answered never received a response.
         const onClientClose = () => (Deferred.isDoneUnsafe(handshake) ? onClose() : onClientGone());
+        // Before the handshake, a half-close counts as the client leaving, so both sides are dropped.
         const onClientEnd = () =>
           Deferred.isDoneUnsafe(handshake) ? upstream.end() : onClientGone();
         const onUpstreamEnd = () => client.end();

@@ -79,7 +79,11 @@
     },
     "@supabase/api#generate": {
       "cache": false,
-      "outputs": ["src/generated/**", "scripts/openapi-source.json"],
+      "outputs": [
+        "src/generated/**",
+        "scripts/openapi-upstream.json",
+        "scripts/openapi-source.json"
+      ],
       "env": ["SUPABASE_API_URL"]
     },
     "@supabase/stack#generate": {

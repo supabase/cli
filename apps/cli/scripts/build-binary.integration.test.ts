@@ -13,7 +13,7 @@ describe("compiled binary assets", () => {
     ["bytecode", bytecodeOptions],
   ] as const) {
     it.live(
-      `loads the embedded parser and exercises Effect delegation in ${mode}`,
+      `runs in a project with a bunfig preload, loading the parser and delegating Effects in ${mode}`,
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -31,6 +31,15 @@ describe("compiled binary assets", () => {
             }),
           );
           expect(build.success, build.logs.map((log) => log.message).join("\n")).toBe(true);
+
+          yield* fs.writeFileString(
+            path.join(directory, "bunfig.toml"),
+            'preload = ["./setup.ts"]\n',
+          );
+          yield* fs.writeFileString(
+            path.join(directory, "setup.ts"),
+            'throw new Error("the project preload ran");\n',
+          );
 
           const probe = Bun.spawn([executable], {
             cwd: directory,

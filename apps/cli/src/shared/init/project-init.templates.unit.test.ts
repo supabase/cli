@@ -125,6 +125,15 @@ const NATIVE_DB_POOL = `max_rows = 1000
 # pool size is unchanged.
 # db_pool = 10`;
 
+/* Only the native template documents `recovery_codes`. */
+const NATIVE_MFA_RECOVERY_CODES = `# Configure MFA via Recovery Codes
+# Users need another verified factor, such as TOTP, before generating codes.
+# [auth.mfa.recovery_codes]
+# enroll_enabled = true
+# verify_enabled = true
+
+# Use an external OAuth provider.`;
+
 const renderExpectedNativeEject = renderExpectedInitOutput.pipe(
   Effect.map((eject) =>
     eject
@@ -138,6 +147,7 @@ const renderExpectedNativeEject = renderExpectedInitOutput.pipe(
       .replace(SCAFFOLD_SMS_SIGNUP_COMMENT, NATIVE_SMS_SIGNUP_COMMENT)
       .replace("secure_password_change = false", NATIVE_REQUIRE_CURRENT_PASSWORD)
       .replace("max_rows = 1000", NATIVE_DB_POOL)
+      .replace("# Use an external OAuth provider.", NATIVE_MFA_RECOVERY_CODES)
       .replace("rows returns from", "rows returned from")
       .replace("(SIWS, EIP-4361)", "(SIWS)")
       .replace(

@@ -1,0 +1,432 @@
+{
+  "revision": "4f1c07dddc336f024d7ab41f862e166fc87bb63d",
+  "argv": ["config"],
+  "cases": {
+    "json/validate": {
+      "exitCode": 0,
+      "stdout": "{\"schema_version\":1,\"valid\":true,\"complete\":true,\"file\":\"supabase/config.toml\",\"format\":\"toml\",\"remotes\":[],\"unknown_values\":0,\"deferred\":[],\"errors\":[],\"warnings\":[],\"message\":\"<workdir>/supabase/config.toml is valid\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"schema_version\":1,\"valid\":false,\"complete\":false,\"stopped_at\":\"syntax\",\"file\":\"supabase/config.toml\",\"format\":\"toml\",\"remotes\":[],\"unknown_values\":0,\"deferred\":[],\"errors\":[{\"code\":\"syntax\",\"severity\":\"error\",\"reason\":\"Invalid TOML document: illegal character in key\",\"line\":1,\"column\":5}],\"warnings\":[],\"message\":\"<workdir>/supabase/config.toml has 1 problem\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/convert-preview": {
+      "exitCode": 0,
+      "stdout": "{\"path\":\"supabase/config.jsonc\",\"schema\":\"https://supabase.com/schemas/config/v1.json\",\"moved_comments\":[],\"min_cli_version\":\"3.1.0\",\"warnings\":[\"Supabase CLI versions before 3.1.0 ignore config.jsonc and run with defaults. Upgrade the Supabase CLI on every machine and CI job that uses this project. To undo after converting, run: mv -- supabase/config.toml.bak supabase/config.toml && rm -- supabase/config.jsonc\"],\"converted\":false,\"dry_run\":true,\"would_backup\":\"supabase/config.toml.bak\",\"would_update_vscode_settings\":false,\"content\":\"{\\n  \\\"$schema\\\": \\\"https://supabase.com/schemas/config/v1.json\\\",\\n  \\\"project_id\\\": \\\"fixture\\\",\\n  \\\"api\\\": {\\n    \\\"max_rows\\\": 250\\n  }\\n}\\n\",\"message\":\"Dry run: would write <workdir>/supabase/config.jsonc and move <workdir>/supabase/config.toml to <workdir>/supabase/config.toml.bak.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/convert-write": {
+      "exitCode": 0,
+      "stdout": "{\"path\":\"supabase/config.jsonc\",\"schema\":\"https://supabase.com/schemas/config/v1.json\",\"moved_comments\":[],\"min_cli_version\":\"3.1.0\",\"warnings\":[\"Supabase CLI versions before 3.1.0 ignore config.jsonc and run with defaults. Upgrade the Supabase CLI on every machine and CI job that uses this project. To undo, run: mv -- supabase/config.toml.bak supabase/config.toml && rm -- supabase/config.jsonc\"],\"converted\":true,\"backup\":\"supabase/config.toml.bak\",\"vscode_settings_updated\":false,\"message\":\"Converted <workdir>/supabase/config.toml to <workdir>/supabase/config.jsonc.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/convert-noop": {
+      "exitCode": 0,
+      "stdout": "{\"converted\":false,\"path\":\"supabase/config.jsonc\",\"message\":\"<workdir>/supabase/config.jsonc is already the project config; nothing to convert.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/toml-preview": {
+      "exitCode": 0,
+      "stdout": "{\"path\":\"supabase/config.toml\",\"target\":\"toml\",\"schema\":\"https://supabase.com/schemas/config/v1.json\",\"moved_comments\":[],\"warnings\":[\"To undo after converting, run: mv -- supabase/config.jsonc.bak supabase/config.jsonc && rm -- supabase/config.toml\"],\"converted\":false,\"dry_run\":true,\"would_backup\":\"supabase/config.jsonc.bak\",\"content\":\"#:schema https://supabase.com/schemas/config/v1.json\\n\\nproject_id = \\\"fixture\\\"\\n\",\"message\":\"Dry run: would write <workdir>/supabase/config.toml and move <workdir>/supabase/config.jsonc to <workdir>/supabase/config.jsonc.bak.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/toml-write": {
+      "exitCode": 0,
+      "stdout": "{\"path\":\"supabase/config.toml\",\"target\":\"toml\",\"schema\":\"https://supabase.com/schemas/config/v1.json\",\"moved_comments\":[],\"warnings\":[\"To undo, run: mv -- supabase/config.jsonc.bak supabase/config.jsonc && rm -- supabase/config.toml\"],\"converted\":true,\"backup\":\"supabase/config.jsonc.bak\",\"message\":\"Converted <workdir>/supabase/config.jsonc to <workdir>/supabase/config.toml.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/toml-noop": {
+      "exitCode": 0,
+      "stdout": "{\"converted\":false,\"path\":\"supabase/config.toml\",\"format\":\"toml\",\"message\":\"<workdir>/supabase/config.toml is already TOML. Nothing to convert.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/diff": {
+      "exitCode": 2,
+      "stdout": "{\"schema_version\":1,\"config_schema\":\"https://supabase.com/schemas/config/v1.json\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\",\"local_scope\":\"base\"},\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"changes\":[{\"path\":[\"api\",\"max_rows\"],\"class\":\"update\",\"declared\":true,\"local\":250,\"remote\":1000}],\"masked\":[],\"unmanaged\":[],\"counts\":{\"update\":1,\"remote_only\":0,\"local_only\":0,\"total\":1},\"message\":\"1 config difference found. 5 blocks were not returned by the API and were not compared: auth, database, pooler, realtime, storage.\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparing against project abcdefghijklmnopqrst using base config\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/pull-preview": {
+      "exitCode": 0,
+      "stdout": "{\"schema_version\":1,\"config_schema\":\"https://supabase.com/schemas/config/v1.json\",\"config_path\":\"supabase/config.toml\",\"format\":\"toml\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\",\"local_scope\":\"base\"},\"destination\":{\"scope\":\"base\",\"created\":false},\"dry_run\":true,\"wrote\":false,\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"changes\":[{\"path\":[\"api\",\"max_rows\"],\"class\":\"update\",\"declared\":true,\"local\":250,\"remote\":1000,\"written\":false,\"skipped_reason\":\"dry_run\"}],\"warnings\":[],\"masked\":[],\"unmanaged\":[],\"counts\":{\"update\":1,\"remote_only\":0,\"local_only\":0,\"total\":1,\"written\":0,\"skipped\":1},\"message\":\"1 change would be written (dry run). 5 blocks were not returned by the API and were not compared: auth, database, pooler, realtime, storage.\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/pull-write": {
+      "exitCode": 0,
+      "stdout": "{\"schema_version\":1,\"config_schema\":\"https://supabase.com/schemas/config/v1.json\",\"config_path\":\"supabase/config.toml\",\"format\":\"toml\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\",\"local_scope\":\"base\"},\"destination\":{\"scope\":\"base\",\"created\":false},\"dry_run\":false,\"wrote\":true,\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"changes\":[{\"path\":[\"api\",\"max_rows\"],\"class\":\"update\",\"declared\":true,\"local\":250,\"remote\":1000,\"written\":true,\"document_path\":[\"api\",\"max_rows\"]}],\"warnings\":[],\"masked\":[],\"unmanaged\":[],\"counts\":{\"update\":1,\"remote_only\":0,\"local_only\":0,\"total\":1,\"written\":1,\"skipped\":0},\"message\":\"1 change written. 5 blocks were not returned by the API and were not compared: auth, database, pooler, realtime, storage.\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/push": {
+      "exitCode": 0,
+      "stdout": "{\"schema_version\":1,\"project_ref\":\"abcdefghijklmnopqrst\",\"services\":[{\"service\":\"api\",\"status\":\"updated\",\"changes\":[[\"api\",\"max_rows\"]]},{\"service\":\"db.settings\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"db.network_restrictions\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"db.ssl_enforcement\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"auth\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"storage\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"experimental.webhooks\",\"status\":\"disabled\",\"changes\":[]}],\"unsupported\":[],\"unencodable\":[],\"forced\":[],\"unmanaged\":[],\"secrets\":{\"sent\":[],\"unchanged\":[],\"not_set\":[],\"gated\":[],\"unencodable\":[],\"skipped\":[]},\"remote_only\":0,\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"message\":\"1 property pushed to abcdefghijklmnopqrst. 3 blocks were not returned by the API.\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\nWould update API service with:\napi.max_rows [update]\n  local:  250\n  remote: 1000\n\nConfirmed by --yes: Push config changes to API on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "PATCH /v1/projects/abcdefghijklmnopqrst/postgrest",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/push-yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\nWould update API service with:\napi.max_rows [update]\n  local:  250\n  remote: 1000\n\nConfirmed by --yes: Push config changes to API on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "PATCH /v1/projects/abcdefghijklmnopqrst/postgrest",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/push-refused": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Push config changes to API (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\nWould update API service with:\napi.max_rows [update]\n  local:  250\n  remote: 1000\n\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/push-mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigPushConfigReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/diff-denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigDiffReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparing against project abcdefghijklmnopqrst using base config\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/pull-denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigPullReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/push-denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigPushConfigReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/validate-table": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigValidateOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config validate; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/convert-table": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigConvertOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config convert; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/diff-table": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigDiffOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config diff; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/pull-table": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigPullOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config pull; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/validate-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigValidateOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config validate; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/convert-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigConvertOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config convert; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/diff-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigDiffOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config diff; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/pull-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigPullOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config pull; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/push-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\",\"suggestion\":\"Pass --remote=<ref>, or run supabase link <ref>.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/validate": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"schema_version\":1,\"valid\":true,\"complete\":true,\"file\":\"supabase/config.toml\",\"format\":\"toml\",\"remotes\":[],\"unknown_values\":0,\"deferred\":[],\"errors\":[],\"warnings\":[],\"message\":\"<workdir>/supabase/config.toml is valid\"},\"timestamp\":\"2026-12-21T18:46:14.839Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"result\",\"data\":{\"schema_version\":1,\"valid\":false,\"complete\":false,\"stopped_at\":\"syntax\",\"file\":\"supabase/config.toml\",\"format\":\"toml\",\"remotes\":[],\"unknown_values\":0,\"deferred\":[],\"errors\":[{\"code\":\"syntax\",\"severity\":\"error\",\"reason\":\"Invalid TOML document: illegal character in key\",\"line\":1,\"column\":5}],\"warnings\":[],\"message\":\"<workdir>/supabase/config.toml has 1 problem\"},\"timestamp\":\"2026-12-21T18:46:14.936Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/convert-preview": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"path\":\"supabase/config.jsonc\",\"schema\":\"https://supabase.com/schemas/config/v1.json\",\"moved_comments\":[],\"min_cli_version\":\"3.1.0\",\"warnings\":[\"Supabase CLI versions before 3.1.0 ignore config.jsonc and run with defaults. Upgrade the Supabase CLI on every machine and CI job that uses this project. To undo after converting, run: mv -- supabase/config.toml.bak supabase/config.toml && rm -- supabase/config.jsonc\"],\"converted\":false,\"dry_run\":true,\"would_backup\":\"supabase/config.toml.bak\",\"would_update_vscode_settings\":false,\"content\":\"{\\n  \\\"$schema\\\": \\\"https://supabase.com/schemas/config/v1.json\\\",\\n  \\\"project_id\\\": \\\"fixture\\\",\\n  \\\"api\\\": {\\n    \\\"max_rows\\\": 250\\n  }\\n}\\n\",\"message\":\"Dry run: would write <workdir>/supabase/config.jsonc and move <workdir>/supabase/config.toml to <workdir>/supabase/config.toml.bak.\"},\"timestamp\":\"2026-12-21T18:46:15.032Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/convert-write": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"path\":\"supabase/config.jsonc\",\"schema\":\"https://supabase.com/schemas/config/v1.json\",\"moved_comments\":[],\"min_cli_version\":\"3.1.0\",\"warnings\":[\"Supabase CLI versions before 3.1.0 ignore config.jsonc and run with defaults. Upgrade the Supabase CLI on every machine and CI job that uses this project. To undo, run: mv -- supabase/config.toml.bak supabase/config.toml && rm -- supabase/config.jsonc\"],\"converted\":true,\"backup\":\"supabase/config.toml.bak\",\"vscode_settings_updated\":false,\"message\":\"Converted <workdir>/supabase/config.toml to <workdir>/supabase/config.jsonc.\"},\"timestamp\":\"2026-12-21T18:46:15.127Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/convert-noop": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"converted\":false,\"path\":\"supabase/config.jsonc\",\"message\":\"<workdir>/supabase/config.jsonc is already the project config; nothing to convert.\"},\"timestamp\":\"2026-12-21T18:46:15.213Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/toml-preview": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"path\":\"supabase/config.toml\",\"target\":\"toml\",\"schema\":\"https://supabase.com/schemas/config/v1.json\",\"moved_comments\":[],\"warnings\":[\"To undo after converting, run: mv -- supabase/config.jsonc.bak supabase/config.jsonc && rm -- supabase/config.toml\"],\"converted\":false,\"dry_run\":true,\"would_backup\":\"supabase/config.jsonc.bak\",\"content\":\"#:schema https://supabase.com/schemas/config/v1.json\\n\\nproject_id = \\\"fixture\\\"\\n\",\"message\":\"Dry run: would write <workdir>/supabase/config.toml and move <workdir>/supabase/config.jsonc to <workdir>/supabase/config.jsonc.bak.\"},\"timestamp\":\"2026-12-21T18:46:15.310Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/toml-write": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"path\":\"supabase/config.toml\",\"target\":\"toml\",\"schema\":\"https://supabase.com/schemas/config/v1.json\",\"moved_comments\":[],\"warnings\":[\"To undo, run: mv -- supabase/config.jsonc.bak supabase/config.jsonc && rm -- supabase/config.toml\"],\"converted\":true,\"backup\":\"supabase/config.jsonc.bak\",\"message\":\"Converted <workdir>/supabase/config.jsonc to <workdir>/supabase/config.toml.\"},\"timestamp\":\"2026-12-21T18:46:15.407Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/toml-noop": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"converted\":false,\"path\":\"supabase/config.toml\",\"format\":\"toml\",\"message\":\"<workdir>/supabase/config.toml is already TOML. Nothing to convert.\"},\"timestamp\":\"2026-12-21T18:46:15.497Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/diff": {
+      "exitCode": 2,
+      "stdout": "{\"type\":\"result\",\"data\":{\"schema_version\":1,\"config_schema\":\"https://supabase.com/schemas/config/v1.json\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\",\"local_scope\":\"base\"},\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"changes\":[{\"path\":[\"api\",\"max_rows\"],\"class\":\"update\",\"declared\":true,\"local\":250,\"remote\":1000}],\"masked\":[],\"unmanaged\":[],\"counts\":{\"update\":1,\"remote_only\":0,\"local_only\":0,\"total\":1},\"message\":\"1 config difference found. 5 blocks were not returned by the API and were not compared: auth, database, pooler, realtime, storage.\"},\"timestamp\":\"2026-12-21T18:46:15.604Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparing against project abcdefghijklmnopqrst using base config\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/pull-preview": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"schema_version\":1,\"config_schema\":\"https://supabase.com/schemas/config/v1.json\",\"config_path\":\"supabase/config.toml\",\"format\":\"toml\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\",\"local_scope\":\"base\"},\"destination\":{\"scope\":\"base\",\"created\":false},\"dry_run\":true,\"wrote\":false,\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"changes\":[{\"path\":[\"api\",\"max_rows\"],\"class\":\"update\",\"declared\":true,\"local\":250,\"remote\":1000,\"written\":false,\"skipped_reason\":\"dry_run\"}],\"warnings\":[],\"masked\":[],\"unmanaged\":[],\"counts\":{\"update\":1,\"remote_only\":0,\"local_only\":0,\"total\":1,\"written\":0,\"skipped\":1},\"message\":\"1 change would be written (dry run). 5 blocks were not returned by the API and were not compared: auth, database, pooler, realtime, storage.\"},\"timestamp\":\"2026-12-21T18:46:15.713Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/pull-write": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"schema_version\":1,\"config_schema\":\"https://supabase.com/schemas/config/v1.json\",\"config_path\":\"supabase/config.toml\",\"format\":\"toml\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\",\"local_scope\":\"base\"},\"destination\":{\"scope\":\"base\",\"created\":false},\"dry_run\":false,\"wrote\":true,\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"changes\":[{\"path\":[\"api\",\"max_rows\"],\"class\":\"update\",\"declared\":true,\"local\":250,\"remote\":1000,\"written\":true,\"document_path\":[\"api\",\"max_rows\"]}],\"warnings\":[],\"masked\":[],\"unmanaged\":[],\"counts\":{\"update\":1,\"remote_only\":0,\"local_only\":0,\"total\":1,\"written\":1,\"skipped\":0},\"message\":\"1 change written. 5 blocks were not returned by the API and were not compared: auth, database, pooler, realtime, storage.\"},\"timestamp\":\"2026-12-21T18:46:15.824Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/push": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"schema_version\":1,\"project_ref\":\"abcdefghijklmnopqrst\",\"services\":[{\"service\":\"api\",\"status\":\"updated\",\"changes\":[[\"api\",\"max_rows\"]]},{\"service\":\"db.settings\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"db.network_restrictions\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"db.ssl_enforcement\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"auth\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"storage\",\"status\":\"unavailable\",\"changes\":[]},{\"service\":\"experimental.webhooks\",\"status\":\"disabled\",\"changes\":[]}],\"unsupported\":[],\"unencodable\":[],\"forced\":[],\"unmanaged\":[],\"secrets\":{\"sent\":[],\"unchanged\":[],\"not_set\":[],\"gated\":[],\"unencodable\":[],\"skipped\":[]},\"remote_only\":0,\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"message\":\"1 property pushed to abcdefghijklmnopqrst. 3 blocks were not returned by the API.\"},\"timestamp\":\"2026-12-21T18:46:15.935Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\nWould update API service with:\napi.max_rows [update]\n  local:  250\n  remote: 1000\n\nConfirmed by --yes: Push config changes to API on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "PATCH /v1/projects/abcdefghijklmnopqrst/postgrest",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/push-yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\nWould update API service with:\napi.max_rows [update]\n  local:  250\n  remote: 1000\n\nConfirmed by --yes: Push config changes to API on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "PATCH /v1/projects/abcdefghijklmnopqrst/postgrest",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/push-refused": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Push config changes to API (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-21T18:46:16.160Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\nWould update API service with:\napi.max_rows [update]\n  local:  250\n  remote: 1000\n\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/push-mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigPushConfigReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"},\"timestamp\":\"2026-12-22T15:22:34.714Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/diff-missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T15:22:34.814Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T15:22:34.815Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/pull-missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T15:22:34.910Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T15:22:34.911Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/push-missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T15:22:35.004Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T15:22:35.004Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/diff-denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"ConfigDiffReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"},\"timestamp\":\"2026-12-21T18:46:16.267Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nComparing against project abcdefghijklmnopqrst using base config\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/pull-denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"ConfigPullReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"},\"timestamp\":\"2026-12-21T18:46:16.374Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/push-denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"ConfigPushConfigReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"},\"timestamp\":\"2026-12-21T18:46:16.478Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/validate-table": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigValidateOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config validate; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-21T18:46:16.572Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/convert-table": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigConvertOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config convert; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-21T18:46:16.667Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/diff-table": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigDiffOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config diff; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-21T18:46:16.763Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/pull-table": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigPullOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config pull; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-21T18:46:16.858Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/validate-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigValidateOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config validate; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-21T18:46:16.953Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/convert-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigConvertOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config convert; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-21T18:46:17.048Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/diff-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigDiffOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config diff; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-21T18:46:17.144Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/pull-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigPullOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by config pull; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-21T18:46:17.241Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/push-legacy": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\",\"suggestion\":\"Pass --remote=<ref>, or run supabase link <ref>.\"},\"timestamp\":\"2026-12-21T18:46:17.340Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

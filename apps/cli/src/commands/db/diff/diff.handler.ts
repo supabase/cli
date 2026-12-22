@@ -28,10 +28,8 @@ import {
   type LinkedTarget,
 } from "../../../command-internal/target/resolve-target.ts";
 import type { RemoteValue } from "../../../command-internal/target/remote-value.ts";
-import {
-  resolveRemoteTarget,
-  warnTarget,
-} from "../../../command-internal/target/remote-resolution.ts";
+import { resolveRemoteTarget } from "../../../command-internal/target/remote-resolution.ts";
+import { warnOnStderr } from "../../../shared/output/stderr-warning.ts";
 import {
   renderDbUrlTarget,
   renderLocalTarget,
@@ -235,7 +233,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         }
       }
       for (const message of explicitDeprecationMessages(deprecations)) {
-        yield* warnTarget(message);
+        yield* warnOnStderr(message);
       }
       // The linked ref resolved so far: later config reads and `migrations` catalog exports merge
       // its `[remotes.<ref>]` override; endpoints resolved before any linked ref use the base.
@@ -359,7 +357,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
             }
             case "Remote":
               if (explicit.viaDeprecatedLinked) {
-                yield* warnTarget(
+                yield* warnOnStderr(
                   `${flag} linked is deprecated and will be removed in v4. Use ${flag}=remote instead`,
                 );
               }

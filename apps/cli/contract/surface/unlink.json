@@ -12,6 +12,9 @@
       "summary": "Unlink a Supabase project",
       "description": "Unlink a Supabase project.",
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
