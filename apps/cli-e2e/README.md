@@ -51,10 +51,9 @@ the running tests exercise. The implications:
   Docker container does not produce its own fixture directory. If you see
   recording produce many sha-named directories, the normalization rule in
   `placeholder.ts:normalizeUrlPath` is probably stale.
-- The `fixture-guard` CI job fails any PR that adds more than 250 files under
-  `apps/cli-e2e/fixtures/`. If you trip it, the recorder almost certainly
-  captured polling traffic or per-resource interactions that should be
-  collapsed via a placeholder.
+- If a recording adds hundreds of files under `apps/cli-e2e/fixtures/`, the
+  recorder almost certainly captured polling traffic or per-resource
+  interactions that should be collapsed via a placeholder.
 
 ## Writing tests
 
@@ -139,7 +138,7 @@ testBehaviour.skipIf(isRecording)(
 );
 ```
 
-The fixture for this test is hand-authored in `fixtures/scenarios/<slug>/interactions.json` and is never overwritten by recording.
+The fixture for this test is hand-authored in `fixtures/scenarios/<slug>/interactions.json`. A recording run deletes it with the rest of `fixtures/scenarios/` and does not recreate it, so restore it before committing the new fixtures.
 
 ## Writing assertions that work in both modes
 
@@ -186,15 +185,15 @@ After recording, replay must pass with no changes between the two commands.
 
 ### Sharding (replay only)
 
-CI splits the replay suite across 3 parallel shards via vitest's `--shard`
-flag (https://vitest.dev/guide/improving-performance.html#sharding).
+CI splits the replay suite across parallel shards via vitest's `--shard`
+flag (https://vitest.dev/guide/improving-performance.html#sharding); the
+`cli-e2e` rows in `.github/workflows/test.yml` set the count.
 Locally, invoke vitest directly so the flag isn't eaten by a `--`
 passthrough quirk in package-script argument forwarding:
 
 ```sh
-pnpm --filter @supabase/cli-e2e exec bun --bun vitest run --shard=1/3
-pnpm --filter @supabase/cli-e2e exec bun --bun vitest run --shard=2/3
-pnpm --filter @supabase/cli-e2e exec bun --bun vitest run --shard=3/3
+pnpm --filter @supabase/cli-e2e exec bun --bun vitest run --shard=1/2
+pnpm --filter @supabase/cli-e2e exec bun --bun vitest run --shard=2/2
 ```
 
 The custom file sequencer in `vitest.config.ts` (lexicographic) runs
