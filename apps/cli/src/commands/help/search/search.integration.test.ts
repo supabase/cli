@@ -80,7 +80,7 @@ const fixtureSearch = Layer.effect(
   ),
 );
 
-/** A command whose flag changes what it does to state. */
+/** Commands with a flag that lowers what they change, and one that raises it. */
 const impactSearch = Layer.effect(
   CommandSearch,
   makeCommandSearch(
@@ -94,6 +94,15 @@ const impactSearch = Layer.effect(
           { name: "include-seed", description: "Also run the seed file" },
         ],
         hints: { intents: ["apply migrations to the remote database"], keywords: [] },
+      }),
+      entry("functions deploy", {
+        summary: "Deploy Edge Functions to the hosted project",
+        target: "hosted",
+        impact: { default: "write", when: [{ flag: "prune", impact: "destructive" }] },
+        flags: [
+          { name: "prune", description: "Delete functions that are not in the local project" },
+        ],
+        hints: { intents: ["deploy functions to the hosted project"], keywords: [] },
       }),
     ]),
   ),
@@ -238,21 +247,51 @@ describe("help search", () => {
     {
       case: "its default",
       words: "apply migrations to the remote database",
+      path: ["db", "push"],
+      flag: undefined,
       effect: "destructive",
     },
     {
-      case: "a suggested flag's",
+      case: "its default, not a lower one, with a suggested --dry-run",
       words: "apply migrations to the remote database as a dry run",
-      effect: "read",
+      path: ["db", "push"],
+      flag: "dry-run",
+      effect: "destructive",
     },
-  ])("reports $case effect for a matched command", ({ words, effect }) =>
+    {
+      case: "a higher one with a suggested --prune",
+      words: "deploy functions to the hosted project and prune old ones",
+      path: ["functions", "deploy"],
+      flag: "prune",
+      effect: "destructive",
+    },
+  ])("reports $case", ({ words, path, flag, effect }) =>
     Effect.gen(function* () {
       const { out } = yield* run(words, { search: impactSearch });
 
-      const [match] = (yield* decodeResult(out.stdoutText)).matches;
-      expect(match?.path).toEqual(["db", "push"]);
+      const match = (yield* decodeResult(out.stdoutText)).matches.find(
+        (candidate) => candidate.path.join(" ") === path.join(" "),
+      );
+      expect(match?.flags.map(({ name }) => name) ?? []).toEqual(flag === undefined ? [] : [flag]);
       expect(match?.effect).toBe(effect);
     }),
+  );
+
+  // A word the task shares with `--dry-run` must not label a destructive command `read`.
+  it.effect.each([
+    { words: "push migrations", path: ["db", "push"] },
+    { words: "remove a secret", path: ["secrets", "unset"] },
+  ])(
+    "labels $path.0 $path.1 destructive for '$words' on the committed surface",
+    ({ words, path }) =>
+      Effect.gen(function* () {
+        const { out } = yield* run(words, { search: commandSearchLayer });
+
+        const match = (yield* decodeResult(out.stdoutText)).matches.find(
+          (candidate) => candidate.path.join(" ") === path.join(" "),
+        );
+        expect(match?.effect).toBe("destructive");
+      }),
   );
 
   it.effect(

@@ -13,16 +13,25 @@ import {
 } from "../../../shared/telemetry/event-catalog.ts";
 import { recordCommandTelemetry } from "../../../telemetry/command-telemetry-attributes.ts";
 
+const impactRank = { read: 0, write: 1, destructive: 2 } as const;
+
 /**
- * The impact the command declares for the flags the match suggests: the first condition whose flag
- * is suggested, else the default. A group declares none.
+ * The impact the command declares, raised by a suggested flag whose condition raises it. A
+ * suggested flag never lowers it: `command` runs without the flag, and a flag such as `--dry-run`
+ * can be suggested because its description shares a word with the task. A group declares none.
  */
 const effectOf = (
   { runnable, impact }: SearchOutcome["matches"][number]["entry"],
   suggested: ReadonlySet<string>,
 ): HelpSearchMatch["effect"] =>
   runnable && impact !== undefined
-    ? (impact.when?.find(({ flag }) => suggested.has(flag))?.impact ?? impact.default)
+    ? (impact.when ?? []).reduce<NonNullable<HelpSearchMatch["effect"]>>(
+        (effect, condition) =>
+          suggested.has(condition.flag) && impactRank[condition.impact] > impactRank[effect]
+            ? condition.impact
+            : effect,
+        impact.default,
+      )
     : null;
 
 const toMatch = (
