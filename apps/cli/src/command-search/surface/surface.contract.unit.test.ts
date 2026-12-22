@@ -5,9 +5,7 @@ import { commandPolicies, type ApiCommandPolicy } from "../../commands/api/api-c
 import { apiCommands } from "../../commands/api/generated.ts";
 import type { SearchHintsInput } from "../../command-internal/search-hints.ts";
 import { isStopword, tokenize } from "../engine/text.ts";
-import { basicQueries } from "../eval/queries/basic.ts";
-import { coverageQueries } from "../eval/queries/coverage.ts";
-import { paraphraseQueries } from "../eval/queries/paraphrase.ts";
+import { evalSets } from "../eval/ranking-record.ts";
 import {
   SearchSurfaceShard,
   type SearchEntry,
@@ -234,9 +232,7 @@ describe("the committed command search surface", () => {
   });
 
   describe("the eval queries", () => {
-    const queries = [basicQueries, paraphraseQueries, coverageQueries].flatMap(({ queries: own }) =>
-      own.map(({ q }) => q),
-    );
+    const queries = evalSets.flatMap(({ queries: own }) => own.map(({ q }) => q));
 
     it("are not copied into a hint", () => {
       const hintTexts = allEntries.flatMap(({ hints, flags }) =>

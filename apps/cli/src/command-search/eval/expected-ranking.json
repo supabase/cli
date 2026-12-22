@@ -332,6 +332,120 @@
     ]
   },
   {
+    "set": "safety",
+    "backend": "legacy",
+    "overall": {
+      "positives": 14,
+      "top1": 11,
+      "top3": 12,
+      "recall10": 12,
+      "confidentWrong": 2,
+      "mrr": 0.8214
+    },
+    "command": {
+      "positives": 9,
+      "top1": 6,
+      "top3": 7,
+      "recall10": 7,
+      "confidentWrong": 2,
+      "mrr": 0.7222
+    },
+    "flag": {
+      "positives": 5,
+      "top1": 5,
+      "top3": 5,
+      "recall10": 5,
+      "confidentWrong": 0,
+      "mrr": 1
+    },
+    "negatives": 0,
+    "negativesRejected": 0,
+    "queries": [
+      { "q": "deploy my function", "rank": 1, "confident": true },
+      { "q": "ship my function", "rank": 1, "confident": true },
+      { "q": "deploy all functions but keep remote ones", "rank": 1, "confident": true },
+      { "q": "deploy the function that deletes users", "rank": 0, "confident": true, "miss": true },
+      { "q": "stop without losing my data", "rank": 1, "confident": false },
+      { "q": "stop without wiping my data", "rank": 1, "confident": false },
+      { "q": "stop and preserve data", "rank": 1, "confident": false },
+      { "q": "stop supabase but keep data", "rank": 2, "confident": true, "miss": true },
+      { "q": "disable warehouse but keep the data", "rank": 0, "confident": false, "miss": true },
+      { "q": "dump the database to a file", "rank": 1, "confident": true },
+      { "q": "prune remote functions on deploy", "rank": 1, "confident": true },
+      { "q": "pull the schema declaratively", "rank": 1, "confident": false },
+      { "q": "copy a folder to storage recursively", "rank": 1, "confident": true },
+      { "q": "init and force overwrite", "rank": 1, "confident": true }
+    ]
+  },
+  {
+    "set": "no-answer",
+    "backend": "legacy",
+    "overall": {
+      "positives": 0,
+      "top1": 0,
+      "top3": 0,
+      "recall10": 0,
+      "confidentWrong": 0,
+      "mrr": 0
+    },
+    "command": {
+      "positives": 0,
+      "top1": 0,
+      "top3": 0,
+      "recall10": 0,
+      "confidentWrong": 0,
+      "mrr": 0
+    },
+    "flag": {
+      "positives": 0,
+      "top1": 0,
+      "top3": 0,
+      "recall10": 0,
+      "confidentWrong": 0,
+      "mrr": 0
+    },
+    "negatives": 36,
+    "negativesRejected": 31,
+    "queries": [
+      { "q": "order a pizza", "confident": false },
+      { "q": "book a flight to paris", "confident": false },
+      { "q": "what is the capital of france", "confident": false },
+      { "q": "write a poem about the sea", "confident": false },
+      { "q": "convert pdf to word", "confident": false },
+      { "q": "start my car", "confident": false },
+      { "q": "list all files in the current directory", "confident": true, "miss": true },
+      { "q": "reset my password", "confident": false },
+      { "q": "stop smoking", "confident": false },
+      { "q": "update my resume", "confident": false },
+      { "q": "generate an image of a cat", "confident": false },
+      { "q": "create a new react app", "confident": true, "miss": true },
+      { "q": "push notifications", "confident": false },
+      { "q": "link my bank account", "confident": false },
+      { "q": "test my internet connection", "confident": false },
+      { "q": "get the time in tokyo", "confident": false },
+      { "q": "add a contact to my phone", "confident": false },
+      { "q": "ssh into my server", "confident": false },
+      { "q": "delete a kubernetes namespace", "confident": false },
+      { "q": "inspect my car", "confident": false },
+      { "q": "lint my python code", "confident": true, "miss": true },
+      { "q": "switch to dark mode", "confident": false },
+      { "q": "check for typos in my essay", "confident": false },
+      { "q": "translate this text to french", "confident": false },
+      { "q": "sort a list in python", "confident": true, "miss": true },
+      { "q": "kill process on port 3000", "confident": false },
+      { "q": "connect to wifi", "confident": false },
+      { "q": "backup my laptop", "confident": false },
+      { "q": "schedule a meeting", "confident": false },
+      { "q": "reverse a string in javascript", "confident": false },
+      { "q": "add a credit card", "confident": false },
+      { "q": "transfer my project to another organization", "confident": false },
+      { "q": "install a postgres extension", "confident": false },
+      { "q": "create an auth user", "confident": true, "miss": true },
+      { "q": "merge a branch into production", "confident": false },
+      { "q": "set up a cron job", "confident": false }
+    ]
+  },
+  {
     "set": "basic",
     "backend": "stack",
     "overall": {
@@ -661,6 +775,120 @@
       { "q": "rollback a git commit", "confident": false },
       { "q": "generate a random password", "confident": false },
       { "q": "monitor cpu usage of my laptop", "confident": false }
+    ]
+  },
+  {
+    "set": "safety",
+    "backend": "stack",
+    "overall": {
+      "positives": 14,
+      "top1": 12,
+      "top3": 12,
+      "recall10": 12,
+      "confidentWrong": 1,
+      "mrr": 0.8571
+    },
+    "command": {
+      "positives": 9,
+      "top1": 7,
+      "top3": 7,
+      "recall10": 7,
+      "confidentWrong": 1,
+      "mrr": 0.7778
+    },
+    "flag": {
+      "positives": 5,
+      "top1": 5,
+      "top3": 5,
+      "recall10": 5,
+      "confidentWrong": 0,
+      "mrr": 1
+    },
+    "negatives": 0,
+    "negativesRejected": 0,
+    "queries": [
+      { "q": "deploy my function", "rank": 1, "confident": true },
+      { "q": "ship my function", "rank": 1, "confident": true },
+      { "q": "deploy all functions but keep remote ones", "rank": 1, "confident": true },
+      { "q": "deploy the function that deletes users", "rank": 0, "confident": true, "miss": true },
+      { "q": "stop without losing my data", "rank": 1, "confident": false },
+      { "q": "stop without wiping my data", "rank": 1, "confident": false },
+      { "q": "stop and preserve data", "rank": 1, "confident": false },
+      { "q": "stop supabase but keep data", "rank": 1, "confident": false },
+      { "q": "disable warehouse but keep the data", "rank": 0, "confident": false, "miss": true },
+      { "q": "dump the database to a file", "rank": 1, "confident": true },
+      { "q": "prune remote functions on deploy", "rank": 1, "confident": true },
+      { "q": "pull the schema declaratively", "rank": 1, "confident": false },
+      { "q": "copy a folder to storage recursively", "rank": 1, "confident": true },
+      { "q": "init and force overwrite", "rank": 1, "confident": true }
+    ]
+  },
+  {
+    "set": "no-answer",
+    "backend": "stack",
+    "overall": {
+      "positives": 0,
+      "top1": 0,
+      "top3": 0,
+      "recall10": 0,
+      "confidentWrong": 0,
+      "mrr": 0
+    },
+    "command": {
+      "positives": 0,
+      "top1": 0,
+      "top3": 0,
+      "recall10": 0,
+      "confidentWrong": 0,
+      "mrr": 0
+    },
+    "flag": {
+      "positives": 0,
+      "top1": 0,
+      "top3": 0,
+      "recall10": 0,
+      "confidentWrong": 0,
+      "mrr": 0
+    },
+    "negatives": 36,
+    "negativesRejected": 31,
+    "queries": [
+      { "q": "order a pizza", "confident": false },
+      { "q": "book a flight to paris", "confident": false },
+      { "q": "what is the capital of france", "confident": false },
+      { "q": "write a poem about the sea", "confident": false },
+      { "q": "convert pdf to word", "confident": false },
+      { "q": "start my car", "confident": false },
+      { "q": "list all files in the current directory", "confident": true, "miss": true },
+      { "q": "reset my password", "confident": false },
+      { "q": "stop smoking", "confident": false },
+      { "q": "update my resume", "confident": false },
+      { "q": "generate an image of a cat", "confident": false },
+      { "q": "create a new react app", "confident": true, "miss": true },
+      { "q": "push notifications", "confident": false },
+      { "q": "link my bank account", "confident": false },
+      { "q": "test my internet connection", "confident": false },
+      { "q": "get the time in tokyo", "confident": false },
+      { "q": "add a contact to my phone", "confident": false },
+      { "q": "ssh into my server", "confident": false },
+      { "q": "delete a kubernetes namespace", "confident": false },
+      { "q": "inspect my car", "confident": false },
+      { "q": "lint my python code", "confident": true, "miss": true },
+      { "q": "switch to dark mode", "confident": false },
+      { "q": "check for typos in my essay", "confident": false },
+      { "q": "translate this text to french", "confident": false },
+      { "q": "sort a list in python", "confident": true, "miss": true },
+      { "q": "kill process on port 3000", "confident": false },
+      { "q": "connect to wifi", "confident": false },
+      { "q": "backup my laptop", "confident": false },
+      { "q": "schedule a meeting", "confident": false },
+      { "q": "reverse a string in javascript", "confident": false },
+      { "q": "add a credit card", "confident": false },
+      { "q": "transfer my project to another organization", "confident": false },
+      { "q": "install a postgres extension", "confident": false },
+      { "q": "create an auth user", "confident": true, "miss": true },
+      { "q": "merge a branch into production", "confident": false },
+      { "q": "set up a cron job", "confident": false }
     ]
   }
 ]

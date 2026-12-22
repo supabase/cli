@@ -1,11 +1,19 @@
 import type { ActiveSelection } from "../surface/surface.schema.ts";
 import { basicQueries } from "./queries/basic.ts";
 import { coverageQueries } from "./queries/coverage.ts";
+import { noAnswerQueries } from "./queries/no-answer.ts";
 import { paraphraseQueries } from "./queries/paraphrase.ts";
+import { safetyQueries } from "./queries/safety.ts";
 import type { QuerySet } from "./query-set.ts";
 import { scoreSet, type ScoredRun, type SetScore } from "./ranking-check.ts";
 
-export const evalSets: ReadonlyArray<QuerySet> = [basicQueries, paraphraseQueries, coverageQueries];
+export const evalSets: ReadonlyArray<QuerySet> = [
+  basicQueries,
+  paraphraseQueries,
+  coverageQueries,
+  safetyQueries,
+  noAnswerQueries,
+];
 
 /** The most results a user can ask for. */
 export const EVAL_LIMIT = 10;
