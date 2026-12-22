@@ -1,5 +1,10 @@
 import { defineConfig } from "vitest/config";
 
+const bunIntegration = [
+  "**/bun-lifecycle.integration.test.ts",
+  "**/operation-schemas.integration.test.ts",
+];
+
 export default defineConfig({
   test: {
     passWithNoTests: true,
@@ -16,10 +21,10 @@ export default defineConfig({
         test: {
           name: "integration",
           include: ["**/*.integration.test.ts"],
-          exclude: ["**/bun-lifecycle.integration.test.ts"],
+          exclude: bunIntegration,
         },
       },
-      { test: { name: "bun-integration", include: ["**/bun-lifecycle.integration.test.ts"] } },
+      { test: { name: "bun-integration", include: bunIntegration } },
       {
         test: {
           name: "unit",

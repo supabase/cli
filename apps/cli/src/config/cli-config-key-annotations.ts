@@ -351,6 +351,7 @@ export const CLI_NON_CONFIG_ENV_NAMES: Readonly<Record<string, string>> = {
   SUPABASE_CA_SKIP_VERIFY: "telemetry signal",
   SUPABASE_CLI_BINARY_OVERRIDE: "launcher",
   SUPABASE_CLI_VERSION: "build-time define",
+  SUPABASE_CLI_ROOT_HELP: "build-time define",
   SUPABASE_CLI_POSTHOG_HOST: "telemetry",
   SUPABASE_CLI_POSTHOG_KEY: "telemetry",
   SUPABASE_COMPLETION_DESCRIPTIONS: "shell completion",
