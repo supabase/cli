@@ -144,24 +144,14 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
           Effect.orDie(fs.chmod(parent, 0o755)),
         );
         const home = path.join(parent, "home");
-        const server = yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            Bun.serve({
-              hostname: "127.0.0.1",
-              port: 0,
-              fetch: () => new Response(null, { status: 204 }),
-            }),
-          ),
-          (running) => Effect.promise(() => running.stop(true)),
-        );
 
         const { exitCode, stdout, stderr } = yield* runSupabaseEffect(["--version"], {
           env: {
             SUPABASE_HOME: home,
             SUPABASE_TELEMETRY_DISABLED: undefined,
             DO_NOT_TRACK: undefined,
-            SUPABASE_TELEMETRY_POSTHOG_KEY: "phc_readonly_home_e2e",
-            SUPABASE_TELEMETRY_POSTHOG_HOST: server.url.origin,
+            SUPABASE_DEBUG: undefined,
+            SUPABASE_TELEMETRY_DEBUG: undefined,
           },
         });
 
