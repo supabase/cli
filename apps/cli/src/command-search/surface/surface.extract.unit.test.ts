@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import { withApiOperation } from "../../command-internal/api-operation.ts";
 import { withDeprecated } from "../../command-internal/command-access-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { ExperimentalFlag } from "../../command-internal/global-flags.ts";
 import { withFlagSearchHints, withSearchHints } from "../../command-internal/search-hints.ts";
@@ -23,7 +24,7 @@ const local = withTargetPolicy({ group: "local-only", consent: "none" });
 const leaf = <const Config extends Record<string, Flag.Flag<any>>>(
   name: string,
   config: Config = {} as Config,
-) => Command.make(name, config).pipe(hints, local);
+) => Command.make(name, config).pipe(hints, local, withImpact("read"));
 
 const group = (name: string, children: ReadonlyArray<Command.Command.Any>) =>
   Command.make(name).pipe(Command.withSubcommands(children as never), hints);
@@ -157,6 +158,22 @@ describe("extractSearchSurface", () => {
 
     expect(entryAt(entries, "db")).not.toHaveProperty("target");
     expect(entryAt(entries, "db push")).toMatchObject({ target: "local-only" });
+  });
+
+  it("carries the impact a command declares, in its order, and none for a group", () => {
+    const when = [
+      { flag: "dry-run", impact: "read" },
+      { flag: "all", impact: "destructive" },
+    ] as const;
+    const entries = entriesOf(
+      single([
+        group("db", [leaf("show"), leaf("drop").pipe(withImpact({ default: "write", when }))]),
+      ]),
+    );
+
+    expect(entryAt(entries, "db")).not.toHaveProperty("impact");
+    expect(entryAt(entries, "db show")?.impact).toEqual({ default: "read" });
+    expect(entryAt(entries, "db drop")?.impact).toEqual({ default: "write", when });
   });
 
   it("keeps the long description when a short description is set", () => {
@@ -293,10 +310,18 @@ describe("extractSearchSurface", () => {
     };
 
     it("fails on a runnable command without a target", () => {
-      const problems = problemsOf(single([Command.make("push").pipe(hints)]));
+      const problems = problemsOf(single([Command.make("push").pipe(hints, withImpact("write"))]));
 
       expect(problems).toEqual([
         "push (legacy): runnable command declares no target; add withTargetPolicy",
+      ]);
+    });
+
+    it("fails on a runnable command without an impact", () => {
+      const problems = problemsOf(single([Command.make("push").pipe(hints, local)]));
+
+      expect(problems).toEqual([
+        "push (legacy): runnable command declares no impact; add withImpact",
       ]);
     });
 
@@ -304,7 +329,9 @@ describe("extractSearchSurface", () => {
       const problems = problemsOf(
         single([
           Command.make("db").pipe(
-            Command.withSubcommands([Command.make("push").pipe(local)] as never),
+            Command.withSubcommands([
+              Command.make("push").pipe(local, withImpact("write")),
+            ] as never),
           ),
         ]),
       );
@@ -338,6 +365,7 @@ describe("extractSearchSurface", () => {
       const removed = Command.make("branch").pipe(
         hints,
         withTargetPolicy({ group: "removed", consent: "none" }),
+        withImpact("read"),
       );
 
       expect(problemsOf(single([removed]))).toEqual([

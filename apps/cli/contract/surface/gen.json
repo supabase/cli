@@ -55,6 +55,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -108,6 +111,15 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "append",
+            "impact": "write"
+          }
+        ]
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -193,6 +205,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

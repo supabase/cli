@@ -54,6 +54,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -109,6 +112,15 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -190,6 +202,15 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -302,6 +323,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -390,6 +414,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -479,6 +506,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -567,6 +597,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -651,6 +684,15 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -709,6 +751,15 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -752,6 +803,15 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -811,6 +871,15 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -853,6 +922,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -927,6 +999,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -1003,6 +1078,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -1097,6 +1175,15 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -1139,6 +1226,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",
@@ -1218,6 +1308,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "warehouse",
       "selection": "all",

@@ -1,3 +1,4 @@
+import { type Effect, Schema } from "effect";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -5,9 +6,12 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose } from "../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { encryptionGetRootKey } from "./get-root-key.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
@@ -20,6 +24,19 @@ const config = {
 } as const;
 
 export type EncryptionGetRootKeyFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+export const encryptionGetRootKeyDelivery = {
+  config,
+  resolveProject: (flags: EncryptionGetRootKeyFlags) => resolveProjectTarget(flags),
+  handler: encryptionGetRootKey,
+  output: Schema.Struct({ root_key: Schema.String, message: Schema.Literal("") }),
+  hooks: {
+    onResultReady: (
+      result: Effect.Success<ReturnType<typeof encryptionGetRootKey>>,
+      { ux }: ResultReadyContext,
+    ) => ux.writeStdoutLine(result.output.root_key),
+  },
+};
 
 export const encryptionGetRootKeyCommand = Command.make("get-root-key", config).pipe(
   withSearchHints({
@@ -42,10 +59,10 @@ export const encryptionGetRootKeyCommand = Command.make("get-root-key", config).
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    encryptionGetRootKey(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["encryption", "get-root-key"])),
+  withManagedHandler({
+    ...encryptionGetRootKeyDelivery,
+    runtime: managementApiRuntime(["encryption", "get-root-key"]),
+  }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
   withImpact("read"),
 );
