@@ -158,6 +158,18 @@ With `--agent=yes -o yaml --output-format stream-json`, the [approved exception]
 moves the sign-up hint from a stdout info event to stderr. The hint text, error event, exit code
 and request sequence must match the captures. JSON and text compare without adjustment.
 
+## Approved Snippets Failure Differences (CLI-3419)
+
+The [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-4a4ab99e)
+allows two changes for `snippets list` and `snippets download`. Keep the original captures.
+
+- After project resolution, JSON and stream-JSON errors gain only a leading `target` field in
+  both commands' `mixed-denied` cases and in `list`'s `invalid` and `toml-error` cases.
+- With `--agent=yes -o yaml --output-format stream-json` and no token, the sign-up hint moves
+  from a stdout info event to plain stderr. The verifier checks the exact hint and error event.
+
+Exit status and ordered requests must still match. No success cases change.
+
 ## Approved `projects list` difference (CLI-3555)
 
 The historical captures stay unchanged. Listing projects does not need a linked project, so the CLI
