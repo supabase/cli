@@ -15,12 +15,14 @@ import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
 import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
 import { networkRestrictions } from "./network-restrictions.scenario.ts";
+import { postgresConfig, postgresConfigMixedFailures } from "./postgres-config.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
+import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import {
   functionsDelete,
   functionsDeploy,
@@ -165,6 +167,15 @@ for (const scenario of scenarios) {
               "Flag --stack-id has been deprecated, use --stack instead.\n",
             );
             expect(actual.stderr).toBe("");
+          } else if (
+            scenario === projectsList ||
+            scenario === projectsListRaw ||
+            (scenario === inventoryVariants && testCase.name.startsWith("projects/"))
+          ) {
+            /* See README.md's approved `projects list` difference. */
+            expect(actual.stderr).toBe(
+              expected.stderr.replace("Cannot find project ref. Have you run supabase link?\n", ""),
+            );
           } else {
             expect(actual.stderr).toBe(expected.stderr);
           }
@@ -221,6 +232,10 @@ for (const scenario of scenarios) {
           } else if (
             (scenario === networkRestrictions &&
               /^(get|replace|append)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
+            ((scenario === postgresConfig || scenario === postgresConfigMixedFailures) &&
+              /^(get|update|delete)\/(json|stream-json)\/mixed-denied(\/(json|toml|env))?$/.test(
+                testCase.name,
+              )) ||
             (scenario === sslEnforcement &&
               /^(get|update)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             (scenario === networkBansGet &&

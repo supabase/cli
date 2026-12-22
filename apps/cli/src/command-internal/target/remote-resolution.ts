@@ -5,12 +5,11 @@ import { CommandSettings } from "../../config/command-settings.service.ts";
 import { ProjectRefResolver, type ResolvedProjectRef } from "../../config/project-ref.service.ts";
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { CommandTarget } from "../../shared/output/command-target.service.ts";
-import { Output } from "../../shared/output/output.service.ts";
+import { warnOnStderr } from "../../shared/output/stderr-warning.ts";
 import {
   CommandRuntime,
   getCommandRuntimeCommand,
 } from "../../shared/runtime/command-runtime.service.ts";
-import { yellow } from "../colors.ts";
 import { formatNamedRef, sanitizeInlineName } from "../http-errors.ts";
 import { readLinkSnapshotSoft } from "../../shared/config/link-snapshot.ts";
 import { readCachedLinkedProject, resolveLinkedParentRef } from "../parent-project-ref.ts";
@@ -40,12 +39,6 @@ import { TargetRemoteAmbiguousError } from "./target.errors.ts";
 /** A `--remote` value that names a hosted project, as opposed to a database URL. */
 export type HostedRemote = Exclude<RemoteValue, { readonly _tag: "DbUrl" }>;
 
-/** Prints a target warning on stderr in every output format, since stdout may carry the payload. */
-export const warnTarget = Effect.fnUntraced(function* (message: string) {
-  const output = yield* Output;
-  yield* output.raw(`${yellow(`Warning: ${message}`)}\n`, "stderr");
-});
-
 /** Prints one warning per deprecated selector flag, naming its `--remote` replacement. */
 const warnTargetDeprecations = Effect.fnUntraced(function* (
   deprecations: ReadonlyArray<TargetDeprecation>,
@@ -53,7 +46,7 @@ const warnTargetDeprecations = Effect.fnUntraced(function* (
   if (deprecations.length === 0) return;
   const { projectHost } = yield* CommandSettings;
   for (const message of deprecationMessages(deprecations, projectHost)) {
-    yield* warnTarget(message);
+    yield* warnOnStderr(message);
   }
 });
 

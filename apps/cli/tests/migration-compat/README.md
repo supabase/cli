@@ -65,7 +65,8 @@ is not a compatibility contract, so two failure paths differ on purpose:
   now runs before the handler prints the `--stack-id` deprecation line. Stdout, request sequence,
   and exit code still match the capture.
 
-Every other case in both scenarios compares against its capture without adjustment.
+Every other case in both scenarios compares against its capture without adjustment, except the
+`inventory-variants` `projects/*` cases covered by the approved `projects list` difference below.
 
 ## Approved project API key failure differences (CLI-3403)
 
@@ -107,6 +108,17 @@ For empty-list PATCH success in JSON and stream-JSON, `status` may move ahead of
 order of the timestamps. Legacy YAML still matches the historical bytes exactly. No other
 case in this scenario has an allowance.
 
+## Approved Postgres configuration failure difference (CLI-3413)
+
+For `postgres-config get`, `update`, and `delete`, the `mixed-denied` cases in `postgres-config`
+(`-o yaml`) and `postgres-config-mixed-failures` (`-o json|toml|env`) keep their historical
+captures. After project resolution, JSON and stream-JSON errors gain only the leading `target`
+field. The verifier checks the remaining bytes, exit status, and request order against the captures.
+See the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-a0718a6f).
+
+`postgres-config-missing-token` covers failures before project resolution. With `--agent=yes`
+and `-o yaml`, both JSON and stream-JSON keep the sign-up hint on stderr and only the error on stdout.
+
 ## Approved SSL enforcement failure difference (CLI-3412)
 
 The four `ssl-enforcement` cases named `get|update/json|stream-json/mixed-denied` keep their historical captures. The verifier expects only a leading `target` field after project resolution, per the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-0dba8807). Other cases compare without this adjustment.
@@ -117,6 +129,13 @@ For `backups-restore`, a resolved target appears in machine errors even when a l
 selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the verifier expects
 only the leading `target` field to be added to the historical error. Plain-text errors and errors
 before target resolution remain unchanged.
+
+## Approved `projects list` difference (CLI-3555)
+
+The historical captures stay unchanged. Listing projects does not need a linked project, so the CLI
+no longer prints `Cannot find project ref. Have you run supabase link?`. For every `projects-list`
+and `projects-list-raw` case and each `inventory-variants` `projects/*` case, the verifier removes
+only that stderr line; stdout, exit code, and request sequence still match.
 
 ## Approved `migration new` difference (CLI-3118)
 
