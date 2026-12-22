@@ -19,8 +19,7 @@ if (packageJson.version === undefined || packageJson.version.length === 0) {
 }
 const result = await Bun.build({
   entrypoints: [entrypoint],
-  compile: { outfile },
-  ...compileOptions,
+  ...compileOptions(outfile),
   define: {
     SUPABASE_CLI_VERSION: JSON.stringify(packageJson.version),
     ...(await stackReleaseDefine()),
