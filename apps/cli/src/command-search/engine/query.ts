@@ -21,15 +21,18 @@ export interface QueryReading {
   readonly given: ReadonlyMap<string, string>;
   /** The flags the query spells out up to its last kept term, by name: `--import-map`. */
   readonly spelled: ReadonlySet<string>;
-  /** The words before the first flag, as a command line would name the command: `db push`. */
-  readonly typedPath: string;
+  /** What comes before the first flag, split as a shell would: `migration`, `new`, `my-app`. */
+  readonly typedWords: ReadonlyArray<string>;
 }
 
 const PROGRAM_NAME = /^\s*(?:npx\s+)?supabase(?=\s|$)/i;
 const FIRST_FLAG = /(?:^|\s)-/;
 
-const typedPathOf = (text: string): string =>
-  tokenize((text.split(FIRST_FLAG)[0] ?? "").replace(PROGRAM_NAME, "")).join(" ");
+const typedWordsOf = (text: string): ReadonlyArray<string> =>
+  (text.split(FIRST_FLAG)[0] ?? "")
+    .replace(PROGRAM_NAME, "")
+    .split(/\s+/)
+    .filter((word) => word !== "");
 
 interface QueryWord {
   readonly word: string;
@@ -128,6 +131,6 @@ export const readQuery = (query: string, vocabulary: ReadonlySet<string>): Query
     spelled: new Set(
       raw.flatMap(({ flag, at }) => (flag === undefined || at > lastRead ? [] : [flag])),
     ),
-    typedPath: typedPathOf(text),
+    typedWords: typedWordsOf(text),
   };
 };

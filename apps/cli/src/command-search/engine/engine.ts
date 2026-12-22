@@ -15,7 +15,7 @@ interface SearchMatch {
 export interface SearchOutcome {
   readonly matches: ReadonlyArray<SearchMatch>;
   readonly confident: boolean;
-  /** How the first match was found: the query types its path, spells its flag, or it ranked first. */
+  /** How the first match was found: the query types it, spells its flag, or it ranked first. */
   readonly matchKind: "command" | "flag" | "ranked" | undefined;
   /** Why the first match is not confident. */
   readonly weakness: Weakness | undefined;
@@ -63,7 +63,7 @@ export const searchIndex = (
   // so the commands those flags belong to are ranked too.
   const matches = matchCommands(index, terms, admittedCommands(index, flagHits, terms));
   const ranked = flagOwnersFirst(index, shownCommands(matches), spelled);
-  const typed = typedCommand(index, ranked, reading.typedPath);
+  const typed = typedCommand(index, ranked, reading.typedWords);
   const hits =
     typed === undefined
       ? ranked

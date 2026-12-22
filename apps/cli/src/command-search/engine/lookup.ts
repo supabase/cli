@@ -4,7 +4,7 @@ import type { SearchIndex } from "./build-index.ts";
 import type { QueryReading } from "./query.ts";
 import type { CommandHit } from "./rank.ts";
 import { SHARED_FLAG_NAMES } from "./shared-flags.ts";
-import { tokenize } from "./text.ts";
+import { isStopword, stem, tokenize } from "./text.ts";
 
 /** The hit of an entry, or an empty one when no word of the query matched it. */
 const hitAt = (
@@ -21,21 +21,56 @@ const hitAt = (
   );
 };
 
+/** Two parts joined as names, paths and assignments are: `my-app`, `add_users`, `KEY=1`. */
+const JOINED_WORD = /[a-z0-9][-_./:=@]+[a-z0-9]/i;
+
 /**
- * The runnable command whose whole path the query types. Ranking adds up scores over many fields,
- * so a command that repeats a word can outscore the one that word names.
+ * Whether a word after a command's path is a value for its argument, not prose: written as one, or
+ * a word no command shows. "users" in "migration new users" could be either, so it is not.
+ */
+const isArgumentValue = ({ coverageTokens }: SearchIndex, word: string): boolean => {
+  if (JOINED_WORD.test(word) || /\d/.test(word)) return true;
+  const [token] = tokenize(word);
+  return (
+    token !== undefined &&
+    !isStopword(token) &&
+    !coverageTokens.some((shown) => shown.has(stem(token)))
+  );
+};
+
+const wordsKey = (words: ReadonlyArray<string>): string => tokenize(words.join(" ")).join(" ");
+
+/** Whether the words are the command's whole path, alone or with values for its arguments. */
+const isTypedAs = (
+  index: SearchIndex,
+  { path, arguments: args, runnable }: SearchEntry,
+  words: ReadonlyArray<string>,
+): boolean => {
+  if (!runnable) return false;
+  const key = wordsKey(path);
+  if (wordsKey(words) === key) return true;
+  const values = words.slice(path.length);
+  return (
+    values.length > 0 &&
+    values.length <= (args ?? []).length &&
+    wordsKey(words.slice(0, path.length)) === key &&
+    values.every((word) => isArgumentValue(index, word))
+  );
+};
+
+/**
+ * The runnable command the query types, with or without arguments. Ranking adds up scores over many
+ * fields, so a command that repeats a word can outscore the one that word names.
  */
 export const typedCommand = (
   index: SearchIndex,
   hits: ReadonlyArray<CommandHit>,
-  typedPath: string,
+  typedWords: ReadonlyArray<string>,
 ): CommandHit | undefined =>
   hitAt(
     index,
     hits,
-    index.entries.findIndex(
-      ({ entry, key }) => entry.runnable && tokenize(key).join(" ") === typedPath,
-    ),
+    index.entries.findIndex(({ entry }) => isTypedAs(index, entry, typedWords)),
   );
 
 /** How many of the names are flags of the entry. */
@@ -80,9 +115,9 @@ export const hasSpelledFlag = (entry: SearchEntry, spelled: ReadonlySet<string>)
  */
 export const flagOwnerCount = (
   index: SearchIndex,
-  { spelled, typedPath }: QueryReading,
+  { spelled, typedWords }: QueryReading,
 ): number | undefined => {
-  if (typedPath !== "" || spelled.size === 0) return undefined;
+  if (typedWords.length > 0 || spelled.size === 0) return undefined;
   const names = tellingFlags(spelled);
   return names.length === 0
     ? 0

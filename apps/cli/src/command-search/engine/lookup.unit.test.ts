@@ -47,6 +47,36 @@ describe("command search lookups", () => {
     });
   });
 
+  describe("a query that types a command and its arguments", () => {
+    const index = indexOf([
+      entry("new", { summary: "Create a migration", arguments: [{ name: "name" }] }),
+      entry("up", { summary: "Apply a new app migration, new app", description: "new app users" }),
+      entry("cp", { summary: "Copy", arguments: [{ name: "src" }, { name: "dst" }] }),
+    ]);
+    const kindOf = (query: string) => {
+      const { matches, matchKind } = searchIndex(index, query, { limit: 10 });
+      return [matches[0]?.entry.path.join(" "), matchKind];
+    };
+
+    it.each([
+      ["new my-app", "new"],
+      ["supabase new add_users --debug", "new"],
+      ["new 2026", "new"],
+      // No command mentions "billing", so it can only be a name.
+      ["new billing", "new"],
+      ["cp a.txt app/b.txt", "cp"],
+    ])("puts that command first: %s", (query, path) => {
+      expect(kindOf(query)).toEqual([path, "command"]);
+    });
+
+    it.each(["new users", "new my-app my-other-app", "new for", "up my-app"])(
+      "ranks a query whose other words are prose or too many: %s",
+      (query) => {
+        expect(kindOf(query)[1]).toBe("ranked");
+      },
+    );
+  });
+
   describe("a query that spells a flag", () => {
     const index = indexOf([
       entry("bearer verify", { summary: "Verify a jwt, verify jwt", description: "jwt verify" }),
@@ -110,6 +140,18 @@ describe("command search lookups", () => {
       });
 
       expect(runnable.length).toBeGreaterThan(150);
+      expect(missed).toEqual([]);
+    });
+
+    it("finds every command that takes arguments first when the query gives them", () => {
+      const taking = runnable.filter(({ entry: { arguments: args } }) => (args ?? []).length > 0);
+      const missed = taking.flatMap(({ key, entry: { arguments: args } }) => {
+        const query = [key, ...(args ?? []).map(() => "my-app")].join(" ");
+        const { matches, confident } = searchIndex(index, query, { limit: 1 });
+        return confident && matches[0]?.entry.path.join(" ") === key ? [] : [query];
+      });
+
+      expect(taking.length).toBeGreaterThan(30);
       expect(missed).toEqual([]);
     });
 
