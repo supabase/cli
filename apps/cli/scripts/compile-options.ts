@@ -4,6 +4,7 @@ import { Effect, Layer } from "effect";
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { effectYieldsPlugin } from "./effect-yields.ts";
+import { commandManifestPlugin } from "./command-manifest.ts";
 
 const sharedOptions = {
   minify: true,
@@ -26,6 +27,7 @@ const binaryOptions = (outfile: string, target?: Bun.Build.CompileTarget) => ({
 export const bytecodeOptions = (outfile: string, target?: Bun.Build.CompileTarget) =>
   ({
     ...sharedOptions,
+    plugins: [commandManifestPlugin],
     bytecode: true,
     bytecodeDepth: 2,
     format: "esm",
@@ -41,7 +43,7 @@ export const compileOptions = (outfile: string, target?: Bun.Build.CompileTarget
 const aotOptions = (outfile: string, target?: Bun.Build.CompileTarget) => {
   return {
     ...sharedOptions,
-    plugins: [effectYieldsPlugin],
+    plugins: [commandManifestPlugin, effectYieldsPlugin],
     compile: {
       ...binaryOptions(outfile, target),
       aot: true,

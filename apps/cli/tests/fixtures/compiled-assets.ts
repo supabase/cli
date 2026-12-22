@@ -1,6 +1,9 @@
 import { analyzeForShadow } from "@supabase/pg-delta/sql-order";
 import { CLI_VERSION } from "../../src/shared/cli/version.ts";
 import { Console, Context, Data, Effect, Schema } from "effect";
+import { selected } from "./compiled-selected.handler.ts";
+import { unselected } from "./compiled-unselected.handler.ts";
+import { evaluations } from "./compiled-handler-evaluations.ts";
 
 const embeddedParser = Bun.embeddedFiles.find((file) => file.type === "application/wasm");
 if (!embeddedParser) throw new Error("libpg-query.wasm was not embedded in the executable");
@@ -56,6 +59,9 @@ const output = await Effect.runPromise(
     const { value: syncValue, diagnosticStack } = yield* readService();
     const asyncValue = yield* resumeAsync();
     const failureValue = yield* failure;
+    const evaluatedBefore = [...evaluations];
+    const handler = process.argv[2] === "unselected" ? unselected : selected;
+    const selectedValue = yield* handler("result");
     return {
       version: CLI_VERSION,
       parserFiles: result.files.length,
@@ -64,6 +70,9 @@ const output = await Effect.runPromise(
       failureValue,
       directFailure: yield* direct,
       diagnosticStack,
+      evaluatedBefore,
+      evaluatedAfter: [...evaluations],
+      selectedValue,
     };
   }).pipe(Effect.provideService(ProbeService, { value: "service" }), Effect.scoped),
 );
