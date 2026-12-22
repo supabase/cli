@@ -138,7 +138,7 @@ testBehaviour.skipIf(isRecording)(
 );
 ```
 
-The fixture for this test is hand-authored in `fixtures/scenarios/<slug>/interactions.json`. A recording run deletes it with the rest of `fixtures/scenarios/` and does not recreate it, so restore it before committing the new fixtures.
+The fixture for this test is hand-authored in `fixtures/scenarios/<slug>/interactions.json`. A recording run deletes it with the rest of `fixtures/scenarios/` and does not recreate it, so restore it right after recording, before you run replay.
 
 ## Writing assertions that work in both modes
 
@@ -175,13 +175,16 @@ pnpm exec turbo run @supabase/cli-e2e#test:e2e:run
 # Record (requires staging access)
 SUPABASE_ACCESS_TOKEN=sbp_... SUPABASE_STAGING_URL=https://api.supabase.green \
   pnpm run record
+
+# Restore the hand-authored fixtures the recording deleted, one path per `skipIf(isRecording)` test
+git restore apps/cli-e2e/fixtures/scenarios/<slug>
 ```
 
 See `apps/cli-e2e/.env.example` for replay/record env vars (copy to a gitignored
 `.env.local`). Live environment setup is documented in
 `apps/cli/live.env.example`.
 
-After recording, replay must pass with no changes between the two commands.
+After you restore those fixtures, replay must pass with no other changes.
 
 ### Sharding (replay only)
 
