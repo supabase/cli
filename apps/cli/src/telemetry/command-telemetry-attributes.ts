@@ -42,18 +42,28 @@ export interface CommandTelemetryAttributeValues {
   readonly [PropSkillTopic]?: string;
 }
 
+type SuccessAttributes = CommandTelemetryAttributeValues & {
+  readonly processControlledFailure?: never;
+  readonly [PropConfigKey]?: never;
+};
+
+type RecordAttributes =
+  | [values: CommandTelemetryAttributeValues]
+  | [values: SuccessAttributes, options: { readonly when: "success" }];
+
 /** Command-scoped attribute sink; `withCommandTelemetry` provides one, otherwise records are dropped. */
 export const CommandTelemetryAttributes = Context.Reference<{
-  readonly record: (values: CommandTelemetryAttributeValues) => Effect.Effect<void>;
+  readonly record: (...args: RecordAttributes) => Effect.Effect<void>;
 }>("supabase/cli/CommandTelemetryAttributes", {
   defaultValue: () => ({ record: () => Effect.void }),
 });
 
-/** Records attributes on the enclosing command's `cli_command_executed` event. */
-export const recordCommandTelemetry = (
-  values: CommandTelemetryAttributeValues,
-): Effect.Effect<void> =>
+/**
+ * Records attributes on `cli_command_executed`. Success-only values override immediate
+ * values only when the command Effect succeeds, regardless of the process exit code.
+ */
+export const recordCommandTelemetry = (...args: RecordAttributes): Effect.Effect<void> =>
   Effect.gen(function* () {
     const attributes = yield* CommandTelemetryAttributes;
-    yield* attributes.record(values);
+    yield* attributes.record(...args);
   });

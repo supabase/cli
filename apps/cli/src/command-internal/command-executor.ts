@@ -47,7 +47,7 @@ export interface TableData {
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
 }
 
-type StdoutText = string | (() => string);
+type OutputText = string | (() => string);
 
 interface CommandUXShape {
   /** Builds and writes a table only in text mode. */
@@ -57,15 +57,15 @@ interface CommandUXShape {
     message: string,
     operation: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E, R>;
-  /** Writes text unchanged in every format unless suppression is requested. */
+  /** Writes in every format unless suppressed. Suppressed callbacks never run. */
   readonly writeStderr: (
-    text: string,
+    text: OutputText,
     options?: { readonly suppressInMachineMode?: boolean },
   ) => Effect.Effect<void>;
   /** Same suppression policy as writeStderr; appends a newline when emitted. */
   readonly writeStderrLine: CommandUXShape["writeStderr"];
   /** Writes text unchanged. A callback runs only when this effect runs in text mode. */
-  readonly writeStdout: (text: StdoutText) => Effect.Effect<void>;
+  readonly writeStdout: (text: OutputText) => Effect.Effect<void>;
   /** Same text-only policy as writeStdout; always appends one newline when emitted. */
   readonly writeStdoutLine: CommandUXShape["writeStdout"];
 }
@@ -76,7 +76,7 @@ export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("sup
 export interface ResultReadyContext {
   readonly ux: Pick<
     CommandUXShape,
-    "writeStdout" | "writeStdoutLine" | "writeStderrLine" | "table"
+    "writeStdout" | "writeStdoutLine" | "writeStderr" | "writeStderrLine" | "table"
   >;
 }
 
@@ -113,15 +113,22 @@ export interface V3ResultEncodeContext {
   readonly outputFlag: (typeof GLOBAL_OUTPUT_FORMATS)[number] | undefined;
 }
 
-// Intersect with the defined values so an explicitly undefined reason adds no error.
-type DefinedReason<Reason> = Reason & ({} | null);
+/** Applied only after delivery. Report 1 counts as a process-controlled failure, 2 as drift.
+ * Failure raises the reason in text mode and sets status 1 without another machine record. */
+export type ManagedExit<Reason> =
+  | { readonly _tag: "Report"; readonly code: 1 | 2 }
+  | { readonly _tag: "Failure"; readonly reason: Reason };
+
+export const ManagedExit = {
+  report: (code: 1 | 2): ManagedExit<never> => ({ _tag: "Report", code }),
+  failure: <Reason>(reason: Reason): ManagedExit<Reason> => ({ _tag: "Failure", reason }),
+};
 
 type ResultSchema = Schema.Codec<unknown, unknown>;
 interface ManagedResult<S extends ResultSchema, Reason = unknown> {
   readonly output: S["Type"];
   readonly hookData?: unknown;
-  /** After delivery, fail with this reason in text mode or set exit code 1 in machine mode. */
-  readonly exitReason?: Reason | undefined;
+  readonly exit?: ManagedExit<Reason> | undefined;
 }
 
 type ProjectRef = string | Option.Option<string> | { readonly projectRef: string };
@@ -193,7 +200,7 @@ interface CommandExecutorShape {
   ) => Effect.Effect<
     void,
     | E
-    | DefinedReason<Reason>
+    | Reason
     | PE
     | LE
     | UnsupportedOutputFlagError
@@ -221,14 +228,17 @@ const hintMissingLogin = Effect.fnUntraced(function* (error: unknown) {
 // TODO(CLI-3186): Share stderr and task primitives with Output. Until then, delegate to
 // Output so messages pause the same spinner that legacy commands use.
 const commandUX = (output: Output["Service"]): CommandUXShape => {
-  const writeText = (text: StdoutText, suffix: string) =>
-    isMachine(output)
+  const writeText = (
+    text: OutputText,
+    suffix: string,
+    stream: "stdout" | "stderr",
+    suppress: boolean,
+  ) =>
+    suppress && isMachine(output)
       ? Effect.void
-      : typeof text === "string"
-        ? output.raw(text + suffix)
-        : Effect.suspend(() => output.raw(text() + suffix));
-  const writeStderr: CommandUXShape["writeStderr"] = (text, options) =>
-    options?.suppressInMachineMode && isMachine(output) ? Effect.void : output.raw(text, "stderr");
+      : Effect.suspend(() =>
+          output.raw((typeof text === "string" ? text : text()) + suffix, stream),
+        );
   return {
     requireHostedMutationConsent,
     task: (message, operation) =>
@@ -256,10 +266,12 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
             const { headers, rows } = build();
             return output.raw(renderGlamourTable(headers, rows));
           }),
-    writeStdout: (text) => writeText(text, ""),
-    writeStdoutLine: (text) => writeText(text, "\n"),
-    writeStderr,
-    writeStderrLine: (text, options) => writeStderr(`${text}\n`, options),
+    writeStdout: (text) => writeText(text, "", "stdout", true),
+    writeStdoutLine: (text) => writeText(text, "\n", "stdout", true),
+    writeStderr: (text, options) =>
+      writeText(text, "", "stderr", options?.suppressInMachineMode ?? false),
+    writeStderrLine: (text, options) =>
+      writeText(text, "\n", "stderr", options?.suppressInMachineMode ?? false),
   };
 };
 
@@ -270,9 +282,11 @@ const flushTelemetry = bestEffort(TelemetryState.use((state) => state.flush));
 const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
+    const appliedReportCode = yield* Ref.make<1 | 2 | undefined>(undefined);
     const telemetry = {
       flags,
       config: declaration.config,
+      resultExitCode: Ref.get(appliedReportCode),
       failureAtMillis: undefined as number | undefined,
     };
     let awaitFailureWrite = Effect.void;
@@ -367,6 +381,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
             writeStdout: ux.writeStdout,
             table: ux.table,
             writeStdoutLine: ux.writeStdoutLine,
+            writeStderr: ux.writeStderr,
             writeStderrLine: ux.writeStderrLine,
           },
         });
@@ -384,10 +399,17 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         );
         yield* writeTerminal(() => output.result(encoded));
       }
-      const { exitReason } = result;
-      if (exitReason !== undefined) {
-        if (!isMachine(output)) return yield* Effect.fail(exitReason);
-        yield* (yield* ProcessControl).setExitCode(1);
+      const { exit } = result;
+      if (!exit) return;
+      switch (exit._tag) {
+        case "Report":
+          yield* (yield* ProcessControl).setExitCode(exit.code);
+          return yield* Ref.set(appliedReportCode, exit.code);
+        case "Failure":
+          if (!isMachine(output)) return yield* Effect.fail(exit.reason);
+          return yield* (yield* ProcessControl).setExitCode(1);
+        default:
+          return yield* Effect.die(exit satisfies never);
       }
     }).pipe(
       Effect.tapCause((cause) =>
