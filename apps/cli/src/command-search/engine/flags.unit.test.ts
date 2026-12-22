@@ -163,6 +163,7 @@ describe("command search flags", () => {
       ]);
 
     expect(flagsFor("filter logs by level")).toEqual([["level", undefined]]);
+    expect(flagsFor("logs severity")).toEqual([["level", undefined]]);
     expect(flagsFor("logs --level error")).toEqual([["level", "error"]]);
   });
 

@@ -219,7 +219,10 @@ interface AnalysedFlag {
   readonly valueOnly: boolean;
   /** The choice the query asks for, when it matched only by value and one choice fits. */
   readonly value: string | undefined;
-  /** The query terms that matched one of the flag's choices and not its name. */
+  /**
+   * The query terms that matched one of the flag's choices, and neither its name nor the command's:
+   * in "filter logs by level", "logs" names `logs`, not the `log` choice of its `--level`.
+   */
   readonly givenTerms: ReadonlyArray<string>;
 }
 
@@ -227,6 +230,7 @@ const analyse = (
   flagHit: FlagHit,
   variants: ReadonlySet<string>,
   terms: ReadonlyArray<string>,
+  commandWords: ReadonlySet<string>,
 ): AnalysedFlag => {
   const matches = Object.entries(flagHit.match);
   const nameMatched = matches.some(([, fields]) =>
@@ -237,13 +241,15 @@ const analyse = (
     .map(([term]) => term);
   const valueOnly = !nameMatched && valueTerms.length > 0;
   const choices = flagHit.flag.choices ?? [];
-  const value = valueOnly ? resolveValue(choices, valueTerms, terms) : undefined;
   const givenTerms = matches
     .filter(
       ([term, fields]) =>
-        valueTerms.includes(term) && !fields.some((field) => FLAG_NAME_FIELDS.has(field)),
+        valueTerms.includes(term) &&
+        !commandWords.has(term) &&
+        !fields.some((field) => FLAG_NAME_FIELDS.has(field)),
     )
     .map(([term]) => term);
+  const value = valueOnly ? resolveValue(choices, givenTerms, terms) : undefined;
   return { flagHit, matches, valueOnly, value, givenTerms };
 };
 
@@ -311,7 +317,7 @@ const suggestibleValue = (
 const variantsOf = (terms: ReadonlyArray<string>): ReadonlySet<string> =>
   new Set(terms.flatMap((term) => queryTerm(term) ?? []));
 
-const NOTHING_OWN: ReadonlySet<string> = new Set();
+const NO_WORDS: ReadonlySet<string> = new Set();
 
 /**
  * Whether a flag hit points at its command even when nothing else of the command matched: the
@@ -321,10 +327,10 @@ const NOTHING_OWN: ReadonlySet<string> = new Set();
  */
 const pointsAtCommand = (flagHit: FlagHit, terms: ReadonlyArray<string>): boolean => {
   const variants = variantsOf(terms);
-  const analysed = analyse(flagHit, variants, terms);
+  const analysed = analyse(flagHit, variants, terms, NO_WORDS);
   return (
     analysed.matches.some(([term, fields]) => variants.has(term) && fields.includes("flagText")) ||
-    suggestibleValue(analysed, variants, NOTHING_OWN) !== undefined
+    suggestibleValue(analysed, variants, NO_WORDS) !== undefined
   );
 };
 
@@ -395,8 +401,13 @@ const classify = (
       .filter(([, fields]) => fields.some((field) => COMMAND_OWN_FIELDS.has(field)))
       .map(([term]) => term),
   );
+  const commandWords = new Set(
+    Object.entries(hit.match)
+      .filter(([, fields]) => fields.includes("pathText"))
+      .map(([term]) => term),
+  );
   const analysed = flagHits.flatMap((flagHit) => {
-    const analysis = analyse(flagHit, variants, terms);
+    const analysis = analyse(flagHit, variants, terms, commandWords);
     // A flag the query spells out is what the user asked for, whatever the prose around it says.
     if (spelled.has(flagHit.flag.name)) return [{ ...analysis, favoured: false }];
     const reads = polarity(flagHit, own, negatedWordOf);
@@ -410,18 +421,10 @@ const classify = (
     return value === undefined ? [] : [{ flagHit: flag.flagHit, value }];
   });
   // The choice a query gives alongside the name of the flag it is for: "fail on warning" gives
-  // `warning` to `--fail-on`. A word that names the command is not one: in "filter logs by level",
-  // "logs" names `logs`, not the `log` choice of its `--level`.
-  const commandWords = new Set(
-    Object.entries(hit.match)
-      .filter(([, fields]) => fields.includes("pathText"))
-      .map(([term]) => term),
-  );
+  // `warning` to `--fail-on`.
   const [namedChoice] = analysed.flatMap((flag) => {
     if (!isNamed(flag, variants, own)) return [];
-    const given = flag.givenTerms.filter((term) => !commandWords.has(term));
-    const value =
-      given.length > 0 ? resolveValue(flag.flagHit.flag.choices ?? [], given, terms) : undefined;
+    const value = resolveValue(flag.flagHit.flag.choices ?? [], flag.givenTerms, terms);
     return value === undefined ? [] : [{ flagHit: flag.flagHit, value }];
   });
   const [spelledChoice] = analysed.flatMap(({ flagHit }) => {
