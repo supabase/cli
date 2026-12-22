@@ -151,11 +151,11 @@ describe("writeTelemetryConfig", () => {
       if (Exit.isFailure(result)) {
         expect(Cause.pretty(result.cause)).toContain("EACCES");
         expect(Cause.pretty(result.cause)).toContain(configPath);
-        const defect = Cause.findDefect(result.cause);
-        expect(Result.isSuccess(defect)).toBe(true);
-        if (Result.isSuccess(defect)) {
-          expect(defect.success).toBeInstanceOf(PlatformError.PlatformError);
-          const platformError = defect.success;
+        const failure = Cause.findError(result.cause);
+        expect(Result.isSuccess(failure)).toBe(true);
+        if (Result.isSuccess(failure)) {
+          expect(failure.success).toBeInstanceOf(PlatformError.PlatformError);
+          const platformError = failure.success;
           if (platformError instanceof PlatformError.PlatformError) {
             expect(platformError.reason.description).toContain("injected replacement failure");
             expect(platformError.reason.description).toContain("EACCES");

@@ -60,6 +60,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -113,6 +116,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -142,6 +148,9 @@
       "summary": "List managed local stacks",
       "description": "List persisted managed local Supabase stacks.",
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -175,6 +184,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -227,6 +239,15 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "destructive",
+        "when": [
+          {
+            "flag": "dry-run",
+            "impact": "read"
+          }
+        ]
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -265,6 +286,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -352,6 +376,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -409,6 +436,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -454,6 +484,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",
@@ -496,6 +529,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "gate": "stack",
       "selection": "all",

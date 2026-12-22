@@ -23,11 +23,17 @@ export const isGeneratedSurfaceFile = (name: string): boolean =>
 /** Numbered, so any two nouns get distinct, valid bindings whatever they are called. */
 const bindingOf = (index: number): string => `shard${index}`;
 
-/** A static import per shard, because the bundler cannot follow a glob, and one array of them all. */
+/**
+ * A static import per shard, because the bundler cannot follow a glob, and one array of them all.
+ * The import attribute lets Node load the shards when the CLI runs from source.
+ */
 export const renderManifest = (shards: ReadonlyArray<SearchSurfaceShard>): string =>
   [
     MANIFEST_HEADER,
-    ...shards.map(({ noun }, index) => `import ${bindingOf(index)} from "./${noun}.json";\n`),
+    ...shards.map(
+      ({ noun }, index) =>
+        `import ${bindingOf(index)} from "./${noun}.json" with { type: "json" };\n`,
+    ),
     "\nexport const searchSurfaceShards = [\n",
     ...shards.map((_shard, index) => `  ${bindingOf(index)},\n`),
     "];\n",

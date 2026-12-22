@@ -302,7 +302,9 @@ A `telemetry.json` that cannot be read or decoded is treated as an opt-out, and
 `supabase telemetry disable` sends no event of its own.
 
 On the first interactive run the CLI prints the telemetry notice and sends nothing in that
-invocation, so `is_first_run` is only true on events from non-interactive first runs.
+invocation, so `is_first_run` is only true on events from non-interactive first runs. If
+that first `telemetry.json` cannot be saved, a warning on stderr replaces the notice, and interactive
+runs keep sending nothing until it can be.
 
 ## Comparison: Vercel CLI
 

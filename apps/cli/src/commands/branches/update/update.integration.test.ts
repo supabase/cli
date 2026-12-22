@@ -38,6 +38,7 @@ const UPDATED: UpdatedBranch = {
   name: "renamed",
   project_ref: BRANCH_REF,
   parent_project_ref: "bbbbbbbbbbbbbbbbbbbb",
+  region: "us-east-1",
   is_default: false,
   persistent: true,
   status: "MIGRATIONS_PASSED",
@@ -50,6 +51,7 @@ const UPDATED: UpdatedBranch = {
 // stay UUID-shaped to satisfy the oneOf union.
 const BRANCH_CONFIG = {
   ref: BRANCH_UUID,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",

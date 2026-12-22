@@ -37,6 +37,7 @@ const BRANCH_REF = "cccccccccccccccccccc";
 
 const DETAIL: BranchDetail = {
   ref: BRANCH_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -50,6 +51,7 @@ const DETAIL: BranchDetail = {
 
 const DETAIL_MASKED: BranchDetail = {
   ref: BRANCH_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -64,6 +66,7 @@ const FIND: FindResponse = {
   name: "feat-x",
   project_ref: BRANCH_UUID,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -117,6 +120,7 @@ const LISTED_BRANCH: (typeof V1ListAllBranchesOutput.Type)[number] = {
   name: "feat-x",
   project_ref: BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
