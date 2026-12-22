@@ -668,7 +668,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
     services.filter((service) => service.status === "updated").length,
   );
 
-  // 14. Machine-readable summary in `json` / `stream-json` mode.
+  // 14. Build the summary in every mode. The executor delivers it only in machine modes.
   const payloadInput = {
     projectRef: ref,
     services,

@@ -244,7 +244,7 @@ describe("withCommandTelemetry", () => {
       ["closed stdout", Effect.die(new StdoutClosedError()), false],
       ["interruption", Effect.interrupt, false],
     ] as const) {
-      it.live(`merges success-only attributes on Effect success: ${outcome}`, () =>
+      it.effect(`merges success-only attributes on Effect success: ${outcome}`, () =>
         Effect.gen(function* () {
           const { properties } = yield* capturedEvent(
             recordCommandTelemetry({ [PropOrioleDb]: true }, { when: "success" }).pipe(

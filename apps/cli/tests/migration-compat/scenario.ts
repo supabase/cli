@@ -191,12 +191,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
     const normalizeFixture = (text: string) =>
       db ? text.replaceAll(db.socket, "<socket>").replaceAll(workdir, "<workdir>") : text;
-    const stdout = normalizeFixture(decoder.decode(Buffer.concat(out)));
-    // The agent sign-up hint links to the fixture dashboard on an ephemeral port.
-    const stderr = normalizeFixture(decoder.decode(Buffer.concat(err))).replaceAll(
-      `${origin}/sign-up`,
-      "http://127.0.0.1:0/sign-up",
-    );
+    // Historical agent hints can appear on either stream and link to an ephemeral port.
+    const normalizeHint = (text: string) =>
+      normalizeFixture(text).replaceAll(`${origin}/sign-up`, "http://127.0.0.1:0/sign-up");
+    const stdout = normalizeHint(decoder.decode(Buffer.concat(out)));
+    const stderr = normalizeHint(decoder.decode(Buffer.concat(err)));
     const missing = Object.keys(testCase.routes).filter(
       (key) => testCase.routes[key]?.required && !requests.includes(key),
     );

@@ -1444,34 +1444,6 @@ describe("config diff --exit-code telemetry wiring", () => {
   });
 });
 
-describe("config diff -o/--output wrapper wiring", () => {
-  // Exercise the handler with the full flag policy. The migration-compat diff-table cases
-  // verify that the registered command actually provides it.
-  it.effect("-o table reaches this command's own message, not the wrapper's generic one", () => {
-    const { layer, api } = setup({ toml: 'project_id = "test"\n', outputFlag: "table" });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(configDiff(noFlags));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        const causeText = Cause.pretty(exit.cause);
-        expect(causeText).toContain("ConfigDiffOutputFlagUnsupportedError");
-        expect(causeText).not.toContain("InvalidOutputFormatError");
-      }
-      expect(api.requests).toHaveLength(0);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layer,
-          commandRuntimeLayer(["config", "diff"]).pipe(
-            Layer.provide([Platform.layer, Platform.cryptoLayer]),
-          ),
-          Stdio.layerTest({ args: Effect.succeed(["config", "diff", "-o", "table"]) }),
-        ),
-      ),
-    );
-  });
-});
-
 describeHostedTargetSelection("config diff", {
   files: { "supabase/config.toml": 'project_id = "test"\n' },
   respond: (request, ref) =>

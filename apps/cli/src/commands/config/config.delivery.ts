@@ -16,7 +16,7 @@ export function configResult(
   hookData: {
     readonly text?: () => string;
     readonly diagnostic?: () => string;
-    readonly afterText?: Effect.Effect<void>;
+    readonly afterPresentation?: Effect.Effect<void>;
   } = {},
 ) {
   return { output: { ...payload, message }, hookData };
@@ -31,6 +31,6 @@ export const configHooks = {
     if (hookData.diagnostic) {
       yield* ux.writeStderr(hookData.diagnostic, { suppressInMachineMode: true });
     }
-    if (hookData.afterText) yield* hookData.afterText;
+    if (hookData.afterPresentation) yield* hookData.afterPresentation;
   }),
 };

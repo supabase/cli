@@ -31,6 +31,56 @@ it("checks nested validation problems and preserves the original key order", () 
   expect(accepts({ ...payload, valid: "no" })).toBe(false);
   expect(accepts({ ...payload, errors: 7 })).toBe(false);
   expect(accepts({ ...payload, errors: [{ ...payload.errors[0], line: "1" }] })).toBe(false);
+  expect(() =>
+    Schema.encodeSync(configOutput.validate)({
+      ...payload,
+      errors: [{ ...payload.errors[0], end_column: "2" }],
+    }),
+  ).toThrow(/errors.*0.*end_column/s);
+});
+
+it("requires both values and a known change class", () => {
+  const accepts = (fields: Record<string, unknown>) =>
+    Schema.is(configOutput.diff)({
+      schema_version: 1,
+      message: "ok",
+      config_schema: "v1",
+      target: { project_ref: "ref", local_scope: "base" },
+      scope: { present: [], missing: [] },
+      masked: [],
+      unmanaged: [],
+      changes: [{ path: ["api"], class: "update", declared: true, ...fields }],
+      counts: { update: 1, remote_only: 0, local_only: 0, total: 1 },
+    });
+  const values = { local: null, remote: { enabled: true } };
+  expect(accepts(values)).toBe(true);
+  expect(accepts({ local: null })).toBe(false);
+  expect(accepts({ remote: null })).toBe(false);
+  expect(accepts({ ...values, class: "unknown" })).toBe(false);
+  expect(accepts({ ...values, env_variables: [7] })).toBe(false);
+  expect(accepts({ ...values, origin: { source: "shell" } })).toBe(false);
+});
+
+it("checks push service names and statuses", () => {
+  const accepts = (service: string, status: string) =>
+    Schema.is(configOutput.push)({
+      schema_version: 1,
+      message: "ok",
+      project_ref: "ref",
+      target: { project_ref: "ref" },
+      services: [{ service, status, changes: [] }],
+      unsupported: [],
+      unencodable: [],
+      forced: [],
+      unmanaged: [],
+      secrets: { sent: [], unchanged: [], not_set: [], gated: [], unencodable: [], skipped: [] },
+      remote_only: 0,
+      scope: { present: [], missing: [] },
+    });
+  expect(accepts("api", "updated")).toBe(true);
+  expect(accepts("experimental.webhooks", "up_to_date")).toBe(true);
+  expect(accepts("api", "unknown")).toBe(false);
+  expect(accepts("unknown", "updated")).toBe(false);
 });
 
 it("checks pull skip reasons and document paths", () => {
@@ -49,7 +99,17 @@ it("checks pull skip reasons and document paths", () => {
       destination: { scope: "base", created: false },
       dry_run: true,
       wrote: false,
-      changes: [{ path: ["api"], class: "update", declared: true, written: false, ...fields }],
+      changes: [
+        {
+          path: ["api"],
+          class: "update",
+          declared: true,
+          local: null,
+          remote: true,
+          written: false,
+          ...fields,
+        },
+      ],
       counts: { update: 1, remote_only: 0, local_only: 0, total: 1, written: 0, skipped: 1 },
     });
   expect(accepts({ skipped_reason: "dry_run" })).toBe(true);

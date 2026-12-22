@@ -4,6 +4,22 @@ import { win32PathLayer } from "../../src/shared/runtime/platform.ts";
 import { configOperations } from "./config.scenario.ts";
 
 for (const format of ["json", "stream-json"]) {
+  it.effect.each(["preview", "write"])(
+    `${format}/pull-%s normalizes only the relative config_path`,
+    (mode) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const name = `${format}/pull-${mode}`;
+        const normalize = configOperations.cases.find(
+          (item) => item.name === name,
+        )?.normalizeStdout;
+        if (!normalize) return expect.fail(`Missing stdout normalizer for ${name}`);
+        const file = path.join("supabase", "config.toml");
+        const record = (config_path: string) =>
+          JSON.stringify({ config_path, message: file }) + "\n";
+        expect(normalize(record(file), "C:\\temp", path)).toBe(record("supabase/config.toml"));
+      }).pipe(Effect.provide(win32PathLayer)),
+  );
   for (const direction of ["convert", "toml"]) {
     it.effect.each(["preview", "write"])(
       `${format}/${direction}-%s checks the full Windows undo warning`,

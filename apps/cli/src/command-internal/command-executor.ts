@@ -400,12 +400,16 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         yield* writeTerminal(() => output.result(encoded));
       }
       const { exit } = result;
-      if (exit?._tag === "Report") {
-        yield* (yield* ProcessControl).setExitCode(exit.code);
-        yield* Ref.set(appliedReportCode, exit.code);
-      } else if (exit?._tag === "Failure") {
-        if (!isMachine(output)) return yield* Effect.fail(exit.reason);
-        yield* (yield* ProcessControl).setExitCode(1);
+      if (!exit) return;
+      switch (exit._tag) {
+        case "Report":
+          yield* (yield* ProcessControl).setExitCode(exit.code);
+          return yield* Ref.set(appliedReportCode, exit.code);
+        case "Failure":
+          if (!isMachine(output)) return yield* Effect.fail(exit.reason);
+          return yield* (yield* ProcessControl).setExitCode(1);
+        default:
+          return yield* Effect.die(exit satisfies never);
       }
     }).pipe(
       Effect.tapCause((cause) =>

@@ -50,7 +50,15 @@ export const configOperations: Scenario = {
       routes: {},
       normalizeStdout: (stdout, workdir, path) => {
         const root = JSON.stringify(workdir).slice(1, -1);
-        const normalized = path.sep === "\\" ? normalizeWindowsUndo(name, stdout) : stdout;
+        const normalized =
+          path.sep !== "\\"
+            ? stdout
+            : name === "pull-preview" || name === "pull-write"
+              ? stdout.replace(
+                  '"config_path":"supabase\\\\config.toml"',
+                  '"config_path":"supabase/config.toml"',
+                )
+              : normalizeWindowsUndo(name, stdout);
         return normalized
           .replaceAll(`/private${root}`, "<workdir>")
           .replaceAll(root, "<workdir>")
@@ -108,6 +116,16 @@ export const configOperations: Scenario = {
         },
       }),
       run("push-refused", ["push", remote], 1, { routes }),
+      run("push-mixed-denied", ["push", remote, "-o", "yaml"], 1, {
+        routes: { ...routes, [read]: { required: true, status: 403, body: { message: "Denied" } } },
+      }),
+      ...(format === "stream-json"
+        ? ["diff", "pull", "push"].map((leaf) =>
+            run(`${leaf}-missing-token`, [leaf, remote, "--agent=yes", "-o", "yaml"], 1, {
+              withoutAccessToken: true,
+            }),
+          )
+        : []),
       ...["diff", "pull", "push"].map((leaf) =>
         run(`${leaf}-denied`, [leaf, remote], 1, {
           routes: {

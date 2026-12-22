@@ -112,6 +112,17 @@
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
     },
+    "json/push-mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigPushConfigReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
     "json/diff-denied": {
       "exitCode": 1,
       "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"ConfigDiffReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"}}\n",
@@ -304,6 +315,35 @@
         "GET /v2/projects/abcdefghijklmnopqrst/config",
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
+    },
+    "stream-json/push-mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ConfigPushConfigReadStatusError\",\"message\":\"Access denied for project abcdefghijklmnopqrst: your account does not have permission to view its configuration.\"},\"timestamp\":\"2026-12-22T15:22:34.714Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/billing/addons",
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/diff-missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T15:22:34.814Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T15:22:34.815Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/pull-missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T15:22:34.910Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T15:22:34.911Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/push-missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T15:22:35.004Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T15:22:35.004Z\"}\n",
+      "stderr": "",
+      "requests": []
     },
     "stream-json/diff-denied": {
       "exitCode": 1,

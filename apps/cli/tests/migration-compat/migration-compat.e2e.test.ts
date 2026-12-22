@@ -9,6 +9,7 @@ import { Baseline, normalizeStdout } from "./machine-output.ts";
 import { runCase, type ScenarioCase } from "./scenario.ts";
 import { migrationHistoryFailures } from "./migration-history.scenario.ts";
 import { scenarios } from "./scenarios.ts";
+import { configOperations } from "./config.scenario.ts";
 import { login } from "./association.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
@@ -158,8 +159,12 @@ for (const scenario of scenarios) {
           const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
           expect(actual.exitCode).toBe(expected.exitCode);
           expect(actual.requests).toEqual(expected.requests);
-          if (scenario === ssoFailures && testCase.name.endsWith("/stream-json/missing-token")) {
-            // See README.md's SSO exception. Only the sign-up hint moves to stderr.
+          if (
+            (scenario === ssoFailures && testCase.name.endsWith("/stream-json/missing-token")) ||
+            (scenario === configOperations &&
+              /^stream-json\/(diff|pull|push)-missing-token$/.test(testCase.name))
+          ) {
+            // See README.md's SSO and config exceptions. Only the sign-up hint moves to stderr.
             const [log, error, ...rest] = normalizeStdout(testCase.format, expected.stdout).split(
               "\n",
             );
@@ -255,6 +260,8 @@ for (const scenario of scenarios) {
               normalizeStdout(testCase.format, actual.stdout),
             );
           } else if (
+            (scenario === configOperations &&
+              testCase.name === `${testCase.format}/push-mixed-denied`) ||
             (scenario === networkRestrictions &&
               /^(get|replace|append)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             ((scenario === postgresConfig || scenario === postgresConfigMixedFailures) &&
