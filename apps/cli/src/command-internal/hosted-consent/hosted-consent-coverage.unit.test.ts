@@ -11,7 +11,12 @@ const srcDir = fileURLToPath(new URL("../..", import.meta.url));
 
 const VARIANTS: ReadonlyArray<PermissionVariant> = [
   undefined,
-  { stackBackend: "stack", computeEnabled: true, apiFeatures: ["warehouse"] },
+  {
+    stackBackend: "stack",
+    computeEnabled: true,
+    environmentsEnabled: true,
+    apiFeatures: ["warehouse"],
+  },
 ];
 
 const consentDefaultByLeaf: ReadonlyMap<string, "no" | "yes"> = new Map(
@@ -106,6 +111,7 @@ describe("hosted consent coverage", () => {
         "domains create": "yes",
         "domains delete": "no",
         "encryption update-root-key": "no",
+        "env set": "no",
         "feedback delete": "no",
         "functions delete": "no",
         "functions deploy": "no",

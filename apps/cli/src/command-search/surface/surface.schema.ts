@@ -23,6 +23,7 @@ export interface SearchFlag extends Schema.Schema.Type<typeof SearchFlag> {}
 const gateFeatures = [
   "stack",
   "compute",
+  "environments",
   "traces",
   "warehouse",
 ] as const satisfies ReadonlyArray<ExperimentalFeature>;

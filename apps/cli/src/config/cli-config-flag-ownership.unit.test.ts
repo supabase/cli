@@ -17,6 +17,7 @@ const commands = walkCommandTree(
   rootCommandForFeatures({
     stackBackend: "stack",
     computeEnabled: true,
+    environmentsEnabled: true,
     apiFeatures: ["warehouse"],
   }),
 );

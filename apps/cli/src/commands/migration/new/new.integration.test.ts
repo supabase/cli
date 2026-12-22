@@ -51,6 +51,8 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(CommandUX, {
       table: () => Effect.die("Unexpected table"),
       requireHostedMutationConsent,
+      promptText: () => Effect.die("Unexpected prompt"),
+      promptPassword: () => Effect.die("Unexpected prompt"),
       task: (_message, operation) => operation,
       writeStderr: () => Effect.void,
       writeStderrLine: () => Effect.void,

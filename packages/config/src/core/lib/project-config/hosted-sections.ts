@@ -54,6 +54,7 @@ export const DOCUMENT_ONLY_LOCAL_PATHS = [
   ["realtime", "max_header_length"],
   ["experimental", "stack"],
   ["experimental", "compute"],
+  ["experimental", "environments"],
   ["experimental", "warehouse"],
   ["experimental", "traces"],
   ["experimental", "orioledb_version"],

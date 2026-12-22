@@ -652,6 +652,7 @@ describe("fromConfigDocument — CLI-only field exclusion (CLI-2316)", () => {
       realtime: { enabled: false, ip_version: "IPv6", max_header_length: 1 },
       experimental: {
         compute: true,
+        environments: { enabled: true },
         warehouse: { enabled: true },
         stack: true,
         traces: { enabled: true },

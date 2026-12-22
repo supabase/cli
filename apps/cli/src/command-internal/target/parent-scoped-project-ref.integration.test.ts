@@ -12,7 +12,7 @@ import {
 import { mockOutput } from "../../../tests/helpers/mocks.ts";
 import { assertBlockDrift } from "../../../tests/helpers/permission-drift.ts";
 import { branchRow } from "../../../tests/helpers/remote-selection.ts";
-import { branchesParentTarget } from "../../commands/branches/branches.target.ts";
+import { parentScopedProjectRef } from "./parent-scoped-project-ref.ts";
 import type { RemoteValue } from "./remote-value.ts";
 import { resolveProjectTarget } from "./resolve-project-target.ts";
 
@@ -100,7 +100,7 @@ function resolveParent(state: LinkState, listings: Readonly<Record<string, Listi
       { remote: Option.fromNullishOr(state.remote), projectRef: Option.none() },
       { parent: true },
     );
-    assertBlockDrift(branchesParentTarget, { requests: api.requests });
+    assertBlockDrift(parentScopedProjectRef, { requests: api.requests });
     return {
       ref,
       requests: api.requests.map(({ method, url }) => `${method} ${url}`),

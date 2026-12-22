@@ -53,6 +53,7 @@ const featureSchemas = {
   stack: legacyGate,
   compute: legacyGate,
   warehouse: Schema.optionalKey(gateTable),
+  environments: Schema.optionalKey(gateTable),
   traces: Schema.optionalKey(gateTable),
 } as const;
 
@@ -60,6 +61,7 @@ const featureKeys = {
   stack: CliConfigKeys.experimental.stack.enabled,
   compute: CliConfigKeys.experimental.compute.enabled,
   warehouse: CliConfigKeys.experimental.warehouse.enabled,
+  environments: CliConfigKeys.experimental.environments.enabled,
   traces: CliConfigKeys.experimental.traces.enabled,
 } as const;
 

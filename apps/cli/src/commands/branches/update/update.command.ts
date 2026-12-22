@@ -28,8 +28,8 @@ import { branchesUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 import { warnOnStderr } from "../../../shared/output/stderr-warning.ts";
-import { branchesParentTarget } from "../branches.target.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -131,7 +131,7 @@ export const branchesUpdateCommand = Command.make("update", config).pipe(
         operations: [{ operationId: "v1-update-a-branch-config", kind: "required" }],
         noApiEffectFlags: ["name", "git-branch", "persistent", "status", "notify-url"],
       },
-      branchesParentTarget,
+      parentScopedProjectRef,
       projectRefPicker,
       branchPrompt,
       branchRef,

@@ -24,7 +24,7 @@ import { branchesList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
-import { branchesParentTarget } from "../branches.target.ts";
+import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -76,7 +76,7 @@ export const branchesListCommand = Command.make("list", config).pipe(
   withPermissions(
     compose(
       { operations: [{ operationId: "v1-list-all-branches", kind: "required" }] },
-      branchesParentTarget,
+      parentScopedProjectRef,
       projectRefPicker,
       linkedProjectCache,
     ),

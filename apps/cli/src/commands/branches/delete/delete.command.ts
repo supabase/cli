@@ -15,7 +15,7 @@ import { withTargetPolicy } from "../../../command-internal/target/target-policy
 import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import { branchesParentTarget } from "../branches.target.ts";
+import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -56,7 +56,7 @@ export const branchesDeleteCommand = Command.make("delete", config).pipe(
   withPermissions(
     compose(
       { operations: [{ operationId: "v1-delete-a-branch", kind: "required" }] },
-      branchesParentTarget,
+      parentScopedProjectRef,
       projectRefPicker,
       branchPrompt,
       branchRef,

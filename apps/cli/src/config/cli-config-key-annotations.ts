@@ -203,6 +203,8 @@ export const CLI_CONFIG_SECTION_ENV_EXEMPT: Readonly<Record<string, string>> = {
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
   "experimental.warehouse":
     "enabled is optional, so the env override must apply while the section is absent",
+  "experimental.environments":
+    "the feature is switched on by env alone, so the env override must apply while the section is absent",
   "experimental.traces":
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
   local: "the listen address applies from env alone, so it must apply while the section is absent",

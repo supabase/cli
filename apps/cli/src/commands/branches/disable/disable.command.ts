@@ -15,7 +15,7 @@ import { branchesDisable } from "./disable.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
-import { branchesParentTarget } from "../branches.target.ts";
+import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 
 const config = {
   ...projectTargetFlags({ parent: true }),
@@ -43,7 +43,7 @@ export const branchesDisableCommand = Command.make("disable", config).pipe(
   withPermissions(
     compose(
       { operations: [{ operationId: "v1-disable-preview-branching", kind: "required" }] },
-      branchesParentTarget,
+      parentScopedProjectRef,
       projectRefPicker,
       linkedProjectCache,
     ),

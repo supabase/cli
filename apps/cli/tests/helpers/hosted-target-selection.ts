@@ -232,6 +232,8 @@ type HostedTargetSelectionServices = Layer.Success<ReturnType<typeof hostedLayer
 
 export interface HostedTargetSelectionScenario {
   readonly mode?: "project" | "parent";
+  /** The feature options whose command tree holds the leaf, for a gated family. */
+  readonly variant?: PermissionVariant;
   readonly operands?: ReadonlyArray<string>;
   readonly requestsNameProject?: false;
   /** Files the leaf reads from the project directory, relative to it. */
@@ -272,6 +274,7 @@ export function describeHostedTargetSelection(
     mode,
     operands: scenario.operands ?? [],
     ...(scenario.activeFlags === undefined ? {} : { activeFlags: scenario.activeFlags }),
+    ...(scenario.variant === undefined ? {} : { variant: scenario.variant }),
     ...(scenario.requestsNameProject === undefined
       ? {}
       : { requestsNameProject: scenario.requestsNameProject }),
