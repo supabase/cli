@@ -501,7 +501,7 @@ describe("requireHostedMutationConsent", () => {
         });
         const token = successOf(yield* run.exit);
         expect(token).toMatchObject({ action: "Apply 3 migrations", via: "prompt" });
-        expect(run.out.stderrText).toBe(
+        expect(run.out.stderrAtConfirm[0]).toBe(
           "Target: project abcdefghijklmnopqrst\n  20240101_a.sql\n  20240102_b.sql\n",
         );
         expect(run.out.promptConfirmCalls.map((call) => call.message)).toEqual([
