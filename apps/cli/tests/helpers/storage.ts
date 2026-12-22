@@ -445,6 +445,7 @@ export const storageTestBranch = (name: string): Record<string, unknown> => ({
   name,
   project_ref: STORAGE_TEST_BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",

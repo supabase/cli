@@ -51,6 +51,7 @@ const branchListing = (projectRef: string, name: string) => ({
   name,
   project_ref: projectRef,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -120,6 +121,7 @@ describe("branches unpause integration", () => {
           request.method === "GET" && request.url === `${API}/v1/branches/${BRANCH_UUID}`
             ? jsonResponse(request, 200, {
                 ref: BRANCH_REF,
+                region: "us-east-1",
                 postgres_version: "15",
                 postgres_engine: "15",
                 release_channel: "ga",
