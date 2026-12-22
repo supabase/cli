@@ -41,6 +41,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -70,6 +73,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -93,6 +99,9 @@
       "summary": "Delete the vanity subdomain",
       "description": "Deletes the vanity subdomain for a project, and reverts to using the project ref for routing.",
       "target": "hosted",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -115,6 +124,9 @@
       "summary": "Get the current vanity subdomain",
       "description": "Get the current vanity subdomain.",
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {

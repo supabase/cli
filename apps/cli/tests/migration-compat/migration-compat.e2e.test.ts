@@ -13,15 +13,22 @@ import { login } from "./association.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
-import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
+import {
+  branchesSelector,
+  branchesSelectorFailures,
+  branchesUpdateStandalone,
+} from "./branches-selector.scenario.ts";
+import { branchProvisioning } from "./branch-provisioning.scenario.ts";
 import { networkRestrictions } from "./network-restrictions.scenario.ts";
 import { postgresConfig, postgresConfigMixedFailures } from "./postgres-config.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
+import { sso, ssoFailures } from "./sso.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
+import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import {
   functionsDelete,
   functionsDeploy,
@@ -33,6 +40,10 @@ const binaryUrl = new URL(
   process.platform === "win32" ? "../../dist/supabase.exe" : "../../dist/supabase",
   import.meta.url,
 );
+/** The branch `region` field as JSON, YAML, TOML and env output encode it. */
+const branchRegionField =
+  /"region":"us-east-1",|^ *(?:"region": "us-east-1",|region: us-east-1|Region = "us-east-1"|REGION="us-east-1")\n/gm;
+
 const decodeBaseline = Schema.decodeUnknownEffect(Schema.fromJsonString(Baseline));
 
 it.live("refuses to record a baseline in CI before processing arguments", () =>
@@ -147,6 +158,21 @@ for (const scenario of scenarios) {
           const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
           expect(actual.exitCode).toBe(expected.exitCode);
           expect(actual.requests).toEqual(expected.requests);
+          if (scenario === ssoFailures && testCase.name.endsWith("/stream-json/missing-token")) {
+            // See README.md's SSO exception. Only the sign-up hint moves to stderr.
+            const [log, error, ...rest] = normalizeStdout(testCase.format, expected.stdout).split(
+              "\n",
+            );
+            const hint = JSON.parse(log ?? "");
+            expect(hint).toMatchObject({ type: "log", level: "info", message: expect.any(String) });
+            expect(expected.stderr).toBe("");
+            expect(actual.stderr).toBe(
+              `${hint.message.replace(/127\.0\.0\.1:\d+\/sign-up/, "127.0.0.1:0/sign-up")}\n`,
+            );
+            expect(rest).toEqual([""]);
+            expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
+            return;
+          }
           if (scenario === link && testCase.stack) {
             const compare = ({ stdout, stderr }: Pick<typeof actual, "stdout" | "stderr">) =>
               normalizeLinkStackOutput(
@@ -166,6 +192,15 @@ for (const scenario of scenarios) {
               "Flag --stack-id has been deprecated, use --stack instead.\n",
             );
             expect(actual.stderr).toBe("");
+          } else if (
+            scenario === projectsList ||
+            scenario === projectsListRaw ||
+            (scenario === inventoryVariants && testCase.name.startsWith("projects/"))
+          ) {
+            /* See README.md's approved `projects list` difference. */
+            expect(actual.stderr).toBe(
+              expected.stderr.replace("Cannot find project ref. Have you run supabase link?\n", ""),
+            );
           } else {
             expect(actual.stderr).toBe(expected.stderr);
           }
@@ -226,6 +261,11 @@ for (const scenario of scenarios) {
               /^(get|update|delete)\/(json|stream-json)\/mixed-denied(\/(json|toml|env))?$/.test(
                 testCase.name,
               )) ||
+            (scenario === sso &&
+              (/^(list|show|add|update|remove)\/(json|stream-json)\/mixed-denied$/.test(
+                testCase.name,
+              ) ||
+                /^show\/(json|stream-json)\/env$/.test(testCase.name))) ||
             (scenario === sslEnforcement &&
               /^(get|update)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             (scenario === networkBansGet &&
@@ -277,6 +317,24 @@ for (const scenario of scenarios) {
                 expected.stdout.replace(oldText, newText),
                 testCase.jsonSequence,
               ),
+            );
+          } else if (
+            (scenario === branchesSelector && /^update\/.*\/200\//.test(testCase.name)) ||
+            (scenario === branchesUpdateStandalone &&
+              testCase.name === "update/default/200/json") ||
+            (scenario === branchProvisioning &&
+              /^create\/((success|mixed)\/(json|stream-json)|legacy\/(json|yaml|toml|env)|agent|pretty-stream)$/.test(
+                testCase.name,
+              )) ||
+            (scenario === hostedInventory &&
+              /^branches\/(raw\/)?populated\/(json|stream-json|yaml|toml)$/.test(testCase.name))
+          ) {
+            // See README.md's approved branch region difference. Only the added field is removed.
+            const output = normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence);
+            const historical = output.replace(branchRegionField, "");
+            expect(historical).not.toBe(output);
+            expect(historical).toBe(
+              normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
             );
           } else {
             expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
