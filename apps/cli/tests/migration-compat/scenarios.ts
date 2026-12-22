@@ -31,6 +31,7 @@ import {
 } from "./postgres-config.scenario.ts";
 import { domains } from "./domains.scenario.ts";
 import { encryption } from "./encryption.scenario.ts";
+import { sso, ssoFailures } from "./sso.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
@@ -75,6 +76,8 @@ export const scenarios: readonly Scenario[] = [
   migrationNew,
   networkRestrictions,
   sslEnforcement,
+  sso,
+  ssoFailures,
   postgresConfig,
   postgresConfigMissingToken,
   postgresConfigMixedFailures,
