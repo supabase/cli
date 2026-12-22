@@ -43,6 +43,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -78,6 +81,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -107,6 +113,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -136,6 +145,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -163,6 +175,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

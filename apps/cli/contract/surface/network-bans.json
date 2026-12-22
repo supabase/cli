@@ -36,6 +36,9 @@
       "summary": "Get the current network bans",
       "description": "Get the current network bans.",
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -65,6 +68,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {

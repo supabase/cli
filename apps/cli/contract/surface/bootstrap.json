@@ -27,6 +27,9 @@
         }
       ],
       "target": "account",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

@@ -4,6 +4,8 @@ import { searchSurfaceShards } from "../../../contract/surface/manifest.ts";
 import { commandPolicies, type ApiCommandPolicy } from "../../commands/api/api-command-policy.ts";
 import { apiCommands } from "../../commands/api/generated.ts";
 import type { SearchHintsInput } from "../../command-internal/search-hints.ts";
+import { isStopword, tokenize } from "../engine/text.ts";
+import { evalSets } from "../eval/ranking-record.ts";
 import {
   SearchSurfaceShard,
   type SearchEntry,
@@ -19,6 +21,11 @@ const MAX_COMMAND_KEYWORDS = 8;
 const MAX_FLAG_INTENTS = 3;
 const MAX_FLAG_KEYWORDS = 5;
 const MAX_INTENT_LENGTH = 80;
+
+const MIN_COPIED_QUERY_TERMS = 3;
+
+/** Reviewed: the usual name of a backup feature, which a hint may use whatever a query says. */
+const ALLOWED_QUERY_COPIES: ReadonlySet<string> = new Set(["point time recovery"]);
 
 const decodeShard = Schema.decodeUnknownEffect(SearchSurfaceShard);
 
@@ -43,6 +50,28 @@ const textProblems = (where: string, { intents, keywords }: SearchHintSet) => [
     .filter((intent) => intent.length > MAX_INTENT_LENGTH)
     .map((intent) => `${where}: intent over ${MAX_INTENT_LENGTH} characters: ${intent}`),
 ];
+
+const significantTerms = (text: string): ReadonlyArray<string> =>
+  tokenize(text).filter((term) => !isStopword(term));
+
+const containsTerms = (haystack: ReadonlyArray<string>, needle: ReadonlyArray<string>): boolean =>
+  haystack.some((_term, at) => needle.every((term, offset) => haystack[at + offset] === term));
+
+/** The queries of three or more terms that a hint text repeats whole, as a run of its own terms. */
+const copiedQueries = (
+  hintTexts: ReadonlyArray<string>,
+  queries: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  const hints = hintTexts.map(significantTerms);
+  return queries.filter((query) => {
+    const terms = significantTerms(query);
+    return (
+      terms.length >= MIN_COPIED_QUERY_TERMS &&
+      !ALLOWED_QUERY_COPIES.has(terms.join(" ")) &&
+      hints.some((hint) => containsTerms(hint, terms))
+    );
+  });
+};
 
 const decoded = Effect.runSync(Effect.forEach(searchSurfaceShards, (shard) => decodeShard(shard)));
 const allEntries = decoded.flatMap(({ entries }) => entries);
@@ -149,6 +178,19 @@ describe("the committed command search surface", () => {
     expect(wrong.map(pathOf)).toEqual([]);
   });
 
+  it("names only listed flags in what changes a command's impact", () => {
+    const unknown = allEntries.flatMap(({ path, flags, impact }) =>
+      (impact?.when ?? [])
+        .filter(({ flag }) => !(flags ?? []).some(({ name }) => name === flag))
+        .map(({ flag }) => `${path.join(" ")} --${flag}`),
+    );
+
+    expect(unknown).toEqual([]);
+    expect(entryAt("legacy", "stop")?.impact?.when).toEqual([
+      { flag: "no-backup", impact: "destructive" },
+    ]);
+  });
+
   it("keeps the hints of wrapped production flags", () => {
     const dataOnly = entryAt("legacy", "db dump")?.flags?.find(({ name }) => name === "data-only");
 
@@ -187,6 +229,32 @@ describe("the committed command search surface", () => {
       stack?.entries.filter(({ gate, selection }) => gate !== "stack" || selection !== "all"),
     ).toEqual([]);
     expect(entryAt("legacy", "stack start")).toBeDefined();
+  });
+
+  describe("the eval queries", () => {
+    const queries = evalSets.flatMap(({ queries: own }) => own.map(({ q }) => q));
+
+    it("are not copied into a hint", () => {
+      const hintTexts = allEntries.flatMap(({ hints, flags }) =>
+        [
+          hints,
+          ...(flags ?? []).flatMap((flag) => (flag.hints === undefined ? [] : [flag.hints])),
+        ].flatMap(({ intents, keywords }) => [...intents, ...keywords]),
+      );
+
+      expect(copiedQueries(hintTexts, queries)).toEqual([]);
+    });
+
+    it("are found in a hint only when it repeats three or more of their terms whole and in order", () => {
+      const repeats = (hint: string, query: string) => copiedQueries([hint], [query]).length === 1;
+
+      expect(repeats("recover data from yesterday's backup", "recover data from yesterday")).toBe(
+        true,
+      );
+      expect(repeats("recover data from yesterday's backup", "recover yesterday data")).toBe(false);
+      expect(repeats("recovered data yesterday", "recover data yesterday")).toBe(false);
+      expect(repeats("recover data yesterday", "recover data")).toBe(false);
+    });
   });
 
   describe("the stack backend's top-level aliases", () => {
