@@ -221,8 +221,7 @@ jobs:
     # matter only — nothing it executes may come from that checkout. Prompts, the findings schema,
     # and the validation script are all read from a separate trusted default-branch checkout
     # (`path: trusted` below). The job holds no write permissions and no secrets beyond
-    # ANTHROPIC_API_KEY, which Claude never holds (see "Start Anthropic proxy"). `--allowedTools`
-    # only pre-approves tools, so Claude can still run read-only Bash commands.
+    # ANTHROPIC_API_KEY, which Claude never holds (see "Start Anthropic proxy").
     permissions:
       contents: read
       pull-requests: read
@@ -308,8 +307,8 @@ jobs:
             --globalconfig "${RUNNER_TEMP}/ai-review-npmrc-global" \
             --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.354
 
-      # Claude can read any file its user can, including `/proc/<pid>/environ`, so the key stays in
-      # this proxy and Claude runs as a separate user.
+      # Claude reads untrusted PR content, so the key stays in this proxy and Claude runs in a
+      # container that cannot see it.
       - name: Start Anthropic proxy
         working-directory: trusted
         env:
@@ -341,38 +340,40 @@ jobs:
             });
             console.log("ready");
           ' 2> "$RUNNER_TEMP/anthropic-proxy.log") || { cat "$RUNNER_TEMP/anthropic-proxy.log"; exit 1; }
-          sudo useradd --create-home ai-review
-          chmod o+x "$HOME"
 
-      # Security-critical invariant: PR code is only ever read by `claude`, in the `pr`-cwd
-      # subshell below — no other command in this job, including any `bun` call, runs with a cwd
-      # inside `pr`. `bun` auto-loads `bunfig.toml` (arbitrary `preload` code) and `.env` from its
-      # cwd, so a `pr`-cwd `bun` call would let a PR-authored `bunfig.toml` execute as the user
-      # running the Anthropic proxy. `claude` is a standalone binary unaffected by `bunfig.toml`;
-      # `--bare` disables hooks/MCP/CLAUDE.md, and `--strict-mcp-config` guards against a future
-      # CLI regression. `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` keeps the 1M context window and
-      # the refusal fallback, which the CLI drops for a custom base URL.
+      # Security-critical invariant: PR code is only ever read by `claude`, inside the container
+      # below — no other command in this job, including any `bun` call, runs with a cwd inside
+      # `pr`. `bun` auto-loads `bunfig.toml` (arbitrary `preload` code) and `.env` from its cwd, so
+      # a `pr`-cwd `bun` call would let a PR-authored `bunfig.toml` execute as the user running the
+      # Anthropic proxy. The container has no shell and no writable host path, and only its stdout
+      # is parsed. `--restricted` ignores the PR's settings, hooks and CLAUDE.md, and
+      # `--strict-mcp-config` its MCP servers. `--bare` is avoided because it also drops
+      # Grep and Glob.
       - name: Run Claude review
         working-directory: trusted
         run: |
           # GitHub launches this with `bash -e`; the retry loop below inspects
           # exit codes manually (a non-zero `claude` is expected and retried),
-          # so errexit must be OFF — otherwise the failing subshell aborts the
+          # so errexit must be OFF — otherwise the failing command aborts the
           # step before cli_exit/is_error are checked and the retry never runs.
           set +e -uo pipefail
           success=false
           for attempt in 1 2; do
-            (
-              cd "$GITHUB_WORKSPACE/pr" &&
-              sudo -H -u ai-review env PATH="$PATH" ANTHROPIC_API_KEY=held-by-the-proxy \
-                ANTHROPIC_BASE_URL=http://127.0.0.1:8787 _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1 \
-                claude --bare --strict-mcp-config -p "$(cat "$GITHUB_WORKSPACE/trusted/.github/ai-review/claude-review-prompt.md")" \
-                --model "$CLAUDE_MODEL" \
-                --output-format json \
-                --json-schema "$(jq -c 'del(.["$schema"])' "$GITHUB_WORKSPACE/trusted/.github/ai-review/findings.schema.json")" \
-                --allowedTools "Read,Grep,Glob" \
-                --max-turns 200
-            ) > /tmp/ai-review/claude-raw.json
+            docker run --rm --network host --cap-drop ALL --security-opt no-new-privileges \
+              -v "$(command -v claude):/claude:ro" \
+              -v "$GITHUB_WORKSPACE/pr:/pr:ro" -w /pr \
+              -v /tmp/ai-review:/tmp/ai-review:ro \
+              -e ANTHROPIC_API_KEY=held-by-the-proxy \
+              -e ANTHROPIC_BASE_URL=http://127.0.0.1:8787 \
+              gcr.io/distroless/base-debian13:nonroot@sha256:90ec1ffea069bc956aefca8e868eaf22db7126950e25fc63913c07a5c518ec75 \
+              /claude --restricted --strict-mcp-config \
+              -p "$(cat .github/ai-review/claude-review-prompt.md)" \
+              --model "$CLAUDE_MODEL" \
+              --output-format json \
+              --json-schema "$(jq -c 'del(.["$schema"])' .github/ai-review/findings.schema.json)" \
+              --tools "Read,Grep,Glob" \
+              --add-dir /tmp/ai-review \
+              --max-turns 200 > /tmp/ai-review/claude-raw.json
             cli_exit=$?
 
             # `--json-schema` makes the CLI populate `.structured_output` on a

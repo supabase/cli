@@ -217,7 +217,7 @@ run 400s on the output schema because of this, drop `pattern`/`minItems` from
   subject matter for Claude — but every file it
   _executes_ (the prompt, `findings.schema.json`, the validation script, even
   the `bun-version-file` used to install the toolchain) comes from a second,
-  separate checkout of the trusted default branch. Claude runs with `--bare`
+  separate checkout of the trusted default branch. Claude runs with `--restricted`
   so it never auto-loads the PR head's own `CLAUDE.md`/`AGENTS.md` as
   instructions. The npm install of the Claude CLI runs with an isolated,
   pinned-registry npm config (`--userconfig /dev/null --globalconfig
@@ -231,17 +231,18 @@ run 400s on the output schema because of this, drop `pattern`/`minItems` from
   from its cwd, so a `pr`-cwd `bun` invocation would let a PR-authored
   `pr/bunfig.toml` execute attacker code as the user running the Anthropic
   proxy. `claude-review`'s "Run Claude review" step keeps
-  `working-directory: trusted` for the whole step and wraps only the `claude`
-  invocation in a `( cd .../pr && ... claude ... )` subshell — `claude` is a
-  standalone binary, not run via `bun`, so `bunfig.toml` never applies to it.
+  `working-directory: trusted` for the whole step and mounts `pr` only into
+  Claude's container — `claude` is a standalone binary, not run via `bun`, so
+  `bunfig.toml` never applies to it.
   Every `bun` process in the pipeline (`validate-findings`, `redact`,
   `validate-merged`, `post`) runs from a trusted checkout.
-- **Claude never holds the API key.** Claude can read any file its user
-  can, including `/proc/<pid>/environ`. `claude-review` therefore gives the key
-  to a loopback proxy that forwards only `POST /v1/messages` and
-  `/v1/messages/count_tokens`, and runs Claude as `ai-review`, a separate user
-  with no sudo that cannot read the proxy's environment. Claude can still run up
-  charges through the proxy, so the key itself should be spend-capped.
+- **Claude never holds the API key.** `claude-review` gives the key to a
+  loopback proxy that forwards only `POST /v1/messages` and
+  `/v1/messages/count_tokens`. Claude runs in a container with no shell, no
+  capabilities and no access to the proxy's process. The PR checkout and
+  `/tmp/ai-review` are mounted read-only, and only Claude's stdout is parsed.
+  Claude can still run up charges through the proxy, so the key itself should be
+  spend-capped.
 - **Codex's sandbox.** `codex-review` sets `safety-strategy: drop-sudo`
   (removes sudo from the process running Codex — the action's own docs call
   out that a sudo-capable process can read secrets like `OPENAI_API_KEY` out
