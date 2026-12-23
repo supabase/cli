@@ -376,7 +376,7 @@ export function argsWithoutHelpForUnknownSubcommand(
 /** Positions of the help flag in argv, as `--help`, `-h` or `-h` inside a short cluster. */
 function helpFlagIndexes(
   args: ReadonlyArray<string>,
-  isValueTakingToken: (token: string) => boolean,
+  isValueTakingToken: (token: string) => boolean = isGlobalValueFlagToken,
 ): ReadonlySet<number> {
   const helpIndexes = new Set<number>();
   for (const { token, index } of rootFlagTokens(args, isValueTakingToken)) {
@@ -390,6 +390,17 @@ function helpFlagIndexes(
 }
 
 /**
+ * Whether argv is a bare `help`: `help` is the whole command path and no help flag is set. The
+ * parser reads it as the root (see `argsWithoutBareHelp`), so feature routing must too.
+ */
+export const isBareHelp = (
+  path: ReadonlyArray<string>,
+  args: ReadonlyArray<string>,
+  isValueTakingToken: (token: string) => boolean = isGlobalValueFlagToken,
+): boolean =>
+  path.length === 1 && path[0] === "help" && helpFlagIndexes(args, isValueTakingToken).size === 0;
+
+/**
  * `args` without the word `help` when it is the whole command path, so `supabase help` prints the
  * root help as `supabase` does. The `help` group holds only `search`, and people type `help` alone
  * to see every command. `help --help` still describes the group.
@@ -400,9 +411,9 @@ function argsWithoutBareHelp(
 ): ReadonlyArray<string> {
   if (findCommand(rootCommand, ["help"]) === undefined) return args;
   const isValueTakingToken = valueTakingFlagTokenPredicateForArgv(rootCommand, args);
-  const path = extractCommandPath(args, isValueTakingToken);
-  if (path.length !== 1 || path[0] !== "help") return args;
-  if (helpFlagIndexes(args, isValueTakingToken).size > 0) return args;
+  if (!isBareHelp(extractCommandPath(args, isValueTakingToken), args, isValueTakingToken)) {
+    return args;
+  }
   const index = firstPositionalIndex(args, isValueTakingToken);
   return args[index] === "help" ? args.toSpliced(index, 1) : args;
 }

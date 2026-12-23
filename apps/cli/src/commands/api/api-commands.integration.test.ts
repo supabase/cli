@@ -3240,6 +3240,10 @@ describe("generated warehouse commands", () => {
       // `help <noun>` is not a command, so it reaches no group and reads no group's setting.
       { name: "help completion of a group", args: ["__complete", "help", "ware"], features: [] },
       { name: "help for a group", args: ["help", "warehouse"], features: [] },
+      // A bare `help` prints the root help, so it reads every setting the root help does.
+      { name: "bare help", args: ["help"], features: ["warehouse"] },
+      { name: "bare help after a flag", args: ["--debug", "help"], features: ["warehouse"] },
+      { name: "help for the help group", args: ["help", "--help"], features: [] },
       { name: "inspection parent help", args: ["inspect"], features: [] },
       {
         name: "Warehouse inspection",
