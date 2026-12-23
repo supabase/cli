@@ -294,7 +294,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="config-v${VERSION}"
-          if git ls-remote --tags origin "refs/tags/${tag}" | grep -q .; then
+          if grep -q . < <(git ls-remote --tags origin "refs/tags/${tag}"); then
             echo "Tag ${tag} already on origin; skipping push."
           else
             git tag -a "${tag}" -m "Release ${tag}"
