@@ -38,7 +38,9 @@ import {
   SUGGEST_CA_VERIFICATION,
   SUGGEST_ENV_VAR,
   suggestNetworkRestrictions,
+  appendLinkedProjectSuggestion,
 } from "./connect-errors.ts";
+import { LocalDbRunningError } from "./db-bootstrap/local-db-running.ts";
 import { DbConnection, type PgConnInput } from "./db-connection.service.ts";
 import { IdentityStitch } from "./identity-stitch.ts";
 import {
@@ -961,15 +963,35 @@ export const dbConfigResolverLayer = Layer.effect(
         };
       });
 
-    const resolveLocalStack = (localHost: string, resolveVaultSecrets: boolean) =>
+    const resolveLocalStack = (
+      localHost: string,
+      resolveVaultSecrets: boolean,
+      linkedCheckout: boolean,
+    ) =>
       Effect.gen(function* () {
         const tomlValues = yield* readDbConfig(fs, path, cliSettings.workdir, undefined, {
           resolveVaultSecrets,
         });
         const backend = yield* currentStackBackend;
         if (backend.kind === "stack") {
+          // `--stack` conflicts with `--remote`, so the hint says to drop it; `SUPABASE_STACK` doesn't.
+          const stackFlagPassed =
+            (yield* passedStackSelectorFlag.pipe(provideStackSelector)) !== undefined;
           return {
-            conn: yield* stackDatabaseConn,
+            // A linked checkout can reach the hosted project with `--remote` instead, as the
+            // legacy backend's connect failure says (`localStackSuggestion`).
+            conn: yield* stackDatabaseConn.pipe(
+              Effect.mapError((error) =>
+                linkedCheckout
+                  ? new LocalDbRunningError({
+                      message: error.message,
+                      ...(error.daemonDown === undefined ? {} : { daemonDown: error.daemonDown }),
+                      suggestion: appendLinkedProjectSuggestion(error.suggestion, stackFlagPassed),
+                      cause: error.cause,
+                    })
+                  : error,
+              ),
+            ),
             isLocal: true,
             exposedSchemas: tomlValues.exposedSchemas,
           };
@@ -1080,7 +1102,7 @@ export const dbConfigResolverLayer = Layer.effect(
           yield* commandTarget.announce(renderDbUrlTarget(resolved.conn.host, resolved.conn.port));
           return { ...resolved, target };
         }
-        const resolved = yield* resolveLocalStack(localHost, resolveVaultSecrets);
+        const resolved = yield* resolveLocalStack(localHost, resolveVaultSecrets, linkedCheckout);
         yield* commandTarget.announce(renderLocalTarget(resolved.conn.host, resolved.conn.port));
         return {
           ...resolved,
