@@ -1,12 +1,10 @@
-# The tag pinned below is generated from packages/stack/src/Artifacts.ts by
-# apps/cli/scripts/render-service-dockerfile.ts, for these aliases only: pg, pg15, mailpit,
-# postgrest, pgmeta, studio, imgproxy, edgeruntime, vector, supavisor, gotrue, realtime, storage,
-# logflare. Do not hand-edit those tags; a CI drift check enforces this. Run the generator after
-# a catalog update. Everything else in this file (this comment, kong, the one-shot job
-# images) is hand- or Dependabot-managed. Keep a line between image lines: git conflicts on edits to
-# adjacent lines, and catalog PRs for neighbouring aliases are often open at the same time.
-# After any edit, including a Dependabot bump, run `pnpm run generate` in apps/cli to refresh
-# service-images-dockerfile.generated.ts, which embeds this file; a drift test fails until then.
+# Dockerfile is generated from Dockerfile.template by apps/cli/scripts/render-service-dockerfile.ts:
+# edit the template, never Dockerfile. An image without a tag in the template gets it from the slim
+# pins in packages/stack/src/artifact-pins.json. After an edit to either, run
+# `bun apps/cli/scripts/render-service-dockerfile.ts` and then `pnpm run generate` in apps/cli, which
+# embeds Dockerfile in service-images-dockerfile.generated.ts; drift tests fail until then.
+# Keep a line between image lines: git conflicts on edits to adjacent lines, and catalog PRs for
+# neighbouring aliases are often open at the same time.
 FROM supabase/postgres:17.12.0.012 AS pg
 
 FROM supabase/postgres:15.20.0.012 AS pg15

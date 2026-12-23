@@ -33,7 +33,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      # `Artifacts.ts` and `render-service-dockerfile.ts` import locked workspace dependencies.
+      # `render-service-dockerfile.ts` and the stack catalog import locked workspace dependencies.
       - name: Setup
         uses: ./.github/actions/setup
         with:
@@ -148,12 +148,11 @@ jobs:
             git checkout -B "$branch" "$BASE_SHA"
 
             env -u APP_TOKEN bun .github/scripts/sync-artifacts-catalog.ts --service "$SERVICE" --release "$release"
-            env -u APP_TOKEN -u GITHUB_TOKEN pnpm exec oxfmt --config .oxfmtrc.json packages/stack/src/Artifacts.ts
             env -u APP_TOKEN -u GITHUB_TOKEN bun apps/cli/scripts/render-service-dockerfile.ts
             env -u APP_TOKEN -u GITHUB_TOKEN bun apps/cli/scripts/generate-embedded-content.ts
 
             generated_files=(
-              packages/stack/src/Artifacts.ts
+              packages/stack/src/artifact-pins.json
               apps/cli/src/shared/services/Dockerfile
               apps/cli/src/shared/services/service-images-dockerfile.generated.ts
             )

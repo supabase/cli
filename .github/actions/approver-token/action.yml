@@ -1,0 +1,30 @@
+name: Approver token
+description: Mint a short-lived token that can only review pull requests in this repository. The job needs the id-token write permission.
+
+outputs:
+  token:
+    description: Approver token
+    value: ${{ steps.mint.outputs.token }}
+
+runs:
+  using: composite
+  steps:
+    # The credential server only accepts the default branch's bot-pr-auto-merge.yml and sync-repair.yml.
+    - name: Mint approver token
+      id: mint
+      shell: bash
+      env:
+        SERVER_URL: https://6bcmt2ap3kmkyzs4wipclhtawm0wkpro.lambda-url.eu-central-1.on.aws/token
+        AUDIENCE: oidc-gh.supabase.internal
+      run: |
+        set -euo pipefail
+        oidc="$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)"
+        echo "::add-mask::$oidc"
+        if ! response="$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $oidc" -H "Content-Type: application/json" \
+          --data '{"app":"cli-bot-pr-approver","repositories":["cli"]}' "$SERVER_URL")"; then
+          echo "::error::Minting the approver token failed: $(jq -r '.error // .' <<< "$response" 2>/dev/null || printf '%s' "$response")"
+          exit 1
+        fi
+        token="$(jq -er .token <<< "$response")"
+        echo "::add-mask::$token"
+        echo "token=$token" >> "$GITHUB_OUTPUT"

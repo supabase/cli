@@ -64,14 +64,9 @@ const unusedFetchProvenance: RevisionIo["fetchProvenance"] = async () => {
   throw new Error("fetchProvenance should not be called for this service");
 };
 
-/**
- * Runs the repo's pinned `oxfmt` binary over `source`, the way `slim-release-published.yml`
- * formats the catalog after every write, so parsing tests exercise real formatter output
- * (line-wrapping, trailing commas) instead of a hand-written single-line literal.
- */
 async function formatWithOxfmt(source: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "sync-artifacts-catalog-"));
-  const filePath = join(dir, "Artifacts.ts");
+  const filePath = join(dir, "artifact-pins.json");
   try {
     await writeFile(filePath, source);
     const proc = Bun.spawn(["node_modules/.bin/oxfmt", "--config", ".oxfmtrc.json", filePath], {
@@ -86,120 +81,63 @@ async function formatWithOxfmt(source: string): Promise<string> {
   }
 }
 
-/**
- * A resolved `ArtifactPin` literal, for fixtures that exercise refreshing an already-resolved
- * catalog entry to a new revision (the committed catalog only carries resolved pins). `seed` keys a real, distinct digest via the module's `digest` helper.
- */
-function resolvedPinLiteral(
-  service: string,
-  version: string,
-  revision: number,
-  seed: string,
-): string {
-  return `{ upstreamVersion: "${version}", revision: ${revision}, image: "ghcr.io/supabase/cli/${service}:${version}-r${revision}@${digest(seed)}", natives: {} }`;
-}
+const pin = (service: string, version: string, revision: number, seed = service) => ({
+  upstreamVersion: version,
+  revision,
+  image: `ghcr.io/supabase/cli/${service}:${version}-r${revision}@${digest(seed)}`,
+  upstreamImage: `supabase/${service}:${version}`,
+  natives: nativeDigests(seed),
+});
+type Pin = ReturnType<typeof pin>;
+type Pins = { readonly default: Pin; readonly additional: ReadonlyArray<Pin> };
 
-const postgres17Pin = resolvedPinLiteral("postgres", "17.6.1.168", 0, "postgres-17");
-/**
- * The default pin's `image` field, quoted. A formatter may move a long property value onto its
- * own line, but never breaks a string literal's contents — so this survives real formatting the
- * way asserting the whole (potentially re-wrapped) `postgres17Pin` literal would not.
- */
-const postgres17Image = `"ghcr.io/supabase/cli/postgres:17.6.1.168-r0@${digest("postgres-17")}"`;
+/** The text of a pins file, each service listing its default pin first. */
+const catalogOf = (services: Readonly<Record<string, readonly [Pin, ...Pin[]]>>): string =>
+  JSON.stringify(
+    Object.fromEntries(
+      Object.entries(services).map(([service, [first, ...additional]]) => [
+        service,
+        { default: first, additional },
+      ]),
+    ),
+  );
 
-const fixture = `const workloadCatalog = {
-  database: definition(
-    "postgres",
-    ${postgres17Pin},
-    "bin/supabase-postgres-start",
-    ["bin/supabase-postgres-start"],
-    { "15.14.1.168": ${resolvedPinLiteral("postgres", "15.14.1.168", 0, "postgres-15")} },
-  ),
-  rest: definition("postgrest", ${resolvedPinLiteral("postgrest", "v16.2", 0, "postgrest")}, "bin/postgrest"),
-  storage: definition("storage", ${resolvedPinLiteral("storage", "v1.73.0", 0, "storage")}, "bin/storage", ["bin/storage"]),
-  analytics: definition(
-    "analytics",
-    ${resolvedPinLiteral("analytics", "v1.50.9", 0, "analytics")},
-    "bin/logflare",
-  ),
+const pinsOf = (source: string, service: string): Pins => {
+  const pins = (JSON.parse(source) as Record<string, Pins>)[service];
+  if (pins === undefined) throw new Error(`${service} is not in the catalog`);
+  return pins;
 };
-`;
 
-const vectorFixture = `const workloadCatalog = {
-  vector: definition("vector", ${resolvedPinLiteral("vector", "0.53.0", 0, "vector")}, "bin/vector"),
-};
-`;
+const postgres17Pin = pin("postgres", "17.6.1.168", 0, "postgres-17");
+const postgres15Pin = pin("postgres", "15.14.1.168", 0, "postgres-15");
 
-/**
- * Fixtures for `planSlimUpdates`: a committed catalog always carries resolved pins, so these
- * give every pin a real revision.
- */
-const plannerFixture = `const workloadCatalog = {
-  rest: definition(
-    "postgrest",
-    {
-      upstreamVersion: "v16.2",
-      revision: 0,
-      image: "ghcr.io/supabase/cli/postgrest:v16.2-r0@sha256:1111111111111111111111111111111111111111111111111111111111111",
-      natives: {},
-    },
-    "bin/postgrest",
-  ),
-  storage: definition(
-    "storage",
-    {
-      upstreamVersion: "v1.73.0",
-      revision: 0,
-      image: "ghcr.io/supabase/cli/storage:v1.73.0-r0@sha256:2222222222222222222222222222222222222222222222222222222222222",
-      natives: {},
-    },
-    "bin/storage",
-    ["bin/storage"],
-  ),
-};
-`;
+const fixture = catalogOf({
+  postgres: [postgres17Pin, postgres15Pin],
+  postgrest: [pin("postgrest", "v16.2", 0)],
+  storage: [pin("storage", "v1.73.0", 0)],
+  analytics: [pin("analytics", "v1.50.9", 0)],
+});
 
-/** Postgres carries two lines (17 default, 15 additional), both resolved. */
-const postgresPlannerFixture = `const workloadCatalog = {
-  database: definition(
-    "postgres",
-    {
-      upstreamVersion: "17.6.1.168",
-      revision: 1,
-      image: "ghcr.io/supabase/cli/postgres:17.6.1.168-r1@sha256:3333333333333333333333333333333333333333333333333333333333333",
-      natives: {},
-    },
-    "bin/supabase-postgres-start",
-    ["bin/supabase-postgres-start"],
-    {
-      "15.14.1.168": {
-        upstreamVersion: "15.14.1.168",
-        revision: 3,
-        image: "ghcr.io/supabase/cli/postgres:15.14.1.168-r3@sha256:4444444444444444444444444444444444444444444444444444444444444",
-        natives: {},
-      },
-    },
-  ),
-};
-`;
+const vectorFixture = catalogOf({ vector: [pin("vector", "0.53.0", 0)] });
 
-/** `postgresPlannerFixture` plus a resolved OrioleDB line beside stock 17. */
-const postgresOrioleFixture = postgresPlannerFixture.replace(
-  `        natives: {},
-      },
-    },
-  ),`,
-  `        natives: {},
-      },
-      "17.11.0.002-orioledb": {
-        upstreamVersion: "17.11.0.002-orioledb",
-        revision: 0,
-        image: "ghcr.io/supabase/cli/postgres:17.11.0.002-orioledb-r0@sha256:5555555555555555555555555555555555555555555555555555555555555",
-        natives: {},
-      },
-    },
-  ),`,
-);
+const plannerFixture = catalogOf({
+  postgrest: [pin("postgrest", "v16.2", 0)],
+  storage: [pin("storage", "v1.73.0", 0)],
+});
+
+/** Postgres carries two lines: 17 default, 15 additional. */
+const postgresPlannerFixture = catalogOf({
+  postgres: [pin("postgres", "17.6.1.168", 1), pin("postgres", "15.14.1.168", 3)],
+});
+
+/** `postgresPlannerFixture` plus an OrioleDB line beside stock 17. */
+const postgresOrioleFixture = catalogOf({
+  postgres: [
+    pin("postgres", "17.6.1.168", 1),
+    pin("postgres", "15.14.1.168", 3),
+    pin("postgres", "17.11.0.002-orioledb", 0),
+  ],
+});
 
 describe("validateSlimReleasePublishedPayload", () => {
   test("rejects a newline injected into upstream_version", () => {
@@ -335,19 +273,7 @@ describe("planSlimUpdates", () => {
   });
 
   test("a held service skips the upgrade with a warning but still takes the pinned upstream's hotfix", () => {
-    const analyticsFixture = `const workloadCatalog = {
-  analytics: definition(
-    "analytics",
-    {
-      upstreamVersion: "v1.50.15",
-      revision: 1,
-      image: "ghcr.io/supabase/cli/analytics:v1.50.15-r1@sha256:4444444444444444444444444444444444444444444444444444444444444",
-      natives: {},
-    },
-    "bin/analytics",
-  ),
-};
-`;
+    const analyticsFixture = catalogOf({ analytics: [pin("analytics", "v1.50.15", 1)] });
 
     const { updates, warnings } = planSlimUpdates(analyticsFixture, "analytics", [
       "analytics-v1.50.15-r2",
@@ -389,7 +315,7 @@ describe("planSlimUpdates", () => {
     // The ignored major-18 tag is warned about, but doesn't block the two valid updates
     // alongside it: a warning never corrupts or swallows the plan.
     expect(warnings).toEqual([
-      "::warning ::postgres 18.0.0.001 is not on a release line packages/stack/src/Artifacts.ts carries for it; ignoring postgres-18.0.0.001-r0.",
+      "::warning ::postgres 18.0.0.001 is not on a release line packages/stack/src/artifact-pins.json carries for it; ignoring postgres-18.0.0.001-r0.",
     ]);
     expect(updates).toEqual([
       {
@@ -414,19 +340,7 @@ describe("planSlimUpdates", () => {
   });
 
   test("Studio: a newer date upgrades; the same date with a different sha does not", () => {
-    const studioFixture = `const workloadCatalog = {
-  studio: definition(
-    "studio",
-    {
-      upstreamVersion: "2026.09.14-sha-aaaaaaa",
-      revision: 0,
-      image: "ghcr.io/supabase/cli/studio:2026.09.14-sha-aaaaaaa-r0@sha256:1111111111111111111111111111111111111111111111111111111111111",
-      natives: {},
-    },
-    "bin/studio",
-  ),
-};
-`;
+    const studioFixture = catalogOf({ studio: [pin("studio", "2026.09.14-sha-aaaaaaa", 0)] });
 
     const sameDate = planSlimUpdates(studioFixture, "studio", ["studio-2026.09.14-sha-bbbbbbb-r0"]);
     expect(sameDate.updates).toEqual([]);
@@ -448,19 +362,7 @@ describe("planSlimUpdates", () => {
   });
 
   test("Studio: a year rollover upgrades even though releaseLine differs (single-pin services accept any upstream)", () => {
-    const studioFixture = `const workloadCatalog = {
-  studio: definition(
-    "studio",
-    {
-      upstreamVersion: "2026.09.28-sha-5e59b60",
-      revision: 0,
-      image: "ghcr.io/supabase/cli/studio:2026.09.28-sha-5e59b60-r0@sha256:5555555555555555555555555555555555555555555555555555555555555",
-      natives: {},
-    },
-    "bin/studio",
-  ),
-};
-`;
+    const studioFixture = catalogOf({ studio: [pin("studio", "2026.09.28-sha-5e59b60", 0)] });
 
     const { updates, warnings } = planSlimUpdates(studioFixture, "studio", [
       "studio-2027.01.01-sha-abcdef0-r0",
@@ -639,19 +541,19 @@ describe("planSlimUpdates", () => {
 
     expect(updates).toEqual([]);
     expect(warnings).toEqual([
-      "::warning ::postgres 18.0.0.001-orioledb is not on a release line packages/stack/src/Artifacts.ts carries for it; ignoring postgres-18.0.0.001-orioledb-r0.",
+      "::warning ::postgres 18.0.0.001-orioledb is not on a release line packages/stack/src/artifact-pins.json carries for it; ignoring postgres-18.0.0.001-orioledb-r0.",
     ]);
   });
 
   test("postgres: a catalog with no additional pin ignores a new OrioleDB line it could not insert", () => {
-    const singlePin = `${postgresPlannerFixture.slice(0, postgresPlannerFixture.indexOf('    {\n      "15.14.1.168"'))}  ),\n};\n`;
+    const singlePin = catalogOf({ postgres: [pin("postgres", "17.6.1.168", 1)] });
     const { updates, warnings } = planSlimUpdates(singlePin, "postgres", [
       "postgres-17.11.0.002-orioledb-r0",
     ]);
 
     expect(updates).toEqual([]);
     expect(warnings).toEqual([
-      "::warning ::postgres 17.11.0.002-orioledb is not on a release line packages/stack/src/Artifacts.ts carries for it; ignoring postgres-17.11.0.002-orioledb-r0.",
+      "::warning ::postgres 17.11.0.002-orioledb is not on a release line packages/stack/src/artifact-pins.json carries for it; ignoring postgres-17.11.0.002-orioledb-r0.",
     ]);
   });
 
@@ -677,19 +579,7 @@ describe("planSlimUpdates", () => {
     // release tag whose upstream portion isn't newline-only-unsafe (`.` already excludes
     // newlines) yet still fails `UPSTREAM_VERSION_PATTERN`. Every value the planner emits is
     // checked, regardless of source.
-    const adversarial = `const workloadCatalog = {
-  rest: definition(
-    "postgrest",
-    {
-      upstreamVersion: "v16.2 injected",
-      revision: 0,
-      image: "ghcr.io/supabase/cli/postgrest:v16.2-r0@sha256:2222222222222222222222222222222222222222222222222222222222222",
-      natives: {},
-    },
-    "bin/postgrest",
-  ),
-};
-`;
+    const adversarial = catalogOf({ postgrest: [pin("postgrest", "v16.2 injected", 0)] });
 
     expect(() =>
       planSlimUpdates(adversarial, "postgrest", ["postgrest-v16.2 injected-r1"]),
@@ -703,7 +593,7 @@ describe("planSlimUpdates", () => {
 
     expect(updates).toEqual([]);
     expect(warnings).toEqual([
-      "::warning ::packages/stack/src/Artifacts.ts has no slim entry for no-such-service; nothing to plan.",
+      "::warning ::packages/stack/src/artifact-pins.json has no slim entry for no-such-service; nothing to plan.",
     ]);
   });
 });
@@ -720,7 +610,7 @@ describe("planUpdatesForService (the plan-updates transport's IO seam)", () => {
     });
 
     expect(result.warnings).toEqual([
-      "::warning ::postgres 18.0.0.001 is not on a release line packages/stack/src/Artifacts.ts carries for it; ignoring postgres-18.0.0.001-r0.",
+      "::warning ::postgres 18.0.0.001 is not on a release line packages/stack/src/artifact-pins.json carries for it; ignoring postgres-18.0.0.001-r0.",
     ]);
     expect(result.updates).toEqual([
       {
@@ -817,13 +707,9 @@ describe("runPlanUpdates (the actual plan-updates CLI mode, not just the pure pl
     // parsing, `--expect-release`'s visibility wait, the network lister, and the file/stdout
     // wiring together, not just the pure planner or an in-process stub.
     const catalog = await Bun.file(CATALOG_PATH).text();
-    const pinMatch =
-      /definition\(\s*"postgrest",\s*\{\s*upstreamVersion:\s*"([^"]+)",\s*revision:\s*(\d+)/.exec(
-        catalog,
-      );
-    if (pinMatch === null) throw new Error("postgrest pin not found in the real catalog");
-    const pinnedUpstream = pinMatch[1] as string;
-    const pinnedRevision = Number(pinMatch[2]);
+    const { default: pinned } = pinsOf(catalog, "postgrest");
+    const pinnedUpstream = pinned.upstreamVersion;
+    const pinnedRevision = pinned.revision;
     // Higher than any real pinned postgrest version, so it always plans as an upgrade.
     const dispatchedRelease = "v1000.0-r0";
 
@@ -1043,14 +929,14 @@ describe("refreshCatalogPin", () => {
       previousVersion: "v1.50.9",
       target: "default",
     });
-    expect(result.source).toContain("revision: 1");
+    expect(result.source).toContain('"revision": 1');
     expect(result.source).toContain(
-      `image: "ghcr.io/supabase/cli/analytics:v1.50.9-r1@${digest("h")}"`,
+      `"image": "ghcr.io/supabase/cli/analytics:v1.50.9-r1@${digest("h")}"`,
     );
-    expect(result.source).toContain('upstreamImage: "supabase/logflare:1.50.9"');
+    expect(result.source).toContain('"upstreamImage": "supabase/logflare:1.50.9"');
   });
 
-  test("a resolved pin survives real formatting and can be refreshed again", async () => {
+  test("a written pin can be refreshed again", async () => {
     const first = nativeDigests("i");
     const firstIo: RevisionIo = {
       listReleaseTags: async () => ["postgrest-v16.2-r0"],
@@ -1068,11 +954,6 @@ describe("refreshCatalogPin", () => {
     });
     expect(written.update?.revision).toBe(0);
 
-    const formatted = await formatWithOxfmt(written.source);
-    // The formatter actually wrapped the literal onto several lines with trailing commas;
-    // otherwise this test would not be exercising what it claims to.
-    expect(formatted.split("\n").length).toBeGreaterThan(written.source.split("\n").length);
-
     const second = nativeDigests("k");
     const secondIo: RevisionIo = {
       listReleaseTags: async () => ["postgrest-v16.2-r0", "postgrest-v16.2-r1"],
@@ -1084,7 +965,7 @@ describe("refreshCatalogPin", () => {
       fetchProvenance: unusedFetchProvenance,
     };
     const refreshed = await refreshCatalogPin({
-      catalog: formatted,
+      catalog: written.source,
       service: "postgrest",
       io: secondIo,
     });
@@ -1096,12 +977,12 @@ describe("refreshCatalogPin", () => {
       previousVersion: "v16.2",
       target: "default",
     });
-    expect(refreshed.source).toContain("revision: 1");
+    expect(refreshed.source).toContain('"revision": 1');
     expect(refreshed.source).toContain(second["darwin-arm64"].archive);
-    expect(refreshed.source).toContain('upstreamImage: "postgrest/postgrest:v16.2"');
+    expect(refreshed.source).toContain('"upstreamImage": "postgrest/postgrest:v16.2"');
   });
 
-  test("refreshes the Postgres 15 additional pin, including after formatting", async () => {
+  test("refreshes the Postgres 15 additional pin, repeatedly", async () => {
     const digests = nativeDigests("m");
     const io: RevisionIo = {
       listReleaseTags: async () => ["postgres-15.14.1.168-r0"],
@@ -1127,9 +1008,8 @@ describe("refreshCatalogPin", () => {
       target: "additional",
     });
     // The default (17.x) postgres line is untouched.
-    expect(written.source).toContain(postgres17Image);
+    expect(pinsOf(written.source, "postgres").default).toEqual(postgres17Pin);
 
-    const formatted = await formatWithOxfmt(written.source);
     const nextDigests = nativeDigests("o");
     const nextIo: RevisionIo = {
       listReleaseTags: async () => ["postgres-15.14.1.168-r0", "postgres-15.14.1.168-r1"],
@@ -1142,7 +1022,7 @@ describe("refreshCatalogPin", () => {
     };
 
     const refreshed = await refreshCatalogPin({
-      catalog: formatted,
+      catalog: written.source,
       service: "postgres",
       upstream: "15.14.1.168",
       io: nextIo,
@@ -1155,12 +1035,12 @@ describe("refreshCatalogPin", () => {
       previousVersion: "15.14.1.168",
       target: "additional",
     });
-    expect(refreshed.source).toContain(postgres17Image);
+    expect(pinsOf(refreshed.source, "postgres").default).toEqual(postgres17Pin);
     expect(refreshed.source).toContain(nextDigests["linux-arm64"].manifest);
-    expect(refreshed.source).toContain('upstreamImage: "supabase/postgres:15.14.1.168"');
+    expect(refreshed.source).toContain('"upstreamImage": "supabase/postgres:15.14.1.168"');
   });
 
-  test("moves the Postgres 15 additional pin to a new upstream version, updating its key", async () => {
+  test("moves the Postgres 15 additional pin to a new upstream version", async () => {
     const digests = nativeDigests("u");
     const io: RevisionIo = {
       listReleaseTags: async () => ["postgres-15.19.0.002-r0"],
@@ -1185,14 +1065,12 @@ describe("refreshCatalogPin", () => {
       previousVersion: "15.14.1.168",
       target: "additional",
     });
-    // The old key is gone; the new key matches the resolved pin's `upstreamVersion`.
-    expect(written.source).not.toContain('"15.14.1.168"');
-    expect(written.source).toContain('"15.19.0.002": { upstreamVersion: "15.19.0.002"');
+    expect(
+      pinsOf(written.source, "postgres").additional.map((entry) => entry.upstreamVersion),
+    ).toEqual(["15.19.0.002"]);
     // The default (17.x) postgres line is untouched.
-    expect(written.source).toContain(postgres17Image);
+    expect(pinsOf(written.source, "postgres").default).toEqual(postgres17Pin);
 
-    // The renamed key resolves the entry again after real formatting, e.g. for a later hotfix.
-    const formatted = await formatWithOxfmt(written.source);
     const nextDigests = nativeDigests("w");
     const nextIo: RevisionIo = {
       listReleaseTags: async () => ["postgres-15.19.0.002-r0", "postgres-15.19.0.002-r1"],
@@ -1204,7 +1082,7 @@ describe("refreshCatalogPin", () => {
       fetchProvenance: unusedFetchProvenance,
     };
     const refreshed = await refreshCatalogPin({
-      catalog: formatted,
+      catalog: written.source,
       service: "postgres",
       upstream: "15.19.0.002",
       io: nextIo,
@@ -1218,7 +1096,7 @@ describe("refreshCatalogPin", () => {
       target: "additional",
     });
     expect(refreshed.source).toContain(nextDigests["linux-arm64"].manifest);
-    expect(refreshed.source).toContain('upstreamImage: "supabase/postgres:15.19.0.002"');
+    expect(refreshed.source).toContain('"upstreamImage": "supabase/postgres:15.19.0.002"');
   });
 });
 
@@ -1252,15 +1130,13 @@ describe("refreshCatalogPin keeps every OrioleDB build", () => {
       revision: 0,
       target: "additional",
     });
-    expect(added.source).toContain(postgres17Image);
-    expect(added.source).toContain('"15.14.1.168": { upstreamVersion: "15.14.1.168"');
-    expect(added.source).toContain(
-      '"17.11.0.002-orioledb": { upstreamVersion: "17.11.0.002-orioledb"',
-    );
+    expect(pinsOf(added.source, "postgres").default).toEqual(postgres17Pin);
+    const [first15, addedOriole] = pinsOf(added.source, "postgres").additional;
+    expect(first15).toEqual(postgres15Pin);
+    expect(addedOriole?.upstreamVersion).toBe("17.11.0.002-orioledb");
 
-    const formatted = await formatWithOxfmt(added.source);
     const hotfixed = await refreshCatalogPin({
-      catalog: formatted,
+      catalog: added.source,
       service: "postgres",
       release: "17.11.0.002-orioledb-r1",
       io: orioleIo(1, "oriole-1"),
@@ -1273,14 +1149,14 @@ describe("refreshCatalogPin keeps every OrioleDB build", () => {
       previousVersion: "17.11.0.002-orioledb",
       target: "additional",
     });
-    expect(hotfixed.source).toContain(postgres17Image);
+    expect(pinsOf(hotfixed.source, "postgres").default).toEqual(postgres17Pin);
     expect(hotfixed.source).toContain(
       `"ghcr.io/supabase/cli/postgres:17.11.0.002-orioledb-r1@${digest("oriole-1")}"`,
     );
     expect(hotfixed.source).not.toContain(digest("oriole-0"));
 
     const newer = await refreshCatalogPin({
-      catalog: await formatWithOxfmt(hotfixed.source),
+      catalog: hotfixed.source,
       service: "postgres",
       release: "17.12.0.001-orioledb-r0",
       io: orioleIo(0, "oriole-next", "17.12.0.001"),
@@ -1424,7 +1300,7 @@ describe("refreshCatalogPin waits for the upstream image", () => {
 
     expect(checked).toEqual(Array(3).fill("supabase/logflare:1.50.9"));
     expect(waits).toHaveLength(2);
-    expect(result.source).toContain('upstreamImage: "supabase/logflare:1.50.9"');
+    expect(result.source).toContain('"upstreamImage": "supabase/logflare:1.50.9"');
   });
 
   test("fails after the bounded attempts when the upstream image never appears, naming the image and how to re-run", async () => {
@@ -1545,7 +1421,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
 
     const result = await refreshCatalogPin({ catalog: fixture, service: "analytics", io });
 
-    expect(result.source).toContain('upstreamImage: "supabase/logflare:1.50.9"');
+    expect(result.source).toContain('"upstreamImage": "supabase/logflare:1.50.9"');
   });
 
   test("falls back to source_image when a target's manifest has no upstream_image (image-derived build)", async () => {
@@ -1562,7 +1438,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
 
     const result = await refreshCatalogPin({ catalog: fixture, service: "analytics", io });
 
-    expect(result.source).toContain('upstreamImage: "supabase/logflare:1.50.9"');
+    expect(result.source).toContain('"upstreamImage": "supabase/logflare:1.50.9"');
   });
 
   test("strips a docker.io prefix and a digest from the resolved upstreamImage", async () => {
@@ -1580,7 +1456,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
 
     const result = await refreshCatalogPin({ catalog: fixture, service: "analytics", io });
 
-    expect(result.source).toContain('upstreamImage: "supabase/logflare:1.50.9"');
+    expect(result.source).toContain('"upstreamImage": "supabase/logflare:1.50.9"');
   });
 
   test("fails loudly when a derived service's manifests disagree across native targets", async () => {
@@ -1627,7 +1503,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
 
     const result = await refreshCatalogPin({ catalog: vectorFixture, service: "vector", io });
 
-    expect(result.source).toContain('upstreamImage: "timberio/vector:0.53.0-alpine"');
+    expect(result.source).toContain('"upstreamImage": "timberio/vector:0.53.0-alpine"');
   });
 
   test.each([
@@ -1663,12 +1539,9 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
 });
 
 describe("against the real catalog", () => {
-  test("a real catalog entry survives real formatting and can be refreshed again", async () => {
+  test("a refreshed real catalog needs no formatting, changes one service, and can be refreshed again", async () => {
     const catalog = await Bun.file(CATALOG_PATH).text();
-    const pinnedVersion = /definition\(\s*"auth",\s*\{\s*upstreamVersion:\s*"([^"]+)"/.exec(
-      catalog,
-    )?.[1];
-    if (pinnedVersion === undefined) throw new Error("auth pin not found in the real catalog");
+    const pinnedVersion = pinsOf(catalog, "auth").default.upstreamVersion;
 
     const first = nativeDigests("q");
     const firstIo: RevisionIo = {
@@ -1683,8 +1556,10 @@ describe("against the real catalog", () => {
     const written = await refreshCatalogPin({ catalog, service: "auth", io: firstIo });
     expect(written.update?.revision).toBe(0);
 
-    const formatted = await formatWithOxfmt(written.source);
-    expect(formatted).toContain(`upstreamVersion: "${pinnedVersion}"`);
+    expect(await formatWithOxfmt(written.source)).toBe(written.source);
+    const { auth: _before, ...othersBefore } = JSON.parse(catalog);
+    const { auth: _after, ...othersAfter } = JSON.parse(written.source);
+    expect(othersAfter).toEqual(othersBefore);
 
     const second = nativeDigests("s");
     const secondIo: RevisionIo = {
@@ -1697,7 +1572,7 @@ describe("against the real catalog", () => {
       fetchProvenance: unusedFetchProvenance,
     };
     const refreshed = await refreshCatalogPin({
-      catalog: formatted,
+      catalog: written.source,
       service: "auth",
       io: secondIo,
     });
@@ -1709,8 +1584,8 @@ describe("against the real catalog", () => {
       previousVersion: pinnedVersion,
       target: "default",
     });
-    expect(refreshed.source).toContain("revision: 1");
+    expect(refreshed.source).toContain('"revision": 1');
     expect(refreshed.source).toContain(second["darwin-arm64"].manifest);
-    expect(refreshed.source).toContain(`upstreamImage: "supabase/gotrue:${pinnedVersion}"`);
+    expect(refreshed.source).toContain(`"upstreamImage": "supabase/gotrue:${pinnedVersion}"`);
   });
 });

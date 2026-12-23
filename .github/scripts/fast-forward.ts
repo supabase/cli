@@ -201,8 +201,8 @@ export type CheckEvaluation =
       failing: { name: string; conclusion: string }[];
     };
 
-/** Account `Sync repair` approves eligible sync pull requests as. */
-export const AUTO_APPROVER_LOGIN = "supabase-oss";
+/** App `Sync repair` approves eligible sync pull requests as. */
+export const AUTO_APPROVER_LOGIN = "supabase-gh-app-delegator[bot]";
 
 export interface PullRequestReview {
   user: { login: string } | null;
