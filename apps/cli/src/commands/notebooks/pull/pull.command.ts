@@ -6,9 +6,8 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { notebooksPullOutput, notebooksRuntime } from "../notebooks.output.ts";
 import { notebookCreate, notebookRead, notebooksList } from "../notebooks.shared.ts";
 import { notebooksPull } from "./pull.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -27,10 +26,7 @@ const config = {
 
 export type NotebooksPullFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-// Exported so integration tests can drive the exact wiring `Command.withHandler`
-// uses below, instead of re-asserting the generic instrumentation mechanism.
-export const notebooksPullHandler = (flags: NotebooksPullFlags) =>
-  notebooksPull(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling);
+export const notebooksPullDelivery = { config, handler: notebooksPull, ...notebooksPullOutput };
 
 export const notebooksPullCommand = Command.make("pull", config).pipe(
   withSearchHints({
@@ -72,8 +68,7 @@ export const notebooksPullCommand = Command.make("pull", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler(notebooksPullHandler),
-  Command.provide(managementApiRuntimeLayer(["notebooks", "pull"])),
+  withManagedHandler({ ...notebooksPullDelivery, runtime: notebooksRuntime("pull") }),
   withTargetPolicy({
     group: "hosted",
     consent: "none",

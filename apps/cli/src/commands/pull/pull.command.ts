@@ -14,11 +14,17 @@ import { branchResolution } from "../../command-internal/target/branch-resolutio
 import { functionsDownload } from "../../shared/functions/download.ts";
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
+import { Layer, Schema } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../command-internal/command-executor.ts";
+import { OutputFlagPolicy } from "../../command-internal/output-flag-policy.ts";
+import { renderPullSummary } from "./pull.format.ts";
+import type { PullAggregate } from "./pull.types.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../command-internal/global-flags.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { pull } from "./pull.handler.ts";
-import { pullRuntimeLayer } from "./pull.layers.ts";
+import { pullRuntime } from "./pull.layers.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../command-internal/command-impact.ts";
@@ -58,19 +64,19 @@ const stepsRun = { flag: "dry-run", is: false } as const;
 
 export type PullFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-// Exported so integration tests can drive the exact wiring `Command.withHandler`
-// uses below, instead of re-implementing the telemetry wrapper inline.
-export const pullHandler = (flags: PullFlags) =>
-  pull(flags).pipe(
-    // `--remote-label` is a free-form, user-chosen string and is never safe to log verbatim.
-    withCommandTelemetry({
-      flags,
-      // The handler rejects every `-o`/`--output` value with a message pointing at
-      // `--output-format`, so the full global choice set is declared "allowed" here.
-      outputFormats: GLOBAL_OUTPUT_FORMATS,
-    }),
-    withJsonErrorHandling,
-  );
+// Let pull reject every -o value with its own --output-format guidance.
+export const pullFlagValidation = Layer.succeed(OutputFlagPolicy, {
+  accepts: GLOBAL_OUTPUT_FORMATS,
+});
+export const pullDelivery = {
+  config,
+  handler: pull,
+  output: Schema.Record(Schema.String, Schema.Unknown),
+  hooks: {
+    onResultReady: ({ hookData }: { hookData: PullAggregate }, { ux }: ResultReadyContext) =>
+      ux.writeStdout(() => renderPullSummary(hookData)),
+  },
+};
 
 export const pullCommand = Command.make("pull", config).pipe(
   withSearchHints({
@@ -130,8 +136,8 @@ export const pullCommand = Command.make("pull", config).pipe(
       withCondition(functionsDownload, stepsRun),
     ),
   ),
-  Command.withHandler(pullHandler),
-  Command.provide(pullRuntimeLayer),
+  withManagedHandler({ ...pullDelivery, runtime: pullRuntime }),
+  Command.provide(pullFlagValidation, { local: true }),
   Command.provide(noStackSelectorFlags),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),

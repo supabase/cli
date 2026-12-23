@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, FileSystem, Option, Path, Ref } from "effect";
+import { Cause, Effect, Exit, FileSystem, Option, Path } from "effect";
 
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { pathHasUncommittedChanges } from "../../command-internal/git-status.ts";
@@ -11,8 +11,8 @@ import { requireHostedMutationConsent } from "../../command-internal/hosted-cons
 import { withAnnouncedTarget } from "../../shared/output/command-target.service.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
-import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
+import { CommandProject } from "../../command-internal/command-project.service.ts";
+import { ManagedExit } from "../../command-internal/command-executor.ts";
 import { resolveProjectTarget } from "../../command-internal/target/resolve-project-target.ts";
 import {
   configPullPayload,
@@ -45,7 +45,6 @@ import {
   pullDirtyWarningMessage,
   pullPayload,
   pullSummaryMessage,
-  renderPullSummary,
 } from "./pull.format.ts";
 import type { PullAggregate, PullStepContext, PullStepResult } from "./pull.types.ts";
 import {
@@ -70,22 +69,14 @@ type PullStepFailureCause =
 const configPullPayloadFor = (runPlan: ConfigPullRunPlan, outcome: ConfigPullOutcome) =>
   configPullPayload(runPlan.changeSet, runPlan.scope, runPlan.plan, runPlan.context, outcome);
 
-/**
- * Emits the aggregate for every non-failure disposition (dry run or fully succeeded). The
- * mixed-failure disposition is inlined separately instead, since machine mode there feeds the
- * payload into `MachineErrorContext` ahead of a re-failed cause.
- */
-const pullEmit = Effect.fnUntraced(function* (
-  output: typeof Output.Service,
-  aggregate: PullAggregate,
-) {
-  if (output.format === "text") {
-    return yield* output.raw(renderPullSummary(aggregate));
-  }
-  return yield* output.success(
-    pullSummaryMessage(aggregate),
-    yield* withAnnouncedTarget(pullPayload(aggregate)),
-  );
+const pullResult = Effect.fnUntraced(function* (aggregate: PullAggregate) {
+  return {
+    output: {
+      ...(yield* withAnnouncedTarget(pullPayload(aggregate))),
+      message: pullSummaryMessage(aggregate),
+    },
+    hookData: aggregate,
+  };
 });
 
 /**
@@ -173,334 +164,316 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
   const cliSettings = yield* CommandSettings;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
   const machineErrorContext = yield* MachineErrorContext;
 
   const remoteLabel = Option.getOrUndefined(
     Option.filter(flags.remoteLabel, (value) => value.length > 0),
   );
 
-  const resolvedRef = yield* Ref.make(Option.none<string>());
-
-  yield* Effect.gen(function* () {
-    // Rejects `-o`/`--output` outright; `pull` only supports `--output-format`.
-    if (Option.isSome(outputFlag)) {
-      return yield* new PullOutputFlagUnsupportedError({
-        message: unsupportedOutputFlagMessage("pull"),
-      });
-    }
-
-    // Must exist and be a directory before anything else — beats every step's own target
-    // resolution and network calls.
-    yield* validateWorkdirIsDirectory(cliSettings.workdir, fs).pipe(
-      Effect.mapError((error) => new PullWorkdirError({ message: error.message })),
-    );
-
-    // Resolves the pull target exactly once; every sub-step below targets `ref` directly
-    // instead of re-resolving (ADR 0024).
-    const { ref, branch, linked, runPlan, source } = yield* Effect.gen(function* () {
-      const pullSource = yield* openConfigPullSource();
-      const target = yield* resolveProjectTarget(flags, { detail: true });
-      yield* Ref.set(resolvedRef, Option.some(target.ref));
-
-      // `planConfigPullRun` does everything up through the schema-validation gate: no git
-      // check, no prompt, no write.
-      const plan = yield* planConfigPullRun({
-        target,
-        remoteLabel,
-        source: pullSource,
-      });
-      return {
-        ref: target.ref,
-        branch: target.branch,
-        linked: target,
-        runPlan: plan,
-        source: pullSource,
-      };
-    }).pipe(Effect.withSpan("pull.resolveTarget"));
-
-    // Retry hints below use the planned remote destination's label, not the raw `remoteLabel`
-    // flag: for a branch-derived implicit target, that's the `[remotes.<branch>]` block the
-    // plan actually targets, which may differ from an unset `--remote-label`.
-    const plannedRemoteLabel =
-      runPlan.context.destination.kind === "remote" ? runPlan.context.destination.label : undefined;
-
-    // Only checks git status when the config step actually has work to write, so an
-    // uncommitted-but-otherwise-clean config file never aborts a pull that wasn't going to
-    // touch it.
-    const configDirty =
-      flags.force || !runPlan.hasWork
-        ? false
-        : Option.getOrElse(yield* pathHasUncommittedChanges(runPlan.configFilePath), () => false);
-
-    // The db step always runs and has no preview machinery (ADR 0024), so migrations are
-    // checked unconditionally for uncommitted changes — not just when migration-history also
-    // runs — skipped only by `--force`.
-    const migrationsDir = path.join(cliSettings.workdir, "supabase", "migrations");
-    const migrationsDirty = flags.force
-      ? false
-      : Option.getOrElse(yield* pathHasUncommittedChanges(migrationsDir), () => false);
-
-    // Functions always runs too, with no way to know if there's work without calling the API
-    // first — checked unconditionally like migrations.
-    const functionsDir = path.join(cliSettings.workdir, "supabase", "functions");
-    const functionsDirty = flags.force
-      ? false
-      : Option.getOrElse(yield* pathHasUncommittedChanges(functionsDir), () => false);
-
-    // Tracked separately (not collapsed into one boolean) so the confirmation body and the
-    // abort error can each name exactly which path(s) are dirty.
-    const dirtyPaths: ReadonlyArray<string> = [
-      ...(configDirty ? [runPlan.context.workdirRelativeConfigPath] : []),
-      ...(migrationsDirty ? ["supabase/migrations"] : []),
-      ...(functionsDirty ? ["supabase/functions"] : []),
-    ];
-    const dirty = dirtyPaths.length > 0;
-    // `dirtyPaths` feeds the structured `dirty_paths`; the text names the resolved config file by
-    // its absolute path, escaped for the terminal.
-    const dirtyPathsText = dirtyPaths.map((dirtyPath) =>
-      dirtyPath === runPlan.context.workdirRelativeConfigPath
-        ? escapeControlCharacters(runPlan.configFilePath)
-        : dirtyPath,
-    );
-
-    // Auto-runs whenever `supabase/migrations` is missing or empty, even without
-    // `--with-migration-history` (ADR 0024's bootstrap decision): a fresh checkout has nothing
-    // to overwrite. Uses the same raw, unfiltered directory listing `migration fetch`'s own
-    // overwrite-confirmation guard uses, so a directory holding only a README/.gitkeep reads as
-    // non-empty in both places.
-    const shouldFetchMigrationHistory = flags.withMigrationHistory
-      ? true
-      : (yield* fs.readDirectory(migrationsDir).pipe(
-          Effect.catchReason(
-            "PlatformError",
-            "NotFound",
-            () => Effect.succeed<ReadonlyArray<string>>([]),
-            (_reason, cause) =>
-              Effect.fail(
-                new MigrationsReadError({
-                  message: `failed to read migrations: ${cause.message}`,
-                }),
-              ),
-          ),
-        )).length === 0;
-    const migrationHistoryReason: "flag" | "bootstrap" | undefined = !shouldFetchMigrationHistory
-      ? undefined
-      : flags.withMigrationHistory
-        ? "flag"
-        : "bootstrap";
-
-    // One confirmation with an asymmetric preview: a real diff for config, a qualitative
-    // description for db/functions/migration-history.
-    //
-    // Rendered whenever the changeset has any change at all, not just when `runPlan.hasWork`
-    // (which can be `false` even with real changes, when every one was skipped as an
-    // env-reference, an unpushable family, etc.) — otherwise a real (if unwritable) diff would
-    // silently read as "No config differences found."
-    const configDiffText =
-      runPlan.changeSet.changes.length > 0
-        ? renderConfigPullText(
-            runPlan.changeSet,
-            runPlan.scope,
-            runPlan.plan,
-            ref,
-            runPlan.configFilePath,
-          )
-        : undefined;
-    const confirmBody = pullConfirmMessage({
-      ref,
-      branch,
-      configDiffText,
-      willFetchMigrationHistory: shouldFetchMigrationHistory,
-      migrationHistoryReason,
-      dirtyPaths: dirtyPathsText,
+  // Rejects `-o`/`--output` outright; `pull` only supports `--output-format`.
+  if (Option.isSome(outputFlag)) {
+    return yield* new PullOutputFlagUnsupportedError({
+      message: unsupportedOutputFlagMessage("pull"),
     });
+  }
 
-    // Printed ahead of both the dry-run early return and the real confirmation prompt, so a
-    // dry run sees the same disclosure body a real run would, not just the status summary.
-    if (output.format === "text") {
-      yield* output.raw(confirmBody);
-    }
+  // Must exist and be a directory before anything else — beats every step's own target
+  // resolution and network calls.
+  yield* validateWorkdirIsDirectory(cliSettings.workdir, fs).pipe(
+    Effect.mapError((error) => new PullWorkdirError({ message: error.message })),
+  );
 
-    if (flags.dryRun) {
-      const results: ReadonlyArray<PullStepResult> = [
-        pullConfigStepResult(
-          {
-            dryRun: true,
-            hasWork: runPlan.hasWork,
-            confirmed: false,
-            configFilePath: runPlan.context.workdirRelativeConfigPath,
-          },
-          configPullPayloadFor(runPlan, { dryRun: true, declined: false }),
-        ),
-        pullMigrationHistoryStepResult(
-          shouldFetchMigrationHistory
-            ? { kind: "planned" }
-            : { kind: "skipped", reason: "not_needed" },
-        ),
-        pullDbStepResult({ kind: "planned" }),
-        pullFunctionsStepResult({ kind: "planned" }),
-      ];
-      const aggregate = pullAggregate({
-        ref,
-        branch,
-        dryRun: true,
-        confirmed: false,
-        dirtyPaths,
-        results,
-      });
-      yield* pullEmit(output, aggregate);
-      return;
-    }
+  // Resolves the pull target exactly once; every sub-step below targets `ref` directly
+  // instead of re-resolving (ADR 0024).
+  const { ref, branch, linked, runPlan, source } = yield* Effect.gen(function* () {
+    const pullSource = yield* openConfigPullSource();
+    const target = yield* resolveProjectTarget(flags, { detail: true });
+    yield* CommandProject.use((project) => project.register(target.ref));
 
-    if (dirty) {
-      const tty = yield* Tty;
-      if (yes || output.format !== "text" || !tty.stdinIsTty) {
-        return yield* new PullUncommittedChangesError({
-          message: pullDirtyWarningMessage(dirtyPathsText),
-        });
-      }
-    }
-
-    const preapproved = yield* requireHostedMutationConsent({
-      action: "Pull project state and update the remote migration history table",
-      details: [
-        "Write a migration file for the remote schema to supabase/migrations.",
-        "Record it as applied in the remote migration history.",
-      ],
-    }).pipe(Effect.asSome);
-
-    // Each step is failure-isolated: one failing doesn't stop the rest from running and being
-    // reported.
-    const stepContext: PullStepContext = {
-      ref,
-      assumeYes: true,
-      target: linked,
-      preapproved,
+    // `planConfigPullRun` does everything up through the schema-validation gate: no git
+    // check, no prompt, no write.
+    const plan = yield* planConfigPullRun({
+      target,
+      remoteLabel,
+      source: pullSource,
+    });
+    return {
+      ref: target.ref,
+      branch: target.branch,
+      linked: target,
+      runPlan: plan,
+      source: pullSource,
     };
-    const { results, firstFailureCause } = yield* Effect.gen(function* () {
-      let firstFailureCause: Cause.Cause<PullStepFailureCause> | undefined;
-      const results: Array<PullStepResult> = [];
+  }).pipe(Effect.withSpan("pull.resolveTarget"));
 
-      const configCapture = yield* pullCaptureStep(pullConfigStep({ runPlan, source }));
-      if (Exit.isSuccess(configCapture)) {
-        results.push(
-          pullConfigStepResult(
-            // `pullConfigStep` returns the plan's absolute `configFilePath`; overridden here to
-            // the workdir-relative path, matching the dry-run branch above.
-            { ...configCapture.value, configFilePath: runPlan.context.workdirRelativeConfigPath },
-            configPullPayloadFor(runPlan, { dryRun: false, declined: false }),
-          ),
-        );
-      } else {
-        results.push(
-          pullWithRetryHint(
-            pullFailedStepResult("config", Cause.squash(configCapture.cause)),
-            ref,
-            plannedRemoteLabel,
-          ),
-        );
-        firstFailureCause = configCapture.cause;
-      }
+  // Retry hints below use the planned remote destination's label, not the raw `remoteLabel`
+  // flag: for a branch-derived implicit target, that's the `[remotes.<branch>]` block the
+  // plan actually targets, which may differ from an unset `--remote-label`.
+  const plannedRemoteLabel =
+    runPlan.context.destination.kind === "remote" ? runPlan.context.destination.label : undefined;
 
-      const migrationCapture = yield* pullCaptureStep(
+  // Only checks git status when the config step actually has work to write, so an
+  // uncommitted-but-otherwise-clean config file never aborts a pull that wasn't going to
+  // touch it.
+  const configDirty =
+    flags.force || !runPlan.hasWork
+      ? false
+      : Option.getOrElse(yield* pathHasUncommittedChanges(runPlan.configFilePath), () => false);
+
+  // The db step always runs and has no preview machinery (ADR 0024), so migrations are
+  // checked unconditionally for uncommitted changes — not just when migration-history also
+  // runs — skipped only by `--force`.
+  const migrationsDir = path.join(cliSettings.workdir, "supabase", "migrations");
+  const migrationsDirty = flags.force
+    ? false
+    : Option.getOrElse(yield* pathHasUncommittedChanges(migrationsDir), () => false);
+
+  // Functions always runs too, with no way to know if there's work without calling the API
+  // first — checked unconditionally like migrations.
+  const functionsDir = path.join(cliSettings.workdir, "supabase", "functions");
+  const functionsDirty = flags.force
+    ? false
+    : Option.getOrElse(yield* pathHasUncommittedChanges(functionsDir), () => false);
+
+  // Tracked separately (not collapsed into one boolean) so the confirmation body and the
+  // abort error can each name exactly which path(s) are dirty.
+  const dirtyPaths: ReadonlyArray<string> = [
+    ...(configDirty ? [runPlan.context.workdirRelativeConfigPath] : []),
+    ...(migrationsDirty ? ["supabase/migrations"] : []),
+    ...(functionsDirty ? ["supabase/functions"] : []),
+  ];
+  const dirty = dirtyPaths.length > 0;
+  // `dirtyPaths` feeds the structured `dirty_paths`; the text names the resolved config file by
+  // its absolute path, escaped for the terminal.
+  const dirtyPathsText = dirtyPaths.map((dirtyPath) =>
+    dirtyPath === runPlan.context.workdirRelativeConfigPath
+      ? escapeControlCharacters(runPlan.configFilePath)
+      : dirtyPath,
+  );
+
+  // Auto-runs whenever `supabase/migrations` is missing or empty, even without
+  // `--with-migration-history` (ADR 0024's bootstrap decision): a fresh checkout has nothing
+  // to overwrite. Uses the same raw, unfiltered directory listing `migration fetch`'s own
+  // overwrite-confirmation guard uses, so a directory holding only a README/.gitkeep reads as
+  // non-empty in both places.
+  const shouldFetchMigrationHistory = flags.withMigrationHistory
+    ? true
+    : (yield* fs.readDirectory(migrationsDir).pipe(
+        Effect.catchReason(
+          "PlatformError",
+          "NotFound",
+          () => Effect.succeed<ReadonlyArray<string>>([]),
+          (_reason, cause) =>
+            Effect.fail(
+              new MigrationsReadError({
+                message: `failed to read migrations: ${cause.message}`,
+              }),
+            ),
+        ),
+      )).length === 0;
+  const migrationHistoryReason: "flag" | "bootstrap" | undefined = !shouldFetchMigrationHistory
+    ? undefined
+    : flags.withMigrationHistory
+      ? "flag"
+      : "bootstrap";
+
+  // One confirmation with an asymmetric preview: a real diff for config, a qualitative
+  // description for db/functions/migration-history.
+  //
+  // Rendered whenever the changeset has any change at all, not just when `runPlan.hasWork`
+  // (which can be `false` even with real changes, when every one was skipped as an
+  // env-reference, an unpushable family, etc.) — otherwise a real (if unwritable) diff would
+  // silently read as "No config differences found."
+  const configDiffText =
+    runPlan.changeSet.changes.length > 0
+      ? renderConfigPullText(
+          runPlan.changeSet,
+          runPlan.scope,
+          runPlan.plan,
+          ref,
+          runPlan.configFilePath,
+        )
+      : undefined;
+  const confirmBody = pullConfirmMessage({
+    ref,
+    branch,
+    configDiffText,
+    willFetchMigrationHistory: shouldFetchMigrationHistory,
+    migrationHistoryReason,
+    dirtyPaths: dirtyPathsText,
+  });
+
+  // Printed ahead of both the dry-run early return and the real confirmation prompt, so a
+  // dry run sees the same disclosure body a real run would, not just the status summary.
+  if (output.format === "text") {
+    yield* output.raw(confirmBody);
+  }
+
+  if (flags.dryRun) {
+    const results: ReadonlyArray<PullStepResult> = [
+      pullConfigStepResult(
+        {
+          dryRun: true,
+          hasWork: runPlan.hasWork,
+          confirmed: false,
+          configFilePath: runPlan.context.workdirRelativeConfigPath,
+        },
+        configPullPayloadFor(runPlan, { dryRun: true, declined: false }),
+      ),
+      pullMigrationHistoryStepResult(
         shouldFetchMigrationHistory
-          ? pullMigrationHistoryStep(stepContext)
-          : Effect.succeed<PullMigrationHistoryStepOutcome>({
-              kind: "skipped",
-              reason: "not_needed",
-            }),
-      );
-      if (Exit.isSuccess(migrationCapture)) {
-        results.push(pullMigrationHistoryStepResult(migrationCapture.value));
-      } else {
-        results.push(
-          pullWithRetryHint(
-            pullFailedStepResult(
-              "migration_history",
-              Cause.squash(migrationCapture.cause),
-              cliSettings.workdir,
-            ),
-            ref,
-            plannedRemoteLabel,
-          ),
-        );
-        firstFailureCause ??= migrationCapture.cause;
-      }
-
-      const dbCapture = yield* pullCaptureStep(pullDbStep(stepContext));
-      if (Exit.isSuccess(dbCapture)) {
-        results.push(pullDbStepResult(dbCapture.value));
-      } else {
-        results.push(
-          pullWithRetryHint(
-            pullDbStepFailureResult(
-              Cause.squash(dbCapture.cause),
-              ref,
-              plannedRemoteLabel,
-              cliSettings.workdir,
-            ),
-            ref,
-            plannedRemoteLabel,
-          ),
-        );
-        firstFailureCause ??= dbCapture.cause;
-      }
-
-      const functionsCapture = yield* pullCaptureStep(pullFunctionsStep(stepContext));
-      if (Exit.isSuccess(functionsCapture)) {
-        results.push(pullFunctionsStepResult(functionsCapture.value));
-      } else {
-        results.push(
-          pullWithRetryHint(
-            pullFailedStepResult(
-              "functions",
-              Cause.squash(functionsCapture.cause),
-              cliSettings.workdir,
-            ),
-            ref,
-            plannedRemoteLabel,
-          ),
-        );
-        firstFailureCause ??= functionsCapture.cause;
-      }
-
-      return { results, firstFailureCause };
-    }).pipe(Effect.withSpan("pull.runSteps"));
-
+          ? { kind: "planned" }
+          : { kind: "skipped", reason: "not_needed" },
+      ),
+      pullDbStepResult({ kind: "planned" }),
+      pullFunctionsStepResult({ kind: "planned" }),
+    ];
     const aggregate = pullAggregate({
       ref,
       branch,
-      dryRun: false,
-      confirmed: true,
+      dryRun: true,
+      confirmed: false,
       dirtyPaths,
       results,
     });
-    if (firstFailureCause === undefined) {
-      yield* pullEmit(output, aggregate);
-      return;
+    return yield* pullResult(aggregate);
+  }
+
+  if (dirty) {
+    const tty = yield* Tty;
+    if (yes || output.format !== "text" || !tty.stdinIsTty) {
+      return yield* new PullUncommittedChangesError({
+        message: pullDirtyWarningMessage(dirtyPathsText),
+      });
+    }
+  }
+
+  const preapproved = yield* requireHostedMutationConsent({
+    action: "Pull project state and update the remote migration history table",
+    details: [
+      "Write a migration file for the remote schema to supabase/migrations.",
+      "Record it as applied in the remote migration history.",
+    ],
+  }).pipe(Effect.asSome);
+
+  // Each step is failure-isolated: one failing doesn't stop the rest from running and being
+  // reported.
+  const stepContext: PullStepContext = {
+    ref,
+    assumeYes: true,
+    target: linked,
+    preapproved,
+  };
+  const { results, firstFailureCause } = yield* Effect.gen(function* () {
+    let firstFailureCause: Cause.Cause<PullStepFailureCause> | undefined;
+    const results: Array<PullStepResult> = [];
+
+    const configCapture = yield* pullCaptureStep(pullConfigStep({ runPlan, source }));
+    if (Exit.isSuccess(configCapture)) {
+      results.push(
+        pullConfigStepResult(
+          // `pullConfigStep` returns the plan's absolute `configFilePath`; overridden here to
+          // the workdir-relative path, matching the dry-run branch above.
+          { ...configCapture.value, configFilePath: runPlan.context.workdirRelativeConfigPath },
+          configPullPayloadFor(runPlan, { dryRun: false, declined: false }),
+        ),
+      );
+    } else {
+      results.push(
+        pullWithRetryHint(
+          pullFailedStepResult("config", Cause.squash(configCapture.cause)),
+          ref,
+          plannedRemoteLabel,
+        ),
+      );
+      firstFailureCause = configCapture.cause;
     }
 
-    if (output.format === "text") {
-      yield* output.raw(renderPullSummary(aggregate));
-    } else {
-      yield* machineErrorContext.set(yield* withAnnouncedTarget(pullPayload(aggregate)));
-    }
-    return yield* Effect.failCause(firstFailureCause);
-  }).pipe(
-    // Telemetry flushes on every invocation, including target-resolution failures; the
-    // linked-project cache write only fires once a ref has resolved.
-    Effect.ensuring(
-      Ref.get(resolvedRef).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (ref) => linkedProjectCache.cache(ref),
+    const migrationCapture = yield* pullCaptureStep(
+      shouldFetchMigrationHistory
+        ? pullMigrationHistoryStep(stepContext)
+        : Effect.succeed<PullMigrationHistoryStepOutcome>({
+            kind: "skipped",
+            reason: "not_needed",
           }),
+    );
+    if (Exit.isSuccess(migrationCapture)) {
+      results.push(pullMigrationHistoryStepResult(migrationCapture.value));
+    } else {
+      results.push(
+        pullWithRetryHint(
+          pullFailedStepResult(
+            "migration_history",
+            Cause.squash(migrationCapture.cause),
+            cliSettings.workdir,
+          ),
+          ref,
+          plannedRemoteLabel,
         ),
-      ),
-    ),
-    Effect.ensuring(telemetryState.flush),
-  );
+      );
+      firstFailureCause ??= migrationCapture.cause;
+    }
+
+    const dbCapture = yield* pullCaptureStep(pullDbStep(stepContext));
+    if (Exit.isSuccess(dbCapture)) {
+      results.push(pullDbStepResult(dbCapture.value));
+    } else {
+      results.push(
+        pullWithRetryHint(
+          pullDbStepFailureResult(
+            Cause.squash(dbCapture.cause),
+            ref,
+            plannedRemoteLabel,
+            cliSettings.workdir,
+          ),
+          ref,
+          plannedRemoteLabel,
+        ),
+      );
+      firstFailureCause ??= dbCapture.cause;
+    }
+
+    const functionsCapture = yield* pullCaptureStep(pullFunctionsStep(stepContext));
+    if (Exit.isSuccess(functionsCapture)) {
+      results.push(pullFunctionsStepResult(functionsCapture.value));
+    } else {
+      results.push(
+        pullWithRetryHint(
+          pullFailedStepResult(
+            "functions",
+            Cause.squash(functionsCapture.cause),
+            cliSettings.workdir,
+          ),
+          ref,
+          plannedRemoteLabel,
+        ),
+      );
+      firstFailureCause ??= functionsCapture.cause;
+    }
+
+    return { results, firstFailureCause };
+  }).pipe(Effect.withSpan("pull.runSteps"));
+
+  const aggregate = pullAggregate({
+    ref,
+    branch,
+    dryRun: false,
+    confirmed: true,
+    dirtyPaths,
+    results,
+  });
+  if (firstFailureCause === undefined) {
+    return yield* pullResult(aggregate);
+  }
+
+  // Text presents the partial summary before the first error. Machine modes instead
+  // merge the aggregate into that error and never emit a success record.
+  if (output.format === "text") {
+    const reason = Cause.findErrorOption(firstFailureCause);
+    if (Option.isSome(reason))
+      return { ...(yield* pullResult(aggregate)), exit: ManagedExit.failure(reason.value) };
+  } else {
+    yield* machineErrorContext.set(yield* withAnnouncedTarget(pullPayload(aggregate)));
+  }
+  return yield* Effect.failCause(firstFailureCause);
 });

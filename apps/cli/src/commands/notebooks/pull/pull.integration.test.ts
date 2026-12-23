@@ -16,7 +16,10 @@ import {
 import { projectResponse } from "../../../../tests/helpers/permission-real-layers.ts";
 import { NotebookIdError, NotebookNameConflictError } from "../notebooks.errors.ts";
 import { notebooksList } from "../notebooks.shared.ts";
-import { notebooksPullHandler as notebooksPull } from "./pull.command.ts";
+import {
+  decodeNotebookResult,
+  notebooksPullHandler as notebooksPull,
+} from "../../../../tests/helpers/notebooks-execution.ts";
 import type { NotebooksPullFlags } from "./pull.command.ts";
 
 const SALES_ID = "44444444-4444-4444-8444-444444444444";
@@ -210,12 +213,12 @@ describe("notebooks pull", () => {
       expect(http.routeKeys).toEqual([`GET ${notebooksRoute()}`]);
       assertPermissionDrift({ command: "notebooks pull", requests: http.driftRequests });
       expect(out.promptSelectCalls).toHaveLength(0);
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          data: expect.objectContaining({ pulled: [], deleted_locally: [], created: [] }),
-        }),
-      );
+      expect(yield* decodeNotebookResult(out.stdoutText)).toMatchObject({
+        pulled: [],
+        deleted_locally: [],
+        created: [],
+        message: "",
+      });
     }).pipe(Effect.provide(layer));
   });
 
