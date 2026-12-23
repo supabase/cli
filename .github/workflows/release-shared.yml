@@ -397,7 +397,7 @@ jobs:
             Release workflow=https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
       - name: Explain how to retry with the original packages
-        if: failure() && (steps.npm.outcome == 'failure' || steps.npm.outcome == 'success')
+        if: failure() && steps.npm.outcome != 'skipped'
         run: |
           echo "::warning::Choose Re-run failed jobs within seven days to reuse the original packages. Re-run all jobs deletes the artifact and may rebuild different bytes for a version already staged on npm."
 

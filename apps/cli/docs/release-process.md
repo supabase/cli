@@ -532,7 +532,7 @@ GitHub-hosted Linux, Windows and macOS smoke jobs download that artifact and run
 5. `upload-release-assets.ts verify` compares `gh release view --json assets` with the expected asset names. The job fails if any asset is missing or not `uploaded`, so a partial set is never published.
 6. `gh release edit v<version> --draft=false` finalises it (immutable from this point). Maintenance releases add `--latest=false` so `releases/latest` keeps pointing at the current major.
 
-If publishing fails, choose **Re-run failed jobs** within seven days to reuse the original artifact. Avoid **Re-run all jobs** once npm publication starts. GitHub deletes the previous artifacts before the new attempt, and rebuilding can change package bytes. If npm rejects a repeat upload because the original is still staged, `publish.ts` waits for it to become installable and checks its integrity against this run's build.
+If publishing fails, choose **Re-run failed jobs** within seven days to reuse the original artifact. Avoid **Re-run all jobs** once npm publication starts. GitHub deletes the previous artifacts before the new attempt, and rebuilding can change package bytes. If npm rejects a repeat upload because the original is still staged, `publish.ts` waits for it to become installable and checks its integrity against this run's build. Once the artifact has expired or been deleted, the options are a `workflow_dispatch` on the tag, which rebuilds bytes that differ from npm and re-pushes the Homebrew/Scoop manifests, or deleting the draft.
 
 ### Post-publish: Homebrew + Scoop
 
