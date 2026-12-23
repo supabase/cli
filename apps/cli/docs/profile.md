@@ -76,18 +76,14 @@ pooler_host: example.test
 `pooler_host` is the registrable domain, not the full pooler host: `supabase.com` covers
 `aws-0-us-east-1.pooler.supabase.com`.
 
-The CLI also accepts `docs_url`, `client_id`, `studio_image`, and `regions`, but ignores them.
-`regions` takes any value; the other three take a single value, not a list or object. They are
-deprecated: a profile file that sets one prints a warning, and v4 will reject them as unknown keys.
-
 Rules:
 
 - Relative paths are resolved from the current folder.
-- The file is always read as YAML. Use a `.yaml`, `.yml`, or `.json` extension. Other config
-  extensions, such as `.toml`, still load but print a warning, and v4 will reject them.
+- The file is always read as YAML. The name must end in `.yaml`, `.yml`, or `.json`.
 - Key names ignore case.
-- Unknown keys are an error.
-- Numbers and booleans are turned into strings. Lists and objects are an error, except in `regions`.
+- Unknown keys are an error. This includes `docs_url`, `client_id`, `studio_image`, and `regions`,
+  which v4 removed; the error says to delete them.
+- Numbers and booleans are turned into strings. Lists and objects are an error.
 - Errors are reported in stages: unknown keys first, then wrong value types, then missing or
   invalid values. Each error lists every problem found at that stage.
 

@@ -46,8 +46,6 @@ export interface LoadedProfile {
   readonly poolerHost: string;
   readonly dashboardUrl: string;
   readonly source: "builtin" | "file";
-  /** Deprecation warnings to print once the profile is in use; empty for built-ins. */
-  readonly warnings: ReadonlyArray<string>;
 }
 
 /**
@@ -77,7 +75,6 @@ export function loadProfile(
         poolerHost: poolerHost(folded),
         dashboardUrl: dashboardUrl(folded),
         source: "builtin" as const,
-        warnings: [],
       };
     }
 
@@ -95,7 +92,12 @@ export function loadProfile(
       const quoted = yield* quoteJsonString(ext).pipe(
         Effect.mapError((error) => readError(error.message)),
       );
-      return yield* failRead(`unsupported config file type ${quoted}`);
+      return yield* new ProfileLoadError({
+        message: `failed to read profile: unsupported config file type ${quoted}`,
+        suggestion:
+          `Rename ${token} to end in .yaml, .yml, or .json, ` +
+          "then use the new path as the profile value.",
+      });
     }
 
     const content = yield* fs
@@ -140,7 +142,15 @@ export function loadProfile(
       .filter((key) => !PROFILE_STRUCT_KEYS.has(key))
       .sort();
     if (invalidKeys.length > 0) {
-      return yield* failDecode(`unknown keys: ${invalidKeys.join(", ")}`);
+      const removed = invalidKeys.filter((key) => REMOVED_PROFILE_KEYS.has(key));
+      const one = removed.length === 1;
+      return yield* failDecode(
+        `unknown keys: ${invalidKeys.join(", ")}`,
+        removed.length === 0
+          ? undefined
+          : `${removed.join(", ")} ${one ? "was" : "were"} removed in v4. ` +
+              `Delete ${one ? "it" : "them"} from ${token}.`,
+      );
     }
 
     // Weak scalar decoding + per-field format validation, in field order.
@@ -183,13 +193,6 @@ export function loadProfile(
       poolerHost: values.get("pooler_host") ?? "",
       dashboardUrl: values.get("dashboard_url") ?? "",
       source: "file" as const,
-      warnings: [
-        ...extensionWarning(token, ext),
-        ...ignoredKeysWarning(
-          token,
-          IGNORED_PROFILE_KEYS.filter((key) => key in config),
-        ),
-      ],
     };
   }).pipe(Effect.withSpan("Profile.load"));
 }
@@ -264,23 +267,16 @@ const quoteJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.String)
 const encodeJsonValue = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /** Aggregate decode-error template: multiple failing fields render as one block. */
-const failDecode = (detail: string) => fail(`failed to parse profile:\n${detail}`);
+const failDecode = (detail: string, suggestion?: string) =>
+  Effect.fail(
+    new ProfileLoadError({
+      message: `failed to parse profile:\n${detail}`,
+      ...(suggestion === undefined ? {} : { suggestion }),
+    }),
+  );
 
-/** Recognized config file extensions, checked case-sensitively. */
-const PROFILE_FILE_EXTS: ReadonlySet<string> = new Set([
-  "json",
-  "toml",
-  "yaml",
-  "yml",
-  "properties",
-  "props",
-  "prop",
-  "hcl",
-  "tfvars",
-  "dotenv",
-  "env",
-  "ini",
-]);
+/** Accepted profile file extensions, checked case-sensitively. Every profile file is read as YAML. */
+const PROFILE_FILE_EXTS: ReadonlySet<string> = new Set(["json", "yaml", "yml"]);
 
 /**
  * Returns everything after the last `.` in the final path segment, including for dot-files
@@ -295,59 +291,21 @@ function fileExtension(token: string): string {
   return "";
 }
 
-/**
- * Keys the CLI accepts but ignores. Deprecated: loading a profile file that sets one warns, and
- * the next major version rejects them as unknown keys.
- */
-const IGNORED_PROFILE_KEYS: ReadonlyArray<string> = [
+/** Keys removed in v4, named in the unknown-keys error so the fix is obvious. */
+const REMOVED_PROFILE_KEYS: ReadonlySet<string> = new Set([
   "docs_url",
   "client_id",
   "studio_image",
   "regions",
-];
-
-/** Extensions v4 keeps; every other config extension is deprecated, since all are read as YAML. */
-const KEPT_PROFILE_FILE_EXTS: ReadonlySet<string> = new Set(["yaml", "yml", "json"]);
-
-/** A profile path for a one-line warning, with control characters escaped as `\uXXXX`. */
-const displayPath = (file: string): string =>
-  Array.from(file, (char) => {
-    const code = char.codePointAt(0) ?? 0;
-    return code < 0x20 || (code >= 0x7f && code <= 0x9f)
-      ? `\\u${code.toString(16).padStart(4, "0")}`
-      : char;
-  }).join("");
-
-/** The deprecation warning for a profile file extension v4 rejects, if any. */
-function extensionWarning(file: string, ext: string): ReadonlyArray<string> {
-  if (KEPT_PROFILE_FILE_EXTS.has(ext)) return [];
-  return [
-    `Profile file ${displayPath(file)}: the .${ext} extension will not be accepted in v4. Rename the file to ` +
-      "end in .yaml, .yml, or .json.",
-  ];
-}
-
-/** The deprecation warning for the ignored keys a profile file sets, if any. */
-function ignoredKeysWarning(file: string, keys: ReadonlyArray<string>): ReadonlyArray<string> {
-  if (keys.length === 0) return [];
-  const one = keys.length === 1;
-  return [
-    `Profile file ${displayPath(file)}: ${keys.join(", ")} ${one ? "is" : "are"} ignored and will be ` +
-      `removed in v4. Delete ${one ? "it" : "them"} from the file.`,
-  ];
-}
+]);
 
 /** Every recognized profile config key. */
 const PROFILE_STRUCT_KEYS: ReadonlySet<string> = new Set([
   "name",
   "api_url",
   "dashboard_url",
-  "docs_url",
   "project_host",
   "pooler_host",
-  "client_id",
-  "studio_image",
-  "regions",
 ]);
 
 type FormatTag = "http_url" | "hostname_rfc1123";
@@ -358,15 +316,11 @@ interface ProfileStringField {
   readonly format?: FormatTag;
 }
 
-/**
- * Profile string fields in validation order, which determines the order of error lines.
- * `regions` (a slice) is exempt from weak string decoding and never validated.
- */
+/** Profile string fields in validation order, which determines the order of error lines. */
 const PROFILE_STRING_FIELDS: ReadonlyArray<ProfileStringField> = [
   { key: "name", required: true },
   { key: "api_url", required: true, format: "http_url" },
   { key: "dashboard_url", required: true, format: "http_url" },
-  { key: "docs_url", required: false },
   {
     key: "project_host",
     required: true,
@@ -377,8 +331,6 @@ const PROFILE_STRING_FIELDS: ReadonlyArray<ProfileStringField> = [
     required: false,
     format: "hostname_rfc1123",
   },
-  { key: "client_id", required: false },
-  { key: "studio_image", required: false },
 ];
 
 const FORMAT_TAG_DESCRIPTIONS: Record<FormatTag, string> = {

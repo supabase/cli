@@ -55,7 +55,7 @@ const printedWarnings = new WeakMap<object, Set<string>>();
  * Prints a settings warning once per command. Writes to stderr in every output mode, so warnings
  * never mix into a command's stdout payload.
  */
-export const warnOnce = (
+const warnOnce = (
   output: { readonly raw: (text: string, stream?: "stdout" | "stderr") => Effect.Effect<void> },
   message: string,
 ) => {
@@ -189,7 +189,6 @@ export const commandSettingsLayer = Layer.unwrap(
           poolerHost,
           dashboardUrl,
           source: profileSource,
-          warnings: profileWarnings,
         } = yield* resolveProfile(
           profileFlag,
           explicitProfileFlag,
@@ -201,11 +200,8 @@ export const commandSettingsLayer = Layer.unwrap(
 
         const apiUrlEnvValue = yield* read(Config.option(Config.String("SUPABASE_API_URL")));
         const output = yield* Effect.serviceOption(Output);
-        if (Option.isSome(output)) {
-          for (const warning of profileWarnings) yield* warnOnce(output.value, warning);
-          if (Option.exists(apiUrlEnvValue, (value) => value.length > 0)) {
-            yield* warnOnce(output.value, API_URL_ENV_WARNING);
-          }
+        if (Option.isSome(output) && Option.exists(apiUrlEnvValue, (value) => value.length > 0)) {
+          yield* warnOnce(output.value, API_URL_ENV_WARNING);
         }
 
         const rawGithubToken = yield* read(Config.option(Config.String("GITHUB_TOKEN")));

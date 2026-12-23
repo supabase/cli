@@ -1,3 +1,4 @@
+import { ProfileLoadError } from "../../../command-internal/profile-load.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
@@ -1473,24 +1474,29 @@ describe("sso add integration", () => {
       }).pipe(Effect.provide(Platform.layer)),
   );
 
-  it.effect("profile emulation: warns about the reconciled profile's ignored keys", () =>
+  it.effect("profile emulation: a removed key in the reconciled profile fails, never POSTs", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const first = yield* writeProfileYaml("first-warn.yml", "http://first.example");
-      const second = yield* writeProfileYaml("second-warn.yml", "http://second.example");
+      const first = yield* writeProfileYaml("first-removed.yml", "http://first.example");
+      const second = yield* writeProfileYaml("second-removed.yml", "http://second.example");
       yield* fs.writeFileString(
         second,
         `${yield* fs.readFileString(second)}\nstudio_image: studio:latest\n`,
       );
-      const { layer, out } = setup({
+      const { layer, api } = setup({
         cliArgs: ["sso", "add", "--type", "saml", "--profile", first, "--profile", second],
         profileFlag: first,
       });
       return yield* Effect.gen(function* () {
-        yield* ssoAdd(defaultFlags);
-        expect(out.stderrText).toContain(
-          `WARN: Profile file ${second}: studio_image is ignored and will be removed in v4.`,
-        );
+        const error = yield* Effect.flip(ssoAdd(defaultFlags));
+        expect(error).toBeInstanceOf(ProfileLoadError);
+        if (error instanceof ProfileLoadError) {
+          expect(error.message).toBe("failed to parse profile:\nunknown keys: studio_image");
+          expect(error.suggestion).toBe(
+            `studio_image was removed in v4. Delete it from ${second}. Check the --profile value.`,
+          );
+        }
+        expect(api.requests.length).toBe(0);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(Platform.layer)),
   );
