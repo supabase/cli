@@ -630,6 +630,77 @@ export const makeContainerRuntime = (options: {
       Effect.withSpan("Container.daemonState"),
     );
 
+    const loggedStderr = Effect.fn("Container.loggedStderr")(function* (name: string) {
+      const collected = yield* Ref.make(new Uint8Array(0));
+      const tail = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const child = yield* spawner.spawn(
+            command(["logs", name], { forceKillAfter: "5 seconds" }),
+          );
+          const [, , code] = yield* Effect.all(
+            [
+              child.stdout.pipe(Stream.runDrain),
+              child.stderr.pipe(
+                Stream.runForEach((bytes) =>
+                  Ref.update(collected, (tail) => {
+                    const kept = new Uint8Array(
+                      Math.min(tail.byteLength + bytes.byteLength, 65536),
+                    );
+                    const fresh = Math.min(bytes.byteLength, kept.byteLength);
+                    kept.set(tail.subarray(tail.byteLength - (kept.byteLength - fresh)));
+                    kept.set(bytes.subarray(bytes.byteLength - fresh), kept.byteLength - fresh);
+                    return kept;
+                  }),
+                ),
+              ),
+              child.exitCode,
+            ],
+            { concurrency: "unbounded" },
+          );
+          yield* Effect.annotateCurrentSpan("process.exit_code", Number(code));
+          if (Number(code) !== 0) return new Uint8Array(0);
+          const kept = yield* Ref.get(collected);
+          // A truncated tail can begin inside a multibyte UTF-8 character.
+          let start = 0;
+          while (start < kept.byteLength && ((kept[start] ?? 0) & 0xc0) === 0x80) start += 1;
+          return kept.subarray(start);
+        }),
+      ).pipe(
+        Effect.timeout("5 seconds"),
+        Effect.tapError((cause) =>
+          Effect.logDebug(`Could not read logs of container ${name}`, cause),
+        ),
+        Effect.orElseSucceed(() => new Uint8Array(0)),
+      );
+      yield* Effect.annotateCurrentSpan("container.stderr_recovered_bytes", tail.byteLength);
+      return tail;
+    });
+    // An attach session can end before relaying a failed process's stderr, so a failure with no
+    // attached stderr reports what the engine logged for the container instead.
+    const withLoggedStderr = (
+      name: string,
+      stderr: Stream.Stream<Uint8Array, ContainerError>,
+      exitCode: Effect.Effect<number, ContainerError>,
+    ): Stream.Stream<Uint8Array, ContainerError> =>
+      Stream.unwrap(
+        Effect.map(Ref.make(false), (relayed) =>
+          stderr.pipe(
+            Stream.tap((bytes) => (bytes.length > 0 ? Ref.set(relayed, true) : Effect.void)),
+            Stream.concat(
+              Stream.unwrap(
+                Effect.gen(function* () {
+                  if (yield* Ref.get(relayed)) return Stream.empty;
+                  const code = yield* exitCode.pipe(Effect.orElseSucceed(() => 0));
+                  if (code === 0) return Stream.empty;
+                  const bytes = yield* loggedStderr(name);
+                  return bytes.byteLength === 0 ? Stream.empty : Stream.make(bytes);
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+
     const mirrored = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
     const present = (image: string) =>
       run(["image", "inspect", "--format", "{{.Id}}", image]).pipe(
@@ -1241,7 +1312,14 @@ export const makeContainerRuntime = (options: {
                 exitCode,
                 stdin: logProcess.stdin.pipe(Sink.mapError((cause) => errorFor("stdin", cause))),
                 stdout: logProcess.stdout.pipe(Stream.mapError((cause) => errorFor("logs", cause))),
-                stderr: logProcess.stderr.pipe(Stream.mapError((cause) => errorFor("logs", cause))),
+                stderr:
+                  attached === undefined
+                    ? logProcess.stderr.pipe(Stream.mapError((cause) => errorFor("logs", cause)))
+                    : withLoggedStderr(
+                        name,
+                        attached.stderr.pipe(Stream.mapError((cause) => errorFor("logs", cause))),
+                        exitCode,
+                      ),
               };
             }),
           ).pipe(Effect.mapError(wrapFailure));
