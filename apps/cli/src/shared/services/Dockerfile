@@ -26,7 +26,7 @@ FROM supabase/studio:2026.12.21-sha-0ceff90 AS studio
 
 FROM darthsim/imgproxy:v4.0.26 AS imgproxy
 
-FROM supabase/edge-runtime:v1.83.0 AS edgeruntime
+FROM supabase/edge-runtime:v1.84.0 AS edgeruntime
 
 FROM timberio/vector:0.58.0-alpine AS vector
 
