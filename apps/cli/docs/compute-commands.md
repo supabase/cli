@@ -65,6 +65,16 @@ compute's name to be typed back. Pass `--yes`, or set `SUPABASE_YES` in your
 shell, to confirm in scripts and CI; without it, a run that cannot prompt fails
 before changing anything.
 
+## Runtimes
+
+`[compute.<name>] runtime` picks how a compute is built: `dockerfile` builds the source
+directory's own `Dockerfile`, and `node`, `deno` and `functions` are catalog runtimes that run
+the code on a platform-provided base image. `functions` runs Edge Functions code on Deno with
+the APIs it expects from Edge Functions, such as `EdgeRuntime.waitUntil` and `Supabase.ai`.
+It starts from `index.ts` at the root of the source directory, which serves requests with
+`export default { fetch }` or `Deno.serve`. `compute push` guesses the runtime from marker files
+only when none is recorded, and never guesses `functions`.
+
 ## Excluding files from the build context
 
 `compute push` packages a compute's source directory into the build context, minus the paths
