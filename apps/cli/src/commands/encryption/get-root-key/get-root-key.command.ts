@@ -1,5 +1,5 @@
 import { type Effect, Schema } from "effect";
-import { Command } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -21,6 +21,10 @@ import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
+  reveal: Flag.Boolean("reveal").pipe(
+    Flag.withDescription("Reveal the root encryption key in full."),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 export type EncryptionGetRootKeyFlags = CliCommand.Command.Config.Infer<typeof config>;
@@ -53,6 +57,7 @@ export const encryptionGetRootKeyCommand = Command.make("get-root-key", config).
     compose(
       {
         operations: [{ operationId: "v1-get-pgsodium-config", kind: "required" }],
+        noApiEffectFlags: ["reveal"],
       },
       projectRefPicker,
       linkedProjectCache,

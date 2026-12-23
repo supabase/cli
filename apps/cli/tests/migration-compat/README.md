@@ -186,3 +186,11 @@ migrations directory, so the message changed from `must not escape the supabase/
 directory` to `must not contain "/" or "\"; migrations cannot be nested in subdirectories`. The
 error code, empty stderr, empty request sequence, and exit code 1 still match the capture. Every
 other `migration new` case compares against its capture without this adjustment.
+
+## Approved `encryption get-root-key` difference (CLI-2991)
+
+The historical `encryption` capture stays unchanged. The root key is now masked unless `--reveal`
+is passed, so for `get-root-key/{json,stream-json,text}/ok` the verifier asserts that only the key
+differs: `synthetic-fixture-key` is printed as `******`. Exit codes, stderr and request sequences
+still match the capture. Every other `encryption` case compares against its capture without this
+adjustment.
