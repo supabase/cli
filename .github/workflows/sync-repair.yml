@@ -87,7 +87,7 @@ jobs:
           npm install -g \
             --userconfig "${RUNNER_TEMP}/sync-npmrc-user" \
             --globalconfig "${RUNNER_TEMP}/sync-npmrc-global" \
-            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.280
+            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.354
 
       - name: Repair
         id: repair
