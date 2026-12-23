@@ -46,7 +46,7 @@ export const infoDelivery = {
       {
         output: { acs_url, entity_id, relay_state },
         hookData,
-      }: { output: SsoInfoPayload; hookData: string },
+      }: { output: SsoInfoPayload; hookData: { ref: string; projectHost: string } },
       { format, outputFlag }: V3ResultEncodeContext,
     ) => {
       const payload = { acs_url, entity_id, relay_state };
@@ -60,7 +60,7 @@ export const infoDelivery = {
         case "toml":
           return encodeToml(payload) + "\n";
       }
-      return format === "text" ? renderInfoMarkdown(hookData) : undefined;
+      return format === "text" ? renderInfoMarkdown(hookData.ref, hookData.projectHost) : undefined;
     },
   },
 };
@@ -106,20 +106,31 @@ function prepare<A extends object>(payload: A, variant: Variant, text: () => str
 export const listResult = (providers: typeof listOutput.Type.providers) =>
   prepare({ providers }, "list", () => renderListProviders(providers));
 
-type ProviderData<A extends object> = { payload: A; provider: SsoProviderView; ref: string };
+type ProviderData<A extends object> = {
+  payload: A;
+  provider: SsoProviderView;
+  ref: string;
+  projectHost: string;
+};
 
-export const providerResult = <A extends object>({ payload, provider, ref }: ProviderData<A>) =>
-  prepare(payload, "mutation", () => renderSingleProvider(provider, ref));
+export const providerResult = <A extends object>({
+  payload,
+  provider,
+  ref,
+  projectHost,
+}: ProviderData<A>) =>
+  prepare(payload, "mutation", () => renderSingleProvider(provider, ref, projectHost));
 
 export const showResult = <A extends object>({
   payload,
   provider,
   ref,
+  projectHost,
   metadata,
 }: ProviderData<A> & { metadata: boolean }) =>
   metadata
     ? prepare(payload, "metadata", () => (provider.saml?.metadata_xml ?? "") + "\n")
-    : prepare(payload, "show", () => renderSingleProvider(provider, ref));
+    : prepare(payload, "show", () => renderSingleProvider(provider, ref, projectHost));
 
 export const providerHooks = {
   onV3ResultEncode: (

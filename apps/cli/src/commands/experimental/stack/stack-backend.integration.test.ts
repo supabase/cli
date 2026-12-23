@@ -468,17 +468,14 @@ enabled = true
     );
   });
 
-  it.effect("routes root, explicit help, and completion through the feature flag", () => {
+  it.effect("routes root, --help, and completion through the feature flag", () => {
     return withServices(
       Effect.gen(function* () {
         const root = yield* project("[experimental.stack]\nenabled = true\n");
         for (const args of [
           [],
           ["--help"],
-          ["help", "start"],
-          ["help", "status"],
-          ["help", "stop"],
-          ["help", "stack"],
+          ["start", "--help"],
           ["stack", "--help"],
           ["__complete", "st"],
           ["__complete", "start", "--"],
@@ -521,7 +518,7 @@ enabled = true
       Effect.gen(function* () {
         const root = yield* project("[experimental.stack]\nenabled = true\n");
         expect(yield* resolve({ args: ["functions", "serve"], cwd: root, env: {} })).toBe("stack");
-        expect(yield* resolve({ args: ["help", "functions", "serve"], cwd: root, env: {} })).toBe(
+        expect(yield* resolve({ args: ["functions", "serve", "--help"], cwd: root, env: {} })).toBe(
           "stack",
         );
         expect(

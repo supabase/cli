@@ -123,6 +123,7 @@ export const configOperations: Scenario = {
         ? ["diff", "pull", "push"].map((leaf) =>
             run(`${leaf}-missing-token`, [leaf, remote, "--agent=yes", "-o", "yaml"], 1, {
               withoutAccessToken: true,
+              dashboardOnServer: true,
             }),
           )
         : []),

@@ -1,3 +1,6 @@
+import { warnOnce } from "../../../config/command-settings.layer.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
+import { Output } from "../../../shared/output/output.service.ts";
 import { registerSsoProject } from "../sso.project.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { operationDefinitions } from "@supabase/api/effect";
@@ -93,6 +96,7 @@ const SSO_ADD_SCAN_SPEC = {
 export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
   const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
+  const settings = yield* CommandSettings;
 
   const stdio = yield* Stdio.Stdio;
   const rawArgs = yield* stdio.args;
@@ -134,6 +138,16 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
   // they agree this resolves to `none` and the config layer's apiUrl is
   // already correct.
   const reconciledProfile = yield* resolveArgvProfile(scan);
+  // Warn about the profile this command actually uses, which the settings layer may not have.
+  if (Option.isSome(reconciledProfile)) {
+    const output = yield* Output;
+    for (const warning of reconciledProfile.value.warnings) yield* warnOnce(output, warning);
+  }
+  // The printed SAML URLs follow the same profile as the request.
+  const projectHost = Option.match(reconciledProfile, {
+    onNone: () => settings.projectHost,
+    onSome: (profile) => profile.projectHost,
+  });
 
   // Validate the effective `--workdir` before the required-type and mutex
   // checks: when the scan and the parser disagree on what `--workdir`
@@ -261,5 +275,5 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
     }).pipe(Effect.catch(mapStatusOrNetwork)),
   );
 
-  return { payload: rawBody, provider, ref };
+  return { payload: rawBody, provider, ref, projectHost };
 });

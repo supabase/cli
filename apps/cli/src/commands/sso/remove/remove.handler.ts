@@ -11,6 +11,7 @@ import {
   SsoRemoveNotFoundError,
   SsoRemoveUnexpectedStatusError,
 } from "../sso.errors.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { quoteSsoString, validateUuid } from "../sso.format.ts";
 import { warnIfProjectUnhealthy } from "../sso.request-policy.ts";
 import type { SsoRemoveFlags } from "./remove.command.ts";
@@ -40,6 +41,7 @@ export const ssoRemove = Effect.fn("sso.remove")(function* (flags: SsoRemoveFlag
   const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
   const project = yield* CommandProject;
+  const { projectHost } = yield* CommandSettings;
 
   const providerId = yield* Effect.fromResult(validateUuid(flags.providerId));
 
@@ -55,5 +57,5 @@ export const ssoRemove = Effect.fn("sso.remove")(function* (flags: SsoRemoveFlag
       Effect.catch((cause) => handleRemoveError(providerId, cause)),
     );
 
-  return { payload: response, provider: response, ref };
+  return { payload: response, provider: response, ref, projectHost };
 });

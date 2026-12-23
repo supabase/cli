@@ -9,11 +9,12 @@ import {
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
-import { loadProfile, type LoadedProfile } from "./profile-load.ts";
+import { loadProfileFrom, type LoadedProfile, type ProfileSource } from "./profile-load.ts";
 import { parseStringSliceFlag } from "./string-slice-flag.ts";
 import { classifyRemoteValue, type RemoteValue } from "./target/remote-value.ts";
 import { REMOTE_FLAG_NAME } from "./target/remote-vocabulary.ts";
 import { validateWorkdirIsDirectory } from "./workdir-validation.ts";
+import { DEFAULT_PROFILE } from "./profile.ts";
 
 /**
  * A missing or non-directory `--workdir`/`SUPABASE_WORKDIR`, checked before any other flag
@@ -178,6 +179,15 @@ export function argvProfileValue(
   parsedProfile: Option.Option<string>,
   envProfile: string | undefined,
 ): Option.Option<string> {
+  return Option.map(argvProfileSelection(scan, parsedProfile, envProfile), ({ value }) => value);
+}
+
+/** {@link argvProfileValue}, with whether the value came from `--profile` or `SUPABASE_PROFILE`. */
+export function argvProfileSelection(
+  scan: Pick<ArgvFlagScan, "occurrences" | "consumedFlagNames" | "prePathOccurrences">,
+  parsedProfile: Option.Option<string>,
+  envProfile: string | undefined,
+): Option.Option<{ readonly value: string; readonly source: "flag" | "env" }> {
   const scanned = argvStringValue(scan.occurrences, "profile");
   // A post-path occurrence wins outright; otherwise a pre-path occurrence
   // (`--profile A sso add …`) stays effective even when a later profile-shaped token was
@@ -193,12 +203,12 @@ export function argvProfileValue(
       ? prePath
       : scan.consumedFlagNames.has("profile")
         ? Option.none<string>()
-        : Option.filter(parsedProfile, (value) => value !== "supabase");
+        : Option.filter(parsedProfile, (value) => value !== DEFAULT_PROFILE);
   if (Option.isSome(flagValue)) {
-    return flagValue;
+    return Option.some({ value: flagValue.value, source: "flag" as const });
   }
   return envProfile !== undefined && envProfile.length > 0
-    ? Option.some(envProfile)
+    ? Option.some({ value: envProfile, source: "env" as const })
     : Option.none();
 }
 
@@ -222,7 +232,7 @@ export const resolveArgvProfile = Effect.fnUntraced(function* (
   scan: Pick<ArgvFlagScan, "occurrences" | "consumedFlagNames" | "prePathOccurrences">,
 ) {
   const parsedRaw = yield* Effect.serviceOption(ProfileFlag);
-  const parsedProfile = Option.filter(parsedRaw, (value) => value !== "supabase");
+  const parsedProfile = Option.filter(parsedRaw, (value) => value !== DEFAULT_PROFILE);
   const settings = yield* CommandSettings;
   const env = Option.getOrUndefined(settings.profileEnvValue);
   const envProfile = env !== undefined && env.length > 0 ? env : undefined;
@@ -235,7 +245,8 @@ export const resolveArgvProfile = Effect.fnUntraced(function* (
     onNone: () => undefined,
     onSome: ({ args }) => lastExplicitLongFlagValue(args, [], "profile"),
   });
-  const argvExplicit = argvProfileValue(scan, parsedProfile, envProfile);
+  const argvSelection = argvProfileSelection(scan, parsedProfile, envProfile);
+  const argvExplicit = Option.map(argvSelection, ({ value }) => value);
   const layerExplicit =
     scanExplicit !== undefined
       ? Option.some(scanExplicit)
@@ -270,21 +281,24 @@ export const resolveArgvProfile = Effect.fnUntraced(function* (
     ? argvExplicit.value
     : Option.isSome(fileRaw)
       ? fileRaw.value
-      : "supabase";
+      : DEFAULT_PROFILE;
   const layerToken = Option.isSome(layerExplicit)
     ? layerExplicit.value
     : Option.match(fileRaw, {
-        onNone: () => "supabase",
+        onNone: () => DEFAULT_PROFILE,
         onSome: (content) => {
           const trimmed = content.trim();
-          return trimmed.length === 0 ? "supabase" : trimmed;
+          return trimmed.length === 0 ? DEFAULT_PROFILE : trimmed;
         },
       });
 
   if (argvToken === layerToken && argvToken !== "") {
     return Option.none<LoadedProfile>();
   }
-  return Option.some(yield* loadProfile(argvToken, fs.value));
+  const source: ProfileSource = Option.isSome(argvSelection)
+    ? { kind: argvSelection.value.source }
+    : { kind: "file", path: path.value.join(settings.supabaseHome, "profile") };
+  return Option.some(yield* loadProfileFrom(argvToken, fs.value, source));
 });
 
 /** Accepted literal spellings for a boolean flag value: `1`, `t`, `T`, `TRUE`, `true`, `True`, `0`, `f`, `F`, `FALSE`, `false`, `False`. */
