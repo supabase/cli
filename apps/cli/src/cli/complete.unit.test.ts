@@ -230,13 +230,6 @@ describe("respondToComplete", () => {
         expect.arrayContaining(["--debug", "--dns-resolver"]),
       );
     });
-
-    it("does not apply the unmatched-root check to a genuine `help ...` request", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "d"]);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["diff", "dump"]),
-      );
-    });
   });
 
   describe("required-flag short-circuit", () => {
@@ -456,47 +449,28 @@ describe("respondToComplete", () => {
     );
   });
 
-  describe("help's own ValidArgsFunction resolves a second command path from root (CLI-1965 review)", () => {
-    it("completes root subcommand names after `help`", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "d"]);
-      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["db", "domains"]),
-      );
-    });
-
-    it("completes a resolved subcommand's own children after `help <command>`", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "d"]);
-      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["diff", "dump"]),
-      );
-    });
-
-    it("returns no candidates for a leaf command with no subcommands of its own", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "dump", "s"]);
-      expect(result).toEqual({ candidates: [], directive: CompletionDirective.NoFileComp });
-    });
-
-    it("returns no candidates for an unresolved token directly under root", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "bogus", "d"]);
-      expect(result).toEqual({ candidates: [], directive: CompletionDirective.NoFileComp });
-    });
-
-    it("still lists a resolved non-root command's subcommands past an unresolved token", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "bogus", "d"]);
-      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["diff", "dump"]),
-      );
-    });
-
-    it("includes the synthetic `help` candidate itself when resolved back to root", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "h"]);
+  describe("help completes as the command group it is", () => {
+    it("offers search, and only search, after help", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "help", ""]);
       expect(result).toEqual({
-        candidates: [{ name: "help", description: "Help about any command" }],
+        candidates: [{ name: "search", description: "Find the command for a task" }],
         directive: CompletionDirective.NoFileComp,
       });
+    });
+
+    it("offers no command path after help, since help db is not a command", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "d"]);
+      expect(result?.candidates).toEqual([]);
+    });
+
+    it("offers help at root with its own description", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "he"]);
+      expect(result?.candidates).toEqual([{ name: "help", description: "Get help with commands" }]);
+    });
+
+    it("completes the flags of help search", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "help", "search", "--li"]);
+      expect(result?.candidates.map((c) => c.name)).toEqual(["--limit"]);
     });
   });
 
@@ -1047,14 +1021,6 @@ describe("respondToComplete", () => {
       const result = respondToComplete(rootCommand, ["__complete", "db", "-", "dump", "--da"]);
       expect(result?.directive).toBe(CompletionDirective.NoFileComp);
       expect(result?.candidates.map((c) => c.name)).toContain("--data-only");
-    });
-
-    it("still resolves help's own second command-path lookup past a bare `-`", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "-", "d"]);
-      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["diff", "dump"]),
-      );
     });
   });
 

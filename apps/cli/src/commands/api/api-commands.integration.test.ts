@@ -3223,20 +3223,6 @@ describe("generated warehouse commands", () => {
       }),
     );
 
-    it.effect("completes the group and its subcommands after help", () =>
-      Effect.gen(function* () {
-        const env = { SUPABASE_EXPERIMENTAL_WAREHOUSE_ENABLED: "1" };
-        const names = (args: ReadonlyArray<string>) =>
-          Effect.gen(function* () {
-            const apiFeatures = yield* resolve(env, tempRoot.current, args);
-            const completion = respondToComplete(rootCommandForFeatures({ apiFeatures }), args);
-            return completion?.candidates.map((candidate) => candidate.name) ?? [];
-          });
-        expect(yield* names(["__complete", "help", "ware"])).toContain("warehouse");
-        expect(yield* names(["__complete", "help", "warehouse", "en"])).toContain("enable");
-      }),
-    );
-
     it.effect("is on with experimental.warehouse.enabled in the project config", () =>
       Effect.gen(function* () {
         yield* withConfig("[experimental.warehouse]\nenabled = true\n");
@@ -3251,12 +3237,13 @@ describe("generated warehouse commands", () => {
         args: ["__complete", "ware"],
         features: ["warehouse"],
       },
-      {
-        name: "help completion of the group",
-        args: ["__complete", "help", "ware"],
-        features: ["warehouse"],
-      },
-      { name: "help for the group", args: ["help", "warehouse"], features: ["warehouse"] },
+      // `help <noun>` is not a command, so it reaches no group and reads no group's setting.
+      { name: "help completion of a group", args: ["__complete", "help", "ware"], features: [] },
+      { name: "help for a group", args: ["help", "warehouse"], features: [] },
+      // A bare `help` prints the root help, so it reads every setting the root help does.
+      { name: "bare help", args: ["help"], features: ["warehouse"] },
+      { name: "bare help after a flag", args: ["--debug", "help"], features: ["warehouse"] },
+      { name: "help for the help group", args: ["help", "--help"], features: [] },
       { name: "inspection parent help", args: ["inspect"], features: [] },
       {
         name: "Warehouse inspection",

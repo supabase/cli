@@ -10,6 +10,8 @@ import {
   PropConvertTarget,
   PropEdgeRuntimeExitCode,
   PropOrioleDb,
+  PropSearchConfident,
+  PropSearchResultCount,
   PropServeEndReason,
   PropSkillTopic,
   PropStackRuntime,
@@ -40,6 +42,8 @@ export interface CommandTelemetryAttributeValues {
   readonly [PropServeEndReason]?: ServeEndReason;
   readonly [PropEdgeRuntimeExitCode]?: number;
   readonly [PropSkillTopic]?: string;
+  readonly [PropSearchResultCount]?: number;
+  readonly [PropSearchConfident]?: boolean;
 }
 
 type SuccessAttributes = CommandTelemetryAttributeValues & {

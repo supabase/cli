@@ -100,14 +100,12 @@ describe("command access policy", () => {
         calls.join("\n").replace(/^log:/, ""),
       );
       expect(json).toHaveProperty("doc.subcommands.0.commands", rows);
-      for (const prefix of [["__complete"], ["__complete", "help"]]) {
-        const result = respondToComplete(root, [...prefix, ""]);
-        for (const row of rows)
-          expect(result?.candidates).toContainEqual({
-            name: row.name,
-            description: row.shortDescription,
-          });
-      }
+      const completed = respondToComplete(root, ["__complete", ""]);
+      for (const row of rows)
+        expect(completed?.candidates).toContainEqual({
+          name: row.name,
+          description: row.shortDescription,
+        });
       expect(executed).toBe(false);
       expect(docsCommandTree(root).has("supabase-old")).toBe(false);
       calls.length = 0;

@@ -1,6 +1,6 @@
 import { Effect, type Exit, Layer } from "effect";
 import { Command } from "effect/cli";
-import { rootDescription } from "./root-help.ts";
+import { rootHelpDescription } from "./root-help.ts";
 import { backupsCommand } from "../commands/backups/backups.command.ts";
 import { bootstrapCommand } from "../commands/bootstrap/bootstrap.command.ts";
 import { branchesCommand } from "../commands/branches/branches.command.ts";
@@ -37,6 +37,7 @@ import { computeCommand } from "../commands/experimental/compute/compute.command
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
 import { genCommand } from "../commands/gen/gen.command.ts";
+import { helpCommand } from "../commands/help/help.command.ts";
 import { initCommand } from "../commands/init/init.command.ts";
 import { inspectCommand } from "../commands/inspect/inspect.command.ts";
 import { issuesCommand } from "../commands/issues/issues.command.ts";
@@ -150,7 +151,7 @@ const agentDefaultOutputFormatFor = (
 
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
-    Command.withDescription(rootDescription(CLI_VERSION)),
+    Command.withDescription(rootHelpDescription(CLI_VERSION)),
     Command.withSubcommands(
       withApiCommands(
         [
@@ -166,6 +167,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           feedbackCommand,
           functionsCommand,
           genCommand,
+          helpCommand,
           initCommand,
           inspectCommand,
           issueCommand,
