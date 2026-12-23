@@ -11,6 +11,7 @@ import {
   SsoShowNotFoundError,
   SsoShowUnexpectedStatusError,
 } from "../sso.errors.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { quoteSsoString, validateUuid } from "../sso.format.ts";
 import { ssoReadRequestOptions, warnIfProjectUnhealthy } from "../sso.request-policy.ts";
 import type { SsoShowFlags } from "./show.command.ts";
@@ -40,6 +41,7 @@ export const ssoShow = Effect.fn("sso.show")(function* (flags: SsoShowFlags) {
   const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
   const project = yield* CommandProject;
+  const { projectHost } = yield* CommandSettings;
 
   const providerId = yield* Effect.fromResult(validateUuid(flags.providerId));
 
@@ -56,5 +58,5 @@ export const ssoShow = Effect.fn("sso.show")(function* (flags: SsoShowFlags) {
       Effect.catch((cause) => handleShowError(providerId, cause)),
     );
 
-  return { payload: response, provider: response, ref, metadata: flags.metadata };
+  return { payload: response, provider: response, ref, projectHost, metadata: flags.metadata };
 });
