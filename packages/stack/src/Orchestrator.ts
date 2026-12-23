@@ -56,7 +56,7 @@ export const causeMessage = (cause: Cause.Cause<unknown>): string =>
 
 type ExecutionCore = Pick<
   ServiceInstance<unknown>,
-  "get" | "observation" | "stop" | "reprobe" | "storage" | "removeData"
+  "get" | "observation" | "prepareStep" | "stop" | "reprobe" | "storage" | "removeData"
 >;
 
 export interface RegisteredInstance {
@@ -672,7 +672,8 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
 
   /**
    * The wake budget's failure, naming what the waiter was still blocked on and, once queued, the
-   * blocking service's kind, phase and how long it has been in that phase.
+   * blocking service's kind, phase and how long it has been in that phase, plus the preparation
+   * sub-step it last entered while preparing.
    */
   const budgetExceeded = Effect.fnUntraced(function* (id: string, reached: Ref.Ref<boolean>) {
     // Never under the gate: this error must report a waiter that is stuck behind it.
@@ -684,12 +685,21 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
     if (!queued) return yield* new ServiceError({ operation, message: `${prefix} admission` });
     const blocker = blockingService(state, id);
     const entry = entries.get(blocker);
-    const kind = (yield* Ref.get(registry)).get(blocker)?.service ?? "unregistered";
+    const registered = (yield* Ref.get(registry)).get(blocker);
+    const kind = registered?.service ?? "unregistered";
+    // Read before the clock, so a step recorded in between can never show a negative age.
+    const step =
+      entry?.phase === "preparing" && registered !== undefined
+        ? yield* registered.core.prepareStep
+        : undefined;
     const now = yield* Clock.monotonicTimeNanos;
+    const age = (since: bigint) => `${(Number(now - since) / 1e9).toFixed(1)}s`;
     const detail =
       entry === undefined
         ? `${kind}, no phase recorded`
-        : `${kind}, ${entry.phase} for ${(Number(now - entry.since) / 1e9).toFixed(1)}s`;
+        : step === undefined || step.generation !== entry.generation
+          ? `${kind}, ${entry.phase} for ${age(entry.since)}`
+          : `${kind}, ${entry.phase} for ${age(entry.since)}, in ${step.step} for ${age(step.since)}`;
     return yield* new ServiceError({
       operation,
       message: `${prefix} ${blockingStage(state, id)} (${detail})`,

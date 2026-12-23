@@ -8,6 +8,7 @@ import { errorChainMessage } from "../internal/error-message.ts";
 import type { ArtifactRequest, ArtifactSource } from "./ArtifactStore.ts";
 import { PreparationError } from "./Errors.ts";
 import { verifySha256 } from "./Integrity.ts";
+import { enterPrepareStep } from "./PrepareStep.ts";
 
 /** One host serving the archive and manifest of a slim-services release asset. */
 interface SlimServicesMirror {
@@ -449,9 +450,11 @@ export const makeSlimServicesSource = (
             artifact.mirrors,
             (mirror) => mirror.downloadUrl,
             (mirror) =>
-              verifiedManifest(artifact, mirror, backoff).pipe(
+              enterPrepareStep(`artifact manifest ${request.key}`).pipe(
+                Effect.andThen(verifiedManifest(artifact, mirror, backoff)),
                 Effect.andThen(
                   Effect.sync(() => onProgress?.("downloading")).pipe(
+                    Effect.andThen(enterPrepareStep(`artifact download ${request.key}`)),
                     Effect.andThen(
                       downloadToFile(mirror.downloadUrl, compressedPath, expectedSha256, backoff),
                     ),
@@ -469,7 +472,9 @@ export const makeSlimServicesSource = (
               ),
           );
           yield* Effect.sync(() => onProgress?.("preparing"));
+          yield* enterPrepareStep(`artifact decompress ${request.key}`);
           yield* decompressor.decompress(compressedPath, archivePath);
+          yield* enterPrepareStep(`artifact inspect ${request.key}`);
           const members = yield* tarBoundary.list(archivePath).pipe(
             Effect.mapError(
               (cause) =>
@@ -514,6 +519,7 @@ export const makeSlimServicesSource = (
               message: "Slim-services archive contains an unsafe link target",
               path: unsafeLink,
             });
+          yield* enterPrepareStep(`artifact extract ${request.key}`);
           const exitCode = yield* tarBoundary.extract(archivePath, destination).pipe(
             Effect.mapError(
               (cause) =>
