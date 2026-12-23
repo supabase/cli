@@ -643,19 +643,21 @@ describe("functions deploy", () => {
     const api = mockCommandPlatformApi({
       handler: (request) =>
         Effect.succeed(
-          jsonResponse(request, 201, {
-            id: "function-id",
-            slug: "configured",
-            name: "configured",
-            status: "ACTIVE",
-            version: 2,
-            created_at: 1_687_423_025_152,
-            updated_at: 1_687_423_025_152,
-            verify_jwt: false,
-            import_map: true,
-            entrypoint_path: "../supabase/functions/configured/index.ts",
-            import_map_path: "../supabase/functions/configured/deno.json",
-          }),
+          request.method === "GET"
+            ? jsonResponse(request, 200, [])
+            : jsonResponse(request, 201, {
+                id: "function-id",
+                slug: "configured",
+                name: "configured",
+                status: "ACTIVE",
+                version: 2,
+                created_at: 1_687_423_025_152,
+                updated_at: 1_687_423_025_152,
+                verify_jwt: false,
+                import_map: true,
+                entrypoint_path: "../supabase/functions/configured/index.ts",
+                import_map_path: "../supabase/functions/configured/deno.json",
+              }),
         ),
     });
     const layer = Layer.mergeAll(
@@ -688,8 +690,9 @@ describe("functions deploy", () => {
         functionNames: [],
       });
 
-      expect(api.requests).toHaveLength(1);
-      expect(api.requests[0]?.urlParams).toContain("slug=configured");
+      const deploys = api.requests.filter((request) => request.method === "POST");
+      expect(deploys).toHaveLength(1);
+      expect(deploys[0]?.urlParams).toContain("slug=configured");
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
@@ -920,7 +923,7 @@ describe("functions deploy", () => {
                 return {
                   ...output,
                   raw: (text: string, stream?: "stdout" | "stderr") =>
-                    text.startsWith("Uploading asset")
+                    text.startsWith("Reading asset")
                       ? Effect.die(brokenPipe)
                       : output.raw(text, stream),
                 };
@@ -1331,7 +1334,7 @@ describe("functions deploy", () => {
               return {
                 ...output,
                 raw: (text: string, stream?: "stdout" | "stderr") =>
-                  text.startsWith("Uploading asset")
+                  text.startsWith("Reading asset")
                     ? Deferred.succeed(started, undefined).pipe(
                         Effect.flatMap((first) =>
                           first
@@ -1367,10 +1370,10 @@ describe("functions deploy", () => {
       yield* Deferred.await(continued);
 
       expect(out.stderrText).toContain(
-        "Uploading asset (hello-world): supabase/functions/hello-world/deno.json\n",
+        "Reading asset (hello-world): supabase/functions/hello-world/deno.json\n",
       );
       expect(out.stderrText).toContain(
-        "Uploading asset (hello-world): supabase/functions/hello-world/index.ts\n",
+        "Reading asset (hello-world): supabase/functions/hello-world/index.ts\n",
       );
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
@@ -1850,7 +1853,7 @@ describe("functions deploy", () => {
 
       for (const file of imported) {
         expect(out.stderrText).toContain(
-          `Uploading asset (hello-world): supabase/functions/hello-world/${file}\n`,
+          `Reading asset (hello-world): supabase/functions/hello-world/${file}\n`,
         );
       }
       expect(out.stderrText).not.toContain("WARN:");
