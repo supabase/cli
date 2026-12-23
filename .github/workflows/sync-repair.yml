@@ -192,13 +192,19 @@ jobs:
     if: needs.repair.outputs.action == 'approve'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
-    # Holds `AUTO_APPROVE_PR_PAT`; the environment only deploys from the default branch.
-    environment: auto-approve
+    permissions:
+      contents: read
+      id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate approver token
+        id: approver-token
+        uses: ./.github/actions/approver-token
       - name: Approve
         env:
-          GH_TOKEN: ${{ secrets.AUTO_APPROVE_PR_PAT }}
+          GH_TOKEN: ${{ steps.approver-token.outputs.token }}
           PR: ${{ needs.repair.outputs.pr }}
           HEAD_SHA: ${{ needs.repair.outputs.head }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -208,7 +214,7 @@ jobs:
             echo "::notice::The sync branch moved since the checks settled; skipping."
             exit 0
           fi
-          login="$(gh api user --jq .login)"
+          login='supabase-gh-app-delegator[bot]'
           # A dismissed approval on this head means a maintainer took it back, so it is never posted again.
           previous="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR}/reviews" \
             --jq ".[] | select(.user.login == \"$login\" and .commit_id == \"$HEAD_SHA\" and (.state == \"APPROVED\" or .state == \"DISMISSED\")) | .state")"

@@ -31,7 +31,6 @@ function pr(overrides: Partial<BotPr> = {}): BotPr {
     headRepo: REPO,
     authorLogin: RELEASER,
     labels: [],
-    assignees: [],
     autoMergeEnabled: false,
     ...overrides,
   };
@@ -123,7 +122,6 @@ function fakeIo(
     dequeue: async (target) => record("dequeue", target),
     disableAutoMerge: async (target) => record("disableAutoMerge", target),
     dismissReview: async (target, reviewId) => record(`dismiss(${reviewId})`, target),
-    assignApprover: async (target) => record("assign", target),
   };
   return { io, writes };
 }
@@ -220,10 +218,10 @@ describe("sweepBotPrs provenance", () => {
 
     const entries = await run(io);
 
-    expect(writes).toEqual(["assign:1", "approve:1", "queue:1"]);
+    expect(writes).toEqual(["approve:1", "queue:1"]);
     expect(entries[0]).toMatchObject({
       verdict: "trusted",
-      actions: ["assign approver", "approve", "queue"],
+      actions: ["approve", "queue"],
     });
   });
 
@@ -232,26 +230,26 @@ describe("sweepBotPrs provenance", () => {
 
     const entries = await run(io);
 
-    expect(writes).toEqual(["assign:1", "approve:1", "queue:1"]);
+    expect(writes).toEqual(["approve:1", "queue:1"]);
     expect(entries).toEqual([
       {
         number: 1,
         headRef: "sync/api-package",
         verdict: "trusted",
-        actions: ["assign approver", "approve", "queue"],
+        actions: ["approve", "queue"],
       },
     ]);
   });
 
-  test("approves a dependabot branch pushed only by dependabot", async () => {
+  test("queues a dependabot branch pushed only by dependabot and leaves the approval to a maintainer", async () => {
     const { io, writes } = fakeIo([
       pr({ headRef: "dependabot/npm_and_yarn/x", authorLogin: DEPENDABOT }),
     ]);
 
-    await run(io);
+    const entries = await run(io);
 
-    expect(writes).toContain("approve:1");
-    expect(writes).toContain("queue:1");
+    expect(writes).toEqual(["queue:1"]);
+    expect(entries[0]).toMatchObject({ verdict: "trusted", actions: ["queue"] });
   });
 
   test("withholds approval after a human pushed to the branch", async () => {
@@ -269,7 +267,7 @@ describe("sweepBotPrs provenance", () => {
   });
 
   test("dismisses the bot approval and disables auto-merge after a human push", async () => {
-    const { io, writes } = fakeIo([pr({ autoMergeEnabled: true, assignees: [APPROVER_LOGIN] })], {
+    const { io, writes } = fakeIo([pr({ autoMergeEnabled: true })], {
       activity: () => [
         { type: "force_push", actor: "jgoux", after: SHA },
         { type: "branch_creation", actor: RELEASER, after: "b".repeat(40) },
@@ -336,8 +334,8 @@ describe("sweepBotPrs provenance", () => {
 });
 
 describe("sweepBotPrs idempotence and modes", () => {
-  test("makes no writes when already assigned, approved and auto-merge already enabled", async () => {
-    const { io, writes } = fakeIo([pr({ autoMergeEnabled: true, assignees: [APPROVER_LOGIN] })], {
+  test("makes no writes when already approved and auto-merge already enabled", async () => {
+    const { io, writes } = fakeIo([pr({ autoMergeEnabled: true })], {
       reviews: [{ id: 5, user: APPROVER_LOGIN, state: "APPROVED" }],
     });
 
@@ -348,7 +346,7 @@ describe("sweepBotPrs idempotence and modes", () => {
   });
 
   test("holds a dismissed approval instead of re-approving it", async () => {
-    const { io, writes } = fakeIo([pr({ assignees: [APPROVER_LOGIN] })], {
+    const { io, writes } = fakeIo([pr()], {
       reviews: [{ id: 5, user: APPROVER_LOGIN, state: "DISMISSED" }],
     });
 
@@ -359,7 +357,7 @@ describe("sweepBotPrs idempotence and modes", () => {
   });
 
   test("withdraws bot-created auto-merge and queue entry when a maintainer dismissed the bot approval", async () => {
-    const { io, writes } = fakeIo([pr({ autoMergeEnabled: true, assignees: [APPROVER_LOGIN] })], {
+    const { io, writes } = fakeIo([pr({ autoMergeEnabled: true })], {
       refresh: { inMergeQueue: true },
       reviews: [{ id: 5, user: APPROVER_LOGIN, state: "DISMISSED" }],
     });
@@ -374,10 +372,9 @@ describe("sweepBotPrs idempotence and modes", () => {
   });
 
   test("holds a draft PR, dismisses its bot approval and disables auto-merge", async () => {
-    const { io, writes } = fakeIo(
-      [pr({ draft: true, autoMergeEnabled: true, assignees: [APPROVER_LOGIN] })],
-      { reviews: [{ id: 5, user: APPROVER_LOGIN, state: "APPROVED" }] },
-    );
+    const { io, writes } = fakeIo([pr({ draft: true, autoMergeEnabled: true })], {
+      reviews: [{ id: 5, user: APPROVER_LOGIN, state: "APPROVED" }],
+    });
 
     const entries = await run(io);
 
@@ -486,7 +483,7 @@ describe("sweepBotPrs idempotence and modes", () => {
   ] as [string, Partial<BotPrState>][])(
     "does not approve or queue when the re-check before approving sees %s",
     async (_name, change) => {
-      const { io, writes } = fakeIo([pr({ assignees: [APPROVER_LOGIN] })], {
+      const { io, writes } = fakeIo([pr()], {
         refreshSequence: [{}, change],
       });
 
@@ -503,7 +500,7 @@ describe("sweepBotPrs idempotence and modes", () => {
   ] as [string, Partial<BotPrState>][])(
     "does not queue when the re-check before queueing sees %s",
     async (_name, change) => {
-      const { io, writes } = fakeIo([pr({ assignees: [APPROVER_LOGIN] })], {
+      const { io, writes } = fakeIo([pr()], {
         refreshSequence: [{}, {}, change],
       });
 
@@ -523,7 +520,7 @@ describe("sweepBotPrs idempotence and modes", () => {
   ] as [string, Partial<BotPrState>][])(
     "does not queue when the re-check before queueing shows the PR %s",
     async (_name, change) => {
-      const { io, writes } = fakeIo([pr({ assignees: [APPROVER_LOGIN] })], {
+      const { io, writes } = fakeIo([pr()], {
         refreshSequence: [{}, {}, change],
       });
 
@@ -535,7 +532,7 @@ describe("sweepBotPrs idempotence and modes", () => {
   );
 
   test("holds a PR that became a draft after listing and revokes its approval", async () => {
-    const { io, writes } = fakeIo([pr({ assignees: [APPROVER_LOGIN] })], {
+    const { io, writes } = fakeIo([pr()], {
       refresh: { draft: true },
       reviews: [{ id: 5, user: APPROVER_LOGIN, state: "APPROVED" }],
     });
@@ -547,7 +544,7 @@ describe("sweepBotPrs idempotence and modes", () => {
   });
 
   test("holds a label added after listing and revokes approval, auto-merge and queue entry", async () => {
-    const { io, writes } = fakeIo([pr({ assignees: [APPROVER_LOGIN] })], {
+    const { io, writes } = fakeIo([pr()], {
       refresh: { labels: ["Do Not Merge"], autoMergeEnabled: true, inMergeQueue: true },
       reviews: [{ id: 5, user: APPROVER_LOGIN, state: "APPROVED" }],
     });
@@ -684,7 +681,7 @@ describe("sweepBotPrs idempotence and modes", () => {
   });
 
   test("does not queue a trusted PR that is already in the merge queue", async () => {
-    const { io, writes } = fakeIo([pr({ assignees: [APPROVER_LOGIN] })], {
+    const { io, writes } = fakeIo([pr()], {
       refresh: { inMergeQueue: true },
       reviews: [{ id: 5, user: APPROVER_LOGIN, state: "APPROVED" }],
     });
@@ -701,7 +698,7 @@ describe("sweepBotPrs idempotence and modes", () => {
     const entries = await run(io, true);
 
     expect(writes).toEqual([]);
-    expect(entries[0]?.actions).toEqual(["would assign approver", "would approve", "would queue"]);
+    expect(entries[0]?.actions).toEqual(["would approve", "would queue"]);
   });
 
   test("an io error on one pull request does not stop the others", async () => {
