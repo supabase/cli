@@ -154,6 +154,14 @@ Local-runtime commands also carry properties that split error rates by runtime:
 `skill display` records `skill_topic` on success: the canonical topic it printed (`overview`,
 growing with the topic registry), never the raw input.
 
+`help search` records the outcome of a search once it has ranked commands, never the task words,
+matched terms or returned commands, and nothing when it fails before searching (such as an
+out-of-range `--limit`):
+
+- `search_result_count` (number): how many matches it returned, from 0 to `--limit`
+- `search_confident` (boolean): whether it was confident of its first match, as `confident` in the
+  JSON result
+
 Native CLI events record only explicitly supplied flags, not defaults. A flag's long spelling and
 parser-declared short aliases share one canonical key, even if more than one spelling is supplied
 in the same invocation. Value disclosure is unchanged: free-form inputs stay redacted, and

@@ -39,6 +39,14 @@ export function rootDescription(version: string): string {
   }
 }
 
+/** The pointer root help gives to finding a command, below the build label. */
+const ROOT_HELP_HINT =
+  "Find a command with `supabase help search <task words>`; see its details with `supabase <command> --help`.";
+
+/** The root command's description: the build label, then how to find a command. */
+export const rootHelpDescription = (version: string): string =>
+  `${rootDescription(version)}\n\n${ROOT_HELP_HINT}`;
+
 declare const SUPABASE_CLI_ROOT_HELP: ReturnType<typeof rootHelpEntries> | undefined;
 
 export function builtInRoot(args: ReadonlyArray<string>): CliRootCommand | undefined {
@@ -49,7 +57,7 @@ export function builtInRoot(args: ReadonlyArray<string>): CliRootCommand | undef
     args.length === 0 || (args.length === 1 && (args[0] === "--help" || args[0] === "-h"));
   if (!isRootHelp || typeof SUPABASE_CLI_ROOT_HELP === "undefined") return undefined;
   return Command.make("supabase").pipe(
-    Command.withDescription(rootDescription(CLI_VERSION)),
+    Command.withDescription(rootHelpDescription(CLI_VERSION)),
     Command.withSubcommands(
       SUPABASE_CLI_ROOT_HELP.map((entry) => {
         let command = Command.make(entry.name);
