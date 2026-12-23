@@ -111,33 +111,40 @@ function repositoryOf(upstreamImage: string): string {
   return upstreamImage.slice(0, sep);
 }
 
-/** Matches an untagged `FROM <repository> AS <alias>` line, keeping every other byte for reuse. */
-const UNTAGGED_FROM_LINE = /^(FROM\s+)([^:\s]+)(\s+AS\s+)([^\s#]+)(.*)$/i;
+/** Matches a `FROM <repository>[:<tag>] AS <alias>` line, keeping every other byte for reuse. */
+const FROM_LINE = /^(FROM\s+)([^:\s]+)(:\S+)?(\s+AS\s+)([^\s#]+)(.*)$/i;
 
 /**
  * Fills the tag of every untagged `FROM ... AS <alias>` line of `template` from the catalog pin's
  * `upstreamImage`, whose repository the line must match (except for `REPOSITORY_OVERRIDES`). Every
- * other line passes through untouched. A slim-capable alias without an untagged line is an error,
- * and so is an untagged line for any other alias.
+ * other line passes through untouched. A slim-capable alias with a tagged line or no line is an
+ * error, and so is an untagged line for any other alias.
  */
 export function renderDockerfile(template: string): string {
   const pins = catalogPins();
   const seen = new Set<string>();
 
   const lines = template.split("\n").map((line) => {
-    const match = UNTAGGED_FROM_LINE.exec(line);
+    const match = FROM_LINE.exec(line);
     if (match === null) return line;
-    const [, fromKeyword, repository, asKeyword, alias, rest] = match as unknown as [
+    const [, fromKeyword, repository, tag, asKeyword, alias, rest] = match as unknown as [
       string,
       string,
       string,
+      string | undefined,
       string,
       string,
       string,
     ];
     const spec = SLIM_ALIAS_SPECS.get(alias);
     if (spec === undefined) {
+      if (tag !== undefined) return line;
       throw new Error(`'${alias}' has no slim pin, so its template line needs a tag`);
+    }
+    if (tag !== undefined) {
+      throw new Error(
+        `'${alias}' gets its tag from the catalog; remove '${tag}' from the template`,
+      );
     }
     seen.add(alias);
 
@@ -164,7 +171,7 @@ export function renderDockerfile(template: string): string {
   for (const alias of SLIM_ALIAS_SPECS.keys()) {
     if (!seen.has(alias)) {
       throw new Error(
-        `no untagged template line for slim-capable alias '${alias}'; its tag comes from the catalog`,
+        `no template line for slim-capable alias '${alias}'; its tag comes from the catalog`,
       );
     }
   }

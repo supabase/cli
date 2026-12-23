@@ -108,11 +108,15 @@ describe("renderDockerfile: repository rule", () => {
 });
 
 describe("renderDockerfile: line preservation", () => {
-  test("fails when a slim-capable alias has no line, or one that already carries a tag", () => {
+  test("fails when a slim-capable alias has no line", () => {
     const withoutPg15 = baseTemplate().replace("FROM supabase/postgres AS pg15\n", "");
-    expect(() => renderDockerfile(withoutPg15)).toThrow(/pg15/);
-    const tagged = baseTemplate({ gotrue: "FROM supabase/gotrue:v9.9.9 AS gotrue" });
-    expect(() => renderDockerfile(tagged)).toThrow(/gotrue/);
+    expect(() => renderDockerfile(withoutPg15)).toThrow(/no template line.*pg15/);
+  });
+
+  test("fails when a slim-capable alias carries a tag, even beside its untagged line", () => {
+    const tagged = "FROM supabase/gotrue:v9.9.9 AS gotrue";
+    expect(() => renderDockerfile(baseTemplate({ gotrue: tagged }))).toThrow(/gotrue.*v9\.9\.9/);
+    expect(() => renderDockerfile(`${tagged}\n${baseTemplate()}`)).toThrow(/gotrue.*v9\.9\.9/);
   });
 
   test("fails when an alias without a slim pin has no tag", () => {
