@@ -4,6 +4,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Path, Predicate, Sche
 
 import {
   buildDockerBinds,
+  calculateSourceChecksum,
   discoverFunctionSlugs,
   formatDockerBind,
   pruneRedundantDockerBinds,
@@ -854,4 +855,42 @@ describe("pruneRedundantDockerBinds — child binds covered by a parent bind", (
     const overridden = bind("/repo/orm/index.ts", "/elsewhere/index.ts");
     expect(pruneRedundantDockerBinds([root, overridden])).toEqual([root, overridden]);
   });
+});
+
+describe("calculateSourceChecksum", () => {
+  // These vectors mirror the Management API's `deployFunction` tests, so both sides must keep
+  // producing the same checksums. The API vectors omit `static_patterns`, hence the cast.
+  const metadataOf = (metadata: Record<string, unknown>) =>
+    metadata as unknown as Parameters<typeof calculateSourceChecksum>[0];
+
+  it.effect("hashes a simple function", () =>
+    Effect.gen(function* () {
+      const checksum = yield* calculateSourceChecksum(
+        metadataOf({ entrypoint_path: "index.ts", name: "test" }),
+        [new File(["Deno.serve()"], "index.ts")],
+      );
+
+      expect(checksum).toBe("9195042d1f83068f95da74b1a37f3f11e1c6e9f9ffd0b23f6370701678476623");
+    }),
+  );
+
+  it.effect("hashes paths under supabase/functions like the function-relative layout", () =>
+    Effect.gen(function* () {
+      const root = "supabase/functions/hello";
+      const checksum = yield* calculateSourceChecksum(
+        metadataOf({
+          entrypoint_path: `${root}/index.ts`,
+          name: "hello",
+          import_map_path: `${root}/deno.json`,
+        }),
+        [
+          new File(["Deno.serve()"], `${root}/index.ts`),
+          new File(["export const one = 1"], `${root}/utils/math.ts`),
+          new File(["{}"], `${root}/deno.json`),
+        ],
+      );
+
+      expect(checksum).toBe("22a491f5826e584f09477160e9be37ab6dba872a32e7d78d8df29fcf865a51fa");
+    }),
+  );
 });
