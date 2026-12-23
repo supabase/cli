@@ -772,23 +772,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   functions: definition(
     "edge-runtime",
     {
-      upstreamVersion: "v1.83.0",
+      upstreamVersion: "v1.84.0",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/edge-runtime:v1.83.0-r0@sha256:8e12282cb7d1f3d332a8166e4ce493f5ac9a76f91d0a86f59e034bf04c07f0eb",
-      upstreamImage: "supabase/edge-runtime:v1.83.0",
+        "ghcr.io/supabase/cli/edge-runtime:v1.84.0-r0@sha256:35e0e4c061a7681b7a0d79383df61b2a6fb8f509178a919ee2cabc10387d6041",
+      upstreamImage: "supabase/edge-runtime:v1.84.0",
       natives: {
         "darwin-arm64": {
-          archive: "1e61c92472255e53906f732280dc4d68c55c299eaeb26fecca8971cdfadb9656",
-          manifest: "14e56ba70a50cb6cdf229b767ab1baff0024eba717bb29e45779a3cea9424af6",
+          archive: "b1146d6313fa24741f56214d92970a8d2808fed5bbd04ec7ad600163ddc2e9c1",
+          manifest: "c04da531864f67e9b89bbe9e6b4fc12f180f8df91c626aa1445bd34df8b3558b",
         },
         "linux-amd64": {
-          archive: "eef766d56f090916841d0d7fe9cd7635e82b0733667f1c9d42cc2e02769a77de",
-          manifest: "c911d6c38b7974c1bf54734e3c7a5d65a5962f5f1135c7c3cccd78aa2a6394e8",
+          archive: "1bfa6464a4a2102e1995a0b3caa4258b554b031af3cd00d5e8b9963179169fe5",
+          manifest: "3dc35115ef7e08d7bc7ae539c28d22619e316b0578791a8e0c3ade8861b66d5c",
         },
         "linux-arm64": {
-          archive: "7b1dfddcc92a62a52cb1fe6f49d7890d8200f0e45b12e8e4d06eff31879cfef6",
-          manifest: "d9b904fc35fcb8e9761797afd657b2e7960faec8fda8484262b2d77b6fd2f7b2",
+          archive: "9e96287d5a0d92c660d6a61790ae98eac3bb679d8bb37d2c0b7ff06b63465a53",
+          manifest: "e2289894d3772c6d0bc6a02672bb2a3894ecef683c322df9c5bb1c50a984f363",
         },
       },
     },
