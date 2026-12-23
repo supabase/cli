@@ -88,7 +88,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
-          pnpm-store-cache: "false"
 
       - name: Download CLI artifacts
         uses: ./.github/actions/download-cli-artifacts
@@ -227,7 +226,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
-          pnpm-store-cache: "false"
 
       - name: Download CLI artifacts
         uses: ./.github/actions/download-cli-artifacts
@@ -448,7 +446,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
-          pnpm-store-cache: "false"
 
       - name: Download released checksums
         env:
@@ -501,7 +498,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
-          pnpm-store-cache: "false"
 
       - name: Download released checksums
         env:
