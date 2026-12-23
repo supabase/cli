@@ -35,6 +35,9 @@
       "summary": "Get SSL enforcement configuration",
       "description": "Get the current SSL enforcement configuration.",
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -67,6 +70,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {

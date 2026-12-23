@@ -22,6 +22,9 @@
         }
       ],
       "target": "account",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

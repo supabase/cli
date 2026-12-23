@@ -91,6 +91,10 @@ const Sms = Schema.Struct({
 const Mfa = Schema.Struct({
   totp: Factor,
   web_authn: Factor,
+  /* Stacks saved before this key omit it. */
+  recovery_codes: Factor.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ enroll_enabled: false, verify_enabled: false })),
+  ),
   phone: Schema.Struct({
     ...Factor.fields,
     otp_length: Schema.Finite,
@@ -266,6 +270,7 @@ export const settingsEnvironment = (
       totp: mfa.totp,
       phone: mfa.phone,
       web_authn: mfa.web_authn,
+      recovery_codes: mfa.recovery_codes,
     })) {
       put(`GOTRUE_MFA_${name.toUpperCase()}_ENROLL_ENABLED`, factor.enroll_enabled);
       put(`GOTRUE_MFA_${name.toUpperCase()}_VERIFY_ENABLED`, factor.verify_enabled);

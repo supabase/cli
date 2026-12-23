@@ -29,6 +29,7 @@ const BRANCH_UUID = "11111111-1111-4111-8111-111111111111";
 
 const BRANCH_CONFIG = {
   ref: BRANCH_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -42,6 +43,7 @@ const BRANCH_NAMED_LOOKUP = {
   name: "feat-x",
   project_ref: BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",

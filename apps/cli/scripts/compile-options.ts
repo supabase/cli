@@ -1,9 +1,11 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { stackSourceDigest } from "@supabase/stack/internal/release";
-import { Effect, Layer } from "effect";
+import { Effect, FileSystem, Layer, Path } from "effect";
 import { readFileSync } from "node:fs";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { effectYieldsPlugin } from "./effect-yields.ts";
+import { commandManifestPlugin } from "./command-manifest.ts";
 
 const sharedOptions = {
   minify: true,
@@ -17,15 +19,17 @@ const sharedOptions = {
 const binaryOptions = (outfile: string, target?: Bun.Build.CompileTarget) => ({
   outfile,
   ...(target === undefined ? {} : { target }),
-  // Preserve the Bun 1.4 executable defaults for projects relying on local environment and bunfig settings.
+  // Projects can configure the CLI through a local .env file.
   autoloadDotenv: true,
-  autoloadBunfig: true,
+  // A project's bunfig preload stops an AOT binary built without function source from starting.
+  autoloadBunfig: false,
 });
 
 /** Compiles cross-target binaries with trimmed ESM bytecode. */
 export const bytecodeOptions = (outfile: string, target?: Bun.Build.CompileTarget) =>
   ({
     ...sharedOptions,
+    plugins: [commandManifestPlugin],
     bytecode: true,
     bytecodeDepth: 2,
     format: "esm",
@@ -41,7 +45,7 @@ export const compileOptions = (outfile: string, target?: Bun.Build.CompileTarget
 const aotOptions = (outfile: string, target?: Bun.Build.CompileTarget) => {
   return {
     ...sharedOptions,
-    plugins: [effectYieldsPlugin],
+    plugins: [commandManifestPlugin, effectYieldsPlugin],
     compile: {
       ...binaryOptions(outfile, target),
       aot: true,
@@ -102,13 +106,41 @@ const readMuslLoaderMap = () => {
   }
 };
 
-/**
- * Embeds the stack release of the sources being compiled, so the binary drives exactly the owners
- * started from the same stack sources, whether compiled or run from source.
- */
-export const stackReleaseDefine = () =>
-  Effect.runPromise(
-    stackSourceDigest.pipe(Effect.provide(Layer.merge(BunServices.layer, BunCrypto.layerDigest))),
-  ).then((digest) => ({
+// Importing the source root here would evaluate every handler before the manifest plugin runs.
+const loadHelpRoot = Effect.fn("Build.loadHelpRoot")(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "supabase-cli-help-" });
+  const bundle = yield* Effect.promise(() =>
+    Bun.build({
+      entrypoints: [fileURLToPath(new URL("../src/cli/root.ts", import.meta.url))],
+      target: "bun",
+      external: sharedOptions.external,
+      plugins: [commandManifestPlugin],
+    }),
+  );
+  const entry = bundle.outputs.find((output) => output.kind === "entry-point");
+  if (!entry) throw new Error("Missing CLI root bundle");
+  const file = path.join(directory, "root.mjs");
+  const bytes = yield* Effect.promise(() => entry.arrayBuffer());
+  yield* fileSystem.writeFile(file, new Uint8Array(bytes));
+  // Windows needs a drive letter when dependencies resolve paths relative to import.meta.url.
+  const root: typeof import("../src/cli/root.ts") = require(file);
+  return root;
+});
+
+/** Embeds root help and the stack digest that identifies owners started from the same sources. */
+export const cliBuildDefines = Effect.fn("Build.cliDefines")(function* () {
+  const digest = yield* stackSourceDigest.pipe(
+    Effect.provide(Layer.merge(BunServices.layer, BunCrypto.layerDigest)),
+  );
+  const { rootCommand } = yield* loadHelpRoot().pipe(
+    Effect.scoped,
+    Effect.provide(BunServices.layer),
+  );
+  const { rootHelpEntries } = yield* Effect.promise(() => import("../src/cli/root-help.ts"));
+  return {
     SUPABASE_STACK_BUILD_ID: JSON.stringify(digest),
-  }));
+    SUPABASE_CLI_ROOT_HELP: JSON.stringify(rootHelpEntries(rootCommand)),
+  };
+});

@@ -4,6 +4,7 @@ import { CliOutput, Command } from "effect/cli";
 
 import { normalizeCause } from "../../shared/output/normalize-error.ts";
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { ExperimentalRequiredError } from "../../command-internal/experimental-gate.ts";
 import { GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
 import { mockOutput, mockTelemetryRuntime } from "../../../tests/helpers/mocks.ts";
@@ -43,6 +44,7 @@ function setup() {
     runtimeInfo: isolatedHomeLayer(tempRoot.current, { SUPABASE_NO_KEYRING: "1" }),
   });
   const layer = Layer.mergeAll(
+    commandExecutorLayer,
     runtime,
     CliOutput.layer(textCliOutputFormatter()),
     mockTelemetryRuntime({

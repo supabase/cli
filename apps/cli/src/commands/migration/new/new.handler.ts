@@ -3,7 +3,7 @@ import { Clock, Effect, FileSystem, Path, Stream } from "effect";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { Stdin } from "../../../shared/runtime/stdin.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { bold } from "../../../command-internal/colors.ts";
+import { createdMessage } from "./new.format.ts";
 import { sanitizeInlineName } from "../../../command-internal/http-errors.ts";
 import {
   formatMigrationTimestamp,
@@ -11,9 +11,6 @@ import {
 } from "../../../command-internal/migration-file.ts";
 import type { MigrationNewFlags } from "./new.command.ts";
 import { MigrationNewWriteError } from "./new.errors.ts";
-
-export const createdMessage = (relativePath: string) =>
-  `Created new migration at ${bold(relativePath, process.stdout)}`;
 
 /** Creates and verifies a local migration file, preserving partial SQL if copying stdin fails. */
 export const migrationNew = Effect.fn("migration.new")(function* (flags: MigrationNewFlags) {

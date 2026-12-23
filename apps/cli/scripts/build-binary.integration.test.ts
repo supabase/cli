@@ -2,7 +2,7 @@ import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { fileURLToPath } from "node:url";
-import { bytecodeOptions, compileOptions } from "./compile-options.ts";
+import { bytecodeOptions, cliBuildDefines, compileOptions } from "./compile-options.ts";
 
 const fixturePath = fileURLToPath(new URL("../tests/fixtures/compiled-assets.ts", import.meta.url));
 const platformLayer = Layer.mergeAll(BunFileSystem.layer, BunPath.layer);
@@ -13,7 +13,7 @@ describe("compiled binary assets", () => {
     ["bytecode", bytecodeOptions],
   ] as const) {
     it.live(
-      `loads the embedded parser and exercises Effect delegation in ${mode}`,
+      `runs in a project with a bunfig preload, loading the parser, delegating Effects and evaluating only the selected handler in ${mode}`,
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -22,14 +22,24 @@ describe("compiled binary assets", () => {
             prefix: "supabase-compiled-assets-",
           });
           const executable = path.join(directory, "assets-probe");
+          const defines = yield* cliBuildDefines();
           const build = yield* Effect.promise(() =>
             Bun.build({
               entrypoints: [fixturePath],
               ...options(executable),
-              define: { SUPABASE_CLI_VERSION: JSON.stringify("7.8.9-beta.1") },
+              define: { ...defines, SUPABASE_CLI_VERSION: JSON.stringify("7.8.9-beta.1") },
             }),
           );
           expect(build.success, build.logs.map((log) => log.message).join("\n")).toBe(true);
+
+          yield* fs.writeFileString(
+            path.join(directory, "bunfig.toml"),
+            'preload = ["./setup.ts"]\n',
+          );
+          yield* fs.writeFileString(
+            path.join(directory, "setup.ts"),
+            'throw new Error("the project preload ran");\n',
+          );
 
           const probe = Bun.spawn([executable], {
             cwd: directory,
@@ -50,11 +60,15 @@ describe("compiled binary assets", () => {
           const output: unknown = JSON.parse(stdout);
           expect(output).toMatchObject({
             version: "7.8.9-beta.1",
+            helpCommands: expect.arrayContaining(["projects"]),
             parserFiles: 1,
             syncValue: "service:22:2",
             asyncValue: "async",
             failureValue: "expected",
             directFailure: "service",
+            evaluatedBefore: [],
+            evaluatedAfter: ["selected"],
+            selectedValue: "selected result",
           });
           if (mode === "bytecode") return;
           if (typeof output !== "object" || output === null || !("diagnosticStack" in output))

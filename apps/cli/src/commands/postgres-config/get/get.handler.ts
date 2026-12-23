@@ -1,33 +1,18 @@
+import { CommandProject } from "../../../command-internal/command-project.service.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { Effect } from "effect";
 
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
-import { Output } from "../../../shared/output/output.service.ts";
-import {
-  fetchCurrentPostgresConfig,
-  writePostgresConfigOutput,
-} from "../postgres-config.shared.ts";
+import { fetchCurrentPostgresConfig, postgresConfigResult } from "../postgres-config.shared.ts";
 import type { PostgresConfigGetFlags } from "./get.command.ts";
 
 export const postgresConfigGet = Effect.fn("postgres-config.get")(function* (
   flags: PostgresConfigGetFlags,
 ) {
-  const output = yield* Output;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
+  const ux = yield* CommandUX;
+  const ref = yield* resolveProjectTarget(flags);
 
-  yield* Effect.gen(function* () {
-    const ref = yield* resolveProjectTarget(flags);
-
-    yield* Effect.gen(function* () {
-      const fetching =
-        output.format === "text" ? yield* output.task("Fetching Postgres config...") : undefined;
-      const config = yield* fetchCurrentPostgresConfig(ref).pipe(
-        Effect.tapError(() => fetching?.fail() ?? Effect.void),
-      );
-      yield* fetching?.clear ?? Effect.void;
-      yield* writePostgresConfigOutput(config);
-    }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
-  }).pipe(Effect.ensuring(telemetryState.flush));
+  yield* CommandProject.use((project) => project.register(ref));
+  const config = yield* ux.task("Fetching Postgres config...", fetchCurrentPostgresConfig(ref));
+  return yield* postgresConfigResult(config);
 });

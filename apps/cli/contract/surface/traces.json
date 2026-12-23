@@ -29,6 +29,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "gate": "traces",
       "selection": "all",

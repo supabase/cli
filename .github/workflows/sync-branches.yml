@@ -144,7 +144,7 @@ jobs:
           npm install -g \
             --userconfig "${RUNNER_TEMP}/sync-npmrc-user" \
             --globalconfig "${RUNNER_TEMP}/sync-npmrc-global" \
-            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.280
+            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.354
 
       - name: Resolve
         id: resolve
@@ -204,7 +204,7 @@ jobs:
           bun-version-file: trusted/.bun-version
 
       # Installs mise only; the script installs the merged tree's own toolchain.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           version: 2026.12.14
           install: false
@@ -273,7 +273,7 @@ jobs:
           npm install -g \
             --userconfig "${RUNNER_TEMP}/sync-npmrc-user" \
             --globalconfig "${RUNNER_TEMP}/sync-npmrc-global" \
-            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.280
+            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.354
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

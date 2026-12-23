@@ -41,6 +41,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -64,6 +67,9 @@
       "summary": "Fetch migration files from history table",
       "description": "Fetch migration files from history table.",
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -97,6 +103,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -127,6 +136,9 @@
         }
       ],
       "target": "local-only",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -183,6 +195,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -227,6 +242,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -258,6 +276,9 @@
         }
       ],
       "target": "selectable",
+      "impact": {
+        "default": "destructive"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

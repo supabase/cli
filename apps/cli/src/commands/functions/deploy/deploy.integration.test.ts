@@ -782,6 +782,19 @@ describe("functions deploy", () => {
     },
   );
 
+  const withOutsideDir = <A, E, R>(use: (outside: string) => Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      FileSystem.FileSystem.pipe(
+        Effect.flatMap((fs) => fs.makeTempDirectory({ prefix: "supabase-functions-outside-" })),
+      ),
+      use,
+      (outside) =>
+        FileSystem.FileSystem.pipe(
+          Effect.flatMap((fs) => fs.remove(outside, { recursive: true, force: true })),
+          Effect.orDie,
+        ),
+    );
+
   function apiDeployHarness(
     handler: ApiHandler,
     args: ReadonlyArray<string> = ["functions", "deploy", "hello-world", "--use-api"],
@@ -1053,6 +1066,134 @@ describe("functions deploy", () => {
         expect(uploaded[0]?.fileNames).toContain("supabase/shared/helper.ts");
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
+
+    const isDeployUpload = (request: { readonly method: string; readonly url: string }) =>
+      request.method === "POST" && request.url.endsWith("/functions/deploy");
+
+    it.effect(
+      "does not upload a symlinked import whose target is outside the source root when an unfollowed import map reference names that directory",
+      () => {
+        const uploaded: Array<File> = [];
+        const { out, layer } = apiDeployHarness((request, recorded) => {
+          if (Predicate.isTagged(request.body, "FormData")) {
+            for (const part of request.body.formData.getAll("file")) {
+              if (part instanceof File) uploaded.push(part);
+            }
+          }
+          return deployedHelloWorld(request, recorded);
+        });
+        const marker = "outside-secret-marker-unfollowed-reference";
+
+        return withOutsideDir((outside) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* writeCliConfig(tempRoot.current);
+            yield* writeLocalFunction(tempRoot.current, "hello-world");
+            yield* fs.writeFileString(path.join(outside, "other.json"), "{}\n");
+            yield* fs.writeFileString(path.join(outside, "secret.env"), `${marker}\n`);
+            yield* fs.symlink(
+              path.join(outside, "secret.env"),
+              `${functionDir("hello-world")}/leak.txt`,
+            );
+            yield* fs.writeFileString(
+              `${functionDir("hello-world")}/deno.json`,
+              JSON.stringify({
+                imports: { leak: "./leak.txt" },
+                importMap: path.relative(
+                  functionDir("hello-world"),
+                  path.join(outside, "other.json"),
+                ),
+              }),
+            );
+
+            yield* functionsDeploy(baseFlags);
+
+            expect(out.stderrText).toContain("WARN: Skipping import path outside source root:");
+            expect(out.stderrText).toContain("leak.txt");
+            expect(uploaded.map((file) => file.name).toSorted()).toEqual([
+              "supabase/functions/hello-world/deno.json",
+              "supabase/functions/hello-world/index.ts",
+            ]);
+            const contents = yield* Effect.promise(() =>
+              Promise.all(uploaded.map((file) => file.text())),
+            );
+            expect(contents.filter((text) => text.includes(marker))).toEqual([]);
+          }),
+        ).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+      },
+    );
+
+    it.effect(
+      "refuses to deploy when a followed import map reference resolves outside the source root",
+      () => {
+        const { api, layer } = apiDeployHarness(deployedHelloWorld);
+
+        return withOutsideDir((outside) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* writeCliConfig(tempRoot.current);
+            yield* writeLocalFunction(tempRoot.current, "hello-world");
+            yield* fs.writeFileString(
+              path.join(outside, "secret.json"),
+              JSON.stringify({ imports: { marker: "outside-secret-marker-followed-reference" } }),
+            );
+            const mapPath = `${functionDir("hello-world")}/map.json`;
+            yield* fs.symlink(path.join(outside, "secret.json"), mapPath);
+            yield* fs.writeFileString(
+              `${functionDir("hello-world")}/deno.json`,
+              '{"importMap":"./map.json"}\n',
+            );
+
+            const error = yield* functionsDeploy(baseFlags).pipe(Effect.flip);
+
+            expect(error).toMatchObject({
+              message: `refusing to upload asset outside source root: ${mapPath}`,
+            });
+            expect(api.requests.filter(isDeployUpload)).toEqual([]);
+          }),
+        ).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+      },
+    );
+
+    it.effect(
+      "refuses to deploy when the import map configured in config.toml resolves outside the source root",
+      () => {
+        const { api, layer } = apiDeployHarness(deployedHelloWorld);
+
+        return withOutsideDir((outside) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* writeCliConfig(
+              tempRoot.current,
+              [
+                'project_id = "test-project"',
+                '[functions."hello-world"]',
+                'import_map = "./map.json"',
+                "",
+              ].join("\n"),
+            );
+            yield* writeLocalFunction(tempRoot.current, "hello-world");
+            yield* fs.remove(`${functionDir("hello-world")}/deno.json`);
+            yield* fs.writeFileString(
+              path.join(outside, "secret.json"),
+              JSON.stringify({ imports: { marker: "outside-secret-marker-configured-map" } }),
+            );
+            const mapPath = `${tempRoot.current}/supabase/map.json`;
+            yield* fs.symlink(path.join(outside, "secret.json"), mapPath);
+
+            const error = yield* functionsDeploy(baseFlags).pipe(Effect.flip);
+
+            expect(error).toMatchObject({
+              message: `refusing to upload asset outside source root: ${mapPath}`,
+            });
+            expect(api.requests.filter(isDeployUpload)).toEqual([]);
+          }),
+        ).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+      },
+    );
 
     it.effect("deploys with deno.json when the function directory has both files", () => {
       const { importMapPaths, layer } = harnessRecordingImportMapPaths();
@@ -1856,6 +1997,7 @@ describe("functions deploy", () => {
       readonly confirmResponses?: ReadonlyArray<boolean>;
       readonly format?: "text" | "json";
       readonly handler?: ApiHandler;
+      readonly dashboardUrl?: string;
     }) => {
       const out = mockOutput({
         format: opts.format ?? "text",
@@ -1870,7 +2012,10 @@ describe("functions deploy", () => {
         buildTestRuntime({
           out,
           api,
-          cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+          cliSettings: mockCommandSettings({
+            workdir: tempRoot.current,
+            dashboardUrl: opts.dashboardUrl,
+          }),
           runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
           tty: mockTty({
             stdinIsTty: opts.interactive ?? false,
@@ -1988,6 +2133,8 @@ describe("functions deploy", () => {
       const { out, layer } = setupPrune({
         yes: true,
         format: "json",
+        // A profile's dashboard URL: the link uses its host and path but never its credentials.
+        dashboardUrl: "https://user:secret@dashboard.example.test/dash/",
         handler: (request, recorded) => {
           if (request.method === "DELETE") messagesWhenDeleting = out.stdoutText.length;
           return pruneApiHandler(request, recorded);
@@ -2004,7 +2151,7 @@ describe("functions deploy", () => {
         expect(yield* decodeJson(out.stdoutText)).toEqual({
           project_ref: VALID_REF,
           functions: ["hello-world"],
-          dashboard_url: `https://supabase.com/dashboard/project/${VALID_REF}/functions`,
+          dashboard_url: `https://dashboard.example.test/dash/project/${VALID_REF}/functions`,
           message: "Deployed Functions.",
         });
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
@@ -2152,8 +2299,10 @@ describe("functions deploy", () => {
     function setupBulkDeploy(opts: {
       readonly deployStatuses: ReadonlyArray<number>;
       readonly deployBodies?: ReadonlyArray<unknown>;
+      readonly listedFunctions?: ReadonlyArray<unknown>;
       readonly bulkStatuses?: ReadonlyArray<number>;
       readonly functionStatuses?: Readonly<Record<string, string>>;
+      readonly sourceHashes?: Readonly<Record<string, string | null>>;
       readonly apiMaxRetries?: Option.Option<number>;
     }) {
       const out = mockOutput({ format: "text" });
@@ -2162,7 +2311,7 @@ describe("functions deploy", () => {
       const api = mockCommandPlatformApi({
         handler: (request, recorded) => {
           if (request.method === "GET") {
-            return Effect.succeed(jsonResponse(request, 200, []));
+            return Effect.succeed(jsonResponse(request, 200, opts.listedFunctions ?? []));
           }
           if (request.method === "POST") {
             const status = opts.deployStatuses[deployCalls] ?? 201;
@@ -2189,6 +2338,7 @@ describe("functions deploy", () => {
                 import_map: true,
                 entrypoint_path: `functions/${slug}/index.ts`,
                 import_map_path: `functions/${slug}/deno.json`,
+                source_sha256: opts.sourceHashes?.[slug],
               }),
             );
           }
@@ -2254,6 +2404,33 @@ describe("functions deploy", () => {
           activeFlags: apiPathFlags,
           requests: api.requests,
         });
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    it.effect("sends each upload's source hash in the bulk update", () => {
+      const { api, layer } = setupBulkDeploy({
+        deployStatuses: [201, 201],
+        sourceHashes: { "hello-world": "hello-world-source-sha", "bye-world": null },
+        listedFunctions: [
+          { ...deployedFunction("hello-world"), source_sha256: "stale-source-sha" },
+          { ...deployedFunction("bye-world"), source_sha256: "stale-source-sha" },
+          { ...deployedFunction("other"), source_sha256: null },
+        ],
+      });
+
+      return Effect.gen(function* () {
+        yield* writeCliConfig(tempRoot.current);
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        yield* writeLocalFunction(tempRoot.current, "bye-world");
+
+        yield* functionsDeploy({ ...baseFlags, functionNames: ["hello-world", "bye-world"] });
+
+        const bulkUpdate = api.requests.find((request) => request.method === "PUT");
+        expect(bulkUpdate?.body).toMatchObject([
+          { slug: "hello-world", source_sha256: "hello-world-source-sha" },
+          { slug: "bye-world" },
+        ]);
+        expect(bulkUpdate?.body).not.toHaveProperty("1.source_sha256");
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
@@ -3338,6 +3515,61 @@ describe("functions deploy", () => {
         }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot), (body) =>
           withEnvVar("SUPABASE_USE_SLIM_IMAGES", "true", body),
         );
+      },
+    );
+
+    it.live(
+      "does not bind a symlinked import target outside the source root into the Docker bundler",
+      () => {
+        const out = mockOutput({ format: "text" });
+        const child = mockDockerBundleSpawner();
+        const layer = Layer.mergeAll(
+          cliConfigValuesTestLayer,
+          buildTestRuntime({
+            out,
+            api: mockFunctionCreateApi(),
+            cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+            runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
+          }),
+          approvedHostedMutation,
+          child.layer,
+          Stdio.layerTest({
+            args: Effect.succeed(["functions", "deploy", "hello-world", "--use-api=false"]),
+          }),
+        );
+
+        return withOutsideDir((outside) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* writeCliConfig(tempRoot.current);
+            yield* writeLocalFunction(tempRoot.current, "hello-world");
+            yield* fs.writeFileString(path.join(outside, "other.json"), "{}\n");
+            yield* fs.writeFileString(path.join(outside, "secret.env"), "outside-secret\n");
+            yield* fs.symlink(
+              path.join(outside, "secret.env"),
+              path.join(tempRoot.current, "supabase", "functions", "hello-world", "leak.txt"),
+            );
+            yield* fs.writeFileString(
+              path.join(tempRoot.current, "supabase", "functions", "hello-world", "deno.json"),
+              JSON.stringify({
+                imports: { leak: "./leak.txt" },
+                importMap: path.relative(
+                  path.join(tempRoot.current, "supabase", "functions", "hello-world"),
+                  path.join(outside, "other.json"),
+                ),
+              }),
+            );
+
+            yield* functionsDeploy({ ...baseFlags, useApi: false, useDocker: true });
+
+            const runCommand = child.spawned.find((spawned) => spawned.args[0] === "run");
+            expect(runCommand).toBeDefined();
+            expect(runCommand?.args.filter((arg) => arg.includes(path.basename(outside)))).toEqual(
+              [],
+            );
+          }),
+        ).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
       },
     );
 

@@ -1,5 +1,6 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { Effect } from "effect";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { getDelivery, vanityRuntime } from "../vanity-subdomains.delivery.ts";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -9,14 +10,9 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../../command-internal/output-formats.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import {
-  validateOutputFormat,
-  withCommandTelemetry,
-} from "../../../telemetry/command-telemetry.ts";
+import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { vanitySubdomainsGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
@@ -28,6 +24,7 @@ const config = {
 
 export type VanitySubdomainsGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const vanitySubdomainsGetDelivery = { ...getDelivery, config, handler: vanitySubdomainsGet };
 export const vanitySubdomainsGetCommand = Command.make("get", config).pipe(
   withSearchHints({
     intents: [
@@ -48,23 +45,9 @@ export const vanitySubdomainsGetCommand = Command.make("get", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      // An invalid `-o` value must win over a missing `--experimental` flag, so this
-      // validation runs before the gate.
-      yield* validateOutputFormat(RESOURCE_OUTPUT_FORMATS);
-      // `managementApiRuntimeLayer` eagerly resolves an access token, so it's provided
-      // inline after the experimental gate rather than via `Command.provide` on the
-      // whole command — `Command.provide` would build the layer, and fail on a missing
-      // token, before the gate ever runs.
-      yield* requiredExperimentalAccess.check;
-      return yield* vanitySubdomainsGet(flags).pipe(
-        withCommandTelemetry({ flags }),
-        Effect.provide(managementApiRuntimeLayer(["vanity-subdomains", "get"])),
-      );
-    }).pipe(withJsonErrorHandling),
-  ),
-  requiredExperimentalAccess.annotate,
+  withManagedHandler({ ...vanitySubdomainsGetDelivery, runtime: vanityRuntime("get") }),
+  requiredExperimentalAccess.enforce,
+  Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "none" }),
   withImpact("read"),
 );

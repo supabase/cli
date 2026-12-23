@@ -118,14 +118,14 @@ describe.each(ROOTS)("command impact tree guards ($name)", ({ features }) => {
     expect(groups).toEqual([]);
   });
 
-  it("only lets a condition name a flag the command accepts and change its impact", () => {
+  it("only lets a condition name a flag the command accepts, and only a destructive one repeat the default", () => {
     const offenders = runnable.flatMap(({ path, node }) =>
       Option.match(readImpact(node.command), {
         onNone: () => [],
         onSome: ({ default: level, when }) =>
           when.flatMap(({ flag, impact }) => [
             ...(node.flags.has(flag) ? [] : [`${path} --${flag}: no such flag`]),
-            ...(impact === level && flag !== "dry-run"
+            ...(impact === level && level !== "destructive" && flag !== "dry-run"
               ? [`${path} --${flag}: repeats the default ${level}`]
               : []),
             ...(when.filter((other) => other.flag === flag).length > 1

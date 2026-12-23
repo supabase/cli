@@ -16,7 +16,7 @@ import { vi } from "vitest";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import { DebugFlag, ProfileFlag, WorkdirFlag } from "../command-internal/global-flags.ts";
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
-import { mockRuntimeInfo } from "../../tests/helpers/mocks.ts";
+import { mockOutput, mockRuntimeInfo } from "../../tests/helpers/mocks.ts";
 import { debugLoggerLayer } from "../command-internal/debug-logger.layer.ts";
 import { ProfileLoadError } from "../command-internal/profile-load.ts";
 import { ApiMaxRetriesError, commandSettingsLayer } from "./command-settings.layer.ts";
@@ -33,10 +33,13 @@ function makeLayer(opts: {
   debug?: boolean;
   /** Raw argv for explicit `--profile` detection. */
   argv?: ReadonlyArray<string>;
+  /** Captures settings warnings; without it, warnings are skipped. */
+  output?: ReturnType<typeof mockOutput>;
 }) {
   const profileFlag = opts.profileFlag ?? "supabase";
   const workdirFlag = opts.workdirFlag ?? Option.none<string>();
   return commandSettingsLayer.pipe(
+    Layer.provide(opts.output?.layer ?? Layer.empty),
     Layer.provide(debugLoggerLayer),
     Layer.provide(Layer.succeed(DebugFlag, opts.debug ?? false)),
     Layer.provide(Layer.succeed(ProfileFlag, profileFlag)),
@@ -77,7 +80,76 @@ function expectProfileLoadFailure(exit: Exit.Exit<unknown, unknown>, ...fragment
   }
 }
 
+/** The failing profile's `Suggestion:` text. */
+function profileLoadSuggestion(exit: Exit.Exit<unknown, unknown>): string | undefined {
+  if (!Exit.isFailure(exit)) return undefined;
+  const error = exit.cause.reasons.find(Cause.isFailReason)?.error;
+  return error instanceof ProfileLoadError ? error.suggestion : undefined;
+}
+
 const tempRoot = useTempWorkdir("supabase-cli-settings-");
+
+describe("commandSettingsLayer warnings", () => {
+  it.effect("warns that ignored profile file keys are deprecated", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const profilePath = path.join(tempRoot.current, "ignored-keys.yaml");
+      yield* fs.writeFileString(
+        profilePath,
+        [
+          "name: ignored",
+          "api_url: https://api.example.test",
+          "dashboard_url: https://dashboard.example.test",
+          "project_host: example.test",
+          "studio_image: studio:latest",
+        ].join("\n"),
+      );
+      const output = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(
+          makeLayer({ env: { SUPABASE_PROFILE: profilePath }, cwd: tempRoot.current, output }),
+        ),
+      );
+      expect(output.stderrText).toBe(
+        `WARN: Profile file ${profilePath}: studio_image is ignored and will be removed in v4. ` +
+          "Delete it from the file.\n",
+      );
+      expect(output.stdoutText).toBe("");
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect("warns once per command that SUPABASE_API_URL has no effect", () =>
+    Effect.gen(function* () {
+      const expected =
+        "WARN: SUPABASE_API_URL has no effect on CLI commands. To use another API, set " +
+        "SUPABASE_PROFILE to a profile file.\n";
+      const env = { SUPABASE_API_URL: "https://api.example.test" };
+      const output = mockOutput();
+      const layer = makeLayer({ env, cwd: tempRoot.current, output });
+      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
+      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
+      expect(output.stderrText).toBe(expected);
+      expect(output.stdoutText).toBe("");
+
+      // A new command gets its own Output, so it warns again.
+      const nextOutput = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(makeLayer({ env, cwd: tempRoot.current, output: nextOutput })),
+      );
+      expect(nextOutput.stderrText).toBe(expected);
+    }),
+  );
+
+  it.effect("does not warn when SUPABASE_API_URL is empty", () =>
+    Effect.gen(function* () {
+      const output = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(makeLayer({ env: { SUPABASE_API_URL: "" }, cwd: tempRoot.current, output })),
+      );
+      expect(output.stderrText).toBe("");
+    }),
+  );
+});
 
 describe("commandSettingsLayer", () => {
   it.effect("reads updated values from a live provider through CommandSettings", () => {
@@ -233,6 +305,28 @@ describe("commandSettingsLayer", () => {
     }).pipe(Effect.provide(Platform.layer));
   });
 
+  it.effect("debug logs SUPABASE_PROFILE as the profile source", () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    return Effect.gen(function* () {
+      const config = yield* Effect.provide(
+        Effect.service(CommandSettings),
+        makeLayer({
+          home: path.join(tempRoot.current, "home"),
+          cwd: tempRoot.current,
+          debug: true,
+          env: { SUPABASE_PROFILE: "supabase-staging" },
+        }),
+      );
+      expect(config.profile).toBe("supabase-staging");
+      expect(stderr.mock.calls.map(([chunk]) => String(chunk)).join("")).toContain(
+        "Loading profile from SUPABASE_PROFILE: supabase-staging\n",
+      );
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => stderr.mockRestore())),
+      Effect.provide(Platform.layer),
+    );
+  });
+
   it.effect("debug logs the persisted profile file source", () => {
     const home = path.join(tempRoot.current, "home");
     const profilePath = path.join(home, ".supabase", "profile");
@@ -323,14 +417,16 @@ describe("commandSettingsLayer", () => {
         env: { SUPABASE_PROFILE: "rogue-profile" },
         cwd: tempRoot.current,
       });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "rogue-profile"`);
+      expect(profileLoadSuggestion(exit)).toContain("Check the SUPABASE_PROFILE value.");
     }),
   );
 
   it.effect("fails when --profile names a non-existent profile instead of falling back", () =>
     Effect.gen(function* () {
       const exit = yield* configExit({ profileFlag: "resms", cwd: tempRoot.current });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
+      expect(profileLoadSuggestion(exit)).toContain("Check the --profile value.");
     }),
   );
 
@@ -381,7 +477,7 @@ describe("commandSettingsLayer", () => {
         profileFlag: "supabase",
         cwd: tempRoot.current,
       });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
     }),
   );
 
@@ -509,7 +605,11 @@ describe("commandSettingsLayer", () => {
       yield* fs.makeDirectory(path.join(home, ".supabase"), { recursive: true });
       yield* fs.writeFileString(path.join(home, ".supabase", "profile"), "resms\n");
       const exit = yield* configExit({ home, cwd: tempRoot.current });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
+      expect(profileLoadSuggestion(exit)).toContain(
+        `This profile comes from the saved profile file ${path.join(home, ".supabase", "profile")}.`,
+      );
+      expect(profileLoadSuggestion(exit)).toContain("supabase login --profile <name>");
     }).pipe(Effect.provide(Platform.layer));
   });
 
