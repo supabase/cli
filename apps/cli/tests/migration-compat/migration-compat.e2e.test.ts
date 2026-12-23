@@ -23,6 +23,7 @@ import { branchProvisioning } from "./branch-provisioning.scenario.ts";
 import { networkRestrictions } from "./network-restrictions.scenario.ts";
 import { postgresConfig, postgresConfigMixedFailures } from "./postgres-config.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
+import { snippets } from "./snippets.scenario.ts";
 import { sso, ssoFailures } from "./sso.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
@@ -160,11 +161,13 @@ for (const scenario of scenarios) {
           expect(actual.exitCode).toBe(expected.exitCode);
           expect(actual.requests).toEqual(expected.requests);
           if (
+            (scenario === snippets &&
+              /^(list|download)\/stream-json\/missing-token$/.test(testCase.name)) ||
             (scenario === ssoFailures && testCase.name.endsWith("/stream-json/missing-token")) ||
             (scenario === configOperations &&
               /^stream-json\/(diff|pull|push)-missing-token$/.test(testCase.name))
           ) {
-            // See README.md's SSO and config exceptions. Only the sign-up hint moves to stderr.
+            // Only the sign-up hint moves to stderr. See the approved cases in README.md.
             const [log, error, ...rest] = normalizeStdout(testCase.format, expected.stdout).split(
               "\n",
             );
@@ -260,6 +263,9 @@ for (const scenario of scenarios) {
               normalizeStdout(testCase.format, actual.stdout),
             );
           } else if (
+            (scenario === snippets &&
+              (/^(list|download)\/(json|stream-json)\/mixed-denied$/.test(testCase.name) ||
+                /^list\/(json|stream-json)\/(invalid|toml-error)$/.test(testCase.name))) ||
             (scenario === configOperations &&
               testCase.name === `${testCase.format}/push-mixed-denied`) ||
             (scenario === networkRestrictions &&

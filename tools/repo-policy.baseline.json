@@ -72,7 +72,6 @@
     "apps/cli/src/commands/projects/projects.format.ts": 1,
     "apps/cli/src/commands/pull/pull.handler.ts": 2,
     "apps/cli/src/commands/seed/buckets/buckets.integration.test.ts": 1,
-    "apps/cli/src/commands/snippets/list/list.handler.ts": 1,
     "apps/cli/src/commands/start/services/vector.service.ts": 1,
     "apps/cli/src/commands/start/start.handler.ts": 1,
     "apps/cli/src/commands/start/start.health.e2e.test.ts": 1,
