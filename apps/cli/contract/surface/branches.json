@@ -173,6 +173,12 @@
           "description": "Branch name or ID."
         }
       ],
+      "flags": [
+        {
+          "name": "reveal",
+          "description": "Reveal secrets (database password, JWT secret and secret API keys) in full."
+        }
+      ],
       "target": "hosted",
       "impact": {
         "default": "read"

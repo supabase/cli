@@ -1,5 +1,5 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { Argument, Command } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -55,6 +55,12 @@ const config = {
     Argument.optional,
   ),
   ...projectTargetFlags({ parent: true }),
+  reveal: Flag.Boolean("reveal").pipe(
+    Flag.withDescription(
+      "Reveal secrets (database password, JWT secret and secret API keys) in full.",
+    ),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 export type BranchesGetFlags = CliCommand.Command.Config.Infer<typeof config>;
@@ -84,14 +90,30 @@ export const branchesGetCommand = Command.make("get", config).pipe(
               "the branch given (argument or typed answer) is a name, not a UUID or a 20-letter project ref",
           },
           { operationId: "v1-get-a-branch-config", kind: "required" },
-          ...MACHINE_OUTPUT.flatMap(({ when, context }) =>
-            ["v1-get-project-api-keys", "v1-get-pooler-config"].map((operationId) => ({
-              operationId,
-              kind: "required" as const,
-              when,
-              ...(context === undefined ? {} : { context }),
-            })),
-          ),
+          ...MACHINE_OUTPUT.flatMap(({ when, context }) => {
+            const withContext = context === undefined ? {} : { context };
+            return [
+              {
+                operationId: "v1-get-project-api-keys",
+                kind: "required" as const,
+                when: [...when, { flag: "reveal", is: false }],
+                ...withContext,
+              },
+              {
+                operationId: "v1-get-project-api-keys",
+                kind: "required" as const,
+                when: [...when, { flag: "reveal", is: true }],
+                request: { query: { reveal: "true" } },
+                ...withContext,
+              },
+              {
+                operationId: "v1-get-pooler-config",
+                kind: "required" as const,
+                when,
+                ...withContext,
+              },
+            ];
+          }),
         ],
       },
       branchesParentTarget,

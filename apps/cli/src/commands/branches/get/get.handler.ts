@@ -12,6 +12,8 @@ import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
+import { maskSecret } from "../../../command-internal/mask-secret.ts";
+import { maskSecretApiKeys } from "../../../command-internal/api-keys.format.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import {
   encodeEnv,
@@ -108,11 +110,15 @@ export const branchesGet = Effect.fn("branches.get")(function* (flags: BranchesG
         Effect.catch(mapGetError),
       );
     yield* fetching?.clear ?? Effect.void;
+    const displaySecret = (secret: string | undefined): string => {
+      if (secret === undefined) return "******";
+      return flags.reveal ? secret : maskSecret(secret);
+    };
     const detail: BranchDetail = {
       ...rawDetail,
       db_user: rawDetail.db_user ?? "******",
-      db_pass: rawDetail.db_pass ?? "******",
-      jwt_secret: rawDetail.jwt_secret ?? "******",
+      db_pass: displaySecret(rawDetail.db_pass),
+      jwt_secret: displaySecret(rawDetail.jwt_secret),
     };
 
     const outputFlagFormat = Option.getOrUndefined(outputFlag);
@@ -127,7 +133,7 @@ export const branchesGet = Effect.fn("branches.get")(function* (flags: BranchesG
     }
 
     const keys: ApiKeys = yield* api.v1
-      .getProjectApiKeys({ ref: detail.ref })
+      .getProjectApiKeys(flags.reveal ? { ref: detail.ref, reveal: true } : { ref: detail.ref })
       .pipe(Effect.catch(mapApiKeysError));
     const poolers: Pooler = yield* api.v1
       .getPoolerConfig({ ref: detail.ref })
@@ -140,7 +146,8 @@ export const branchesGet = Effect.fn("branches.get")(function* (flags: BranchesG
     }
 
     const host = cliSettings.projectHost;
-    const projected = toStandardEnvs(detail, primary, keys, host);
+    const shownKeys = flags.reveal ? keys : maskSecretApiKeys(keys);
+    const projected = toStandardEnvs(detail, primary, shownKeys, host);
     if (projected.poolerWarning !== undefined && output.format === "text") {
       yield* output.raw(
         `${styleText("yellow", "WARNING:")} ${projected.poolerWarning}\n`,
