@@ -1,3 +1,4 @@
+import { deniedLoginRoleRoutes } from "./inspect-db-hosted-ref.scenario.ts";
 import type { Scenario, ScenarioCase } from "./scenario.ts";
 
 const ref = "abcdefghijklmnopqrst";
@@ -37,6 +38,12 @@ const config = {
   },
 };
 
+const skipped = {
+  ...notebook,
+  id: "55555555-5555-4555-8555-555555555555",
+  attributes: { ...notebook.attributes, name: "reports/weekly" },
+};
+
 export const fileTransfer: Scenario = {
   name: "file-transfer",
   argv: [],
@@ -50,14 +57,32 @@ export const fileTransfer: Scenario = {
       routes: name === "unsupported" ? {} : config,
       normalizeStdout: (stdout, _, path) =>
         path.sep === "\\"
-          ? stdout.replaceAll(
-              '"config_path":"supabase\\\\config.toml"',
-              '"config_path":"supabase/config.toml"',
-            )
+          ? stdout.replaceAll("supabase\\\\config.toml", "supabase/config.toml")
           : stdout,
     });
+    const partial = pull("partial-failure", ["--yes"], 1);
     return [
+      ...(format === "json"
+        ? [
+            {
+              ...pull("preview", [], 0),
+              name: "pull/text/preview",
+              format: "text" as const,
+              args: ["pull", remote, "--dry-run"],
+            },
+          ]
+        : []),
       pull("preview", ["--dry-run", "--with-migration-history"], 0),
+      {
+        ...partial,
+        // Skip history bootstrap so config writes before the DB login fails.
+        files: { ...partial.files, "supabase/migrations/20260101000000_init.sql": "select 1;" },
+        routes: {
+          ...config,
+          ...deniedLoginRoleRoutes,
+          [`GET /v1/projects/${ref}/functions`]: { required: true, body: [] },
+        },
+      },
       pull("refusal", [], 1),
       pull("unsupported", ["-o", "json"], 1),
       ...["pull", "push"].flatMap((leaf) => {
@@ -102,13 +127,29 @@ export const fileTransfer: Scenario = {
               .replaceAll(dir, "<notebooks>");
           },
         });
+        const standalone: ScenarioCase[] = [];
+        if (format === "json") {
+          const text = run("summary", undefined, false, true);
+          standalone.push({
+            ...text,
+            name: `notebooks-${leaf}/text/summary`,
+            args: push ? text.args : ["notebooks", "pull", remote],
+            routes: {
+              ...text.routes,
+              [`GET ${notebooks}?page%5Bsize%5D=100&sort=name`]: push
+                ? list
+                : { required: true, body: { ...list.body, data: [notebook, skipped] } },
+            },
+          });
+          for (const flag of ["json", "yaml", "toml"]) {
+            standalone.push(
+              run(`standalone-${flag}`, flag, false, true),
+              run(`standalone-denied-${flag}`, flag, true, true),
+            );
+          }
+        }
         return [
-          ...(format === "json"
-            ? ["json", "yaml", "toml"].flatMap((flag) => [
-                run(`standalone-${flag}`, flag, false, true),
-                run(`standalone-denied-${flag}`, flag, true, true),
-              ])
-            : []),
+          ...standalone,
           run("ok"),
           run("denied", undefined, true),
           run("mixed-denied", "yaml", true),

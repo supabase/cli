@@ -1189,7 +1189,7 @@ describe("pull integration", () => {
   });
 
   it.effect(
-    "a functions-step failure still reports every other step, exits non-zero, with exactly one JSON envelope",
+    "a functions-step failure fails the effect and reports every step in one JSON envelope",
     () => {
       const { layer, capturingStdio, telemetry, linkedProjectCache } = setupMachine({
         format: "json",

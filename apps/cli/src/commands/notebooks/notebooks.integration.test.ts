@@ -535,7 +535,7 @@ describe.each(commands)("notebooks %s command wiring", (command) => {
   });
 
   it.effect.each(["json", "stream-json"] as const)(
-    "emits %s failures with a nonzero exit code and telemetry",
+    "fails the effect, emits a %s error and records failure telemetry",
     (format) => {
       const { layer, out, analytics, cache, telemetry } = setup(command, {
         format,
