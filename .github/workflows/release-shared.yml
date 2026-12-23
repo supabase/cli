@@ -327,7 +327,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${VERSION}"
-          if grep -q . < <(git ls-remote --tags origin "refs/tags/${tag}"); then
+          if refs="$(git ls-remote --tags origin "refs/tags/${tag}")" && [ -n "$refs" ]; then
             echo "Tag ${tag} already on origin; skipping push."
           else
             git tag -a "${tag}" -m "Release ${tag}"
@@ -350,7 +350,7 @@ jobs:
           set -euo pipefail
           tag="v${VERSION}"
           note_ref="refs/notes/semantic-release-${tag}"
-          if grep -q . < <(git ls-remote origin "${note_ref}"); then
+          if refs="$(git ls-remote origin "${note_ref}")" && [ -n "$refs" ]; then
             echo "Channel note ${note_ref} already on origin; skipping push."
           else
             git notes --ref="${note_ref}" add -f -m "{\"channels\":[\"${CHANNEL}\"]}" "${tag}^{commit}"
