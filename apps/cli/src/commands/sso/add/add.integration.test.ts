@@ -1493,7 +1493,7 @@ describe("sso add integration", () => {
         if (error instanceof ProfileLoadError) {
           expect(error.message).toBe("failed to parse profile:\nunknown keys: studio_image");
           expect(error.suggestion).toBe(
-            "studio_image was removed in v4. Delete it from the file. Check the --profile value.",
+            `studio_image was removed in v4. Delete it from ${second}. Check the --profile value.`,
           );
         }
         expect(api.requests.length).toBe(0);

@@ -159,7 +159,7 @@ describe("loadProfile", () => {
       const error = yield* Effect.flip(loadProfile(file, fs));
       expect(error.message).toBe("failed to parse profile:\nunknown keys: docs_url, regions");
       expect(error.suggestion).toBe(
-        "docs_url, regions were removed in v4. Delete them from the file.",
+        `docs_url, regions were removed in v4. Delete them from ${file}.`,
       );
 
       const single = yield* writeProfile(
@@ -175,7 +175,7 @@ describe("loadProfile", () => {
       );
       const singleError = yield* Effect.flip(loadProfile(single, fs));
       expect(singleError.message).toBe("failed to parse profile:\nunknown keys: client_id, other");
-      expect(singleError.suggestion).toBe("client_id was removed in v4. Delete it from the file.");
+      expect(singleError.suggestion).toBe(`client_id was removed in v4. Delete it from ${single}.`);
     }).pipe(Effect.provide(Platform.layer)),
   );
 
@@ -191,7 +191,9 @@ describe("loadProfile", () => {
       const toml = yield* writeProfile("profile.toml", body);
       const error = yield* Effect.flip(loadProfile(toml, fs));
       expect(error.message).toBe('failed to read profile: unsupported config file type "toml"');
-      expect(error.suggestion).toBe("Rename the file to end in .yaml, .yml, or .json.");
+      expect(error.suggestion).toBe(
+        `Rename ${toml} to end in .yaml, .yml, or .json, then use the new path as the profile value.`,
+      );
       for (const name of ["profile.yaml", "profile.yml", "profile.json"]) {
         const file = yield* writeProfile(name, body);
         expect((yield* loadProfile(file, fs)).apiUrl).toBe("http://127.0.0.1:44444");

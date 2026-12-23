@@ -94,7 +94,9 @@ export function loadProfile(
       );
       return yield* new ProfileLoadError({
         message: `failed to read profile: unsupported config file type ${quoted}`,
-        suggestion: "Rename the file to end in .yaml, .yml, or .json.",
+        suggestion:
+          `Rename ${token} to end in .yaml, .yml, or .json, ` +
+          "then use the new path as the profile value.",
       });
     }
 
@@ -147,7 +149,7 @@ export function loadProfile(
         removed.length === 0
           ? undefined
           : `${removed.join(", ")} ${one ? "was" : "were"} removed in v4. ` +
-              `Delete ${one ? "it" : "them"} from the file.`,
+              `Delete ${one ? "it" : "them"} from ${token}.`,
       );
     }
 

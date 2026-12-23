@@ -585,6 +585,26 @@ describe("commandSettingsLayer", () => {
     }).pipe(Effect.provide(Platform.layer));
   });
 
+  // The saved file holds a path, so the rename hint must name the profile file it points
+  // to, not the saved file itself.
+  it.effect("names the profile file when a saved profile has an unsupported extension", () => {
+    const home = path.join(tempRoot.current, "home");
+    const teamToml = path.join(tempRoot.current, "team.toml");
+    const saved = path.join(home, ".supabase", "profile");
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(path.join(home, ".supabase"), { recursive: true });
+      yield* fs.writeFileString(saved, `${teamToml}\n`);
+      const exit = yield* configExit({ home, cwd: tempRoot.current });
+      expectProfileLoadFailure(exit, `unsupported config file type "toml"`);
+      expect(profileLoadSuggestion(exit)).toBe(
+        `Rename ${teamToml} to end in .yaml, .yml, or .json, then use the new path as the ` +
+          `profile value. This profile comes from the saved profile file ${saved}. Fix or ` +
+          "delete that file, or run `supabase login --profile <name>` to replace it.",
+      );
+    }).pipe(Effect.provide(Platform.layer));
+  });
+
   it.effect("ignores SUPABASE_API_URL", () =>
     Effect.gen(function* () {
       const config = yield* CommandSettings;
