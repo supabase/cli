@@ -43,23 +43,23 @@ vi.mock("@supabase/stack/internal/artifacts", (importOriginal) => {
   }));
 });
 
-/** A minimal Dockerfile with every slim-capable alias, plus kong (hand-managed). */
-function baseDockerfile(overrides: Readonly<Record<string, string>> = {}): string {
+/** A minimal template with every slim-capable alias, plus kong (hand-managed). */
+function baseTemplate(overrides: Readonly<Record<string, string>> = {}): string {
   const lines: Readonly<Record<string, string>> = {
-    pg: "FROM supabase/postgres:16.9.9 AS pg",
-    pg15: "FROM supabase/postgres:15.9.9 AS pg15",
-    mailpit: "FROM axllent/mailpit:v0.9.9 AS mailpit",
-    postgrest: "FROM postgrest/postgrest:v0.9.9 AS postgrest",
-    pgmeta: "FROM supabase/postgres-meta:v0.9.9 AS pgmeta",
-    studio: "FROM supabase/studio:0.9.9 AS studio",
-    imgproxy: "FROM darthsim/imgproxy:v0.9.9 AS imgproxy",
-    edgeruntime: "FROM supabase/edge-runtime:v0.9.9 AS edgeruntime",
-    vector: "FROM timberio/vector:0.9.9-alpine AS vector",
-    supavisor: "FROM supabase/supavisor:0.9.9 AS supavisor",
-    gotrue: "FROM supabase/gotrue:v0.9.9 AS gotrue",
-    realtime: "FROM supabase/realtime:v0.9.9 AS realtime",
-    storage: "FROM supabase/storage-api:v0.9.9 AS storage",
-    logflare: "FROM supabase/logflare:0.9.9 AS logflare",
+    pg: "FROM supabase/postgres AS pg",
+    pg15: "FROM supabase/postgres AS pg15",
+    mailpit: "FROM axllent/mailpit AS mailpit",
+    postgrest: "FROM postgrest/postgrest AS postgrest",
+    pgmeta: "FROM supabase/postgres-meta AS pgmeta",
+    studio: "FROM supabase/studio AS studio",
+    imgproxy: "FROM darthsim/imgproxy AS imgproxy",
+    edgeruntime: "FROM supabase/edge-runtime AS edgeruntime",
+    vector: "FROM timberio/vector AS vector",
+    supavisor: "FROM supabase/supavisor AS supavisor",
+    gotrue: "FROM supabase/gotrue AS gotrue",
+    realtime: "FROM supabase/realtime AS realtime",
+    storage: "FROM supabase/storage-api AS storage",
+    logflare: "FROM supabase/logflare AS logflare",
     kong: "FROM library/kong:2.8.1 AS kong",
   };
   const merged = { ...lines, ...overrides };
@@ -68,7 +68,7 @@ function baseDockerfile(overrides: Readonly<Record<string, string>> = {}): strin
 
 describe("renderDockerfile: pin selection", () => {
   test("pg takes the default pin and pg15 the additional stock pin; an OrioleDB pin has no alias", () => {
-    const rendered = renderDockerfile(baseDockerfile());
+    const rendered = renderDockerfile(baseTemplate());
     expect(rendered).toContain("FROM supabase/postgres:17.0.0 AS pg\n");
     expect(rendered).toContain("FROM supabase/postgres:15.0.0 AS pg15\n");
     expect(rendered).not.toContain("orioledb");
@@ -76,28 +76,26 @@ describe("renderDockerfile: pin selection", () => {
 });
 
 describe("renderDockerfile: repository rule", () => {
-  test("keeps the existing repository and only replaces the tag", () => {
-    const rendered = renderDockerfile(baseDockerfile());
+  test("adds the pin's tag to the template's repository", () => {
+    const rendered = renderDockerfile(baseTemplate());
     expect(rendered).toContain("FROM supabase/gotrue:v1.0.0 AS gotrue\n");
   });
 
-  test("fails loudly when the Dockerfile's repository no longer matches the catalog's, for a non-overridden alias", () => {
+  test("fails loudly when the template's repository no longer matches the catalog's, for a non-overridden alias", () => {
     expect(() =>
-      renderDockerfile(baseDockerfile({ gotrue: "FROM some-other-org/gotrue:v0.9.9 AS gotrue" })),
+      renderDockerfile(baseTemplate({ gotrue: "FROM some-other-org/gotrue AS gotrue" })),
     ).toThrow(/gotrue.*repository/i);
   });
 
   test("tolerates imgproxy's documented repository mismatch (the allowlisted override)", () => {
-    const rendered = renderDockerfile(baseDockerfile());
+    const rendered = renderDockerfile(baseTemplate());
     // Catalog upstreamImage repo is ghcr.io/imgproxy/imgproxy; the Dockerfile keeps darthsim.
     expect(rendered).toContain("FROM darthsim/imgproxy:v1.0.0 AS imgproxy\n");
   });
 
-  test("still fails loudly when imgproxy's Dockerfile repository drifts from its override entry", () => {
+  test("still fails loudly when imgproxy's template repository drifts from its override entry", () => {
     expect(() =>
-      renderDockerfile(
-        baseDockerfile({ imgproxy: "FROM some-other-org/imgproxy:v0.9.9 AS imgproxy" }),
-      ),
+      renderDockerfile(baseTemplate({ imgproxy: "FROM some-other-org/imgproxy AS imgproxy" })),
     ).toThrow(/imgproxy.*REPOSITORY_OVERRIDES/i);
   });
 
@@ -110,14 +108,21 @@ describe("renderDockerfile: repository rule", () => {
 });
 
 describe("renderDockerfile: line preservation", () => {
-  test("never inserts a line for a missing slim-capable alias", () => {
-    const withoutPg15 = baseDockerfile().replace(/FROM supabase\/postgres:15\.9\.9 AS pg15\n/, "");
+  test("fails when a slim-capable alias has no line, or one that already carries a tag", () => {
+    const withoutPg15 = baseTemplate().replace("FROM supabase/postgres AS pg15\n", "");
     expect(() => renderDockerfile(withoutPg15)).toThrow(/pg15/);
+    const tagged = baseTemplate({ gotrue: "FROM supabase/gotrue:v9.9.9 AS gotrue" });
+    expect(() => renderDockerfile(tagged)).toThrow(/gotrue/);
+  });
+
+  test("fails when an alias without a slim pin has no tag", () => {
+    expect(() => renderDockerfile(baseTemplate({ kong: "FROM library/kong AS kong" }))).toThrow(
+      /kong.*needs a tag/,
+    );
   });
 
   test("leaves non-slim-capable lines (kong) and comments byte-for-byte untouched", () => {
-    const current = baseDockerfile();
-    const rendered = renderDockerfile(current);
+    const rendered = renderDockerfile(baseTemplate());
     expect(rendered).toContain("FROM library/kong:2.8.1 AS kong");
     expect(rendered).toContain("# hand-authored header");
     expect(rendered).toContain("# hand-authored footer");

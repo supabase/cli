@@ -14,7 +14,7 @@ apps/cli/src/shared/telemetry/__fixtures__/error-tags.txt text eol=lf
 # the committed modules with a fresh render. Pin both sides to LF so a CRLF checkout on Windows
 # renders the same modules.
 apps/cli/src/shared/compute/stacks/** text eol=lf
-apps/cli/src/shared/services/Dockerfile text eol=lf
+apps/cli/src/shared/services/Dockerfile* text eol=lf
 apps/cli/src/commands/skill/content/*.md text eol=lf
 apps/cli/src/**/*.generated.ts text eol=lf
 
@@ -39,4 +39,4 @@ apps/cli/contract/surface/* text eol=lf linguist-generated=true
 pnpm-lock.yaml linguist-generated=true
 
 # Not a language marker -- this is the service image manifest, not a container build.
-apps/cli/src/shared/services/Dockerfile linguist-detectable=false
+apps/cli/src/shared/services/Dockerfile* linguist-detectable=false
