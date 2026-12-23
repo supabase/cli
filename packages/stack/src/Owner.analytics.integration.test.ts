@@ -12,6 +12,7 @@ import {
   Option,
   Path,
   Redacted,
+  Ref,
   Schedule,
   Schema,
   Stream,
@@ -31,6 +32,9 @@ import { selection } from "../tests/pins.ts";
 const cacheRoot = `${tmpdir()}/supabase-stack-artifacts`;
 
 class NotStoredError extends Data.TaggedError("NotStoredError")<{ readonly message: string }> {}
+class AnalyticsStayedAwake extends Data.TaggedError("AnalyticsStayedAwake")<{
+  readonly message: string;
+}> {}
 
 const query = <A extends object>(url: string, statement: string) =>
   Effect.scoped(
@@ -178,22 +182,25 @@ it.live(
         const path = yield* Path.Path;
         const client = yield* HttpClient.HttpClient;
         // A short idle timer lets the test observe Analytics sleeping while services keep logging.
-        const { owner, logsRoot, stackId, idOf, awaitAnalytics, wakeAnalytics, keepAwake } =
-          yield* startStack(
-            "owner-logs",
-            [
-              database,
-              {
-                service: "rest",
-                pin: selection.rest,
-                config: {},
-                endpoints: { http: { port: "auto" } },
-              },
-              analytics,
-            ],
-            3_000,
-          );
-        const [databaseId, restId] = yield* Effect.all([idOf("database"), idOf("rest")]);
+        const { owner, logsRoot, stackId, idOf, wakeAnalytics, keepAwake } = yield* startStack(
+          "owner-logs",
+          [
+            database,
+            {
+              service: "rest",
+              pin: selection.rest,
+              config: {},
+              endpoints: { http: { port: "auto" } },
+            },
+            analytics,
+          ],
+          3_000,
+        );
+        const [databaseId, restId, analyticsId] = yield* Effect.all([
+          idOf("database"),
+          idOf("rest"),
+          idOf("analytics"),
+        ]);
         const { databaseUrl, internalDatabaseUrl } = yield* owner.rpc.credentials({
           id: databaseId,
           from: "host",
@@ -287,9 +294,32 @@ it.live(
         const noise = yield* Effect.forkScoped(
           raise(`${stackId}-noise`).pipe(Effect.repeat(Schedule.spaced("250 millis"))),
         );
-        yield* awaitAnalytics(
-          ({ lifecycle, wakeEnabled }) => lifecycle === "stopped" && wakeEnabled,
-        ).pipe(Effect.timeout("90 seconds"));
+        // Analytics idles only once no traffic lease or waiter holds it and its armed idle timer
+        // fires. Record each status Analytics reports, so the deadline names the one it was in at 90s.
+        const lastStatus = yield* Ref.make("analytics reported no status");
+        yield* owner.rpc.followStatus({ id: analyticsId }).pipe(
+          Stream.tap(({ lifecycle, health, currentOperation, wakeEnabled, error }) =>
+            Ref.set(
+              lastStatus,
+              `lifecycle=${lifecycle} health=${health ?? "none"} operation=${currentOperation ?? "none"} wakeEnabled=${wakeEnabled}${error === undefined ? "" : ` error=${error.message}`}`,
+            ),
+          ),
+          Stream.filter(({ lifecycle, wakeEnabled }) => lifecycle === "stopped" && wakeEnabled),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.timeoutOrElse({
+            duration: "90 seconds",
+            orElse: () =>
+              Ref.get(lastStatus).pipe(
+                Effect.flatMap(
+                  (status) =>
+                    new AnalyticsStayedAwake({
+                      message: `Analytics did not idle within 90s of the last probe; its status then: ${status}`,
+                    }),
+                ),
+              ),
+          }),
+        );
         yield* Fiber.interrupt(noise);
         const asleepMarker = `${stackId}-asleep`;
         const persistedAsleep = yield* owner.rpc.readLogs({ id: databaseId, follow: true }).pipe(
