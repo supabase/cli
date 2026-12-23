@@ -1204,7 +1204,7 @@ function createSourceMetadata(
   };
 }
 
-const calculateSourceChecksum = Effect.fnUntraced(function* (
+export const calculateSourceChecksum = Effect.fnUntraced(function* (
   metadata: SourceDeployMetadata,
   files: ReadonlyArray<File>,
 ) {
