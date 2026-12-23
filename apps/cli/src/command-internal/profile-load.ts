@@ -6,7 +6,15 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
-import { apiUrl, dashboardUrl, isBuiltinProfileName, poolerHost, projectHost } from "./profile.ts";
+import {
+  BUILTIN_PROFILE_NAMES,
+  apiUrl,
+  dashboardUrl,
+  isBuiltinProfileName,
+  poolerHost,
+  projectHost,
+} from "./profile.ts";
+import { closestWord } from "./target/closest-branch.ts";
 
 /**
  * A profile that fails to load, checked before the workdir check and any other flag
@@ -14,20 +22,15 @@ import { apiUrl, dashboardUrl, isBuiltinProfileName, poolerHost, projectHost } f
  */
 export class ProfileLoadError extends Data.TaggedError("ProfileLoadError")<{
   readonly message: string;
+  /** How to fix it, rendered as the error's `Suggestion:` line. */
+  readonly suggestion?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.invalidConfig;
   }
 }
 
-/**
- * Resolves a profile token to its endpoint set, or fails with the CLI's established error
- * text for each deterministic failure class (config-file-not-found, unsupported extension,
- * unreadable file, unknown keys, missing/malformed required fields) — checked before the
- * workdir check, the required-flag check, the mutex check, and any API request. A token that
- * case-insensitively matches a built-in profile name resolves directly; anything else is
- * read as a YAML config-file path.
- */
+/** A loaded profile: a built-in, or a profile file that passed validation. */
 export interface LoadedProfile {
   readonly apiUrl: string;
   /**
@@ -43,8 +46,19 @@ export interface LoadedProfile {
   readonly poolerHost: string;
   readonly dashboardUrl: string;
   readonly source: "builtin" | "file";
+  /** Deprecation warnings to print once the profile is in use; empty for built-ins. */
+  readonly warnings: ReadonlyArray<string>;
 }
 
+/**
+ * Resolves a profile token to its endpoint set, or fails with the CLI's established error
+ * text for each deterministic failure class (config-file-not-found, unsupported extension,
+ * unreadable file, unknown keys, missing/malformed required fields) — checked before the
+ * workdir check, the required-flag check, the mutex check, and any API request. A token that
+ * case-insensitively matches a built-in profile name resolves directly; any other non-empty value
+ * with no file extension and no `/` or `\` is an unknown profile name; anything else is read as a
+ * YAML config-file path.
+ */
 export function loadProfile(
   token: string,
   fs: FileSystem.FileSystem,
@@ -63,6 +77,7 @@ export function loadProfile(
         poolerHost: poolerHost(folded),
         dashboardUrl: dashboardUrl(folded),
         source: "builtin" as const,
+        warnings: [],
       };
     }
 
@@ -72,6 +87,10 @@ export function loadProfile(
     }
 
     const ext = fileExtension(token);
+    // A value with no extension is almost always a mistyped built-in name, not a file path.
+    if (ext === "" && !token.includes("/") && !token.includes("\\")) {
+      return yield* unknownProfileError(token);
+    }
     if (!PROFILE_FILE_EXTS.has(ext)) {
       const quoted = yield* quoteJsonString(ext).pipe(
         Effect.mapError((error) => readError(error.message)),
@@ -97,13 +116,16 @@ export function loadProfile(
 
     let parsed = yield* Effect.try({
       try: (): unknown => parseYaml(content),
-      catch: (cause) => readError(`invalid config file: ${parseDetail(cause)}`),
+      catch: (cause) => readError(`invalid config file: ${parseDetail(cause)}`, YAML_SUGGESTION),
     });
     if (parsed === null || parsed === undefined) {
       parsed = {};
     }
     if (typeof parsed !== "object" || Array.isArray(parsed)) {
-      return yield* failRead("invalid config file: expected a YAML mapping at the top level");
+      return yield* readError(
+        "invalid config file: expected a YAML mapping at the top level",
+        YAML_SUGGESTION,
+      );
     }
     // Configuration keys are lowercased before decoding, so `API_URL:`/`Name:` behave like
     // their lowercase spellings, and unknown-key errors report the lowercased form. A
@@ -161,16 +183,80 @@ export function loadProfile(
       poolerHost: values.get("pooler_host") ?? "",
       dashboardUrl: values.get("dashboard_url") ?? "",
       source: "file" as const,
+      warnings: [
+        ...extensionWarning(token, ext),
+        ...ignoredKeysWarning(
+          token,
+          IGNORED_PROFILE_KEYS.filter((key) => key in config),
+        ),
+      ],
     };
   }).pipe(Effect.withSpan("Profile.load"));
 }
 
+/** Where a profile value came from, for the fix a failing value's error suggests. */
+export type ProfileSource =
+  | { readonly kind: "flag" }
+  | { readonly kind: "env" }
+  | { readonly kind: "file"; readonly path: string };
+
+const sourceHint = (source: ProfileSource): string => {
+  switch (source.kind) {
+    case "flag":
+      return "Check the --profile value.";
+    case "env":
+      return "Check the SUPABASE_PROFILE value.";
+    case "file":
+      return (
+        `This profile comes from the saved profile file ${source.path}. Fix or delete that ` +
+        "file, or run `supabase login --profile <name>` to replace it."
+      );
+  }
+};
+
+/** {@link loadProfile}, with a failure's suggestion saying where the value came from. */
+export const loadProfileFrom = (
+  token: string,
+  fs: FileSystem.FileSystem,
+  source: ProfileSource,
+): Effect.Effect<LoadedProfile, ProfileLoadError> =>
+  loadProfile(token, fs).pipe(
+    Effect.mapError((error) => {
+      const hint = sourceHint(source);
+      return new ProfileLoadError({
+        message: error.message,
+        suggestion: error.suggestion === undefined ? hint : `${error.suggestion} ${hint}`,
+      });
+    }),
+  );
+
 const fail = (message: string) => Effect.fail(new ProfileLoadError({ message }));
 
-const readError = (detail: string) =>
-  new ProfileLoadError({ message: `failed to read profile: ${detail}` });
+const readError = (detail: string, suggestion?: string) =>
+  new ProfileLoadError({
+    message: `failed to read profile: ${detail}`,
+    ...(suggestion === undefined ? {} : { suggestion }),
+  });
 
 const failRead = (detail: string) => Effect.fail(readError(detail));
+
+const YAML_SUGGESTION = "Profile files must contain YAML or JSON.";
+
+const BUILTIN_LIST = BUILTIN_PROFILE_NAMES.join(", ");
+
+/** A value that is neither a built-in name nor a file path, with the nearest built-in if any. */
+const unknownProfileError = (token: string) => {
+  const folded = token.toLowerCase();
+  // `staging` and `local` are the short names people reach for.
+  const closest =
+    closestWord(BUILTIN_PROFILE_NAMES, token, 2) ??
+    BUILTIN_PROFILE_NAMES.find((name) => name.endsWith(`-${folded}`));
+  const hint = `Use a built-in profile (${BUILTIN_LIST}) or a path to a .yaml, .yml, or .json profile file.`;
+  return new ProfileLoadError({
+    message: `unknown profile ${JSON.stringify(token)}`,
+    suggestion: closest === undefined ? hint : `Did you mean "${closest}"? ${hint}`,
+  });
+};
 
 const quoteJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
@@ -209,6 +295,48 @@ function fileExtension(token: string): string {
   return "";
 }
 
+/**
+ * Keys the CLI accepts but ignores. Deprecated: loading a profile file that sets one warns, and
+ * the next major version rejects them as unknown keys.
+ */
+const IGNORED_PROFILE_KEYS: ReadonlyArray<string> = [
+  "docs_url",
+  "client_id",
+  "studio_image",
+  "regions",
+];
+
+/** Extensions v4 keeps; every other config extension is deprecated, since all are read as YAML. */
+const KEPT_PROFILE_FILE_EXTS: ReadonlySet<string> = new Set(["yaml", "yml", "json"]);
+
+/** A profile path for a one-line warning, with control characters escaped as `\uXXXX`. */
+const displayPath = (file: string): string =>
+  Array.from(file, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f)
+      ? `\\u${code.toString(16).padStart(4, "0")}`
+      : char;
+  }).join("");
+
+/** The deprecation warning for a profile file extension v4 rejects, if any. */
+function extensionWarning(file: string, ext: string): ReadonlyArray<string> {
+  if (KEPT_PROFILE_FILE_EXTS.has(ext)) return [];
+  return [
+    `Profile file ${displayPath(file)}: the .${ext} extension will not be accepted in v4. Rename the file to ` +
+      "end in .yaml, .yml, or .json.",
+  ];
+}
+
+/** The deprecation warning for the ignored keys a profile file sets, if any. */
+function ignoredKeysWarning(file: string, keys: ReadonlyArray<string>): ReadonlyArray<string> {
+  if (keys.length === 0) return [];
+  const one = keys.length === 1;
+  return [
+    `Profile file ${displayPath(file)}: ${keys.join(", ")} ${one ? "is" : "are"} ignored and will be ` +
+      `removed in v4. Delete ${one ? "it" : "them"} from the file.`,
+  ];
+}
+
 /** Every recognized profile config key. */
 const PROFILE_STRUCT_KEYS: ReadonlySet<string> = new Set([
   "name",
@@ -222,7 +350,7 @@ const PROFILE_STRUCT_KEYS: ReadonlySet<string> = new Set([
   "regions",
 ]);
 
-type FormatTag = "http_url" | "hostname_rfc1123" | "uuid4";
+type FormatTag = "http_url" | "hostname_rfc1123";
 
 interface ProfileStringField {
   readonly key: string;
@@ -238,7 +366,7 @@ const PROFILE_STRING_FIELDS: ReadonlyArray<ProfileStringField> = [
   { key: "name", required: true },
   { key: "api_url", required: true, format: "http_url" },
   { key: "dashboard_url", required: true, format: "http_url" },
-  { key: "docs_url", required: false, format: "http_url" },
+  { key: "docs_url", required: false },
   {
     key: "project_host",
     required: true,
@@ -249,21 +377,17 @@ const PROFILE_STRING_FIELDS: ReadonlyArray<ProfileStringField> = [
     required: false,
     format: "hostname_rfc1123",
   },
-  { key: "client_id", required: false, format: "uuid4" },
+  { key: "client_id", required: false },
   { key: "studio_image", required: false },
 ];
 
 const FORMAT_TAG_DESCRIPTIONS: Record<FormatTag, string> = {
   http_url: "must be an http(s) URL",
   hostname_rfc1123: "must be a valid hostname",
-  uuid4: "must be a lowercase UUID v4",
 };
 
 /** RFC 1123 hostname pattern. */
 const HOSTNAME_RFC1123 = /^([a-zA-Z0-9][a-zA-Z0-9-]{0,62})(\.[a-zA-Z0-9][a-zA-Z0-9-]{0,62})*?$/;
-
-/** Lower-case-only UUIDv4 pattern. */
-const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const FORMAT_TAG_CHECKS: Record<FormatTag, (value: string) => boolean> = {
   http_url: (value) => {
@@ -276,7 +400,6 @@ const FORMAT_TAG_CHECKS: Record<FormatTag, (value: string) => boolean> = {
     return (url.protocol === "http:" || url.protocol === "https:") && url.host.length > 0;
   },
   hostname_rfc1123: (value) => HOSTNAME_RFC1123.test(value),
-  uuid4: (value) => UUID4.test(value),
 };
 
 /**

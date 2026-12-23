@@ -299,6 +299,8 @@ GenTypesUnexpectedStatusError
 GenTypesWorkdirError
 HealthCheckProbeError
 HealthCheckTimeoutError
+HelpSearchLimitError
+HelpSearchOutputFlagUnsupportedError
 HostPostgresClientError
 HostedMutationConsentRequiredError
 HostedMutationDeclinedError
@@ -462,6 +464,7 @@ RemovedSurfaceError
 ResetLocalDbFailedError
 ResetLocalDbNotRunningError
 RestartServicesError
+SearchIndexLoadError
 SecretsEnvFileOpenError
 SecretsEnvFileParseError
 SecretsEnvNotSupportedError

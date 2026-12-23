@@ -8,6 +8,7 @@ import { mockCommandSettings } from "../../tests/helpers/command-mocks.ts";
 import {
   argvBoolValue,
   argvEnumValue,
+  argvProfileSelection,
   argvProfileValue,
   argvRemoteValue,
   argvWorkdirValue,
@@ -326,6 +327,15 @@ describe("argvProfileValue", () => {
     ).toEqual(Option.none());
   });
 
+  it("labels a --profile value as the flag's, even when it equals SUPABASE_PROFILE", () => {
+    expect(
+      argvProfileSelection(scan([["profile", ["missing.yaml"]]]), Option.none(), "missing.yaml"),
+    ).toEqual(Option.some({ value: "missing.yaml", source: "flag" }));
+    expect(argvProfileSelection(scan([]), Option.none(), "env.yml")).toEqual(
+      Option.some({ value: "env.yml", source: "env" }),
+    );
+  });
+
   it("uses the env var when neither the scan nor the parser saw the flag", () => {
     expect(argvProfileValue(scan([]), Option.none(), "env.yml")).toEqual(Option.some("env.yml"));
   });
@@ -415,7 +425,10 @@ describe("resolveArgvProfile", () => {
         ),
         Effect.flip,
       );
-      expect(error.message).toBe(`failed to read profile: unsupported config file type ""`);
+      expect(error.message).toBe(`unknown profile "snap\\n"`);
+      expect(error.suggestion).toContain(
+        `This profile comes from the saved profile file ${path.join(dir, "profile")}.`,
+      );
     }).pipe(Effect.provide(Platform.layer)),
   );
 });

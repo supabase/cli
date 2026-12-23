@@ -31,7 +31,8 @@ export interface CommandImpactInput {
   /**
    * The first condition whose flag is set applies; a boolean flag counts only when it is true. A
    * command with a `--dry-run` flag lists `dry-run` first with `read`, so no other flag can make a
-   * dry run change state.
+   * dry run change state. A command that is destructive by default also lists the flags that delete
+   * or overwrite more (`--reset`), so a reader can tell them from its harmless ones.
    */
   readonly when?: ReadonlyArray<ImpactCondition>;
 }

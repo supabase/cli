@@ -7,6 +7,16 @@
     { "id": "config-convert", "args": ["config", "convert"], "cwdSetup": "init" },
     { "id": "config-validate", "args": ["config", "validate"], "cwdSetup": "init" },
     {
+      "id": "help-search",
+      "args": ["help", "search", "create", "a", "preview", "branch"],
+      "cwdSetup": "none"
+    },
+    {
+      "id": "help-search-json",
+      "args": ["help", "search", "--output-format", "json", "deploy", "an", "edge", "function"],
+      "cwdSetup": "none"
+    },
+    {
       "id": "gen-types",
       "args": ["gen", "types", "--lang", "typescript", "--project-id", "replayfixtureprojref"],
       "cwdSetup": "none",

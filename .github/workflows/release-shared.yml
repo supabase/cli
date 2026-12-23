@@ -54,37 +54,25 @@ on:
       SUPABASE_E2E_CLI_LIVE_STAGING_ACCESS_TOKEN:
         required: false
 jobs:
-  build-blacksmith:
-    name: Build CLI artifacts (Blacksmith)
+  build:
+    name: Build CLI artifacts
     uses: ./.github/workflows/build-cli-artifacts.yml
     with:
       version: ${{ inputs.version }}
-    secrets:
-      POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
-      DF_FIREWALL_TOKEN: ${{ secrets.DF_FIREWALL_TOKEN }}
-
-  build-github:
-    name: Build CLI artifacts (GitHub hosted)
-    uses: ./.github/workflows/build-cli-artifacts.yml
-    with:
-      version: ${{ inputs.version }}
-      runner: large-linux-x86
-      cache_key_suffix: -github
-      timeout_minutes: 45
-      build_timeout_minutes: 20
     secrets:
       POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
       DF_FIREWALL_TOKEN: ${{ secrets.DF_FIREWALL_TOKEN }}
 
   smoke-test:
     needs:
-      - build-blacksmith
+      - build
     strategy:
       fail-fast: false
       matrix:
         runner:
-          - blacksmith-8vcpu-ubuntu-2404
-          - blacksmith-8vcpu-windows-2025
+          - ubuntu-24.04
+          - windows-2025
+          - macos-latest
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
@@ -100,16 +88,12 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
+          pnpm-store-cache: "false"
 
-      - name: Restore build artifacts cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Download CLI artifacts
+        uses: ./.github/actions/download-cli-artifacts
         with:
-          path: |
-            packages/cli-*/bin/
-            dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}-v1
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+          version: ${{ inputs.version }}
 
       # Docker's classic image store keeps a single platform manifest per tag, so pulling
       # `alpine:3.21` for amd64 then arm64 leaves only the most recent in the local store, and
@@ -123,12 +107,7 @@ jobs:
           sudo systemctl restart docker
           docker info --format '{{.DriverStatus}}'
 
-      # The host's binfmt_misc must be mounted before installing QEMU. On cold Blacksmith VMs it
-      # isn't mounted by default, so setup-qemu-action's privileged installer registers the qemu
-      # interpreters inside its own mount namespace — they vanish when the container exits, and
-      # `docker run --platform linux/arm64` fails with "exec format error" (only on cold-VM runs,
-      # since warm VMs already have it mounted). Mount it on the host after the docker restart so
-      # the registration lands in the host kernel.
+      # Mount binfmt_misc on the host so the QEMU registrations survive the installer container.
       - name: Ensure binfmt_misc is mounted on the host
         if: runner.os == 'Linux'
         run: |
@@ -198,50 +177,9 @@ jobs:
           iex "& {$(irm get.scoop.sh)} -RunAsAdmin"
           Join-Path (Resolve-Path ~).Path "scoop\shims" >> $env:GITHUB_PATH
 
-      - name: Fix binary permissions
-        if: runner.os != 'Windows'
-        run: chmod +x packages/cli-*/bin/supabase || true
-
       - name: Run smoke tests
         # Force bash so ${VERSION}/${NPM_TAG} expand identically across the ubuntu/macos/windows
         # matrix — windows-latest defaults to pwsh, which treats those as empty PowerShell variables.
-        shell: bash
-        run: pnpm run test:smoke -- --version "${VERSION}" --tag "${NPM_TAG}"
-        working-directory: apps/cli
-
-  smoke-test-macos:
-    needs:
-      - build-github
-    runs-on: macos-latest
-    timeout-minutes: 25
-    env:
-      NPM_TAG: ${{ inputs.npm_tag }}
-      VERSION: ${{ inputs.version }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup
-        uses: ./.github/actions/setup
-        with:
-          dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
-
-      - name: Restore build artifacts cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            packages/cli-*/bin/
-            dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}-github-v1
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-
-      - name: Fix binary permissions
-        run: chmod +x packages/cli-*/bin/supabase || true
-
-      - name: Run smoke tests
         shell: bash
         run: pnpm run test:smoke -- --version "${VERSION}" --tag "${NPM_TAG}"
         working-directory: apps/cli
@@ -258,11 +196,10 @@ jobs:
 
   publish:
     needs:
-      - build-github
+      - build
       - smoke-test
-      - smoke-test-macos
       - live-e2e-gate
-    if: ${{ !cancelled() && !inputs.dry_run && needs.build-github.result == 'success' && needs.smoke-test.result == 'success' && needs.smoke-test-macos.result == 'success' && ((inputs.channel != 'stable' && inputs.channel != 'maintenance') || needs.live-e2e-gate.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.dry_run && needs.build.result == 'success' && needs.smoke-test.result == 'success' && ((inputs.channel != 'stable' && inputs.channel != 'maintenance') || needs.live-e2e-gate.result == 'success') }}
     # npm provenance verification rejects non-GitHub-hosted runners with E422; Blacksmith runners
     # count as self-hosted from sigstore's POV, so this job must stay on a github-hosted runner
     # (it's short and not compute-bound, so the cost is negligible).
@@ -290,23 +227,18 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
+          pnpm-store-cache: "false"
 
-      # The cache key includes this run's id, so only this run's build job can have written it.
-      # arbitre ignore=cache-poisoning
-      - name: Restore build artifacts cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Download CLI artifacts
+        uses: ./.github/actions/download-cli-artifacts
         with:
-          path: |
-            packages/cli-*/bin/
-            dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}-github-v1
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+          version: ${{ inputs.version }}
 
       - name: Sync versions
         run: bun apps/cli/scripts/sync-versions.ts --version "${VERSION}"
 
       - name: Publish to npm
+        id: npm
         run: bun apps/cli/scripts/publish.ts --tag "${NPM_TAG}"
 
       # App tokens expire after an hour and publishing can take longer, so mint it right before
@@ -464,6 +396,11 @@ jobs:
             GitHub Release=https://github.com/${{ github.repository }}/releases/tag/v${{ inputs.version }}
             Release workflow=https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
+      - name: Explain how to retry with the original packages
+        if: failure() && steps.npm.outcome != 'skipped'
+        run: |
+          echo "::warning::Choose Re-run failed jobs within seven days to reuse the original packages. Re-run all jobs deletes the artifact and may rebuild different bytes for a version already staged on npm."
+
   # Changelog backfill only needs tag + published GH release (from publish).
   # Runs in parallel with brew/scoop/smoke; must not gate distribution.
   backfill-release-notes:
@@ -496,8 +433,6 @@ jobs:
   publish-homebrew:
     needs: publish
     if: ${{ !cancelled() && !inputs.dry_run && inputs.publish_brew_scoop && needs.publish.result == 'success' }}
-    # github-hosted to share a cache store with build-github/publish, whose
-    # -github-v1 artifacts this job's checksums must match.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -513,20 +448,14 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
+          pnpm-store-cache: "false"
 
-      # Restores the github-hosted build (-github-v1) — the same artifacts the publish job
-      # uploads to the GitHub Release. Bun-compiled binaries aren't byte-for-byte reproducible
-      # across the blacksmith and github builds, so the blacksmith checksums.txt doesn't match
-      # the released tarballs, and a formula built from it rejects the downloaded archive.
-      - name: Restore build artifacts cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            packages/cli-*/bin/
-            dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}-github-v1
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+      - name: Download released checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          gh release download "v${VERSION}" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --dir dist
 
       - name: Generate Homebrew tap token
         id: app-token
@@ -557,8 +486,6 @@ jobs:
   publish-scoop:
     needs: publish
     if: ${{ !cancelled() && !inputs.dry_run && inputs.publish_brew_scoop && needs.publish.result == 'success' }}
-    # github-hosted to share a cache store with build-github/publish, whose
-    # -github-v1 artifacts this job's checksums must match.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -574,20 +501,14 @@ jobs:
         uses: ./.github/actions/setup
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
+          pnpm-store-cache: "false"
 
-      # Restores the github-hosted build (-github-v1) — the same artifacts the publish job
-      # uploads to the GitHub Release. Bun-compiled binaries aren't byte-for-byte reproducible
-      # across the blacksmith and github builds, so the blacksmith checksums.txt doesn't match
-      # the released tarballs, and a manifest built from it rejects the downloaded archive.
-      - name: Restore build artifacts cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            packages/cli-*/bin/
-            dist/
-          key: cli-build-${{ github.run_id }}-${{ inputs.version }}-github-v1
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+      - name: Download released checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          gh release download "v${VERSION}" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --dir dist
 
       - name: Generate Scoop bucket token
         id: app-token

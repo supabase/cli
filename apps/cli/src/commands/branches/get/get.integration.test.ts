@@ -137,6 +137,8 @@ const POOLER_REQUEST = `GET ${API}/v1/projects/${BRANCH_REF}/config/database/poo
 const tempRoot = useTempWorkdir("supabase-branches-get-int-");
 
 interface SetupOpts {
+  /** The loaded profile's project host. */
+  readonly projectHost?: string;
   readonly format?: "text" | "json";
   readonly outputFlag?: "env" | "pretty" | "json" | "toml" | "yaml" | "table";
   readonly findStatus?: number;
@@ -194,7 +196,10 @@ function requested(api: { readonly requests: ReadonlyArray<{ method: string; url
 function setup(opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const api = buildApi(opts);
-  const cliSettings = mockCommandSettings({ workdir: tempRoot.current });
+  const cliSettings = mockCommandSettings({
+    workdir: tempRoot.current,
+    ...(opts.projectHost === undefined ? {} : { projectHost: opts.projectHost }),
+  });
   const layer = buildTestRuntime({
     out,
     api,
@@ -352,6 +357,14 @@ describe("branches get integration", () => {
         SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
         SUPABASE_DEFAULT_KEY: "sb_secret_test",
       });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("builds SUPABASE_URL from the profile's project host", () => {
+    const { layer, out } = setup({ outputFlag: "toml", projectHost: "example.test" });
+    return Effect.gen(function* () {
+      yield* branchesGet({ ...baseFlags, name: Option.some(BRANCH_UUID) });
+      expect(out.stdoutText).toMatch(/SUPABASE_URL = "https:\/\/[a-z]+\.example\.test"/);
     }).pipe(Effect.provide(layer));
   });
 

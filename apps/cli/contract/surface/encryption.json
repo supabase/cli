@@ -34,6 +34,9 @@
       "summary": "Get root encryption key",
       "description": "Get the root encryption key of a Supabase project",
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {
@@ -57,6 +60,9 @@
       "summary": "Update the root encryption key",
       "description": "Update root encryption key of a Supabase project",
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "stable",
       "selection": "all",
       "hints": {

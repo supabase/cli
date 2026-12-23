@@ -1,5 +1,6 @@
 import { Effect, type Exit, Layer } from "effect";
 import { Command } from "effect/cli";
+import { rootHelpDescription } from "./root-help.ts";
 import { backupsCommand } from "../commands/backups/backups.command.ts";
 import { bootstrapCommand } from "../commands/bootstrap/bootstrap.command.ts";
 import { branchesCommand } from "../commands/branches/branches.command.ts";
@@ -36,6 +37,7 @@ import { computeCommand } from "../commands/experimental/compute/compute.command
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
 import { genCommand } from "../commands/gen/gen.command.ts";
+import { helpCommand } from "../commands/help/help.command.ts";
 import { initCommand } from "../commands/init/init.command.ts";
 import { inspectCommand } from "../commands/inspect/inspect.command.ts";
 import { issuesCommand } from "../commands/issues/issues.command.ts";
@@ -71,7 +73,7 @@ import { tracesCommand } from "../commands/experimental/traces/traces.command.ts
 import { unlinkCommand } from "../commands/unlink/unlink.command.ts";
 import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-subdomains.command.ts";
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
-import { CLI_VERSION, cliBuildChannel } from "../shared/cli/version.ts";
+import { CLI_VERSION } from "../shared/cli/version.ts";
 import { commandExecutorLayer } from "../command-internal/command-executor.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
 import { machineErrorContextLayer } from "../shared/output/machine-error-context.layer.ts";
@@ -125,22 +127,6 @@ export const stackStopAliasCommand = stackStopCommand.pipe(
     },
   ]),
 );
-/** Stable builds carry no label; other builds say what they are so help output never claims stability it lacks. */
-export function rootDescription(version: string): string {
-  switch (cliBuildChannel(version)) {
-    case "stable":
-      return "Supabase CLI.";
-    case "beta":
-      return "Supabase CLI (beta channel).";
-    case "next":
-      return "Supabase CLI (next channel).";
-    case "preview":
-      return "Supabase CLI (preview build).";
-    case "development":
-      return "Supabase CLI (development build).";
-  }
-}
-
 interface RootCommandFeatures {
   readonly projectState?: Exit.Exit<ProjectStateMode, ExperimentalFeatureFlagError>;
   readonly stackBackend?: StackBackend;
@@ -165,7 +151,7 @@ const agentDefaultOutputFormatFor = (
 
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
-    Command.withDescription(rootDescription(CLI_VERSION)),
+    Command.withDescription(rootHelpDescription(CLI_VERSION)),
     Command.withSubcommands(
       withApiCommands(
         [
@@ -181,6 +167,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           feedbackCommand,
           functionsCommand,
           genCommand,
+          helpCommand,
           initCommand,
           inspectCommand,
           issueCommand,

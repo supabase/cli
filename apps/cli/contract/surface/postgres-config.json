@@ -46,6 +46,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -69,6 +72,9 @@
       "summary": "Get Postgres database config",
       "description": "Get the current Postgres database config overrides.",
       "target": "hosted",
+      "impact": {
+        "default": "read"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {
@@ -106,6 +112,9 @@
         }
       ],
       "target": "hosted",
+      "impact": {
+        "default": "write"
+      },
       "stability": "experimental",
       "selection": "all",
       "hints": {

@@ -4,6 +4,63 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 import { runSupabaseEffect, withTempCliProject, withTempHome } from "../../tests/helpers/cli.ts";
 
 describe("CLI feature routing", () => {
+  it.live("keeps generated root help in sync with the full command tree", () =>
+    withTempHome((home) =>
+      withTempCliProject("supabase-main-routing-e2e-", (project) =>
+        Effect.gen(function* () {
+          const options = {
+            cwd: project.dir,
+            home: home.dir,
+            env: {
+              SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_STACK: undefined,
+              SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_COMPUTE: undefined,
+              SUPABASE_EXPERIMENTAL_TRACES_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_TRACES: undefined,
+              SUPABASE_EXPERIMENTAL_WAREHOUSE_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_WAREHOUSE: undefined,
+              SUPABASE_WORKDIR: undefined,
+            },
+          };
+          const full = yield* runSupabaseEffect(["--help", "--output-format", "text"], options);
+          expect(full.exitCode).toBe(0);
+          for (const args of [["--help"], ["-h"], []]) {
+            const result = yield* runSupabaseEffect(args, options);
+            expect(result).toMatchObject({ exitCode: 0, stdout: full.stdout, stderr: full.stderr });
+          }
+
+          const agent = { ...options, env: { ...options.env, CODEX_SANDBOX: "1" } };
+          const json = yield* runSupabaseEffect(["--help", "--output-format", "json"], agent);
+          const bare = yield* runSupabaseEffect([], agent);
+          expect(json.exitCode).toBe(0);
+          expect(bare).toMatchObject({ exitCode: 0, stdout: json.stdout, stderr: json.stderr });
+          expect(JSON.parse(bare.stdout)).toMatchObject({ _tag: "Help" });
+
+          const version = yield* runSupabaseEffect(["--version"], options);
+          const fullVersion = yield* runSupabaseEffect(
+            ["--version", "--output-format", "text"],
+            options,
+          );
+          expect(fullVersion.exitCode).toBe(0);
+          expect(version).toMatchObject({
+            exitCode: 0,
+            stdout: fullVersion.stdout,
+            stderr: fullVersion.stderr,
+          });
+
+          const enabled = yield* runSupabaseEffect(["--help"], {
+            ...options,
+            env: { ...options.env, SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "1" },
+          });
+          expect(enabled.exitCode).toBe(0);
+          expect(enabled.stdout).toContain("Manage Supabase Compute (experimental)");
+          expect(full.stdout).not.toContain("Manage Supabase Compute (experimental)");
+        }),
+      ),
+    ),
+  );
+
   it.live("reports invalid stack feature configuration during completion", () =>
     withTempHome((home) =>
       withTempCliProject("supabase-main-routing-e2e-", (project) =>

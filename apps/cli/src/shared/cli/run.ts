@@ -146,11 +146,18 @@ export function extractCommandPath(
   args: ReadonlyArray<string>,
   isValueTakingToken: (token: string) => boolean = isGlobalValueFlagToken,
 ): ReadonlyArray<string> {
-  const commandArgs: Array<string> = [];
+  return Array.from(commandPathTokens(args, isValueTakingToken), ({ token }) => token);
+}
+
+/** The command-path tokens `extractCommandPath` reads, with their positions in argv. */
+function* commandPathTokens(
+  args: ReadonlyArray<string>,
+  isValueTakingToken: (token: string) => boolean,
+): Generator<{ readonly token: string; readonly index: number }> {
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === undefined) continue;
-    if (arg === "--") return commandArgs;
+    if (arg === "--") return;
     if (arg.startsWith("-")) {
       const [flag] = arg.split("=", 1);
       if (!arg.includes("=") && flag !== undefined && isValueTakingToken(flag)) {
@@ -167,9 +174,8 @@ export function extractCommandPath(
       }
       continue;
     }
-    commandArgs.push(arg);
+    yield { token: arg, index };
   }
-  return commandArgs;
 }
 
 /**
@@ -349,14 +355,7 @@ export function argsWithoutHelpForUnknownSubcommand(
   args: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
   const isValueTakingToken = valueTakingFlagTokenPredicateForArgv(rootCommand, args);
-  const helpIndexes = new Set<number>();
-  for (const { token, index } of rootFlagTokens(args, isValueTakingToken)) {
-    if (isFlagOccurrence(token, "--help") || isFlagOccurrence(token, "-h")) {
-      helpIndexes.add(index);
-    } else if ([...shortClusterFlagNames(token, isValueTakingToken)].includes("-h")) {
-      helpIndexes.add(index);
-    }
-  }
+  const helpIndexes = helpFlagIndexes(args, isValueTakingToken);
   if (helpIndexes.size === 0) return args;
 
   const positionals = extractCommandPath(args, isValueTakingToken);
@@ -379,6 +378,61 @@ export function argsWithoutHelpForUnknownSubcommand(
     return remaining === "-" ? [] : [remaining];
   });
 }
+
+/** Positions of the help flag in argv, as `--help`, `-h` or `-h` inside a short cluster. */
+function helpFlagIndexes(
+  args: ReadonlyArray<string>,
+  isValueTakingToken: (token: string) => boolean = isGlobalValueFlagToken,
+): ReadonlySet<number> {
+  const helpIndexes = new Set<number>();
+  for (const { token, index } of rootFlagTokens(args, isValueTakingToken)) {
+    if (isFlagOccurrence(token, "--help") || isFlagOccurrence(token, "-h")) {
+      helpIndexes.add(index);
+    } else if ([...shortClusterFlagNames(token, isValueTakingToken)].includes("-h")) {
+      helpIndexes.add(index);
+    }
+  }
+  return helpIndexes;
+}
+
+/**
+ * Whether argv is a bare `help`: `help` is the whole command path and no help flag is set. The
+ * parser reads it as the root (see `argsWithoutBareHelp`), so feature routing must too.
+ */
+export const isBareHelp = (
+  path: ReadonlyArray<string>,
+  args: ReadonlyArray<string>,
+  isValueTakingToken: (token: string) => boolean = isGlobalValueFlagToken,
+): boolean =>
+  path.length === 1 && path[0] === "help" && helpFlagIndexes(args, isValueTakingToken).size === 0;
+
+/**
+ * `args` without the word `help` when it is the whole command path, so `supabase help` prints the
+ * root help as `supabase` does. The `help` group holds only `search`, and people type `help` alone
+ * to see every command. `help --help` still describes the group.
+ */
+function argsWithoutBareHelp(
+  rootCommand: Command.Command.Any,
+  args: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  if (findCommand(rootCommand, ["help"]) === undefined) return args;
+  const isValueTakingToken = valueTakingFlagTokenPredicateForArgv(rootCommand, args);
+  const path = [...commandPathTokens(args, isValueTakingToken)];
+  const tokens = path.map(({ token }) => token);
+  const [help] = path;
+  // The scan that reads the path also gives where `help` is, so a flag value before it
+  // (`--debug false help`) never shifts it.
+  return help !== undefined && isBareHelp(tokens, args, isValueTakingToken)
+    ? args.toSpliced(help.index, 1)
+    : args;
+}
+
+/** The argv the root command parses: a bare `help` is the root help, and `--help` never hides an unknown subcommand. */
+export const argsForParse = (
+  rootCommand: Command.Command.Any,
+  args: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
+  argsWithoutHelpForUnknownSubcommand(rootCommand, argsWithoutBareHelp(rootCommand, args));
 
 /** A short cluster with every `-h` removed, along with an inline `=value` that belonged to it. */
 function withoutShortHelp(token: string, isValueTakingToken: (token: string) => boolean): string {
@@ -802,7 +856,7 @@ export function cliProgramFor<
     commandProgram.pipe(
       Effect.andThen(
         Command.runWith(rootCommand, { version: CLI_VERSION })(
-          argsWithoutHelpForUnknownSubcommand(rootCommand, args),
+          argsForParse(rootCommand, args),
         ).pipe(
           Effect.provideService(CliConfig.CliConfig, CliConfig.make({ builtIns: CLI_BUILT_INS })),
         ),
