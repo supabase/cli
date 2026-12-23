@@ -39,6 +39,7 @@ export const snippets: Scenario = {
             : format,
         exitCode: outcome === "ok" || outcome === "empty" ? 0 : 1,
         withoutAccessToken: outcome === "missing-token",
+        dashboardOnServer: outcome === "missing-token",
         args: [
           leaf,
           ...(list ? [] : [outcome === "invalid" ? "bad" : id.replaceAll("-", "").toUpperCase()]),
