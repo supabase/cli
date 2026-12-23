@@ -32,6 +32,7 @@ import {
 import { configOperations } from "./config.scenario.ts";
 import { domains } from "./domains.scenario.ts";
 import { encryption } from "./encryption.scenario.ts";
+import { snippets } from "./snippets.scenario.ts";
 import { sso, ssoFailures } from "./sso.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
@@ -77,6 +78,7 @@ export const scenarios: readonly Scenario[] = [
   inspectDbHostedRef,
   migrationNew,
   networkRestrictions,
+  snippets,
   sslEnforcement,
   sso,
   ssoFailures,

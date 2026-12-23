@@ -1,19 +1,19 @@
 import { operationDefinitions } from "@supabase/api/effect";
-import { Effect, Predicate, Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import { Output } from "../../../shared/output/output.service.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
+import { CommandProject } from "../../../command-internal/command-project.service.ts";
 import { mapHttpError } from "../../../command-internal/http-errors.ts";
 import { quoteBytes } from "../../../command-internal/byte-quote.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import {
   SnippetsDownloadNetworkError,
   SnippetsDownloadUnexpectedStatusError,
   SnippetsInvalidIdError,
 } from "../snippets.errors.ts";
+import { snippetResult } from "../snippets.delivery.ts";
 import type { SnippetsDownloadFlags } from "./download.command.ts";
 
 const DASH_BYTE = 0x2d;
@@ -104,9 +104,6 @@ export function parseSnippetUuid(input: string): Result.Result<string, string> {
   return Result.succeed(canonicalFromHex(segments.join("")));
 }
 
-const asRecord = (value: unknown): Record<string, unknown> =>
-  Predicate.isObjectOrArray(value) ? { ...value } : {};
-
 const decodeSnippet = Schema.decodeUnknownEffect(operationDefinitions.v1GetASnippet.outputSchema);
 
 const mapDownloadError = mapHttpError({
@@ -119,32 +116,24 @@ const mapDownloadError = mapHttpError({
 export const snippetsDownload = Effect.fn("snippets.download")(function* (
   flags: SnippetsDownloadFlags,
 ) {
-  const output = yield* Output;
+  const ref = yield* resolveProjectTarget(flags);
+  yield* CommandProject.use((project) => project.register(ref));
   const api = yield* CommandPlatformApi;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
+  const ux = yield* CommandUX;
+  const snippetId = yield* Effect.fromResult(parseSnippetUuid(flags.snippetId)).pipe(
+    Effect.mapError(
+      (error) => new SnippetsInvalidIdError({ message: `invalid snippet ID: ${error}` }),
+    ),
+  );
 
-  yield* Effect.gen(function* () {
-    const ref = yield* resolveProjectTarget(flags);
-
-    yield* Effect.gen(function* () {
-      const snippetId = yield* Effect.fromResult(parseSnippetUuid(flags.snippetId)).pipe(
-        Effect.mapError(
-          (error) => new SnippetsInvalidIdError({ message: `invalid snippet ID: ${error}` }),
-        ),
-      );
-
-      const fetching =
-        output.format === "text" ? yield* output.task("Downloading snippet...") : undefined;
+  return yield* ux.task(
+    "Downloading snippet...",
+    Effect.gen(function* () {
       // `executeRaw` keeps the response body intact so JSON output emits it as the API returned
       // it; the typed schema decodes a copy for the SQL.
       const response = yield* api
         .executeRaw(operationDefinitions.v1GetASnippet, { id: snippetId })
-        .pipe(
-          Effect.flatMap(HttpClientResponse.filterStatusOk),
-          Effect.catch(mapDownloadError),
-          Effect.tapError(() => fetching?.fail() ?? Effect.void),
-        );
+        .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk), Effect.catch(mapDownloadError));
       const rawBody = yield* response.json.pipe(
         Effect.mapError(
           (cause) =>
@@ -153,26 +142,9 @@ export const snippetsDownload = Effect.fn("snippets.download")(function* (
               decode: true,
             }),
         ),
-        Effect.tapError(() => fetching?.fail() ?? Effect.void),
       );
-      const snippet = yield* decodeSnippet(rawBody).pipe(
-        Effect.catch(mapDownloadError),
-        Effect.tapError(() => fetching?.fail() ?? Effect.void),
-      );
-      yield* fetching?.clear ?? Effect.void;
-
-      // Exposes the full payload (id, name, owner, ... alongside content.sql)
-      // for scripted callers; matches the shape
-      // `snippets list --output-format json` uses.
-      if (output.format === "json" || output.format === "stream-json") {
-        yield* output.success("", asRecord(rawBody));
-        return;
-      }
-
-      // `-o`/`--output` is ignored entirely; this always prints the raw SQL —
-      // no branching on `OutputFlag`.
-      const sql = snippet.content?.sql ?? "";
-      yield* output.raw(sql + "\n");
-    }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
-  }).pipe(Effect.ensuring(telemetryState.flush));
+      const snippet = yield* decodeSnippet(rawBody).pipe(Effect.catch(mapDownloadError));
+      return { output: snippetResult(rawBody), hookData: snippet.content?.sql ?? "" };
+    }),
+  );
 });
