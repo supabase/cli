@@ -128,6 +128,7 @@ const BRANCH_BY_NAME = {
   name: "staging",
   project_ref: BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: true,
   status: "MIGRATIONS_PASSED",

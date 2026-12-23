@@ -98,6 +98,8 @@ function processControlledFailureActionability(command: string): CliErrorActiona
 
 interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never> {
   readonly analytics?: boolean;
+  /** Managed machine failures finish before the CLI waits for stdout. */
+  readonly failureAtMillis?: number;
   readonly flags?: Flags;
   // Declarations supply canonical names, aliases, and choice disclosure. Arguments and values
   // outside this config do not supply flag values.
@@ -109,6 +111,8 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   readonly outputFormats?: ReadonlyArray<string>;
   /* Set by `--exit-code` commands: a process exit 2 on success means differences were found. */
   readonly exitCodeTwoIsResult?: boolean;
+  /** Read after execution, only populated for a delivered managed report. */
+  readonly resultExitCode?: Effect.Effect<1 | 2 | undefined>;
 }
 
 function orgSlugFromUpgradeUrl(upgradeUrl: string | undefined): string {
@@ -535,21 +539,30 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
 
         const stackBackend = yield* Effect.serviceOption(StackBackendContext);
         const attributes = yield* Ref.make<CommandTelemetryAttributeValues>({});
+        const successAttributes = yield* Ref.make<CommandTelemetryAttributeValues>({});
 
         const exit = yield* self.pipe(
           Effect.provideService(CommandTelemetryAttributes, {
-            record: (values) => Ref.update(attributes, (current) => ({ ...current, ...values })),
+            record: (...[values, timing]) =>
+              Ref.update(
+                timing?.when === "success" ? successAttributes : attributes,
+                (current) => ({
+                  ...current,
+                  ...values,
+                }),
+              ),
           }),
           withAnalyticsContext(analyticsContext),
           Effect.exit,
         );
-        const finishedAt = yield* Clock.currentTimeMillis;
+        const finishedAt = options?.failureAtMillis ?? (yield* Clock.currentTimeMillis);
         // A config failure the command swallowed must not label a success or an unrelated failure.
         const {
           [PropConfigKey]: configKey,
           processControlledFailure,
           ...recordedAttributes
         } = yield* Ref.get(attributes);
+        const onSuccess = Exit.isSuccess(exit) ? yield* Ref.get(successAttributes) : undefined;
 
         // A command that resolves its own `--output` (e.g. `db query`, defaulting `table`/`json`
         // by agent mode) records it here; read optionally so commands that don't provide the
@@ -563,13 +576,13 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         // trigger so the machine payload on stdout stays intact. Treat a non-zero process exit
         // code as 1 even when the Effect succeeded; otherwise fall back to the Effect's own exit.
         //
-        // Commands that opt in with `exitCodeTwoIsResult` are the exception: `--exit-code` sets
-        // exit code 2 to signal drift without failing the Effect (0/1/2 convention — 2 means
-        // "drift found", not "command failed"), so its real exit code is recorded truthfully
-        // instead of collapsing into the process-controlled failure bucket below.
+        // Only a delivered drift report or a legacy opt-in makes status 2 a result.
         const processExitCode = yield* processControl.getExitCode;
         const isDriftSignal =
-          Exit.isSuccess(exit) && options?.exitCodeTwoIsResult === true && processExitCode === 2;
+          Exit.isSuccess(exit) &&
+          processExitCode === 2 &&
+          (options?.exitCodeTwoIsResult === true ||
+            (options?.resultExitCode !== undefined && (yield* options.resultExitCode) === 2));
         // A closed stdout alone ends the command with exit 0, as `runCli` reports it.
         const failureCause = Exit.isFailure(exit)
           ? failureBesideClosedStdout(exit.cause)
@@ -654,6 +667,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
               : resolveOutputFormatForTelemetry(args, output.format),
             ...(Option.isSome(stackBackend) ? { [PropStackBackend]: stackBackend.value.kind } : {}),
             ...recordedAttributes,
+            ...onSuccess,
             ...failureMetadata,
             ...(configKey !== undefined &&
             failureMetadata[PropErrorCategory] === CliErrorCategory.InvalidConfig

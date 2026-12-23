@@ -19,9 +19,10 @@ const sharedOptions = {
 const binaryOptions = (outfile: string, target?: Bun.Build.CompileTarget) => ({
   outfile,
   ...(target === undefined ? {} : { target }),
-  // Preserve the Bun 1.4 executable defaults for projects relying on local environment and bunfig settings.
+  // Projects can configure the CLI through a local .env file.
   autoloadDotenv: true,
-  autoloadBunfig: true,
+  // A project's bunfig preload stops an AOT binary built without function source from starting.
+  autoloadBunfig: false,
 });
 
 /** Compiles cross-target binaries with trimmed ESM bytecode. */

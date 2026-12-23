@@ -123,5 +123,11 @@ export const secretsUnsetCommand = Command.make("unset", config).pipe(
     runtime: managementApiRuntime(["secrets", "unset"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
-  withImpact({ default: "destructive", when: [{ flag: "dry-run", impact: "read" }] }),
+  withImpact({
+    default: "destructive",
+    when: [
+      { flag: "dry-run", impact: "read" },
+      { flag: "all", impact: "destructive" },
+    ],
+  }),
 );

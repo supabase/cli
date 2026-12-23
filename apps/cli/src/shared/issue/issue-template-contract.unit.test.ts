@@ -4,6 +4,7 @@ import { ConfigProvider, Effect, FileSystem, Path } from "effect";
 import { parse } from "yaml";
 import {
   buildIssueUrl,
+  type IssueFormFields,
   inferIssueInstallMethod,
   issueInstallMethodValues,
   issueTemplateContract,
@@ -152,12 +153,12 @@ describe("issue template contract", () => {
 
   it("keeps generated issue URLs under the browser-friendly limit", () => {
     const longField = "x".repeat(4_000);
-    const url = buildIssueUrl({
-      template: "bug-report.yml",
-      fields: Object.fromEntries(
+    const url = buildIssueUrl(
+      "bug",
+      Object.fromEntries(
         issueTemplateContract.bug.fields.map((field) => [field, longField]),
-      ),
-    });
+      ) as IssueFormFields<"bug">,
+    );
 
     expect(url.length).toBeLessThanOrEqual(8_000);
   });

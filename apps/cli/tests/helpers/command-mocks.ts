@@ -370,7 +370,7 @@ export function mockTelemetryStateTracked(): {
   };
 }
 
-export function mockLinkedProjectCacheTracked(): {
+export function mockLinkedProjectCacheTracked(onCache: Effect.Effect<void> = Effect.void): {
   readonly layer: Layer.Layer<LinkedProjectCache>;
   readonly cached: boolean;
   /** Number of `cache` calls — see {@link mockTelemetryStateTracked}'s own `flushCount`. */
@@ -397,7 +397,7 @@ export function mockLinkedProjectCacheTracked(): {
         cachedRef = ref;
         cachedApiUrl = apiUrl;
         cachedAccessToken = accessToken;
-      }),
+      }).pipe(Effect.andThen(onCache)),
   });
   return {
     layer,

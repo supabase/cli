@@ -76,7 +76,6 @@ const writeOfflineProfile = Effect.fnUntraced(function* (projectDir: string) {
       "name: cli-typegen-e2e",
       'api_url: "http://127.0.0.1:1"',
       'dashboard_url: "http://127.0.0.1:1/dashboard"',
-      'docs_url: "http://127.0.0.1:1/docs"',
       'project_host: "example.invalid"',
       'pooler_host: ""',
       "",

@@ -13,6 +13,7 @@ import {
   renderOpenApiJson,
   renderPermissions,
 } from "./generate.ts";
+import { buildOpenApiSpec } from "./openapi-spec.ts";
 
 // Full-fidelity drift guard: re-renders every generated file from the committed
 // snapshot, formats it with the same oxfmt the pipeline uses, and requires byte
@@ -132,6 +133,20 @@ describe("generated output sync", () => {
     { timeout: RENDER_TIMEOUT_MS },
     () =>
       renderOpenApiJson(document).pipe(
+        Effect.flatMap((json) => formatWithOxfmt(json, "openapi.json")),
+        Effect.flatMap((formatted) => expectSameSource(formatted, "openapi.json")),
+        Effect.provide(NodeServices.layer),
+        Effect.runPromise,
+      ),
+  );
+
+  // Fails with the override's own error when an upstream change made a `test` guard stale.
+  test(
+    "openapi.json is byte-identical to the committed upstream snapshot with the overrides applied",
+    { timeout: RENDER_TIMEOUT_MS },
+    () =>
+      buildOpenApiSpec().pipe(
+        Effect.flatMap(renderOpenApiJson),
         Effect.flatMap((json) => formatWithOxfmt(json, "openapi.json")),
         Effect.flatMap((formatted) => expectSameSource(formatted, "openapi.json")),
         Effect.provide(NodeServices.layer),
