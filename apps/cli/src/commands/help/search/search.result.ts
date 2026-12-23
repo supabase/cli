@@ -24,7 +24,7 @@ const HelpSearchMatch = Schema.Struct({
   summary: Schema.String,
   runnable: Schema.Boolean,
   target: Schema.NullOr(Schema.Literals(["local-only", "account", "hosted", "selectable"])),
-  /** The command's impact with the suggested flags set, or null for a group. */
+  /** The command's declared impact, raised by any suggested flag that raises it, or null for a group. */
   effect: Schema.NullOr(HelpSearchEffect),
   stability: Schema.Literals(["stable", "experimental"]),
   availability: HelpSearchAvailability,

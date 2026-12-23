@@ -79,7 +79,12 @@ describe("the help group", () => {
     );
   }
 
-  for (const args of [["help"], ["--debug", "help"], ["help", "--output-format", "text"]]) {
+  for (const args of [
+    ["help"],
+    ["--debug", "help"],
+    ["--debug", "false", "help"],
+    ["help", "--output-format", "text"],
+  ]) {
     it.effect(`\`${args.join(" ")}\` prints the root help, as \`supabase\` alone does`, () =>
       Effect.gen(function* () {
         const result = yield* run(args);

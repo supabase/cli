@@ -146,11 +146,18 @@ export function extractCommandPath(
   args: ReadonlyArray<string>,
   isValueTakingToken: (token: string) => boolean = isGlobalValueFlagToken,
 ): ReadonlyArray<string> {
-  const commandArgs: Array<string> = [];
+  return Array.from(commandPathTokens(args, isValueTakingToken), ({ token }) => token);
+}
+
+/** The command-path tokens `extractCommandPath` reads, with their positions in argv. */
+function* commandPathTokens(
+  args: ReadonlyArray<string>,
+  isValueTakingToken: (token: string) => boolean,
+): Generator<{ readonly token: string; readonly index: number }> {
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === undefined) continue;
-    if (arg === "--") return commandArgs;
+    if (arg === "--") return;
     if (arg.startsWith("-")) {
       const [flag] = arg.split("=", 1);
       if (!arg.includes("=") && flag !== undefined && isValueTakingToken(flag)) {
@@ -167,9 +174,8 @@ export function extractCommandPath(
       }
       continue;
     }
-    commandArgs.push(arg);
+    yield { token: arg, index };
   }
-  return commandArgs;
 }
 
 /**
@@ -411,11 +417,14 @@ function argsWithoutBareHelp(
 ): ReadonlyArray<string> {
   if (findCommand(rootCommand, ["help"]) === undefined) return args;
   const isValueTakingToken = valueTakingFlagTokenPredicateForArgv(rootCommand, args);
-  if (!isBareHelp(extractCommandPath(args, isValueTakingToken), args, isValueTakingToken)) {
-    return args;
-  }
-  const index = firstPositionalIndex(args, isValueTakingToken);
-  return args[index] === "help" ? args.toSpliced(index, 1) : args;
+  const path = [...commandPathTokens(args, isValueTakingToken)];
+  const tokens = path.map(({ token }) => token);
+  const [help] = path;
+  // The scan that reads the path also gives where `help` is, so a flag value before it
+  // (`--debug false help`) never shifts it.
+  return help !== undefined && isBareHelp(tokens, args, isValueTakingToken)
+    ? args.toSpliced(help.index, 1)
+    : args;
 }
 
 /** The argv the root command parses: a bare `help` is the root help, and `--help` never hides an unknown subcommand. */
