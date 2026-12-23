@@ -23,7 +23,7 @@ catalog:
   "@vitest/coverage-v8": "^5.1.2"
   "effect": "4.2.1"
   "knip": "^6.56.0"
-  "oxfmt": "^0.82.0"
+  "oxfmt": "^0.83.0"
   "oxlint": "1.95.0"
   "semantic-release": "^26.0.2"
   "tldts": "^7.6.7"

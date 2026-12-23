@@ -1,0 +1,510 @@
+{
+  "revision": "32e45f1cc3395dbc5ec9332c75c8f6891abe1138",
+  "argv": ["snippets"],
+  "cases": {
+    "list/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"data\":[{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"inserted_at\":\"2023-10-13T17:48:58.491Z\",\"updated_at\":\"2023-10-13T17:48:58.491Z\",\"type\":\"sql\",\"visibility\":\"user\",\"name\":\"Saved query\",\"description\":null,\"project\":{\"id\":1,\"name\":\"Fixture\"},\"owner\":{\"id\":7,\"username\":\"owner\"},\"updated_by\":{\"id\":7,\"username\":\"owner\"},\"favorite\":false,\"extra\":\"preserve me\"}],\"cursor\":\"next\",\"extra\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SnippetsListUnexpectedStatusError\",\"message\":\"unexpected list snippets status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SnippetsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "list/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SnippetsListUnexpectedStatusError\",\"message\":\"unexpected list snippets status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "list/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"data\":[{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"inserted_at\":\"2023-10-13T17:48:58.491Z\",\"updated_at\":\"2023-10-13T17:48:58.491Z\",\"type\":\"sql\",\"visibility\":\"user\",\"name\":\"Saved query\",\"description\":null,\"project\":{\"id\":1,\"name\":\"Fixture\"},\"owner\":{\"id\":7,\"username\":\"owner\"},\"updated_by\":{\"id\":7,\"username\":\"owner\"},\"favorite\":false,\"extra\":\"preserve me\"}],\"cursor\":\"next\",\"extra\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"cursor\": \"next\",\n  \"data\": [\n    {\n      \"description\": null,\n      \"extra\": \"preserve me\",\n      \"favorite\": false,\n      \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n      \"inserted_at\": \"2023-10-13T17:48:58.491Z\",\n      \"name\": \"Saved query\",\n      \"owner\": {\n        \"id\": 7,\n        \"username\": \"owner\"\n      },\n      \"project\": {\n        \"id\": 1,\n        \"name\": \"Fixture\"\n      },\n      \"type\": \"sql\",\n      \"updated_at\": \"2023-10-13T17:48:58.491Z\",\n      \"updated_by\": {\n        \"id\": 7,\n        \"username\": \"owner\"\n      },\n      \"visibility\": \"user\"\n    }\n  ],\n  \"extra\": true\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "cursor: next\ndata:\n    - description:\n        false: \"\"\n      favorite: false\n      id: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\n      insertedat: \"2023-10-13T17:48:58.491Z\"\n      name: Saved query\n      owner:\n        id: 7\n        username: owner\n      project:\n        id: 1\n        name: Fixture\n      type: sql\n      updatedat: \"2023-10-13T17:48:58.491Z\"\n      updatedby:\n        id: 7\n        username: owner\n      visibility: user\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "Data = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/toml-error": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SnippetsTomlEncodeError\",\"message\":\"failed to output toml: cannot encode a map with non-string keys\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"data\":[{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"inserted_at\":\"2023-10-13T17:48:58.491Z\",\"updated_at\":\"2023-10-13T17:48:58.491Z\",\"type\":\"sql\",\"visibility\":\"user\",\"name\":\"Saved query\",\"description\":null,\"project\":{\"id\":1,\"name\":\"Fixture\"},\"owner\":{\"id\":7,\"username\":\"owner\"},\"updated_by\":{\"id\":7,\"username\":\"owner\"},\"favorite\":false,\"extra\":\"preserve me\"}],\"cursor\":\"next\",\"extra\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-22T16:18:26.402Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SnippetsListUnexpectedStatusError\",\"message\":\"unexpected list snippets status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-22T16:18:26.452Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SnippetsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-22T16:18:26.502Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "list/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SnippetsListUnexpectedStatusError\",\"message\":\"unexpected list snippets status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-22T16:18:26.554Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T16:18:26.600Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T16:18:26.600Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "list/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"data\":[{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"inserted_at\":\"2023-10-13T17:48:58.491Z\",\"updated_at\":\"2023-10-13T17:48:58.491Z\",\"type\":\"sql\",\"visibility\":\"user\",\"name\":\"Saved query\",\"description\":null,\"project\":{\"id\":1,\"name\":\"Fixture\"},\"owner\":{\"id\":7,\"username\":\"owner\"},\"updated_by\":{\"id\":7,\"username\":\"owner\"},\"favorite\":false,\"extra\":\"preserve me\"}],\"cursor\":\"next\",\"extra\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-22T16:18:26.652Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"cursor\": \"next\",\n  \"data\": [\n    {\n      \"description\": null,\n      \"extra\": \"preserve me\",\n      \"favorite\": false,\n      \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n      \"inserted_at\": \"2023-10-13T17:48:58.491Z\",\n      \"name\": \"Saved query\",\n      \"owner\": {\n        \"id\": 7,\n        \"username\": \"owner\"\n      },\n      \"project\": {\n        \"id\": 1,\n        \"name\": \"Fixture\"\n      },\n      \"type\": \"sql\",\n      \"updated_at\": \"2023-10-13T17:48:58.491Z\",\n      \"updated_by\": {\n        \"id\": 7,\n        \"username\": \"owner\"\n      },\n      \"visibility\": \"user\"\n    }\n  ],\n  \"extra\": true\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "cursor: next\ndata:\n    - description:\n        false: \"\"\n      favorite: false\n      id: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\n      insertedat: \"2023-10-13T17:48:58.491Z\"\n      name: Saved query\n      owner:\n        id: 7\n        username: owner\n      project:\n        id: 1\n        name: Fixture\n      type: sql\n      updatedat: \"2023-10-13T17:48:58.491Z\"\n      updatedby:\n        id: 7\n        username: owner\n      visibility: user\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "Data = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/toml-error": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SnippetsTomlEncodeError\",\"message\":\"failed to output toml: cannot encode a map with non-string keys\"},\"timestamp\":\"2026-12-22T16:18:26.862Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   ID                                   | NAME        | VISIBILITY | OWNER | CREATED AT (UTC)    | UPDATED AT (UTC)    \n  --------------------------------------|-------------|------------|-------|---------------------|---------------------\n   0b0d48f6-878b-4190-88d7-2ca33ed800bc | Saved query | user       | owner | 2023-10-13 17:48:58 | 2023-10-13 17:48:58 \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected list snippets status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/invalid": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\n--output env flag is not supported\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "list/text/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected list snippets status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/missing-token": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\nAccess token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "list/text/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "\n  \n   ID                                   | NAME        | VISIBILITY | OWNER | CREATED AT (UTC)    | UPDATED AT (UTC)    \n  --------------------------------------|-------------|------------|-------|---------------------|---------------------\n   0b0d48f6-878b-4190-88d7-2ca33ed800bc | Saved query | user       | owner | 2023-10-13 17:48:58 | 2023-10-13 17:48:58 \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"cursor\": \"next\",\n  \"data\": [\n    {\n      \"description\": null,\n      \"extra\": \"preserve me\",\n      \"favorite\": false,\n      \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n      \"inserted_at\": \"2023-10-13T17:48:58.491Z\",\n      \"name\": \"Saved query\",\n      \"owner\": {\n        \"id\": 7,\n        \"username\": \"owner\"\n      },\n      \"project\": {\n        \"id\": 1,\n        \"name\": \"Fixture\"\n      },\n      \"type\": \"sql\",\n      \"updated_at\": \"2023-10-13T17:48:58.491Z\",\n      \"updated_by\": {\n        \"id\": 7,\n        \"username\": \"owner\"\n      },\n      \"visibility\": \"user\"\n    }\n  ],\n  \"extra\": true\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "cursor: next\ndata:\n    - description:\n        false: \"\"\n      favorite: false\n      id: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\n      insertedat: \"2023-10-13T17:48:58.491Z\"\n      name: Saved query\n      owner:\n        id: 7\n        username: owner\n      project:\n        id: 1\n        name: Fixture\n      type: sql\n      updatedat: \"2023-10-13T17:48:58.491Z\"\n      updatedby:\n        id: 7\n        username: owner\n      visibility: user\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/raw-toml": {
+      "exitCode": 0,
+      "stdout": "Data = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/toml-error": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nfailed to output toml: cannot encode a map with non-string keys\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/snippets?project_ref=abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"inserted_at\":\"2023-10-13T17:48:58.491Z\",\"updated_at\":\"2023-10-13T17:48:58.491Z\",\"type\":\"sql\",\"visibility\":\"user\",\"name\":\"Saved query\",\"description\":null,\"project\":{\"id\":1,\"name\":\"Fixture\"},\"owner\":{\"id\":7,\"username\":\"owner\"},\"updated_by\":{\"id\":7,\"username\":\"owner\"},\"favorite\":false,\"extra\":\"preserve me\",\"content\":{\"schema_version\":\"1.0.0\",\"sql\":\"select 1;\\n\"},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SnippetsDownloadUnexpectedStatusError\",\"message\":\"unexpected download snippet status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SnippetsInvalidIdError\",\"message\":\"invalid snippet ID: invalid UUID length: 3\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "download/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SnippetsDownloadUnexpectedStatusError\",\"message\":\"unexpected download snippet status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "download/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"inserted_at\":\"2023-10-13T17:48:58.491Z\",\"updated_at\":\"2023-10-13T17:48:58.491Z\",\"type\":\"sql\",\"visibility\":\"user\",\"name\":\"Saved query\",\"description\":null,\"project\":{\"id\":1,\"name\":\"Fixture\"},\"owner\":{\"id\":7,\"username\":\"owner\"},\"updated_by\":{\"id\":7,\"username\":\"owner\"},\"favorite\":false,\"extra\":\"preserve me\",\"content\":{\"schema_version\":\"1.0.0\",\"sql\":\"select 1;\\n\"},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"inserted_at\":\"2023-10-13T17:48:58.491Z\",\"updated_at\":\"2023-10-13T17:48:58.491Z\",\"type\":\"sql\",\"visibility\":\"user\",\"name\":\"Saved query\",\"description\":null,\"project\":{\"id\":1,\"name\":\"Fixture\"},\"owner\":{\"id\":7,\"username\":\"owner\"},\"updated_by\":{\"id\":7,\"username\":\"owner\"},\"favorite\":false,\"extra\":\"preserve me\",\"content\":{\"schema_version\":\"1.0.0\",\"sql\":\"select 1;\\n\"},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-22T16:18:27.975Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SnippetsDownloadUnexpectedStatusError\",\"message\":\"unexpected download snippet status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-22T16:18:28.026Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/stream-json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SnippetsInvalidIdError\",\"message\":\"invalid snippet ID: invalid UUID length: 3\"},\"timestamp\":\"2026-12-22T16:18:28.094Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "download/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SnippetsDownloadUnexpectedStatusError\",\"message\":\"unexpected download snippet status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-22T16:18:28.150Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T16:18:28.202Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T16:18:28.203Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "download/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"inserted_at\":\"2023-10-13T17:48:58.491Z\",\"updated_at\":\"2023-10-13T17:48:58.491Z\",\"type\":\"sql\",\"visibility\":\"user\",\"name\":\"Saved query\",\"description\":null,\"project\":{\"id\":1,\"name\":\"Fixture\"},\"owner\":{\"id\":7,\"username\":\"owner\"},\"updated_by\":{\"id\":7,\"username\":\"owner\"},\"favorite\":false,\"extra\":\"preserve me\",\"content\":{\"schema_version\":\"1.0.0\",\"sql\":\"select 1;\\n\"},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-22T16:18:28.255Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/text/ok": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected download snippet status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/text/invalid": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\ninvalid snippet ID: invalid UUID length: 3\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "download/text/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected download snippet status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/text/missing-token": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\nAccess token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "download/text/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/text/raw-json": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/text/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/text/raw-toml": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "download/text/raw-env": {
+      "exitCode": 0,
+      "stdout": "select 1;\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/snippets/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

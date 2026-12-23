@@ -302,6 +302,8 @@ GenTypesUnexpectedStatusError
 GenTypesWorkdirError
 HealthCheckProbeError
 HealthCheckTimeoutError
+HelpSearchLimitError
+HelpSearchOutputFlagUnsupportedError
 HostPostgresClientError
 HostedMutationConsentRequiredError
 HostedMutationDeclinedError

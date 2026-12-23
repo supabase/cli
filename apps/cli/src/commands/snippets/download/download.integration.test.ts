@@ -1,6 +1,6 @@
 import { type V1GetASnippetOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -19,8 +19,24 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { snippetsDownload } from "./download.handler.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { snippetsDownloadDelivery, type SnippetsDownloadFlags } from "./download.command.ts";
+
+const snippetsDownload = (flags: SnippetsDownloadFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(snippetsDownloadDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["snippets", "download"]),
+    ]),
+  );
 
 const VALID_ID = "0b0d48f6-878b-4190-88d7-2ca33ed800bc";
 // Raw 32-hex form of VALID_ID, uppercase.
@@ -123,8 +139,7 @@ describe("snippets download integration", () => {
         remote: Option.none(),
         projectRef: Option.none(),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(toJson(success?.data)).toBe(toJson(body));
+      expect(out.stdoutText).toBe(toJson({ ...body, message: "" }) + "\n");
     }).pipe(Effect.provide(layer));
   });
 
@@ -171,7 +186,7 @@ describe("snippets download integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a success event with the full response under --output-format=json", () => {
+  it.effect("emits the full response under --output-format=json", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* snippetsDownload({
@@ -179,9 +194,7 @@ describe("snippets download integration", () => {
         remote: Option.none(),
         projectRef: Option.none(),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toEqual(SNIPPET_RESPONSE);
+      expect(yield* decodeJson(out.stdoutText)).toEqual({ ...SNIPPET_RESPONSE, message: "" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -193,9 +206,13 @@ describe("snippets download integration", () => {
         remote: Option.none(),
         projectRef: Option.none(),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toEqual(SNIPPET_RESPONSE);
+      expect(out.events).toEqual([
+        {
+          type: "result",
+          data: { ...SNIPPET_RESPONSE, message: "" },
+          timestamp: expect.any(String),
+        },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -425,15 +442,16 @@ describe("snippets download integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("delivers a JSON failure exactly once", () => {
     const { layer, out } = setup({ format: "json", status: 503 });
     return Effect.gen(function* () {
       yield* snippetsDownload({
         snippetId: VALID_ID,
         remote: Option.none(),
         projectRef: Option.none(),
-      }).pipe(withJsonErrorHandling);
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      }).pipe(Effect.exit);
+      expect(out.failures).toMatchObject([{ code: "SnippetsDownloadUnexpectedStatusError" }]);
+      expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
   });
 
