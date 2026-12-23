@@ -1,5 +1,6 @@
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Effect, Stream } from "effect";
+import { busyboxImage } from "./helper-images.ts";
 import { testEngine } from "./test-engine.ts";
 
 export const cleanupDockerRoot = Effect.fn("DockerTest.cleanupRoot")((root: string) =>
@@ -16,7 +17,7 @@ export const cleanupDockerRoot = Effect.fn("DockerTest.cleanupRoot")((root: stri
             "0",
             "--mount",
             `type=bind,src=${root},dst=/mnt`,
-            "docker.io/library/busybox:1.36",
+            busyboxImage,
             "find",
             "/mnt",
             "-mindepth",

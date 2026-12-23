@@ -35,6 +35,7 @@ import { ownerFor } from "../tests/owner-rpc.ts";
 import { engineTarget, testEngine } from "../tests/engine-target.ts";
 import { makeDockerDatabaseRoot } from "../tests/docker-fixture.ts";
 import { testArtifactCacheRoot } from "../tests/artifact-cache.ts";
+import { busyboxImage } from "../tests/helper-images.ts";
 import { selection } from "../tests/pins.ts";
 
 const stateFor = (root: string) =>
@@ -1850,7 +1851,7 @@ describe.runIf(testEngine === "docker")("Docker volume storage", () => {
             "--rm",
             "--mount",
             `type=volume,src=${volume},dst=/store`,
-            "docker.io/library/busybox:1.36",
+            busyboxImage,
             "/bin/sh",
             "-c",
             `[ -e /store/${marker.namespace} ] && echo present || echo absent`,

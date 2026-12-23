@@ -40,15 +40,10 @@ import * as Owner from "../Owner.ts";
 import * as StackNamespace from "../StackNamespace.ts";
 import { makeDockerDatabaseStorage } from "../storage/DockerDatabaseStorage.ts";
 import { reconcileContainerPassword } from "../services/Database.ts";
+import { bunSlimImage } from "../../tests/helper-images.ts";
 import { selection } from "../../tests/pins.ts";
 
-const image = await Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const file = yield* path.fromFileUrl(new URL("../../../../.bun-version", import.meta.url));
-  const version = yield* fs.readFileString(file);
-  return `docker.io/oven/bun:${version.trim()}-slim`;
-}).pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
+const image = await bunSlimImage.pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
 // An unpinned target: these tests exercise the container runtime, not endpoint pinning, so an
 // empty argv prefix leaves every command exactly as it was before pinning existed.
 const containerTarget: EngineTarget = { ...engineTarget, argv: [] };
