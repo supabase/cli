@@ -6,9 +6,8 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { notebooksPushOutput, notebooksRuntime } from "../notebooks.output.ts";
 import { notebookCreate, notebookRead, notebooksList } from "../notebooks.shared.ts";
 import { notebooksPush } from "./push.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -25,10 +24,7 @@ const config = {
 
 export type NotebooksPushFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-// Exported so integration tests can drive the exact wiring `Command.withHandler`
-// uses below, instead of re-asserting the generic instrumentation mechanism.
-export const notebooksPushHandler = (flags: NotebooksPushFlags) =>
-  notebooksPush(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling);
+export const notebooksPushDelivery = { config, handler: notebooksPush, ...notebooksPushOutput };
 
 export const notebooksPushCommand = Command.make("push", config).pipe(
   withSearchHints({
@@ -81,8 +77,7 @@ export const notebooksPushCommand = Command.make("push", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler(notebooksPushHandler),
-  Command.provide(managementApiRuntimeLayer(["notebooks", "push"])),
+  withManagedHandler({ ...notebooksPushDelivery, runtime: notebooksRuntime("push") }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
   withImpact("destructive"),
 );

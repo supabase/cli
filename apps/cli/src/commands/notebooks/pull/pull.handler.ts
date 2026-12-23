@@ -1,11 +1,9 @@
 import { Effect, Option } from "effect";
-import { Output } from "../../../shared/output/output.service.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
-import { emitNotebooksMachineOutput, rejectNotebooksEnvOutput } from "../notebooks.output.ts";
+import { CommandProject } from "../../../command-internal/command-project.service.ts";
+import { notebookResult, rejectNotebooksEnvOutput } from "../notebooks.output.ts";
 import {
   isNotebookNameWritable,
   downloadNotebook,
@@ -39,138 +37,103 @@ import type { NotebooksPullFlags } from "./pull.command.ts";
  * this invocation's business.
  */
 export const notebooksPull = Effect.fn("notebooks.pull")(function* (flags: NotebooksPullFlags) {
-  const output = yield* Output;
   const api = yield* CommandPlatformApi;
   const cliSettings = yield* CommandSettings;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
 
   const workdir = cliSettings.workdir;
   const dir = yield* notebooksDir(workdir);
 
-  // The telemetry state file is written on every invocation, success or
-  // failure, so everything that can fail lives inside the flush.
-  yield* Effect.gen(function* () {
-    // Refused before the project is resolved: `-o env` cannot hold the payload,
-    // and failing at emit time would mean failing after the files are written.
-    yield* rejectNotebooksEnvOutput();
+  // Refused before the project is resolved: `-o env` cannot hold the payload,
+  // and failing at emit time would mean failing after the files are written.
+  yield* rejectNotebooksEnvOutput();
 
-    const ref = yield* resolveProjectTarget(flags);
+  const ref = yield* resolveProjectTarget(flags);
 
-    yield* Effect.gen(function* () {
-      const pulled: Array<string> = [];
-      const preserved: Array<string> = [];
-      let skipped = 0;
-      let localOnly: Array<string> = [];
-      const requestedId = Option.getOrUndefined(flags.notebookId);
+  yield* CommandProject.use((project) => project.register(ref));
+  const pulled: Array<string> = [];
+  const preserved: Array<string> = [];
+  let skipped = 0;
+  let localOnly: Array<string> = [];
+  const requestedId = Option.getOrUndefined(flags.notebookId);
 
-      if (requestedId !== undefined) {
-        const id = yield* validateNotebookId(requestedId);
-        const { notebook, file } = yield* downloadNotebookById(api, ref, id);
-        yield* ensureNotebookDestinationsUnique(workdir, [notebook.name]);
-        yield* writeNotebookFile(workdir, notebook.name, file, "replace");
-        pulled.push(notebook.name);
-      } else {
-        const remote = yield* listRemoteNotebooks(api, ref);
-        yield* ensureRemoteNotebookNamesUnique(remote);
-        const local = yield* listLocalNotebooks(workdir);
-        const localNames = new Set(local);
+  if (requestedId !== undefined) {
+    const id = yield* validateNotebookId(requestedId);
+    const { notebook, file } = yield* downloadNotebookById(api, ref, id);
+    yield* ensureNotebookDestinationsUnique(workdir, [notebook.name]);
+    yield* writeNotebookFile(workdir, notebook.name, file, "replace");
+    pulled.push(notebook.name);
+  } else {
+    const remote = yield* listRemoteNotebooks(api, ref);
+    yield* ensureRemoteNotebookNamesUnique(remote);
+    const local = yield* listLocalNotebooks(workdir);
+    const localNames = new Set(local);
 
-        // Names that cannot be file names are reported rather than sanitised: a
-        // sanitised name would push back as a rename of somebody's notebook.
-        const writable = remote.filter((notebook) => isNotebookNameWritable(notebook.name));
-        skipped = remote.length - writable.length;
-        yield* ensureNotebookDestinationsUnique(
-          workdir,
-          writable.map((notebook) => notebook.name),
-        );
+    // Names that cannot be file names are reported rather than sanitised: a
+    // sanitised name would push back as a rename of somebody's notebook.
+    const writable = remote.filter((notebook) => isNotebookNameWritable(notebook.name));
+    skipped = remote.length - writable.length;
+    yield* ensureNotebookDestinationsUnique(
+      workdir,
+      writable.map((notebook) => notebook.name),
+    );
 
-        for (const notebook of writable) {
-          if (localNames.has(notebook.name)) {
-            preserved.push(notebook.name);
-            continue;
-          }
-          const file = yield* downloadNotebook(api, ref, notebook);
-          yield* writeNotebookFile(workdir, notebook.name, file);
-          pulled.push(notebook.name);
-        }
-
-        localOnly = local.filter((name) => !remote.some((notebook) => notebook.name === name));
+    for (const notebook of writable) {
+      if (localNames.has(notebook.name)) {
+        preserved.push(notebook.name);
+        continue;
       }
+      const file = yield* downloadNotebook(api, ref, notebook);
+      yield* writeNotebookFile(workdir, notebook.name, file);
+      pulled.push(notebook.name);
+    }
 
-      let deleted: Array<string> = [];
-      let pushed: Array<string> = [];
-      if (localOnly.length > 0) {
-        const choice = yield* promptNotebooksReconcile({
-          summary: `${localOnly.length} local notebook(s) are not in the project:`,
-          names: localOnly,
-          copyLabel: "Create them in the project",
-          deleteLabel: `Delete them from ${dir}`,
-        });
+    localOnly = local.filter((name) => !remote.some((notebook) => notebook.name === name));
+  }
 
-        if (choice === "delete") {
-          for (const name of localOnly) {
-            yield* removeNotebookFile(workdir, name);
-          }
-          deleted = [...localOnly];
-        }
-        if (choice === "copy") {
-          const files = yield* Effect.forEach(localOnly, (name) =>
-            readNotebookFile(workdir, name).pipe(Effect.map((file) => ({ name, file }))),
-          );
-          for (const { name, file } of files) {
-            yield* uploadNotebook({ api, ref, name, file, existing: undefined });
-          }
-          pushed = [...localOnly];
-        }
+  let deleted: Array<string> = [];
+  let pushed: Array<string> = [];
+  if (localOnly.length > 0) {
+    const choice = yield* promptNotebooksReconcile({
+      summary: `${localOnly.length} local notebook(s) are not in the project:`,
+      names: localOnly,
+      copyLabel: "Create them in the project",
+      deleteLabel: `Delete them from ${dir}`,
+    });
+
+    if (choice === "delete") {
+      for (const name of localOnly) {
+        yield* removeNotebookFile(workdir, name);
       }
-
-      yield* Effect.annotateCurrentSpan({
-        "notebook.pulled_count": pulled.length,
-        "notebook.preserved_count": preserved.length,
-        "notebook.created_count": pushed.length,
-        "notebook.deleted_count": deleted.length,
-        "notebook.skipped_count": skipped,
-      });
-
-      const payload = {
-        project_ref: ref,
-        notebooks_dir: dir,
-        pulled,
-        preserved_locally: preserved,
-        created: pushed,
-        deleted_locally: deleted,
-        skipped,
-      };
-
-      if (yield* emitNotebooksMachineOutput(payload)) {
-        return;
-      }
-      if (output.format !== "text") {
-        yield* output.success("", payload);
-        return;
-      }
-
-      yield* output.raw(
-        pulled.length === 0
-          ? "No notebooks to pull.\n"
-          : `Pulled ${pulled.length} notebook(s) into ${dir}\n`,
+      deleted = [...localOnly];
+    }
+    if (choice === "copy") {
+      const files = yield* Effect.forEach(localOnly, (name) =>
+        readNotebookFile(workdir, name).pipe(Effect.map((file) => ({ name, file }))),
       );
-      if (skipped > 0) {
-        yield* output.raw(
-          `Skipped ${skipped} notebook(s) whose name cannot be a file name.\n`,
-          "stderr",
-        );
+      for (const { name, file } of files) {
+        yield* uploadNotebook({ api, ref, name, file, existing: undefined });
       }
-      if (preserved.length > 0) {
-        yield* output.raw(`Kept ${preserved.length} existing local notebook(s) unchanged.\n`);
-      }
-      if (deleted.length > 0) {
-        yield* output.raw(`Deleted ${deleted.length} local notebook(s).\n`);
-      }
-      if (pushed.length > 0) {
-        yield* output.raw(`Created ${pushed.length} notebook(s) in the project.\n`);
-      }
-    }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
-  }).pipe(Effect.ensuring(telemetryState.flush));
+      pushed = [...localOnly];
+    }
+  }
+
+  yield* Effect.annotateCurrentSpan({
+    "notebook.pulled_count": pulled.length,
+    "notebook.preserved_count": preserved.length,
+    "notebook.created_count": pushed.length,
+    "notebook.deleted_count": deleted.length,
+    "notebook.skipped_count": skipped,
+  });
+
+  const payload = {
+    project_ref: ref,
+    notebooks_dir: dir,
+    pulled,
+    preserved_locally: preserved,
+    created: pushed,
+    deleted_locally: deleted,
+    skipped,
+  };
+
+  return yield* notebookResult(payload);
 });

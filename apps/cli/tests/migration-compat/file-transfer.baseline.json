@@ -1,0 +1,558 @@
+{
+  "revision": "b42c8917509717ebfa434c47cdb520ad511d306b",
+  "argv": [],
+  "cases": {
+    "pull/json/preview": {
+      "exitCode": 0,
+      "stdout": "{\"schema_version\":1,\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"dry_run\":true,\"confirmed\":false,\"dirty_paths\":[],\"wrote\":false,\"step_order\":[\"config\",\"migration_history\",\"db\",\"functions\"],\"steps\":{\"config\":{\"status\":\"planned\",\"written\":[],\"detail\":{\"schema_version\":1,\"config_schema\":\"https://supabase.com/schemas/config/v1.json\",\"config_path\":\"supabase/config.toml\",\"format\":\"toml\",\"target\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"local_scope\":\"base\"},\"destination\":{\"scope\":\"base\",\"created\":false},\"dry_run\":true,\"wrote\":false,\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"changes\":[{\"path\":[\"api\",\"max_rows\"],\"class\":\"update\",\"declared\":true,\"local\":250,\"remote\":1000,\"written\":false,\"skipped_reason\":\"dry_run\"}],\"warnings\":[],\"masked\":[],\"unmanaged\":[],\"counts\":{\"update\":1,\"remote_only\":0,\"local_only\":0,\"total\":1,\"written\":0,\"skipped\":1}}},\"migration_history\":{\"status\":\"planned\",\"written\":[],\"detail\":{\"files\":[]}},\"db\":{\"status\":\"planned\",\"written\":[],\"detail\":{}},\"functions\":{\"status\":\"planned\",\"written\":[],\"detail\":{}}},\"counts\":{\"changed\":0,\"unchanged\":0,\"skipped\":0,\"planned\":4,\"failed\":0},\"message\":\"Pull preview (dry run): nothing was changed (0 changed, 0 unchanged, 0 skipped, 4 planned, 0 failed).\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "pull/json/refusal": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Pull project state and update the remote migration history table (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "pull/json/unsupported": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PullOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by pull; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "notebooks-pull/json/standalone-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created\": [],\n  \"deleted_locally\": [],\n  \"notebooks_dir\": \"<notebooks>\",\n  \"preserved_locally\": [],\n  \"project_ref\": \"abcdefghijklmnopqrst\",\n  \"pulled\": [\n    \"sales\"\n  ],\n  \"skipped\": 0\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/standalone-denied-json": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/standalone-yaml": {
+      "exitCode": 0,
+      "stdout": "project_ref: abcdefghijklmnopqrst\nnotebooks_dir: <notebooks>\npulled:\n  - sales\npreserved_locally: []\ncreated: []\ndeleted_locally: []\nskipped: 0\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/standalone-denied-yaml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/standalone-toml": {
+      "exitCode": 0,
+      "stdout": "project_ref = \"abcdefghijklmnopqrst\"\nnotebooks_dir = \"<notebooks>\"\npulled = [ \"sales\" ]\npreserved_locally = []\ncreated = []\ndeleted_locally = []\nskipped = 0\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/standalone-denied-toml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"notebooks_dir\":\"<notebooks>\",\"pulled\":[\"sales\"],\"preserved_locally\":[],\"created\":[],\"deleted_locally\":[],\"skipped\":0,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/mixed-denied-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/mixed-denied-toml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "notebooks-pull/json/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "notebooks-pull/json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"notebooks_dir\":\"<notebooks>\",\"pulled\":[\"sales\"],\"preserved_locally\":[],\"created\":[],\"deleted_locally\":[],\"skipped\":0,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created\": [],\n  \"deleted_locally\": [],\n  \"notebooks_dir\": \"<notebooks>\",\n  \"preserved_locally\": [],\n  \"project_ref\": \"abcdefghijklmnopqrst\",\n  \"pulled\": [\n    \"sales\"\n  ],\n  \"skipped\": 0\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/yaml": {
+      "exitCode": 0,
+      "stdout": "project_ref: abcdefghijklmnopqrst\nnotebooks_dir: <notebooks>\npulled:\n  - sales\npreserved_locally: []\ncreated: []\ndeleted_locally: []\nskipped: 0\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/json/toml": {
+      "exitCode": 0,
+      "stdout": "project_ref = \"abcdefghijklmnopqrst\"\nnotebooks_dir = \"<notebooks>\"\npulled = [ \"sales\" ]\npreserved_locally = []\ncreated = []\ndeleted_locally = []\nskipped = 0\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/standalone-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created\": [\n    \"sales\"\n  ],\n  \"deleted\": [],\n  \"notebooks_dir\": \"<notebooks>\",\n  \"project_ref\": \"abcdefghijklmnopqrst\",\n  \"pulled\": [],\n  \"updated\": []\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/standalone-denied-json": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\nunexpected create notebook sales status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/standalone-yaml": {
+      "exitCode": 0,
+      "stdout": "project_ref: abcdefghijklmnopqrst\nnotebooks_dir: <notebooks>\ncreated:\n  - sales\nupdated: []\ndeleted: []\npulled: []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/standalone-denied-yaml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\nunexpected create notebook sales status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/standalone-toml": {
+      "exitCode": 0,
+      "stdout": "project_ref = \"abcdefghijklmnopqrst\"\nnotebooks_dir = \"<notebooks>\"\ncreated = [ \"sales\" ]\nupdated = []\ndeleted = []\npulled = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/standalone-denied-toml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\nunexpected create notebook sales status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"notebooks_dir\":\"<notebooks>\",\"created\":[\"sales\"],\"updated\":[],\"deleted\":[],\"pulled\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected create notebook sales status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected create notebook sales status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/mixed-denied-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected create notebook sales status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/mixed-denied-toml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected create notebook sales status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "notebooks-push/json/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NotebooksEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "notebooks-push/json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"notebooks_dir\":\"<notebooks>\",\"created\":[\"sales\"],\"updated\":[],\"deleted\":[],\"pulled\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created\": [\n    \"sales\"\n  ],\n  \"deleted\": [],\n  \"notebooks_dir\": \"<notebooks>\",\n  \"project_ref\": \"abcdefghijklmnopqrst\",\n  \"pulled\": [],\n  \"updated\": []\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/yaml": {
+      "exitCode": 0,
+      "stdout": "project_ref: abcdefghijklmnopqrst\nnotebooks_dir: <notebooks>\ncreated:\n  - sales\nupdated: []\ndeleted: []\npulled: []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/json/toml": {
+      "exitCode": 0,
+      "stdout": "project_ref = \"abcdefghijklmnopqrst\"\nnotebooks_dir = \"<notebooks>\"\ncreated = [ \"sales\" ]\nupdated = []\ndeleted = []\npulled = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "pull/stream-json/preview": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"schema_version\":1,\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"dry_run\":true,\"confirmed\":false,\"dirty_paths\":[],\"wrote\":false,\"step_order\":[\"config\",\"migration_history\",\"db\",\"functions\"],\"steps\":{\"config\":{\"status\":\"planned\",\"written\":[],\"detail\":{\"schema_version\":1,\"config_schema\":\"https://supabase.com/schemas/config/v1.json\",\"config_path\":\"supabase/config.toml\",\"format\":\"toml\",\"target\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"local_scope\":\"base\"},\"destination\":{\"scope\":\"base\",\"created\":false},\"dry_run\":true,\"wrote\":false,\"scope\":{\"present\":[\"api\"],\"missing\":[\"auth\",\"database\",\"pooler\",\"realtime\",\"storage\"]},\"changes\":[{\"path\":[\"api\",\"max_rows\"],\"class\":\"update\",\"declared\":true,\"local\":250,\"remote\":1000,\"written\":false,\"skipped_reason\":\"dry_run\"}],\"warnings\":[],\"masked\":[],\"unmanaged\":[],\"counts\":{\"update\":1,\"remote_only\":0,\"local_only\":0,\"total\":1,\"written\":0,\"skipped\":1}}},\"migration_history\":{\"status\":\"planned\",\"written\":[],\"detail\":{\"files\":[]}},\"db\":{\"status\":\"planned\",\"written\":[],\"detail\":{}},\"functions\":{\"status\":\"planned\",\"written\":[],\"detail\":{}}},\"counts\":{\"changed\":0,\"unchanged\":0,\"skipped\":0,\"planned\":4,\"failed\":0},\"message\":\"Pull preview (dry run): nothing was changed (0 changed, 0 unchanged, 0 skipped, 4 planned, 0 failed).\"},\"timestamp\":\"2026-12-23T15:39:43.355Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "pull/stream-json/refusal": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Pull project state and update the remote migration history table (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-23T15:39:43.403Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nPulling config from project abcdefghijklmnopqrst → config root\nComparison scope: api (not returned: auth, database, pooler, realtime, storage)\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/config",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "pull/stream-json/unsupported": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PullOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by pull; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-23T15:39:43.474Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "notebooks-pull/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"notebooks_dir\":\"<notebooks>\",\"pulled\":[\"sales\"],\"preserved_locally\":[],\"created\":[],\"deleted_locally\":[],\"skipped\":0,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-23T15:39:43.517Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-23T15:39:43.555Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-23T15:39:43.600Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/stream-json/mixed-denied-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-23T15:49:44.617Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/stream-json/mixed-denied-toml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected read notebook 44444444-4444-4444-8444-444444444444 status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-23T15:49:44.660Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-23T15:39:43.648Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-23T15:39:43.648Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "notebooks-pull/stream-json/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NotebooksEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-23T15:39:43.685Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "notebooks-pull/stream-json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"notebooks_dir\":\"<notebooks>\",\"pulled\":[\"sales\"],\"preserved_locally\":[],\"created\":[],\"deleted_locally\":[],\"skipped\":0,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-23T15:39:43.725Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created\": [],\n  \"deleted_locally\": [],\n  \"notebooks_dir\": \"<notebooks>\",\n  \"preserved_locally\": [],\n  \"project_ref\": \"abcdefghijklmnopqrst\",\n  \"pulled\": [\n    \"sales\"\n  ],\n  \"skipped\": 0\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "project_ref: abcdefghijklmnopqrst\nnotebooks_dir: <notebooks>\npulled:\n  - sales\npreserved_locally: []\ncreated: []\ndeleted_locally: []\nskipped: 0\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-pull/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "project_ref = \"abcdefghijklmnopqrst\"\nnotebooks_dir = \"<notebooks>\"\npulled = [ \"sales\" ]\npreserved_locally = []\ncreated = []\ndeleted_locally = []\nskipped = 0\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks/44444444-4444-4444-8444-444444444444",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"notebooks_dir\":\"<notebooks>\",\"created\":[\"sales\"],\"updated\":[],\"deleted\":[],\"pulled\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-23T15:39:43.898Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected create notebook sales status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-23T15:39:43.936Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected create notebook sales status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-23T15:39:43.984Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/mixed-denied-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected create notebook sales status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-23T15:49:45.082Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/mixed-denied-toml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NotebooksUnexpectedStatusError\",\"message\":\"unexpected create notebook sales status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-23T15:49:45.125Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-23T15:39:44.023Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-23T15:39:44.023Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "notebooks-push/stream-json/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NotebooksEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-23T15:39:44.061Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "notebooks-push/stream-json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"notebooks_dir\":\"<notebooks>\",\"created\":[\"sales\"],\"updated\":[],\"deleted\":[],\"pulled\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-23T15:39:44.104Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created\": [\n    \"sales\"\n  ],\n  \"deleted\": [],\n  \"notebooks_dir\": \"<notebooks>\",\n  \"project_ref\": \"abcdefghijklmnopqrst\",\n  \"pulled\": [],\n  \"updated\": []\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "project_ref: abcdefghijklmnopqrst\nnotebooks_dir: <notebooks>\ncreated:\n  - sales\nupdated: []\ndeleted: []\npulled: []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "notebooks-push/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "project_ref = \"abcdefghijklmnopqrst\"\nnotebooks_dir = \"<notebooks>\"\ncreated = [ \"sales\" ]\nupdated = []\ndeleted = []\npulled = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Push 1 notebook(s) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v2/projects/abcdefghijklmnopqrst/notebooks?page%5Bsize%5D=100&sort=name",
+        "POST /v2/projects/abcdefghijklmnopqrst/notebooks",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

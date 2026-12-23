@@ -103,12 +103,14 @@ import { describeHostedConsent } from "../../../tests/helpers/hosted-consent.ts"
 import { pull } from "./pull.handler.ts";
 import { PgDeltaEngine, PgDeltaEngineError } from "../db/shared/pgdelta-engine.service.ts";
 import type { PullFlags } from "./pull.command.ts";
-import { pullHandler } from "./pull.command.ts";
+import { pullDelivery, pullFlagValidation } from "./pull.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
 import { warningsOf } from "../../../tests/helpers/remote-selection.ts";
 
 /**
  * Scenario-oriented integration coverage for `supabase pull` (ADR 0024), driving the real
- * exported `pullHandler` against a fully mocked db-pull/migration-fetch/functions-download
+ * exported `pullDelivery` against a fully mocked db-pull/migration-fetch/functions-download
  * substrate. `PgDeltaEngine` is mocked directly to force the pg-delta diff engine; `DbConnection`
  * shares one fake Postgres session across the migration-history and db steps, since both read
  * `supabase_migrations.schema_migrations`.
@@ -239,10 +241,10 @@ function pullFlags(overrides: Partial<PullFlags> = {}): PullFlags {
   };
 }
 
-/** Drives the exact wiring `pull.command.ts`'s `Command.withHandler` uses, imported rather than
- *  reimplemented, so this suite can't drift from what actually ships. */
 function runPull(flags: PullFlags) {
-  return pullHandler(flags);
+  return CommandExecutor.use((executor) => executor.run(pullDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandProjectLayer, pullFlagValidation]),
+  );
 }
 
 // Combines the shadow-container fake with a controllable "docker info" (Docker running?)
@@ -1189,21 +1191,17 @@ describe("pull integration", () => {
   it.effect(
     "a functions-step failure still reports every other step, exits non-zero, with exactly one JSON envelope",
     () => {
-      const { layer, capturingStdio, processControl, telemetry, linkedProjectCache } = setupMachine(
-        {
-          format: "json",
-          yes: true,
-          api: { functionsListStatus: 500 },
-          remoteMigrations: [
-            { version: "20260101000000", name: "init", statements: ["select 1;"] },
-          ],
-          diffOutcome: () => ({ changes: false }),
-        },
-      );
+      const { layer, capturingStdio, telemetry, linkedProjectCache } = setupMachine({
+        format: "json",
+        yes: true,
+        api: { functionsListStatus: 500 },
+        remoteMigrations: [{ version: "20260101000000", name: "init", statements: ["select 1;"] }],
+        diffOutcome: () => ({ changes: false }),
+      });
       return Effect.gen(function* () {
         yield* writeConfig();
         yield* seedLocalMigration("20260101000000");
-        yield* runPull(pullFlags());
+        yield* Effect.flip(runPull(pullFlags()));
 
         expect(capturingStdio.stdout).toHaveLength(1);
         const envelope = yield* Schema.decodeUnknownEffect(jsonEnvelope)(capturingStdio.stdout[0]);
@@ -1214,7 +1212,6 @@ describe("pull integration", () => {
           db: { status: expect.not.stringMatching(/^failed$/) },
           functions: { status: "failed", failure: { message: expect.stringContaining("500") } },
         });
-        expect(processControl.exitCode).toBe(1);
 
         expect(linkedProjectCache.cached).toBe(true);
         expect(linkedProjectCache.cachedRef).toBe(VALID_REF);
@@ -1314,17 +1311,16 @@ describe("pull integration", () => {
     );
 
     it.effect("--output-format json on a dirty tree aborts without --yes and without a TTY", () => {
-      const { layer, capturingStdio, processControl } = setupMachine({
+      const { layer, capturingStdio } = setupMachine({
         format: "json",
         gitDirty: true,
       });
       return Effect.gen(function* () {
         yield* writeConfig("[api]\nmax_rows = 500\n");
-        yield* runPull(pullFlags());
+        yield* Effect.flip(runPull(pullFlags()));
         expect(capturingStdio.stdout).toHaveLength(1);
         const envelope = yield* Schema.decodeUnknownEffect(jsonEnvelope)(capturingStdio.stdout[0]);
         expect(envelope["error"]).toMatchObject({ code: "PullUncommittedChangesError" });
-        expect(processControl.exitCode).toBe(1);
       }).pipe(Effect.provide(layer));
     });
 
@@ -1941,7 +1937,7 @@ describe("pull integration", () => {
         });
         return Effect.gen(function* () {
           yield* writeConfig();
-          yield* runPull(pullFlags());
+          yield* Effect.flip(runPull(pullFlags()));
 
           expect(
             yield* projectFileExists("supabase", "migrations", "20260101000000_good.sql"),
@@ -2012,7 +2008,7 @@ describe("pull integration", () => {
           // `DbPullMigrationConflictError`, since `reconcileMigrations` treats any non-matching
           // version as a conflict.
           yield* seedLocalMigration("20260101000000");
-          yield* runPull(pullFlags());
+          yield* Effect.flip(runPull(pullFlags()));
 
           const envelope = yield* Schema.decodeUnknownEffect(dbStepFailureEnvelope)(
             capturingStdio.stdout[0],
@@ -2048,7 +2044,7 @@ describe("pull integration", () => {
         return Effect.gen(function* () {
           yield* writeConfig();
           yield* seedLocalMigration("20260101000000");
-          yield* runPull(pullFlags({ remoteLabel: Option.some("staging remote") }));
+          yield* Effect.flip(runPull(pullFlags({ remoteLabel: Option.some("staging remote") })));
 
           const envelope = yield* Schema.decodeUnknownEffect(dbStepFailureEnvelope)(
             capturingStdio.stdout[0],
@@ -2082,7 +2078,7 @@ describe("pull integration", () => {
           yield* TestClock.setTime(AFTER_SEEDED_MIGRATIONS);
           yield* writeConfig();
           yield* seedLocalMigration("20260101000000");
-          yield* runPull(pullFlags());
+          yield* Effect.flip(runPull(pullFlags()));
 
           const migrationFiles = yield* listMigrations;
           expect(migrationFiles.some((file) => file.includes("_remote_schema.sql"))).toBe(true);
@@ -2112,7 +2108,7 @@ describe("pull integration", () => {
         return Effect.gen(function* () {
           yield* writeConfig();
           yield* seedLocalMigration("20260101000000");
-          yield* runPull(pullFlags());
+          yield* Effect.flip(runPull(pullFlags()));
 
           expect(yield* projectFileExists("supabase", "functions", "hello", "index.ts")).toBe(true);
 
@@ -2245,7 +2241,7 @@ describe("pull stream-json output", () => {
       return Effect.gen(function* () {
         yield* writeConfig();
         yield* seedLocalMigration("20260101000000");
-        yield* runPull(pullFlags());
+        yield* Effect.flip(runPull(pullFlags()));
 
         expect(capturingStdio.stdout).toHaveLength(1);
         const event = yield* Schema.decodeUnknownEffect(jsonEnvelope)(capturingStdio.stdout[0]);
@@ -2287,7 +2283,7 @@ describeHostedConsent("pull", {
     return {
       run: Effect.gen(function* () {
         yield* TestClock.setTime(AFTER_SEEDED_MIGRATIONS);
-        return yield* pull(pullFlags());
+        return yield* pull(pullFlags()).pipe(Effect.provide(commandProjectLayer));
       }).pipe(
         // `pull` rejects `-o`; machine output only comes from `--output-format`.
         Effect.provide(Layer.mergeAll(substrate.layer, Layer.succeed(OutputFlag, Option.none()))),
