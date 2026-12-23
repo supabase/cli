@@ -14,6 +14,10 @@ import { DB_CHECK_ORDER } from "./config-check-units.ts";
 import { type ConfigFileRef, configFileRefOf } from "./config-advice.ts";
 import { DbConfigLoadError, isPassthroughLoadFailure } from "./db-config.errors.ts";
 import { recordOrioleDbTelemetry, selectsOrioleDb } from "./db-image.ts";
+import {
+  type MigrationChecksPolicy,
+  resolveMigrationChecksPolicy,
+} from "./migration-checks-policy.ts";
 import { decryptSecret, isEncryptedSecret } from "../shared/config/vault-decrypt.ts";
 
 /** Resolves a config `env(VAR)` reference: shell env first, then project `.env`. */
@@ -51,6 +55,8 @@ export interface DbConfigValues {
   readonly baseline: BaselineConfig;
   /** `[db.migrations] enabled` (default true) — gates `up`/`down` migration apply. */
   readonly migrationsEnabled: boolean;
+  /** `[db.migrations.checks]`, with unset rules at "warn". */
+  readonly migrationChecks: MigrationChecksPolicy;
   /** `[db.migrations] schema_paths`, `supabase/`-prefixed when relative; resolved even when `migrationsEnabled` is false. */
   readonly schemaPaths: ReadonlyArray<string>;
   /** {@link schemaPaths} without the `supabase/` prefix, for callers that join it themselves. */
@@ -430,6 +436,7 @@ const readDbConfigCore = Effect.fnUntraced(function* (
       vaultNames,
     },
     migrationsEnabled: config.db.migrations.enabled,
+    migrationChecks: resolveMigrationChecksPolicy(config.db.migrations.checks),
     schemaPaths: schemaPaths.value,
     schemaPathPatterns: schemaPaths.unnormalized ?? schemaPaths.value,
     seed: { enabled: seedEnabled, sqlPaths: seedSqlPaths },

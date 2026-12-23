@@ -5,6 +5,7 @@ import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose, withCondition } from "../../../command-internal/command-permissions/model.ts";
+import { dbConfig } from "../../../command-internal/db-config.layer.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import {
@@ -50,6 +51,12 @@ const config = {
     Flag.annotate(FlagDocumentation, { defaultValue: "none" }),
     Flag.optional,
   ),
+  baseline: Flag.Boolean("baseline").pipe(
+    Flag.withDescription(
+      "Add objects with current migration security check findings to [db.migrations.checks.exclude] in the project configuration.",
+    ),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 export type DbAdvisorsFlags = CliCommand.Command.Config.Infer<typeof config>;
@@ -58,13 +65,28 @@ type DbAdvisorsReport = Effect.Success<ReturnType<typeof dbAdvisors>>;
 
 export const dbAdvisorsDeclaration = {
   config,
-  output: Schema.Struct({
-    results: Schema.Array(AdvisorLintSchema),
-    message: Schema.Literal("db advisors"),
-  }),
+  output: Schema.Union([
+    Schema.Struct({
+      results: Schema.Array(AdvisorLintSchema),
+      message: Schema.Literal("db advisors"),
+    }),
+    Schema.Struct({
+      baseline: Schema.Struct({
+        config: Schema.String,
+        added: Schema.Array(Schema.Struct({ rule: Schema.String, object: Schema.String })),
+        message: Schema.String,
+      }),
+    }),
+  ]),
   handler: dbAdvisors,
   hooks: {
-    onResultReady: ({ output: { results } }: DbAdvisorsReport, { ux }: ResultReadyContext) => {
+    onResultReady: (report: DbAdvisorsReport, { ux }: ResultReadyContext) => {
+      const { output } = report;
+      if ("baseline" in output && output.baseline !== undefined) {
+        const text = report.hookData?.baselineText ?? `${output.baseline.message}\n`;
+        return ux.writeStdout(() => text);
+      }
+      const { results } = output;
       if (results.length === 0) return ux.writeStderrLine("No issues found");
       return ux.writeStdout(() => encodeAdvisorLints(results));
     },
@@ -105,21 +127,34 @@ export const dbAdvisorsCommand = Command.make("advisors", config).pipe(
           {
             operationId: "v1-get-security-advisors",
             kind: "required",
-            when: [{ dbTarget: ["linked"] }, { flag: "type", present: false }],
+            when: [
+              { dbTarget: ["linked"] },
+              { flag: "type", present: false },
+              { flag: "baseline", is: false },
+            ],
           },
           {
             operationId: "v1-get-performance-advisors",
             kind: "required",
-            when: [{ dbTarget: ["linked"] }, { flag: "type", oneOf: ["all", "performance"] }],
+            when: [
+              { dbTarget: ["linked"] },
+              { flag: "type", oneOf: ["all", "performance"] },
+              { flag: "baseline", is: false },
+            ],
           },
           {
             operationId: "v1-get-performance-advisors",
             kind: "required",
-            when: [{ dbTarget: ["linked"] }, { flag: "type", present: false }],
+            when: [
+              { dbTarget: ["linked"] },
+              { flag: "type", present: false },
+              { flag: "baseline", is: false },
+            ],
           },
         ],
         noApiEffectFlags: ["level", "fail-on", ...STACK_SELECTOR_FLAG_NAMES],
       },
+      withCondition(dbConfig, { flag: "baseline", is: true }),
       withCondition(projectRefPicker, { dbTarget: ["linked"] }),
       withCondition(linkedProjectCache, { dbTarget: ["linked"] }),
       branchResolution,

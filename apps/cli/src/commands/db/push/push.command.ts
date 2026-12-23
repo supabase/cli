@@ -44,6 +44,10 @@ const config = {
     Flag.withDescription("Skip updating vault secrets from the config file."),
     Flag.withDefault(false),
   ),
+  skipChecks: Flag.Boolean("skip-checks").pipe(
+    Flag.withDescription("Apply migrations without the [db.migrations.checks] security checks."),
+    Flag.withDefault(false),
+  ),
   dryRun: Flag.Boolean("dry-run").pipe(
     withFlagSearchHints({
       intents: ["preview which migrations would be applied"],
@@ -97,7 +101,14 @@ export const dbPushCommand = Command.make("push", config).pipe(
     compose(
       {
         operations: [],
-        noApiEffectFlags: ["include-all", "include-roles", "include-seed", "skip-vault", "dry-run"],
+        noApiEffectFlags: [
+          "include-all",
+          "include-roles",
+          "include-seed",
+          "skip-vault",
+          "skip-checks",
+          "dry-run",
+        ],
       },
       dbConfig,
       withCondition(linkedProjectCache, { dbTarget: ["linked"] }),

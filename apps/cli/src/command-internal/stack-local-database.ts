@@ -26,6 +26,7 @@ import { loadStackConfig } from "./stack-config.ts";
 import { lockedSelection } from "./stack-lock.ts";
 import { requestedListenAddress, wideListenAddressWarning } from "./stack-listen-address.ts";
 import { readDbConfig } from "./db-config.read.ts";
+import { leavesMigrationsApplied, MigrationChecksBlockedError } from "./migration-checks.ts";
 import { catalogDatabaseServices } from "./stack-catalog-setup.ts";
 import { resolveExperimentalWithProjectEnv } from "./global-flags.ts";
 import {
@@ -544,33 +545,43 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
         },
         overlay: projectCatalogOverlay(toml, settings.workdir),
         migrations: { workdir: settings.workdir, toml, experimental },
-      }).pipe(Effect.mapError(startFailed));
+      }).pipe(
+        Effect.mapError((cause) =>
+          cause instanceof MigrationChecksBlockedError ? cause : startFailed(cause),
+        ),
+      );
       return { status: "started" as const, warning };
     }).pipe(
-      Effect.onError(() =>
-        database.destroy.pipe(
-          Effect.tapError((cause) =>
-            output.raw(
-              `Failed to destroy newly created database ${database.id}: ${cause.message}. Run supabase stack destroy --stack ${stack.id} to remove the incomplete stack before retrying.\n`,
-              "stderr",
+      // A failed end-state security check leaves the new database running with its migrations.
+      Effect.onError((cause) =>
+        leavesMigrationsApplied(cause)
+          ? Effect.void
+          : database.destroy.pipe(
+              Effect.tapError((cause) =>
+                output.raw(
+                  `Failed to destroy newly created database ${database.id}: ${cause.message}. Run supabase stack destroy --stack ${stack.id} to remove the incomplete stack before retrying.\n`,
+                  "stderr",
+                ),
+              ),
+              Effect.ignore,
             ),
-          ),
-          Effect.ignore,
-        ),
       ),
     );
   });
   return yield* launchedOwner
     ? proceed.pipe(
-        Effect.onError(() =>
-          stack.stop.pipe(
-            Effect.catch((cause) =>
-              output.raw(
-                `Failed to stop stack host ${stack.id}: ${cause.message}. Run supabase stack stop --stack ${stack.id} to stop it.\n`,
-                "stderr",
+        // The stack host keeps running too, so the database a failed security check left stays up.
+        Effect.onError((cause) =>
+          leavesMigrationsApplied(cause)
+            ? Effect.void
+            : stack.stop.pipe(
+                Effect.catch((cause) =>
+                  output.raw(
+                    `Failed to stop stack host ${stack.id}: ${cause.message}. Run supabase stack stop --stack ${stack.id} to stop it.\n`,
+                    "stderr",
+                  ),
+                ),
               ),
-            ),
-          ),
         ),
       )
     : proceed;
