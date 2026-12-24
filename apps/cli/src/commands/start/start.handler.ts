@@ -1135,6 +1135,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
                 functionBinds: [...preflightFunctionBinds],
                 env: {
                   dbPassword,
+                  dbPublicPort: values.dbPort,
                   workdir: cliSettings.workdir,
                   cliVersion: CLI_VERSION,
                   pgMetaContainerName,
