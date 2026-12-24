@@ -16,7 +16,7 @@ catalog:
   "@effect/sql-pg": "4.2.1"
   "@effect/tsgo": &effect-tsgo-version "0.73.7"
   "@effect/vitest": "4.2.1"
-  "@supabase/supabase-js": ^2.120.0
+  "@supabase/supabase-js": ^2.120.1
   "@tsconfig/bun": "^1.0.12"
   "@types/bun": "^1.5.0"
   "@types/ws": "8.18.2"
@@ -26,9 +26,9 @@ catalog:
   "oxfmt": "^0.83.0"
   "oxlint": "1.95.0"
   "semantic-release": "^26.0.2"
-  "tldts": "^7.6.7"
+  "tldts": "^7.6.9"
   "tsrs": "7.1.0-beta.tsrs5"
-  "turbo": "2.11.14"
+  "turbo": "2.11.15"
   "vitest": "^5.1.2"
   "ws": "8.23.2"
 
