@@ -21,7 +21,7 @@ export const serviceImagesDockerfile = [
   "",
   "FROM axllent/mailpit:v1.31.3 AS mailpit",
   "",
-  "FROM postgrest/postgrest:v16.8 AS postgrest",
+  "FROM postgrest/postgrest:v18.0 AS postgrest",
   "",
   "FROM supabase/postgres-meta:v1.1.2 AS pgmeta",
   "",
