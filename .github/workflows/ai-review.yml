@@ -466,7 +466,7 @@ jobs:
         # killing the job regardless of timeout-minutes). A dependabot.yml ignore entry for
         # openai/codex-action stops an automated bump from silently regressing this pin;
         # re-verify both issues are closed before ever re-bumping it.
-        uses: &codex-action-pin openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.11
+        uses: &codex-action-pin openai/codex-action@72a8252ca7bc8723ad872daa57b92783c378dc11 # v1.11
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           prompt-file: .github/ai-review/codex-review-prompt.md
