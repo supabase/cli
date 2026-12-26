@@ -57,6 +57,7 @@ describe("resolvePostgresUser", () => {
 
   it("prefers the sandbox's user, then postgres, then the lowest uid at or above 1000", () => {
     expect(userOf(sandbox, [root, postgres, dev, ubuntu])).toBe("ubuntu");
+    expect(userOf({ ...sandbox, IS_SANDBOX: "1" }, [root, postgres, dev, ubuntu])).toBe("ubuntu");
     expect(userOf(sandbox, [root, dev, postgres])).toBe("postgres");
     expect(userOf(sandbox, [root, entry("svc", 998), entry("ci", 1002), dev])).toBe("dev");
   });
@@ -81,6 +82,8 @@ describe("resolvePostgresUser", () => {
   });
 
   it("fails as root outside a sandbox and points at the override", () => {
+    expect(userOf({ CLAUDECODE: "1", IS_SANDBOX: "0" }, [root, ubuntu])).toBe("Unavailable");
+    expect(userOf({ IS_SANDBOX: "1" }, [root, ubuntu])).toBe("Unavailable");
     expect(asRoot({ CLAUDECODE: "1" }, [root, ubuntu])).toEqual({
       _tag: "Unavailable",
       message: "PostgreSQL cannot be run as root",
@@ -97,6 +100,7 @@ describe("resolvePostgresUser", () => {
 
   it("detects a Modal Sandbox and scans for its node account, since it has no preferred user", () => {
     expect(userOf(modal, [root, entry("node", 1000)])).toBe("node");
+    expect(userOf({ ...sandbox, ...modal, IS_SANDBOX: "1" }, [postgres, ubuntu])).toBe("postgres");
   });
 
   it("suggests creating an account when a Modal Sandbox has none usable", () => {
