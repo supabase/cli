@@ -250,7 +250,7 @@ export function buildKongContainerSpec(
       KONG_DNS_NOT_FOUND_TTL: "1",
       KONG_DNS_VALID_TTL: "5",
       KONG_PLUGINS: "request-transformer,cors",
-      KONG_PORT_MAPS: `${input.apiPort}:8000`,
+      KONG_PORT_MAPS: `${input.apiPort}:${dockerPort}`,
       // Ref: https://github.com/Kong/kong/issues/3974#issuecomment-482105126
       KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: "160k",
       KONG_NGINX_PROXY_PROXY_BUFFERS: "64 160k",
