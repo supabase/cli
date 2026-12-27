@@ -271,7 +271,10 @@ export function extractBearerToken(rawToken: string) {
 
 function getAuthToken(req: Request): string | AuthFailure {
   const authHeader = req.headers.get("authorization");
-  const sbApiKeyCompatibilityToken = req.headers.get("sb-api-key");
+  const sbApiKey = req.headers.get("sb-api-key");
+  /* Kong swaps this stack's `sb_` keys for a JWT and copies any other `apikey` unchanged; like
+     hosted, a copied one is not a credential. */
+  const sbApiKeyCompatibilityToken = sbApiKey === req.headers.get("apikey") ? null : sbApiKey;
 
   // Kong on the CLI stack passes this down as "Bearer Token" format.
   const cleanSbApiKeyCompatibilityToken = sbApiKeyCompatibilityToken?.replace("Bearer", "")?.trim();
@@ -297,6 +300,13 @@ function getAuthToken(req: Request): string | AuthFailure {
   }
 
   return token;
+}
+
+/* Like hosted, `verify_jwt` accepts this stack's API keys as a bearer token when sent alone. */
+function bearsApiKey(req: Request): boolean {
+  if (req.headers.get("apikey")) return false;
+  const bearer = extractBearerToken(req.headers.get("authorization") ?? "");
+  return bearer === SUPABASE_PUBLISHABLE_KEY || bearer === SUPABASE_SECRET_KEY;
 }
 
 function isValidLegacyJWT(
@@ -463,7 +473,7 @@ Deno.serve({
           );
         }
 
-        if (req.method !== "OPTIONS" && functionConfig.verifyJWT) {
+        if (req.method !== "OPTIONS" && functionConfig.verifyJWT && !bearsApiKey(req)) {
           const token = getAuthToken(req);
           if (typeof token !== "string") {
             return getAuthErrorResponse(token);

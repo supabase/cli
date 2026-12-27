@@ -449,6 +449,12 @@ it.live("rewrites bearer and sb-api-key headers only on opted-in routes", () =>
         apikey: keys.secretKey,
         sbApiKey: "Bearer service.role.jwt",
       });
+      const authorization = `Bearer ${keys.publishableKey}`;
+      expect(yield* send("/functions", { authorization })).toEqual({
+        authorization,
+        sbApiKey: "Bearer anon.jwt.value",
+      });
+      expect(yield* send("/functions", { apikey: keys.anonKey })).toEqual({ apikey: keys.anonKey });
       expect(
         yield* send("/storage/v1/object", {
           authorization: "Bearer sb_secret_client",
