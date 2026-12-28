@@ -1014,7 +1014,7 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
           message: "The local stack is not running.",
           suggestion: `Run \`supabase start\` in ${dir}.`,
         });
-      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.effect(
@@ -1031,7 +1031,7 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
             message: "The local stack is not running.",
             suggestion: `Run \`supabase start\` in ${dir}.\nTo use the linked project instead, pass --remote.`,
           });
-        }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
   }
 
@@ -1047,7 +1047,7 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
         suggestion:
           "Run supabase start --stack feature.\nTo use the linked project instead, drop --stack and pass --remote.",
       });
-    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("keeps the plain --remote hint for a stack SUPABASE_STACK selects", () =>
@@ -1062,7 +1062,7 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
         suggestion:
           "Run supabase start --stack feature.\nTo use the linked project instead, pass --remote.",
       });
-    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("points a partly running default stack at stop, then start", () =>
@@ -1076,7 +1076,7 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
         message: "The local stack is only partly running.",
         suggestion: `Run \`supabase stop\`, then \`supabase start\` in ${dir}.`,
       });
-    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("ignores SUPABASE_STACK on the legacy backend", () =>
