@@ -52,8 +52,7 @@ const stateRoot = (settings: Settings, path: Path.Path) =>
   path.join(settings.supabaseHome, "stacks");
 const cacheRoot = (settings: Settings, path: Path.Path) =>
   path.join(settings.supabaseHome, "cache", "stack");
-const notRunning = (message = "The local stack is not running.") =>
-  new LocalDbRunningError({ message });
+const notRunning = (message: string) => new LocalDbRunningError({ message });
 /** The project has no ready stack; names the root `supabase start` should run in. */
 const projectNotRunning = (projectRoot: string) =>
   new LocalDbRunningError({

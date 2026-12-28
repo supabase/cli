@@ -124,6 +124,7 @@ export class EdgeRuntimeLogStreamLostError extends Data.TaggedError(
 /** `inspectLocalDb`'s DB container inspect found no such container: `supabase start` hasn't run. */
 export class ServeLocalDbNotRunningError extends Data.TaggedError("ServeLocalDbNotRunningError")<{
   readonly message: string;
+  readonly suggestion?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.startStack;
