@@ -130,6 +130,8 @@ interface SetupOpts {
   removals?: PgDeltaRemovalSummary;
   planErrors?: ReadonlyArray<PgDeltaEngineError>;
   stackBackend?: boolean;
+  /** With `stackBackend`, no stack is registered for the project. */
+  stackMissing?: boolean;
   /** `--stack`; the stack backend fixture only has the default stack. */
   stack?: string;
   /** Runs the real db-config resolver; `workdir` must be a real directory. */
@@ -141,7 +143,7 @@ const unusedSync = Effect.die("unused");
 const unusedSyncFn = () => unusedSync;
 const STACK_APPLY_PORT = 54329;
 
-function syncStackApi(workdir: string, port: number) {
+function syncStackApi(workdir: string, port: number, registered = true) {
   const database: DatabaseInstance = {
     id: "primary",
     service: "database",
@@ -226,7 +228,9 @@ function syncStackApi(workdir: string, port: number) {
             lifetime: "detached" as const,
           },
           host: undefined,
-        }).pipe(Option.filter(() => !("name" in options) || options.name === undefined)),
+        }).pipe(
+          Option.filter(() => registered && (!("name" in options) || options.name === undefined)),
+        ),
       ),
     findDeleted: () => Effect.die("unused"),
   });
@@ -450,7 +454,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     dockerRun,
     shadowCacheDisabledLayer,
     ...(opts.stackBackend === true
-      ? [stackBackendLayer("stack"), syncStackApi(workdir, STACK_APPLY_PORT)]
+      ? [
+          stackBackendLayer("stack"),
+          syncStackApi(workdir, STACK_APPLY_PORT, opts.stackMissing !== true),
+        ]
       : []),
   );
   return {
@@ -1094,6 +1101,27 @@ describe("db schema declarative sync integration", () => {
       yield* dbSchemaDeclarativeSync(flags({ apply: Option.some(true) }));
       expect(s.dbConnectPorts).toContain(STACK_APPLY_PORT);
       expect(s.dbConnectPorts).not.toContain(54322);
+    }).pipe(Effect.provide(s.layer));
+  });
+
+  it.effect("--apply on the stack backend points a missing stack at supabase start", () => {
+    const s = setup(tmp.current, {
+      experimental: true,
+      diffSql: "ALTER TABLE a ADD COLUMN b int;\n",
+      stackBackend: true,
+      stackMissing: true,
+    });
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      const error = yield* dbSchemaDeclarativeSync(flags({ apply: Option.some(true) })).pipe(
+        Effect.flip,
+      );
+      expect(error).toMatchObject({
+        _tag: "DeclarativeApplyError",
+        message: "The local stack is not running.",
+        suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+      });
+      expect(s.dbConnectPorts).toEqual([]);
     }).pipe(Effect.provide(s.layer));
   });
 

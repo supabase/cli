@@ -357,6 +357,15 @@ const runningStackApi = (projectRoot: string, shadowStartFailure?: string) => {
   });
 };
 
+/** A stack backend that has no stack registered for the project. */
+const unregisteredStackApi = Layer.succeed(StackApi, {
+  create: () => Effect.die("unused by db diff"),
+  open: () => Effect.die("unused by db diff"),
+  discover: () => Effect.succeed([]),
+  find: () => Effect.succeedNone,
+  findDeleted: () => Effect.die("unused by db diff"),
+});
+
 function setup(workdir: string, opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const telemetry = mockTelemetryStateTracked();
@@ -1585,6 +1594,22 @@ describe("db diff", () => {
         Effect.provide(
           Layer.mergeAll(s.layer, stackBackendLayer("stack"), runningStackApi(tmp.current)),
         ),
+      );
+    });
+
+    it.effect("--from local on the stack backend points a missing stack at supabase start", () => {
+      const s = setup(tmp.current);
+      return Effect.gen(function* () {
+        const error = yield* dbDiff(
+          flags({ from: Option.some("local"), to: Option.some("migrations") }),
+        ).pipe(Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "DbDiffDbNotRunningError",
+          message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+        });
+      }).pipe(
+        Effect.provide(Layer.mergeAll(s.layer, stackBackendLayer("stack"), unregisteredStackApi)),
       );
     });
 
