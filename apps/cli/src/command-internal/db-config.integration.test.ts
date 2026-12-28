@@ -2037,6 +2037,75 @@ describe("dbConfigResolver (Management API calls)", () => {
     },
   );
 
+  it.effect("a 404 on the pooler config fails with the project-not-found error", () => {
+    const ref = "missingprojectrefabc";
+    const requests: Array<{ readonly method: string; readonly path: string }> = [];
+    return Effect.gen(function* () {
+      yield* stubManagementApi(requests, (method, path) =>
+        method === "GET" && path === `/v1/projects/${ref}/config/database/pooler`
+          ? Response.json({ message: "Not Found" }, { status: 404 })
+          : undefined,
+      );
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(
+        dir,
+        inputFor(explicitRefTarget(ref, { matchesLinkedRef: false })),
+        {
+          projectHost: "invalid",
+          dbConnection: noDirectConnect,
+          configEnv: {
+            SUPABASE_ACCESS_TOKEN: VALID_TOKEN,
+            SUPABASE_DB_PASSWORD: "ambient-password",
+          },
+        },
+      ).pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "DbConfigProjectNotFoundError",
+        projectRef: "missingprojectrefabc",
+        message: "No project missingprojectrefabc was found for this account.",
+        suggestion:
+          "Check the project ref, or pick the project again with `supabase link`. If it belongs to another account, log in with `supabase login`.",
+      });
+      expect(requests).toEqual([
+        { method: "GET", path: "/v1/projects/missingprojectrefabc/config/database/pooler" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer]));
+  });
+
+  it.effect("a 404 on the login role fails with the project-not-found error", () => {
+    const ref = "missingprojectrefabc";
+    const requests: Array<{ readonly method: string; readonly path: string }> = [];
+    return Effect.gen(function* () {
+      yield* stubManagementApi(requests, (method, path) =>
+        method === "POST" && path === `/v1/projects/${ref}/cli/login-role`
+          ? Response.json({ message: "Not Found" }, { status: 404 })
+          : undefined,
+      );
+      const dir = yield* withWorkdir();
+      const target = linkedTarget(ref, {
+        poolerUrl: `postgres://postgres.${ref}:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`,
+      });
+      const error = yield* resolveConnection(dir, inputFor(target), {
+        projectHost: "invalid",
+        dbConnection: noDirectConnect,
+        configEnv: { SUPABASE_ACCESS_TOKEN: VALID_TOKEN },
+      }).pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "DbConfigProjectNotFoundError",
+        projectRef: "missingprojectrefabc",
+        message: "No project missingprojectrefabc was found for this account.",
+        suggestion:
+          "Check the project ref, or pick the project again with `supabase link`. If it belongs to another account, log in with `supabase login`.",
+      });
+      expect(requests).toEqual([
+        { method: "POST", path: "/v1/projects/missingprojectrefabc/network-bans/retrieve" },
+        { method: "POST", path: "/v1/projects/missingprojectrefabc/cli/login-role" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer]));
+  });
+
   it.effect("an empty --password still mints a login role", () => {
     const ref = "emptypasswordrefabcd";
     const requests: Array<{ readonly method: string; readonly path: string }> = [];

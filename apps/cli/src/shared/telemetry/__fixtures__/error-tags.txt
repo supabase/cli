@@ -158,6 +158,7 @@ DbConfigLoginRoleNetworkError
 DbConfigLoginRoleStatusError
 DbConfigParseUrlError
 DbConfigPoolerLoginError
+DbConfigProjectNotFoundError
 DbConfigUnbanNetworkError
 DbConfigUnbanStatusError
 DbConnectError
