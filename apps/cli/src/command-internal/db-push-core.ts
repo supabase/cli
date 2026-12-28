@@ -23,6 +23,11 @@ import type { DbConfigValues } from "./db-config.read.ts";
 import { DbConnection, type PgConnInput } from "./db-connection.service.ts";
 import type { DbConnectError } from "./db-connection.errors.ts";
 import { applyMigrations, seedGlobals } from "./migration-apply.ts";
+import {
+  type MigrationChecksReport,
+  migrationChecksRun,
+  preflightMigrationChecks,
+} from "./migration-checks.ts";
 import { listRemoteMigrations, suggestRevertHistory } from "./migration-history.ts";
 import { requireTargetMutationConsent } from "./hosted-consent/hosted-consent.ts";
 import type { HostedMutationConsent } from "./hosted-consent/hosted-consent.token.ts";
@@ -86,6 +91,8 @@ export interface DbPushCoreInput {
    * invocation; `bootstrap` suppresses it since it emits its own top-level result instead.
    */
   readonly emitStructuredResult: boolean;
+  /** `--skip-checks`: apply migrations without `[db.migrations.checks]` security checks. */
+  readonly skipChecks: boolean;
   /** Optional connect-only retry policy used by bootstrap; migration pushes are never replayed. */
   readonly connectRetry?: Schedule.Schedule<unknown, DbConnectError>;
 }
@@ -112,6 +119,7 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
     preapproved,
     emitStructuredResult,
     seed,
+    skipChecks,
     connectRetry,
   } = input;
 
@@ -133,6 +141,7 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
         : Effect.retry(connect, connectRetry);
 
       let pending: ReadonlyArray<string> = [];
+      let checksReport = Option.none<MigrationChecksReport>();
       if (!toml.migrationsEnabled) {
         yield* output.raw(
           `Skipping migrations because it is disabled in ${configFileName(toml.configFile.path)} for project: ${projectRef}\n`,
@@ -225,6 +234,10 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
           yield* output.raw(confirmSeedAll(seeds), "stderr");
         }
       } else {
+        // Reject unusable check settings before the prompt, roles file, or Vault update.
+        if (pending.length > 0) {
+          yield* preflightMigrationChecks(migrationChecksRun(toml, skipChecks, repairTargetFlags));
+        }
         if (Option.isNone(preapproved)) {
           const parts = [
             ...(globals.length > 0 ? ["create custom roles"] : []),
@@ -271,7 +284,14 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
           if (includeVault) {
             yield* upsertVaultSecrets(session, vaultSecrets);
           }
-          yield* applyMigrations(session, fs, path, pending, applyError);
+          checksReport = yield* applyMigrations(
+            session,
+            fs,
+            path,
+            pending,
+            applyError,
+            migrationChecksRun(toml, skipChecks, repairTargetFlags),
+          );
         } else {
           yield* output.raw("Schema migrations are up to date.\n", "stderr");
         }
@@ -292,6 +312,7 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
           migrations: pending.map((p) => path.basename(p)),
           seeds: seeds.map((s) => s.path),
           roles: globals,
+          ...(Option.isSome(checksReport) ? { checks: checksReport.value } : {}),
         });
       }
     }),

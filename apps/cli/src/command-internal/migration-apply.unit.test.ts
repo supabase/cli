@@ -691,6 +691,9 @@ describe("hasTransactionControl", () => {
   it("recognizes authored boundaries after comments without matching routine bodies", () => {
     expect(hasTransactionControl("-- authored\nBEGIN")).toBe(true);
     expect(hasTransactionControl("START TRANSACTION ISOLATION LEVEL SERIALIZABLE")).toBe(true);
+    expect(hasTransactionControl("BEGIN/* x */")).toBe(true);
+    expect(hasTransactionControl("COMMIT /* y */")).toBe(true);
+    expect(hasTransactionControl("ROLLBACK/* x */ TO sp")).toBe(false);
     expect(
       hasTransactionControl("CREATE FUNCTION f() RETURNS void AS $$ BEGIN END $$ LANGUAGE plpgsql"),
     ).toBe(false);

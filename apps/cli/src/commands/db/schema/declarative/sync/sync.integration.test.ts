@@ -490,6 +490,7 @@ const flags = (over: Partial<DbSchemaDeclarativeSyncFlags> = {}): DbSchemaDeclar
   noApply: over.noApply ?? Option.none(),
   failOnDestructive: over.failOnDestructive ?? false,
   exitCode: over.exitCode ?? false,
+  skipChecks: over.skipChecks ?? false,
 });
 
 const seedDeclarative = (workdir: string) =>
@@ -1074,6 +1075,24 @@ describe("db schema declarative sync integration", () => {
       expect(s.out.rawChunks.some((c) => c.text.includes("Migration applied successfully"))).toBe(
         true,
       );
+    }).pipe(Effect.provide(s.layer));
+  });
+
+  it.effect("--apply -o json emits the security check report", () => {
+    const s = setup(tmp.current, {
+      experimental: true,
+      diffSql: "ALTER TABLE a ADD COLUMN b int;\n",
+      format: "json",
+    });
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      yield* dbSchemaDeclarativeSync(flags({ apply: Option.some(true) }));
+      const success = s.out.messages.find((message) => message.type === "success");
+      expect(success?.data?.["checks"]).toEqual({
+        outcome: "passed",
+        findings: [],
+        checkedAfterCommit: [],
+      });
     }).pipe(Effect.provide(s.layer));
   });
 

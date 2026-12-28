@@ -44,6 +44,7 @@ const flags = {
   preparation: "on-demand" as const,
   frozen: false,
   eager: true,
+  skipChecks: false,
 };
 
 /** Writes each service's container table body; `undefined` leaves the table out. */

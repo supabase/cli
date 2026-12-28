@@ -10,13 +10,23 @@ import { CommandCredentials } from "../../../auth/command-credentials.service.ts
 import { aqua } from "../../../command-internal/colors.ts";
 import { missingAccessTokenMessage } from "../../../auth/access-token.ts";
 import { failsOn } from "../../../command-internal/fail-on.ts";
+import {
+  preflightMigrationChecks,
+  readFindings,
+  SkipChecksFlagOffered,
+} from "../../../command-internal/migration-checks.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { collectLocalAdvisorLints } from "../../../command-internal/advisors/advisors.local.ts";
+import {
+  collectLocalAdvisorLints,
+  withTargetSession,
+} from "../../../command-internal/advisors/advisors.local.ts";
 import type { DbAdvisorsFlags } from "./advisors.command.ts";
 import {
+  DbAdvisorsBaselineError,
   DbAdvisorsFailOnError,
   DbAdvisorsInvalidTokenError,
   DbAdvisorsNotLoggedInError,
+  DbAdvisorsQueryError,
 } from "../../../command-internal/advisors/advisors.errors.ts";
 import {
   filterAdvisorLints,
@@ -27,6 +37,12 @@ import {
   fetchPerformanceAdvisors,
   fetchSecurityAdvisors,
 } from "../../../command-internal/advisors/advisors.linked.ts";
+import {
+  baselineRules,
+  loadBaselinePolicy,
+  requireBaselineConfig,
+  writeBaseline,
+} from "./advisors.baseline.ts";
 
 /** Established output-contract suggestion for a missing/invalid access token. */
 const loginSuggestion = (): string => `Run ${aqua("supabase login")} first.`;
@@ -79,6 +95,44 @@ const collectLinkedAdvisorLints = Effect.fn("db.advisors.runLinked")(function* (
   }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
 });
 
+/**
+ * `--baseline`: reads every current finding for the `[db.migrations.checks]` rules that are not
+ * off, with the read `db push` runs and this checkout's `[api].schemas`, and records it in
+ * `[db.migrations.checks.exclude]`.
+ */
+const runBaseline = Effect.fn("db.advisors.baseline")(function* (
+  target: ResolvedTarget,
+  dnsResolver: "native" | "https",
+) {
+  const checks = yield* loadBaselinePolicy(target.kind === "linked" ? target.ref : undefined);
+  // Before the connection: a remote read creates a login role first.
+  yield* requireBaselineConfig();
+  yield* preflightMigrationChecks({ ...checks, skip: false });
+  const read = withTargetSession(target, dnsResolver, (session) =>
+    readFindings(session, checks).pipe(
+      Effect.catchTag(
+        "DbExecError",
+        (cause) => new DbAdvisorsQueryError({ message: `failed to query lints: ${cause.message}` }),
+      ),
+    ),
+  );
+  const findings =
+    baselineRules(checks.policy).length === 0
+      ? []
+      : target.kind === "linked"
+        ? yield* read.pipe(Effect.ensuring((yield* LinkedProjectCache).cache(target.ref)))
+        : yield* read;
+  return yield* writeBaseline(
+    checks.policy,
+    findings.flatMap((finding) =>
+      finding.schema === null || finding.name === null
+        ? []
+        : [{ rule: finding.rule, schema: finding.schema, name: finding.name }],
+    ),
+    checks.appliedRemote,
+  );
+});
+
 export const dbAdvisors = Effect.fn("db.advisors")(function* (flags: DbAdvisorsFlags) {
   const ux = yield* CommandUX;
   yield* ux.writeStderrLine(
@@ -86,6 +140,21 @@ export const dbAdvisors = Effect.fn("db.advisors")(function* (flags: DbAdvisorsF
   );
   const dnsResolver = yield* DnsResolverFlag;
   const target = yield* resolveTarget(flags);
+  if (flags.baseline) {
+    if (Option.isSome(flags.type) || Option.isSome(flags.level) || Option.isSome(flags.failOn)) {
+      return yield* new DbAdvisorsBaselineError({
+        message:
+          "--baseline records every current security check finding and cannot be combined with --type, --level or --fail-on.",
+        reason: "flags",
+      });
+    }
+    yield* Effect.annotateCurrentSpan({ "db.conn_type": target.kind, "advisor.baseline": true });
+    // `db advisors` has no `--skip-checks`, so a rejected configuration must not suggest it.
+    const { baseline, text } = yield* runBaseline(target, dnsResolver).pipe(
+      Effect.provideService(SkipChecksFlagOffered, false),
+    );
+    return { output: { baseline }, hookData: { baselineText: text } };
+  }
 
   const advisorType = Option.getOrElse(flags.type, () => "all");
   const level = Option.getOrElse(flags.level, () => "warn");

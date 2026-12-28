@@ -33,6 +33,7 @@ import { resolveLinkedConn } from "../../command-internal/db-config.layer.ts";
 import { pinSupabaseTls } from "../../command-internal/supabase-tls.ts";
 import { checkDbConfig } from "../../command-internal/db-config.read.ts";
 import { dbPushCore } from "../../command-internal/db-push-core.ts";
+import { SkipChecksFlagOffered } from "../../command-internal/migration-checks.ts";
 import {
   hostedMutationPreapproval,
   requireHostedMutationConsent,
@@ -423,6 +424,7 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
           toml,
           preapproved: Option.some(consent),
           emitStructuredResult: false,
+          skipChecks: false,
           connectRetry: bootstrapRetrySchedule<DbConnectError>({
             schedule: retrySchedule,
             debug,
@@ -430,7 +432,11 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
             shouldRetry: (error) => error.retryable === true || error.projectNotReady === true,
             span,
           }),
-        }).pipe(Effect.withParentSpan(span)),
+        }).pipe(
+          // Bootstrap has no `--skip-checks`; a blocked push points at the config and `db push`.
+          Effect.provideService(SkipChecksFlagOffered, false),
+          Effect.withParentSpan(span),
+        ),
       );
 
       if (isText) {

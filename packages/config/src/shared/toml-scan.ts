@@ -63,7 +63,7 @@ export interface TomlScanError {
   readonly offset: number;
 }
 
-function charAt(source: string, pos: number): string {
+export function charAt(source: string, pos: number): string {
   const ch = source[pos];
   return ch ?? "";
 }
@@ -76,7 +76,7 @@ export function skipInlineWhitespace(source: string, pos: number): number {
   return cursor;
 }
 
-function skipToEndOfLine(source: string, pos: number): number {
+export function skipToEndOfLine(source: string, pos: number): number {
   let cursor = pos;
   while (cursor < source.length && source[cursor] !== "\n" && source[cursor] !== "\r") {
     cursor++;
@@ -84,7 +84,7 @@ function skipToEndOfLine(source: string, pos: number): number {
   return cursor;
 }
 
-function advancePastNewline(source: string, pos: number): number {
+export function advancePastNewline(source: string, pos: number): number {
   if (source[pos] === "\r" && source[pos + 1] === "\n") {
     return pos + 2;
   }
@@ -244,7 +244,11 @@ function scanBracketedValue(
   return null;
 }
 
-function scanValue(source: string, start: number, comments?: Array<TomlSpan>): number | null {
+export function scanValue(
+  source: string,
+  start: number,
+  comments?: Array<TomlSpan>,
+): number | null {
   const ch = charAt(source, start);
   if (ch === '"') {
     return source.startsWith('"""', start)

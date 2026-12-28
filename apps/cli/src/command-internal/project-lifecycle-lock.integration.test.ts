@@ -33,7 +33,12 @@ import { dockerRunLayer } from "./docker-run.layer.ts";
 import { DebugFlag, ExperimentalFlag, NetworkIdFlag, YesFlag } from "./global-flags.ts";
 import { ProjectLifecycleLockBusyError } from "./project-lifecycle-lock.ts";
 
-const startFlags: StartFlags = { exclude: [], ignoreHealthCheck: false, preview: false };
+const startFlags: StartFlags = {
+  exclude: [],
+  ignoreHealthCheck: false,
+  skipChecks: false,
+  preview: false,
+};
 
 const stopFlags = (overrides: Partial<StopFlags> = {}): StopFlags => ({
   projectId: Option.none(),

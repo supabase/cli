@@ -3,6 +3,7 @@ import { hostedMutationPreapproval } from "../hosted-consent/hosted-consent.ts";
 import type { ResolvedTarget } from "../target/resolve-target.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { DbConfigResolver } from "../db-config.service.ts";
+import type { ResolvedDbConnection } from "../db-config.types.ts";
 import { DbConnection, type DbSession } from "../db-connection.service.ts";
 import {
   DbAdvisorsBeginTxError,
@@ -48,24 +49,37 @@ const setExposedSchemas = Effect.fn("DbAdvisors.setExposedSchemas")(function* (
     );
 });
 
+/** Runs `use` on a scoped connection to `target`, with the resolved connection settings. */
+export const withTargetSession = <A, E, R>(
+  target: ResolvedTarget,
+  dnsResolver: "native" | "https",
+  use: (session: DbSession, cfg: ResolvedDbConnection) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const resolver = yield* DbConfigResolver;
+    const dbConn = yield* DbConnection;
+    const cfg = yield* resolver.resolveConnection({
+      target,
+      dnsResolver,
+      password: Option.none(),
+      networkBanRemoval: yield* hostedMutationPreapproval,
+    });
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* dbConn.connect(cfg.conn, { isLocal: cfg.isLocal, dnsResolver });
+        return yield* use(session, cfg);
+      }),
+    );
+  });
+
 export const collectLocalAdvisorLints = Effect.fn("db.advisors.runLocal")(function* (
   target: Exclude<ResolvedTarget, { readonly kind: "linked" }>,
   dnsResolver: "native" | "https",
 ) {
   const output = yield* Output;
-  const resolver = yield* DbConfigResolver;
-  const dbConn = yield* DbConnection;
 
-  const cfg = yield* resolver.resolveConnection({
-    target,
-    dnsResolver,
-    password: Option.none(),
-    networkBanRemoval: yield* hostedMutationPreapproval,
-  });
-
-  const lints = yield* Effect.scoped(
+  return yield* withTargetSession(target, dnsResolver, (session, cfg) =>
     Effect.gen(function* () {
-      const session = yield* dbConn.connect(cfg.conn, { isLocal: cfg.isLocal, dnsResolver });
       yield* session.exec("begin").pipe(
         Effect.mapError(
           (cause) =>
@@ -88,6 +102,4 @@ export const collectLocalAdvisorLints = Effect.fn("db.advisors.runLocal")(functi
       );
     }),
   );
-
-  return lints;
 });
