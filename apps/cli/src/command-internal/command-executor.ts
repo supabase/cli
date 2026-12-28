@@ -113,8 +113,12 @@ export interface V3ResultEncodeContext {
   readonly outputFlag: (typeof GLOBAL_OUTPUT_FORMATS)[number] | undefined;
 }
 
-/** Applied only after delivery. Report 1 counts as a process-controlled failure, 2 as drift.
- * Failure raises the reason in text mode and sets status 1 without another machine record. */
+/**
+ * The executor applies the exit status after delivery. Reports with `preserveExitCodeOnClosedStdout`
+ * keep their status if the stdout reader closes while the executor writes the machine result.
+ * Report 1 counts as a process-controlled failure, 2 as drift.
+ * Failure raises the reason in text mode and sets status 1 without another machine record.
+ */
 export type ManagedExit<Reason> =
   | {
       readonly _tag: "Report";
