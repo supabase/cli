@@ -7,6 +7,7 @@ import {
   BranchesDeleteNetworkError,
   BranchesDeleteUnexpectedStatusError,
 } from "../branches.errors.ts";
+import { describeBranchTarget } from "../branches.consent.ts";
 import { promptBranchId } from "../branches.prompt.ts";
 import { resolveBranchProjectRef } from "../branches.resolver.ts";
 import type { BranchesDeleteFlags } from "./delete.command.ts";
@@ -30,7 +31,7 @@ export const branchesDelete = Effect.fn("branches.delete")(function* (
   const branchRef = yield* resolveBranchProjectRef(branchInput, ref);
 
   yield* ux.requireHostedMutationConsent({
-    action: `Delete preview branch ${branchInput}`,
+    action: `Delete ${describeBranchTarget({ branchInput, branchRef, parentRef: ref })}`,
     details: [`Branch project ref: ${branchRef}`],
   });
 

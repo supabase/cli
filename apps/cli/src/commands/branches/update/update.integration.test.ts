@@ -110,6 +110,18 @@ function apiOptions(opts: SetupOpts): MockCommandPlatformApiOpts {
         if (request.method === "GET" && request.url.includes("/v1/branches/")) {
           return jsonResponse(request, 200, BRANCH_CONFIG);
         }
+        if (
+          request.method === "GET" &&
+          request.url === `${API}/v1/projects/${VALID_REF}/branches/main`
+        ) {
+          return jsonResponse(request, 200, {
+            ...UPDATED,
+            name: "main",
+            project_ref: VALID_REF,
+            parent_project_ref: VALID_REF,
+            is_default: true,
+          });
+        }
         return jsonResponse(request, 200, null);
       }),
   };
@@ -184,6 +196,20 @@ describe("branches update integration", () => {
         requests: api.requests,
         exact: true,
       });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production in the consent text for the main branch", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* runBranchesUpdate({
+        ...baseFlags,
+        branchId: Option.some("main"),
+        name: Option.some("renamed"),
+      });
+      expect(out.stderrText).toContain(
+        "Confirmed by --yes: Update production (main branch) on project abcdefghijklmnopqrst\n",
+      );
     }).pipe(Effect.provide(layer));
   });
 

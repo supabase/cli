@@ -14,13 +14,15 @@ import {
   mockTelemetryStateTracked,
   useTempWorkdir,
   unverifiedTargetBanner,
+  withEmptyConfigEnv,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
 import type { BranchesPauseFlags } from "./pause.command.ts";
 import { runBranchesPause } from "./pause.test-helper.ts";
-import { YesFlag } from "../../../command-internal/global-flags.ts";
+import { AgentFlag, YesFlag } from "../../../command-internal/global-flags.ts";
+import { HostedMutationDeclinedError } from "../../../command-internal/hosted-consent/hosted-consent.errors.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
 // Pause/restore endpoints accept a plain project ref, unlike getABranchConfig's oneOf.
@@ -50,6 +52,13 @@ const BRANCH_NAMED_LOOKUP = {
   created_at: "2026-05-27T01:02:03Z",
   updated_at: "2026-05-27T01:02:04Z",
   with_data: false,
+};
+
+const MAIN_BRANCH_LOOKUP = {
+  ...BRANCH_NAMED_LOOKUP,
+  name: "main",
+  project_ref: VALID_REF,
+  is_default: true,
 };
 
 const OTHER_BRANCH_REF = "dddddddddddddddddddd";
@@ -116,6 +125,7 @@ function pickerApi() {
 
 interface SetupOpts {
   readonly pauseStatus?: number;
+  readonly namedLookup?: typeof BRANCH_NAMED_LOOKUP;
 }
 
 function apiOptions(opts: SetupOpts): MockCommandPlatformApiOpts {
@@ -133,7 +143,7 @@ function apiOptions(opts: SetupOpts): MockCommandPlatformApiOpts {
           request.method === "GET" &&
           request.url.includes(`/v1/projects/${VALID_REF}/branches/`)
         ) {
-          return jsonResponse(request, 200, BRANCH_NAMED_LOOKUP);
+          return jsonResponse(request, 200, opts.namedLookup ?? BRANCH_NAMED_LOOKUP);
         }
         return jsonResponse(request, 200, null);
       }),
@@ -229,6 +239,41 @@ describe("branches pause integration", () => {
       expect(out.stdoutText).toBe("");
       expect(out.stderrText).toBe(unverifiedTargetBanner() + confirmed);
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production in the consent text for the main branch", () => {
+    const { layer, out } = setup({ namedLookup: MAIN_BRANCH_LOOKUP });
+    return Effect.gen(function* () {
+      yield* runBranchesPause({ ...baseFlags, name: Option.some("main") });
+      expect(out.stderrText).toContain(
+        "Confirmed by --yes: Pause production (main branch) on project abcdefghijklmnopqrst\n",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("asks to pause production for the main branch and stops when declined", () => {
+    const out = mockOutput({ format: "text", interactive: true, promptConfirmResponses: [false] });
+    const api = buildApi({ namedLookup: MAIN_BRANCH_LOOKUP });
+    const layer = Layer.mergeAll(
+      buildRuntime({
+        out,
+        api,
+        cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+        tty: mockTty({ stdinIsTty: true, stdoutIsTty: true }),
+      }),
+      Layer.succeed(YesFlag, false),
+      Layer.succeed(AgentFlag, "no"),
+    );
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        runBranchesPause({ ...baseFlags, name: Option.some("main") }),
+      );
+      expect(error).toBeInstanceOf(HostedMutationDeclinedError);
+      expect(out.promptConfirmCalls.map((call) => call.message)).toEqual([
+        "Pause production (main branch) on project abcdefghijklmnopqrst?",
+      ]);
+      expect(api.requests.filter((r) => r.method === "POST")).toEqual([]);
+    }).pipe(withEmptyConfigEnv, Effect.provide(layer));
   });
 
   it.effect("fails with BranchesPauseUnexpectedStatusError on non-200", () => {

@@ -8,6 +8,7 @@ import {
   BranchesUpdateNetworkError,
   BranchesUpdateUnexpectedStatusError,
 } from "../branches.errors.ts";
+import { describeBranchTarget } from "../branches.consent.ts";
 import { promptBranchId } from "../branches.prompt.ts";
 import { resolveBranchProjectRef } from "../branches.resolver.ts";
 import type { BranchesUpdateFlags } from "./update.command.ts";
@@ -33,7 +34,7 @@ export const branchesUpdate = Effect.fn("branches.update")(function* (
   const branchRef = yield* resolveBranchProjectRef(branchInput, ref);
 
   yield* ux.requireHostedMutationConsent({
-    action: `Update preview branch ${branchInput}`,
+    action: `Update ${describeBranchTarget({ branchInput, branchRef, parentRef: ref })}`,
     details: [
       `Branch project ref: ${branchRef}`,
       ...(Option.isSome(flags.name) ? [`Rename to: ${flags.name.value}`] : []),
