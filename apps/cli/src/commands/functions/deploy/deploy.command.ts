@@ -39,6 +39,10 @@ const config = {
     Flag.withDescription("Bundle functions server-side without using Docker."),
     Flag.withDefault(false),
   ),
+  force: Flag.Boolean("force").pipe(
+    Flag.withDescription("Deploy Functions even if their source did not change."),
+    Flag.withDefault(false),
+  ),
   importMap: Flag.String("import-map").pipe(
     Flag.withDescription("Path to import map file."),
     Flag.optional,

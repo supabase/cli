@@ -113,6 +113,7 @@ const baseFlags: FunctionsDeployFlags = {
   projectRef: Option.none(),
   noVerifyJwt: false,
   useApi: true,
+  force: false,
   importMap: Option.none(),
   prune: false,
   jobs: Option.none(),
@@ -411,6 +412,29 @@ describe("functions deploy", () => {
         requests: api.requests,
         exact: true,
       });
+    }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+  });
+
+  it.effect("sends forceBundle only when --force is passed", () => {
+    const { api, layer } = apiDeployHarness(deployedHelloWorld, [
+      "functions",
+      "deploy",
+      "hello-world",
+      "--use-api",
+      "--force",
+    ]);
+
+    return Effect.gen(function* () {
+      yield* writeCliConfig(tempRoot.current);
+      yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+      yield* functionsDeploy(baseFlags);
+      yield* functionsDeploy({ ...baseFlags, force: true });
+
+      const deploys = api.requests.filter((request) => request.method === "POST");
+      expect(deploys).toHaveLength(2);
+      expect(deploys[0]?.urlParams).not.toContain("forceBundle");
+      expect(deploys[1]?.urlParams).toContain("forceBundle=true");
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 

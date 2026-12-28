@@ -93,6 +93,7 @@ interface FunctionsDeployFlags {
   readonly functionNames: ReadonlyArray<string>;
   readonly noVerifyJwt: boolean;
   readonly useApi: boolean;
+  readonly force: boolean;
   readonly importMap: Option.Option<string>;
   readonly prune: boolean;
   readonly jobs: Option.Option<number>;
@@ -1829,6 +1830,7 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
             ref: projectRef,
             slug: config.slug,
             ...(bundleOnly ? { bundleOnly: true } : {}),
+            ...(forceBundle ? { forceBundle: true } : {}),
             body: {
               metadata,
               file: files,
@@ -2282,6 +2284,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
   api: ApiClient,
   jobs: number,
   apiMaxRetries: Option.Option<number>,
+  force: boolean,
 ) {
   const output = yield* Output;
   const path = yield* Path.Path;
@@ -2318,7 +2321,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
       createSourceMetadata(path, projectRoot, singleConfig, remoteFunction),
       false,
       apiMaxRetries,
-      false,
+      force,
       remoteFunction,
     );
 
@@ -2351,7 +2354,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
           createSourceMetadata(path, projectRoot, config, remoteBySlug.get(config.slug)),
           true,
           apiMaxRetries,
-          false,
+          force,
           remoteBySlug.get(config.slug),
         ).pipe(
           Effect.flatMap((result) => {
@@ -2674,6 +2677,7 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
     dependencies.api,
     jobs,
     dependencies.apiMaxRetries,
+    flags.force,
   ).pipe(
     Effect.as(Option.none<string>()),
     Effect.catchIf(

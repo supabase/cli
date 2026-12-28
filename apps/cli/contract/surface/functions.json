@@ -96,6 +96,10 @@
       ],
       "flags": [
         {
+          "name": "force",
+          "description": "Deploy Functions even if their source did not change."
+        },
+        {
           "name": "import-map",
           "description": "Path to import map file."
         },
