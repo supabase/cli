@@ -36,6 +36,7 @@ import { snippets } from "./snippets.scenario.ts";
 import { sso, ssoFailures } from "./sso.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
+import { inspectReport, testNew } from "./local-artifacts.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { logsSources } from "./logs-sources.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
@@ -76,6 +77,8 @@ export const scenarios: readonly Scenario[] = [
   migrationHistorySquash,
   inspectDb,
   inspectDbHostedRef,
+  inspectReport,
+  testNew,
   migrationNew,
   networkRestrictions,
   snippets,

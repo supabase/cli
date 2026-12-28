@@ -1,3 +1,4 @@
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -55,7 +56,11 @@ import { DbConnectError, DbCopyError } from "../../../command-internal/db-connec
 import { DbConnection, type PgConnInput } from "../../../command-internal/db-connection.service.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import type { InspectReportFlags } from "./report.command.ts";
-import { inspectReport } from "./report.handler.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { inspectReportDelivery } from "./report.command.ts";
 import { REPORT_QUERIES, reportIgnoreSchemas, wrapReportQuery } from "./report.queries.ts";
 import { describeDbTargetSelection } from "../../../../tests/helpers/db-target-selection.ts";
 import { branchRow, warningsOf } from "../../../../tests/helpers/remote-selection.ts";
@@ -116,6 +121,8 @@ function mockReportConnection(opts: {
   csvs?: Record<string, string>;
   connectFails?: boolean;
   copyFails?: boolean;
+  interruptAfterFirst?: boolean;
+  onRelease: () => void;
 }) {
   const copiedSql: Array<string> = [];
   const layer = Layer.succeed(DbConnection, {
@@ -133,6 +140,7 @@ function mockReportConnection(opts: {
         queryRaw: () => Effect.succeed({ fields: [], rows: [], commandTag: "" }),
         copyToCsv: (sql: string) => {
           copiedSql.push(sql);
+          if (opts.interruptAfterFirst && copiedSql.length === 2) return Effect.interrupt;
           if (opts.copyFails === true) {
             return Effect.fail(new DbCopyError({ message: "failed to copy output: boom" }));
           }
@@ -140,7 +148,7 @@ function mockReportConnection(opts: {
           const text = opts.csvs?.[`${fileName}.csv`] ?? "";
           return Effect.succeed(new TextEncoder().encode(text));
         },
-      });
+      }).pipe(Effect.tap(() => Effect.addFinalizer(() => Effect.sync(opts.onRelease))));
     },
   });
   return {
@@ -159,6 +167,7 @@ interface SetupOpts {
   resolveFails?: boolean;
   connectFails?: boolean;
   copyFails?: boolean;
+  interruptAfterFirst?: boolean;
   stdoutIsTty?: boolean;
   cwd?: string;
   workdir?: string;
@@ -166,10 +175,12 @@ interface SetupOpts {
   projectId?: string;
   /** Raw CLI args slice, used to detect which flags were explicitly passed. */
   cliArgs?: ReadonlyArray<string>;
-  commandPath?: ReadonlyArray<string>;
   /** Runs the real `DbConfigResolver` against `workdir`. */
   realLayers?: boolean;
 }
+
+const inspectReport = (input: InspectReportFlags) =>
+  CommandExecutor.use((executor) => executor.run(inspectReportDelivery, input, Layer.empty));
 
 function setupReport(opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
@@ -178,7 +189,10 @@ function setupReport(opts: SetupOpts = {}) {
     isLocal: opts.isLocal,
     fails: opts.resolveFails,
   });
+  const onRelease = vi.fn(() => out.stdoutText);
   const connection = mockReportConnection({
+    onRelease,
+    interruptAfterFirst: opts.interruptAfterFirst,
     csvs: opts.csvs,
     connectFails: opts.connectFails,
     copyFails: opts.copyFails,
@@ -201,6 +215,8 @@ function setupReport(opts: SetupOpts = {}) {
     handler: (request) => Effect.succeed(jsonResponse(request, 200, [branchRow("feature-x")])),
   });
   const layer = Layer.mergeAll(
+    commandExecutorLayer,
+    commandRuntimeLayer(["inspect", "report"]).pipe(Layer.provide(Platform.cryptoLayer)),
     buildTestRuntime({
       out,
       api,
@@ -209,7 +225,6 @@ function setupReport(opts: SetupOpts = {}) {
       runtimeInfo,
       telemetry: telemetry.layer,
       cliArgs: opts.cliArgs,
-      commandPath: opts.commandPath,
     }),
     opts.realLayers !== true || opts.workdir === undefined
       ? resolver.layer
@@ -235,6 +250,7 @@ function setupReport(opts: SetupOpts = {}) {
     out,
     resolver,
     connection,
+    onRelease,
     telemetry,
     branchRequests: api.requests,
     warnings: () => warningsOf(out),
@@ -285,7 +301,10 @@ describe("inspect report", () => {
   const targetWorkdir = useTempWorkdir("supabase-inspect-report-target-");
 
   it.effect("writes one CSV per inspect query", () => {
-    const { layer, connection } = setupReport({ csvs: DEFAULT_RULE_CSVS });
+    const csvs = Object.fromEntries(
+      REPORT_QUERIES.map(({ fileName }) => [`${fileName}.csv`, `query\n${fileName}\n`]),
+    );
+    const { layer, connection } = setupReport({ csvs });
     const prevUmask = process.umask(0);
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -294,8 +313,10 @@ describe("inspect report", () => {
       yield* inspectReport(flags({ outputDir: base }));
       const { dir, files } = yield* dateFolderContents(base);
       expect(files.length).toBe(16);
-      expect(files).toContain("db_stats.csv");
-      expect(files).toContain("unused_indexes.csv");
+      for (const { fileName } of REPORT_QUERIES) {
+        const file = `${fileName}.csv`;
+        expect(yield* fs.readFileString(path.join(dir, file))).toBe(csvs[file]);
+      }
       expect(files).not.toContain("db-stats.csv");
       expect(connection.copiedSql.length).toBe(16);
       expect(
@@ -351,7 +372,6 @@ describe("inspect report", () => {
         workdir,
         projectId: VALID_REF,
         cliArgs: args,
-        commandPath: ["inspect", "report"],
       });
       return {
         layer: ctx.layer,
@@ -525,15 +545,13 @@ describe("inspect report", () => {
   );
 
   it.effect("emits a structured result and writes CSVs but no table in json mode", () => {
-    const { layer, out } = setupReport({ format: "json", csvs: DEFAULT_RULE_CSVS });
+    const { layer, out, onRelease } = setupReport({ format: "json", csvs: DEFAULT_RULE_CSVS });
     return Effect.gen(function* () {
       const base = yield* tempDir("supabase-report-out-");
       yield* inspectReport(flags({ outputDir: base }));
-      expect(out.stdoutText).toBe("");
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "inspect report" }),
-      );
-      const data = out.messages.find((m) => m.type === "success")?.data;
+      expect(onRelease).toHaveReturnedWith("");
+      const data = JSON.parse(out.stdoutText);
+      expect(data.message).toBe("inspect report");
       expect(data?.files).toHaveLength(16);
       expect(typeof data?.outputDir).toBe("string");
       expect(data?.rules).toHaveLength(13);
@@ -547,9 +565,7 @@ describe("inspect report", () => {
     return Effect.gen(function* () {
       const base = yield* tempDir("supabase-report-out-");
       yield* inspectReport(flags({ outputDir: base }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "inspect report" }),
-      );
+      expect(out.events).toMatchObject([{ type: "result", data: { message: "inspect report" } }]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -572,6 +588,22 @@ describe("inspect report", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("releases the session on interruption and leaves only the completed CSV", () => {
+    const { layer, out, onRelease, telemetry } = setupReport({
+      interruptAfterFirst: true,
+      format: "json",
+    });
+    return Effect.gen(function* () {
+      const base = yield* tempDir("supabase-report-out-");
+      const exit = yield* Effect.exit(inspectReport(flags({ outputDir: base })));
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(onRelease).toHaveBeenCalledTimes(1);
+      expect((yield* dateFolderContents(base)).files).toEqual(["bloat.csv"]);
+      expect(out.stdoutText).toBe("");
+      expect(telemetry.flushed).toBe(true);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("aborts with a copy error when COPY fails", () => {
     const { layer } = setupReport({ copyFails: true });
