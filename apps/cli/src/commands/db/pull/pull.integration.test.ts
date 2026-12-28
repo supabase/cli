@@ -103,7 +103,7 @@ import {
 } from "../../../command-internal/edge-runtime-script.service.ts";
 import { PgDeltaSslProbe } from "../../../command-internal/pgdelta-ssl-probe.service.ts";
 import { PgDeltaEngine, PgDeltaEngineError } from "../shared/pgdelta-engine.service.ts";
-import { PullPreflight, pullPreflightLayer } from "./pull.layers.ts";
+import { pullPreflightLayer } from "./pull.layers.ts";
 import { dbPullDeclaration, type DbPullFlags } from "./pull.command.ts";
 import {
   CommandExecutor,
@@ -112,8 +112,17 @@ import {
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { mockAnalytics, mockProcessControl } from "../../../../tests/helpers/mocks.ts";
 
-const dbPull = (flags: DbPullFlags) =>
-  CommandExecutor.use((executor) => executor.run(dbPullDeclaration, flags, Layer.empty)).pipe(
+import { database15, selection } from "../../../../tests/helpers/pins.ts";
+import { seedLock, unbundled } from "../../../../tests/helpers/stack-lock.ts";
+import { projectStateModeLayer } from "../../../shared/config/project-state-mode.ts";
+import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
+import { stackSelectorFlagsLayer } from "../../../command-internal/stack-target.ts";
+
+const dbPull = <E = never, R = never>(
+  flags: DbPullFlags,
+  required: Layer.Layer<never, E, R> = Layer.empty,
+) =>
+  CommandExecutor.use((executor) => executor.run(dbPullDeclaration, flags, required)).pipe(
     Effect.provide([
       pullPreflightLayer(flags),
       commandExecutorLayer,
@@ -122,11 +131,6 @@ const dbPull = (flags: DbPullFlags) =>
       mockProcessControl().layer,
     ]),
   );
-import { database15, selection } from "../../../../tests/helpers/pins.ts";
-import { seedLock, unbundled } from "../../../../tests/helpers/stack-lock.ts";
-import { projectStateModeLayer } from "../../../shared/config/project-state-mode.ts";
-import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
-import { stackSelectorFlagsLayer } from "../../../command-internal/stack-target.ts";
 
 const alwaysReadyHttpClientLayer = Layer.succeed(
   HttpClient.HttpClient,
@@ -643,19 +647,24 @@ const tmp = useTempWorkdir();
 
 describe("db pull", () => {
   it.effect("keeps the .env snapshot validated before profile acquisition for the handler", () => {
-    const parsed = flags({ remote: REMOTE_LINKED });
-    const s = setup(tmp.current, { files: { "supabase/.env": "SUPABASE_EXPERIMENTAL=0\n" } });
+    const s = setup(tmp.current, {
+      files: { "supabase/.env": "SUPABASE_NETWORK_ID=original-net\n" },
+      remoteVersions: [],
+      dumpStdout: "create table dumped ();\n",
+      edgeStdout: "",
+      yes: true,
+    });
     return Effect.gen(function* () {
-      yield* dbPullDeclaration.hooks.onFlagsParsed(parsed);
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      yield* fs.writeFileString(
-        path.join(tmp.current, "supabase", ".env"),
-        "SUPABASE_EXPERIMENTAL=1\n",
+      const file = path.join(tmp.current, "supabase", ".env");
+      const rewrite = Layer.effectDiscard(
+        fs.writeFileString(file, "SUPABASE_NETWORK_ID=changed-net\n"),
       );
-      const snapshot = yield* yield* PullPreflight;
-      expect(snapshot.projectEnv?.SUPABASE_EXPERIMENTAL).toBe("0");
-    }).pipe(Effect.provide([pullPreflightLayer(parsed), s.layer]));
+      yield* dbPull(flags({ remote: REMOTE_LINKED, diffEngine: Option.some("migra") }), rewrite);
+      expect(yield* fs.readFileString(file)).toContain("changed-net");
+      expect(s.dumpCalls[0]?.network).toEqual({ _tag: "named", name: "original-net" });
+    }).pipe(Effect.provide(s.layer), withEmptyConfigEnv);
   });
 
   it.effect("pulls a migration (pgdelta engine) and updates remote history under --yes", () => {

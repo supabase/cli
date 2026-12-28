@@ -228,14 +228,16 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       const versions = (yield* db.sql(
         "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version",
       )).trim();
-      // Normalize only the timestamp actually persisted by a single-file pull.
-      if (testCase.history.expected === "<version>" && /^\d{14}$/u.test(versions)) {
-        stdout = stdout.replaceAll(versions, "<version>");
-        stderr = stderr.replaceAll(versions, "<version>");
-      } else if (versions !== testCase.history.expected)
+      const { expected } = testCase.history;
+      const valid = expected === "<version>" ? /^\d{14}$/u.test(versions) : versions === expected;
+      if (!valid)
         return yield* new ScenarioError({
           message: `${testCase.name}: unexpected migration history: ${versions}`,
         });
+      if (expected === "<version>") {
+        stdout = stdout.replaceAll(versions, expected);
+        stderr = stderr.replaceAll(versions, expected);
+      }
     }
     const canonicalWorkdir = testCase.localStorage ? yield* fs.realPath(workdir) : workdir;
     const comparableStdout = yield* Effect.try({

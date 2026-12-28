@@ -31,7 +31,8 @@ const EXPERIMENTAL_MESSAGE = "The --experimental structured-dump mode of db pull
 const EXPERIMENTAL_SUGGESTION =
   "Use --declarative to pull per-object schema files, or pass --experimental=false (or unset SUPABASE_EXPERIMENTAL) for a migration pull.";
 
-const runDbPull = (
+const runDb = (
+  command: "pull" | "push",
   args: ReadonlyArray<string>,
   opts: {
     readonly env?: Readonly<Record<string, string>>;
@@ -47,7 +48,7 @@ const runDbPull = (
       yield* fs.makeDirectory(path.dirname(path.join(workdir, file)), { recursive: true });
       yield* fs.writeFileString(path.join(workdir, file), content);
     }
-    const argv = ["db", "pull", "--workdir", workdir, ...args];
+    const argv = ["db", command, "--workdir", workdir, ...args];
     const out = mockOutput({ format: opts.format ?? "text" });
     const analytics = mockContextualAnalytics();
     const layer = Layer.mergeAll(
@@ -76,6 +77,9 @@ const runDbPull = (
     );
     return { exit, out, analytics, workdir };
   }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer]));
+
+const runDbPull = (args: ReadonlyArray<string>, opts?: Parameters<typeof runDb>[2]) =>
+  runDb("pull", args, opts);
 
 const removedError = (exit: Exit.Exit<unknown, unknown>) => {
   expect(Exit.isFailure(exit)).toBe(true);
@@ -176,6 +180,22 @@ describe("db pull removed surfaces through command dispatch", () => {
       });
 
       expect(removedError(exit).message).toBe(EXPERIMENTAL_MESSAGE);
+    }),
+  );
+
+  it.live("db push records one failure when the profile is missing", () =>
+    Effect.gen(function* () {
+      const { exit, analytics } = yield* runDb("push", [], {
+        env: { SUPABASE_PROFILE: "missing-profile" },
+      });
+      expect(passedRemovalGuard(exit)).toMatchObject({ _tag: "ProfileLoadError" });
+      const events = analytics.captured.filter((event) => event.event === "cli_command_executed");
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties).toMatchObject({
+        command: "db push",
+        exit_code: 1,
+        error_fingerprint: "tag:ProfileLoadError",
+      });
     }),
   );
 
