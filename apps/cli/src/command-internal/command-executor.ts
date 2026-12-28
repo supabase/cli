@@ -116,11 +116,18 @@ export interface V3ResultEncodeContext {
 /** Applied only after delivery. Report 1 counts as a process-controlled failure, 2 as drift.
  * Failure raises the reason in text mode and sets status 1 without another machine record. */
 export type ManagedExit<Reason> =
-  | { readonly _tag: "Report"; readonly code: 1 | 2 }
+  | {
+      readonly _tag: "Report";
+      readonly code: 1 | 2;
+      readonly preserveExitCodeOnClosedStdout?: boolean;
+    }
   | { readonly _tag: "Failure"; readonly reason: Reason };
 
 export const ManagedExit = {
-  report: (code: 1 | 2): ManagedExit<never> => ({ _tag: "Report", code }),
+  report: (
+    code: 1 | 2,
+    options?: { readonly preserveExitCodeOnClosedStdout: boolean },
+  ): ManagedExit<never> => ({ _tag: "Report", code, ...options }),
   failure: <Reason>(reason: Reason): ManagedExit<Reason> => ({ _tag: "Failure", reason }),
 };
 
@@ -397,7 +404,14 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         const encoded = yield* Schema.encodeEffect(declaration.output)(result.output).pipe(
           Effect.orDie,
         );
-        yield* writeTerminal(() => output.result(encoded));
+        // An optional result can represent a successful operation with no machine record.
+        if (encoded !== undefined) {
+          const delivery = writeTerminal(() => output.result(encoded));
+          // Only opt-in reports retain their status when the reader closes the pipe.
+          yield* result.exit?._tag === "Report" && result.exit.preserveExitCodeOnClosedStdout
+            ? ignoreStdoutClosed(delivery)
+            : delivery;
+        }
       }
       const { exit } = result;
       if (!exit) return;

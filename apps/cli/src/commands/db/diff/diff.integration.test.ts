@@ -72,7 +72,12 @@ import {
   useTempWorkdir,
   sequentialExecBatch,
 } from "../../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockRuntimeInfo } from "../../../../tests/helpers/mocks.ts";
+import {
+  mockOutput,
+  mockRuntimeInfo,
+  mockAnalytics,
+  mockProcessControl,
+} from "../../../../tests/helpers/mocks.ts";
 import { configValuesLayer, flagInput } from "../../../../tests/helpers/config-values-layer.ts";
 import { dockerfileServiceImage } from "../../../shared/services/dockerfile-images.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
@@ -129,8 +134,13 @@ import {
   type PgDeltaHazardReport,
 } from "../shared/pgdelta-engine.service.ts";
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
-import type { DbDiffFlags } from "./diff.command.ts";
-import { dbDiff } from "./diff.handler.ts";
+import { dbDiffDeclaration, type DbDiffFlags } from "./diff.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
 import { StackApi } from "../../../command-internal/stack-api.ts";
 import { StackNativeEngineError } from "../../../command-internal/stack-local-database.ts";
@@ -694,6 +704,17 @@ function setup(workdir: string, opts: SetupOpts = {}) {
   };
 }
 
+const dbDiff = (flags: DbDiffFlags) =>
+  CommandExecutor.use((executor) => executor.run(dbDiffDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      mockAnalytics().layer,
+      mockProcessControl().layer,
+      commandRuntimeLayer(["db", "diff"]).pipe(Layer.provide(Platform.cryptoLayer)),
+    ]),
+  );
+
 const REMOTE_LINKED: DbDiffFlags["remote"] = Option.some({ _tag: "Linked" });
 
 const flags = (over: Partial<DbDiffFlags> = {}): DbDiffFlags => ({
@@ -1000,8 +1021,7 @@ describe("db diff", () => {
     return Effect.gen(function* () {
       yield* dbDiff(flags());
       expect(stderr(s.out)).not.toContain("are not read");
-      const success = s.out.messages.find((message) => message.type === "success");
-      expect(success?.data).toHaveProperty("advisories");
+      expect(JSON.parse(s.out.stdoutText)).toHaveProperty("advisories");
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -2215,12 +2235,10 @@ describe("db diff", () => {
       });
       return Effect.gen(function* () {
         yield* dbDiff(flags({ usePgAdmin: Option.some(true) }));
-        expect(stdout(s.out)).toBe("");
         const err = stderr(s.out);
         expect(err).toContain("Creating shadow database...");
         expect(err).toContain("Diffing local database with current migrations...");
-        const success = s.out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({
+        expect(JSON.parse(s.out.stdoutText)).toMatchObject({
           diff: PGADMIN_DIFF_SQL,
           file: null,
           files: [],
@@ -2241,8 +2259,9 @@ describe("db diff", () => {
       });
       return Effect.gen(function* () {
         yield* dbDiff(flags({ usePgAdmin: Option.some(true), file: Option.some("pgadmin_diff") }));
-        const success = s.out.messages.find((m) => m.type === "success");
-        const data = yield* Schema.decodeUnknownEffect(WrittenMigrations)(success?.data);
+        const data = yield* Schema.decodeUnknownEffect(WrittenMigrations)(
+          JSON.parse(s.out.stdoutText),
+        );
         expect(data.file).toMatch(/\d{14}_pgadmin_diff\.sql$/);
         expect(data.files).toEqual([data.file]);
         const fs = yield* FileSystem.FileSystem;
@@ -2258,8 +2277,9 @@ describe("db diff", () => {
     });
     return Effect.gen(function* () {
       yield* dbDiff(flags({ usePgAdmin: Option.some(true) }));
-      const success = s.out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ diff: PGADMIN_DIFF_SQL, engine: "pgadmin" });
+      expect(s.out.events).toMatchObject([
+        { type: "result", data: { diff: PGADMIN_DIFF_SQL, engine: "pgadmin" } },
+      ]);
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -2310,8 +2330,7 @@ describe("db diff", () => {
     });
     return Effect.gen(function* () {
       yield* dbDiff(flags({ usePgDelta: Option.some(true), file: Option.some("dogfood_note") }));
-      const success = s.out.messages.find((message) => message.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(JSON.parse(s.out.stdoutText)).toMatchObject({
         diff: "create table dogfood_note ();\n",
         engine: "pg-delta",
         advisories: [
@@ -2347,9 +2366,9 @@ describe("db diff", () => {
     });
     return Effect.gen(function* () {
       yield* dbDiff(flags({ usePgDelta: Option.some(true), file: Option.some("dogfood_note") }));
-      const success = s.out.messages.find((message) => message.type === "success");
-      expect(success?.data).not.toHaveProperty("advisories");
-      expect(success?.data).toMatchObject({ diff: "create table dogfood_note ();\n" });
+      const data: unknown = JSON.parse(s.out.stdoutText);
+      expect(data).not.toHaveProperty("advisories");
+      expect(data).toMatchObject({ diff: "create table dogfood_note ();\n" });
       expect(stderr(s.out)).not.toContain("db diff -f uses supabase/migrations");
     }).pipe(Effect.provide(s.layer));
   });
@@ -2376,8 +2395,9 @@ describe("db diff", () => {
       expect(yield* readFileText(path.join(dir, files[0] ?? ""))).toBe(
         "alter type mood add value 'ok';\n",
       );
-      const success = s.out.messages.find((m) => m.type === "success");
-      const data = yield* Schema.decodeUnknownEffect(WrittenMigrations)(success?.data);
+      const data = yield* Schema.decodeUnknownEffect(WrittenMigrations)(
+        JSON.parse(s.out.stdoutText),
+      );
       expect(data.files).toHaveLength(2);
       expect(data.file).toBe(data.files[0]);
     }).pipe(Effect.provide(s.layer));
@@ -3092,9 +3112,7 @@ describe("db diff", () => {
     const s = setup(tmp.current, { format: "json", diffSql: "create table j ();\n" });
     return Effect.gen(function* () {
       yield* dbDiff(flags());
-      expect(stdout(s.out)).toBe("");
-      const success = s.out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(JSON.parse(s.out.stdoutText)).toMatchObject({
         diff: "create table j ();\n",
         file: null,
         engine: "pg-delta",

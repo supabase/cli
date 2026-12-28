@@ -156,6 +156,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     const command = ChildProcess.make(
       binary,
       [...scenario.argv, ...(testCase.args ?? [])].map((arg) => {
+        if (db && arg === "<url>") return db.url;
         if (db && arg === "<db>") return `--remote=${db.url}`;
         if (arg === "<pg>" && pg)
           return `--remote=postgresql://postgres:fixture@127.0.0.1:${pg.port}/postgres?sslmode=disable`;
@@ -198,8 +199,15 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     );
     yield* Effect.annotateCurrentSpan({ "process.exit_code": exitCode });
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
+    // The CLI resolves output files against the physical cwd (e.g. /private/tmp on macOS).
+    const canonicalWorkdir = db || testCase.localStorage ? yield* fs.realPath(workdir) : workdir;
     const normalizeFixture = (text: string) =>
-      db ? text.replaceAll(db.socket, "<socket>").replaceAll(workdir, "<workdir>") : text;
+      db
+        ? text
+            .replaceAll(db.socket, "<socket>")
+            .replaceAll(canonicalWorkdir, "<workdir>")
+            .replaceAll(workdir, "<workdir>")
+        : text;
     // Historical agent hints can appear on either stream and link to an ephemeral port.
     const normalizeHint = (text: string) =>
       normalizeFixture(text).replaceAll(`${origin}/sign-up`, "http://127.0.0.1:0/sign-up");
@@ -233,7 +241,6 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           message: `${testCase.name}: unexpected migration history: ${versions}`,
         });
     }
-    const canonicalWorkdir = testCase.localStorage ? yield* fs.realPath(workdir) : workdir;
     const comparableStdout = yield* Effect.try({
       try: () => {
         normalizeStdout(testCase.format, stdout, testCase.jsonSequence);

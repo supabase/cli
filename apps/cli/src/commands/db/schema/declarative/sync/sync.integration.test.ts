@@ -94,12 +94,17 @@ import {
 import { StdoutClosedError } from "../../../../../shared/output/errors.ts";
 import { Output } from "../../../../../shared/output/output.service.ts";
 import { commandRuntimeLayer } from "../../../../../shared/runtime/command-runtime.layer.ts";
+import { syncDeclaration, type DbSchemaDeclarativeSyncFlags } from "./sync.command.ts";
 import {
-  withDbSchemaDeclarativeSyncTelemetry,
-  type DbSchemaDeclarativeSyncFlags,
-} from "./sync.command.ts";
-import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../../../command-internal/command-executor.ts";
 import { selection } from "../../../../../../tests/helpers/pins.ts";
+
+const dbSchemaDeclarativeSync = (flags: DbSchemaDeclarativeSyncFlags) =>
+  CommandExecutor.use((executor) => executor.run(syncDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide(commandExecutorLayer),
+  );
 
 interface SetupOpts {
   experimental?: boolean;
@@ -412,6 +417,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
       }),
     }),
     telemetry.layer,
+    mockContextualAnalytics().layer,
+    commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
+    ),
     seam,
     engine,
     mockLocalDockerEngineUnavailableLayer,
@@ -1544,12 +1553,12 @@ describe("db schema declarative sync integration", () => {
         yield* seedDeclarative(tmp.current);
         yield* dbSchemaDeclarativeSync(flags({ exitCode: true }));
         expect(s.processControl.exitCode).toBe(exitCode);
-        expect(s.out.messages).toContainEqual(
-          expect.objectContaining({
-            type: "success",
-            data: { changed, sql: diffSql, destructive },
-          }),
-        );
+        expect(JSON.parse(s.out.stdoutText)).toEqual({
+          changed,
+          sql: diffSql,
+          destructive,
+          message: changed ? "Schema changes found." : "No schema changes found.",
+        });
         expect(s.out.stderrText).not.toContain("Exiting 2");
       }).pipe(Effect.provide(s.layer));
     },
@@ -1562,10 +1571,9 @@ describe("db schema declarative sync integration", () => {
       yield* seedDeclarative(tmp.current);
       const merged = flags({ exitCode: true });
       const exit = yield* dbSchemaDeclarativeSync(merged).pipe(
-        withDbSchemaDeclarativeSyncTelemetry(merged),
         Effect.updateService(Output, (output) => ({
           ...output,
-          success: () => Effect.die(new StdoutClosedError()),
+          result: () => Effect.die(new StdoutClosedError()),
         })),
         Effect.exit,
       );
@@ -1592,7 +1600,7 @@ describe("db schema declarative sync integration", () => {
     return Effect.gen(function* () {
       yield* seedDeclarative(tmp.current);
       const merged = flags({ exitCode: true });
-      yield* dbSchemaDeclarativeSync(merged).pipe(withDbSchemaDeclarativeSyncTelemetry(merged));
+      yield* dbSchemaDeclarativeSync(merged);
       expect(analytics.captured[0]?.properties.exit_code).toBe(2);
     }).pipe(
       Effect.provide(
@@ -1607,6 +1615,21 @@ describe("db schema declarative sync integration", () => {
       ),
     );
   });
+
+  it.effect.each(["json", "stream-json"] as const)(
+    "sync without --exit-code emits no %s result",
+    (format) => {
+      const s = setup(tmp.current, { format, diffSql: "" });
+      return Effect.gen(function* () {
+        yield* seedDeclarative(tmp.current);
+        yield* dbSchemaDeclarativeSync(flags());
+        expect(s.out.stdoutText).toBe("");
+        expect(s.out.events).toEqual([]);
+        expect(s.out.stderrText).toContain("No schema changes found");
+        expect(s.processControl.exitCode).toBeUndefined();
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
 
   it.effect("--exit-code leaves the exit code unset when there is no diff", () => {
     const s = setup(tmp.current, { diffSql: "" });

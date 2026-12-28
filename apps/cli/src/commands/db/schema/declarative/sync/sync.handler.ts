@@ -6,9 +6,8 @@ import {
   resolveYesWithProjectEnv,
 } from "../../../../../command-internal/global-flags.ts";
 import { promptYesNo } from "../../../../../command-internal/prompt-yes-no.ts";
-import { ignoreStdoutClosed } from "../../../../../shared/output/errors.ts";
+import { ManagedExit } from "../../../../../command-internal/command-executor.ts";
 import { Output } from "../../../../../shared/output/output.service.ts";
-import { ProcessControl } from "../../../../../shared/runtime/process-control.service.ts";
 import { Tty } from "../../../../../shared/runtime/tty.service.ts";
 import { CliConfigValues } from "../../../../../config/cli-config-values.service.ts";
 import { CommandSettings } from "../../../../../config/command-settings.service.ts";
@@ -29,7 +28,6 @@ import {
 import { makeDir } from "../../../../../command-internal/make-dir.ts";
 import { applyMigrationFile } from "../../../../../command-internal/migration-apply.ts";
 import { enableLocalWebhooksSuggestion } from "../../../../../command-internal/pg-net-guidance.ts";
-import { TelemetryState } from "../../../../../telemetry/telemetry-state.service.ts";
 import { listLocalMigrations } from "../../../../../command-internal/migration-list.ts";
 import { pgdeltaScratchDir } from "../../../../../command-internal/scratch-paths.ts";
 import { isPgDeltaDebugEnabled } from "../../../../../command-internal/pgdelta.ts";
@@ -94,7 +92,6 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
   const path = yield* Path.Path;
   const cliSettings = yield* CommandSettings;
   const configValues = yield* CliConfigValues;
-  const telemetryState = yield* TelemetryState;
   // The project env is loaded and resolved before the gate below, so a `SUPABASE_EXPERIMENTAL`
   // set only in `supabase/.env` opens the gate too.
   const projectEnv = yield* loadProjectEnvValues(fs, path, cliSettings.workdir);
@@ -103,9 +100,8 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
   const yes = yield* resolveYesWithProjectEnv(projectEnv);
   const dnsResolver = yield* DnsResolverFlag;
   const seam = yield* DeclarativeSeam;
-  const processControl = yield* ProcessControl;
 
-  yield* Effect.gen(function* () {
+  const report = yield* Effect.gen(function* () {
     yield* rejectStackSelectorOnLegacy;
     if ((yield* currentStackBackend).kind === "stack") yield* stackRequireSelected;
     const toml = yield* readDbConfig(fs, path, cliSettings.workdir);
@@ -461,14 +457,8 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
     // Step 3: empty diff.
     if (result.diffSQL.trim().length < 2) {
       yield* output.raw("No schema changes found\n", "stderr");
-      if (flags.exitCode && output.format !== "text") {
-        yield* output.success("No schema changes found.", {
-          changed: false,
-          sql: "",
-          destructive: [],
-        });
-      }
-      return;
+      if (!flags.exitCode) return;
+      return { changed: false, sql: "", destructive: [], message: "No schema changes found." };
     }
     yield* output.raw("Generated migration SQL:\n", "stderr");
     yield* output.raw(`${result.diffSQL}\n`, "stderr");
@@ -482,19 +472,12 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
       });
     }
     if (flags.exitCode) {
-      if (output.format === "text") {
-        yield* output.raw("Exiting 2: schema changes found (--exit-code).\n", "stderr");
-      } else {
-        /* The CLI still exits 2 if its stdout reader closes before the result is written. */
-        yield* ignoreStdoutClosed(
-          output.success("Schema changes found.", {
-            changed: true,
-            sql: result.diffSQL,
-            destructive: result.dropWarnings,
-          }),
-        );
-      }
-      return yield* processControl.setExitCode(2);
+      return {
+        changed: true,
+        sql: result.diffSQL,
+        destructive: result.dropWarnings,
+        message: "Schema changes found.",
+      };
     }
 
     // Step 4: resolve migration name (prompt in TTY when --name unset).
@@ -669,7 +652,13 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
       yield* output.raw(debugBundleMessage(debugDir), "stderr");
     }
     return yield* applyError;
-  }).pipe(Effect.ensuring(telemetryState.flush));
+  });
+  return {
+    output: report,
+    exit: report?.changed
+      ? ManagedExit.report(2, { preserveExitCodeOnClosedStdout: true })
+      : undefined,
+  };
 });
 
 const declarativeDirHasFiles = Effect.fnUntraced(function* (

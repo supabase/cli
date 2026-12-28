@@ -1,0 +1,114 @@
+{
+  "revision": "6c351ef5ee28fe98afa1cab7e5021959ebb7efb1",
+  "argv": ["db", "--agent=no", "--output-format", "<format>"],
+  "cases": {
+    "json/sync-drift": {
+      "exitCode": 2,
+      "stdout": "{\"changed\":true,\"sql\":\"CREATE TABLE \\\"public\\\".\\\"example\\\" (\\n  \\\"id\\\" integer\\n);\\n\\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \\\"public\\\".\\\"example\\\" TO \\\"anon\\\", \\\"authenticated\\\";\\n\\nREVOKE ALL ON TABLE \\\"public\\\".\\\"example\\\" FROM \\\"postgres\\\";\\n\\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \\\"public\\\".\\\"example\\\" TO \\\"postgres\\\";\\n\\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \\\"public\\\".\\\"example\\\" TO \\\"service_role\\\";\\n\",\"destructive\":[],\"message\":\"Schema changes found.\"}\n",
+      "stderr": "Initialising schema...\nSeeding globals from roles.sql...\nGenerated migration SQL:\nCREATE TABLE \"public\".\"example\" (\n  \"id\" integer\n);\n\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \"public\".\"example\" TO \"anon\", \"authenticated\";\n\nREVOKE ALL ON TABLE \"public\".\"example\" FROM \"postgres\";\n\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \"public\".\"example\" TO \"postgres\";\n\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \"public\".\"example\" TO \"service_role\";\n\n",
+      "requests": []
+    },
+    "json/sync-empty": {
+      "exitCode": 0,
+      "stdout": "{\"changed\":false,\"sql\":\"\",\"destructive\":[],\"message\":\"No schema changes found.\"}\n",
+      "stderr": "Initialising schema...\nSeeding globals from roles.sql...\nApplying migration 20260101000000_example.sql...\nNo schema changes found\n",
+      "requests": []
+    },
+    "json/generate": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"Finished supabase db schema declarative generate.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nDeclarative schema written to supabase/schemas\n",
+      "requests": []
+    },
+    "json/diff": {
+      "exitCode": 0,
+      "stdout": "{\"diff\":\"ALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON SEQUENCES FROM \\\"anon\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON SEQUENCES FROM \\\"authenticated\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON SEQUENCES FROM \\\"service_role\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" GRANT EXECUTE ON FUNCTIONS TO PUBLIC;\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON FUNCTIONS FROM \\\"anon\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON FUNCTIONS FROM \\\"authenticated\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON FUNCTIONS FROM \\\"service_role\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON TABLES FROM \\\"anon\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON TABLES FROM \\\"authenticated\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON TABLES FROM \\\"service_role\\\";\\n\\nREVOKE ALL ON SCHEMA \\\"public\\\" FROM \\\"anon\\\";\\n\\nREVOKE ALL ON SCHEMA \\\"public\\\" FROM \\\"authenticated\\\";\\n\\nREVOKE ALL ON SCHEMA \\\"public\\\" FROM \\\"postgres\\\";\\n\\nREVOKE ALL ON SCHEMA \\\"public\\\" FROM \\\"service_role\\\";\\n\\nCREATE TABLE \\\"public\\\".\\\"example\\\" (\\n  \\\"id\\\" integer\\n);\\n\\nREVOKE ALL ON TABLE \\\"public\\\".\\\"example\\\" FROM \\\"anon\\\", \\\"authenticated\\\", \\\"service_role\\\";\\n\",\"file\":null,\"files\":[],\"schemas\":[\"public\"],\"engine\":\"pg-delta\",\"dropStatements\":[],\"message\":\"Diff complete.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nCreating shadow database...\nInitialising schema...\nSeeding globals from roles.sql...\nDiffing schemas: public\nFinished supabase db diff.\n\n",
+      "requests": []
+    },
+    "json/diff-explicit": {
+      "exitCode": 0,
+      "stdout": "{\"diff\":\"\",\"file\":null,\"schemas\":[],\"engine\":\"pg-delta\",\"message\":\"Diff generated.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "json/diff-written": {
+      "exitCode": 0,
+      "stdout": "{\"diff\":\"\",\"file\":\"<workdir>/review.sql\",\"schemas\":[],\"engine\":\"pg-delta\",\"message\":\"Diff written.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "json/diff-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DbDiffExplicitFlagsError\",\"message\":\"must set both --from and --to when using explicit diff mode\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/generate-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetPasswordConflictError\",\"message\":\"--password can't be used with --remote=<db-url>. Put the password in the connection string: postgres://USER:PASSWORD@HOST:PORT/postgres\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/sync-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DeclarativeMutuallyExclusiveFlagsError\",\"message\":\"if any flags in the group [apply no-apply] are set none of the others can be; [apply no-apply] were all set\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/sync-drift": {
+      "exitCode": 2,
+      "stdout": "{\"type\":\"result\",\"data\":{\"changed\":true,\"sql\":\"CREATE TABLE \\\"public\\\".\\\"example\\\" (\\n  \\\"id\\\" integer\\n);\\n\\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \\\"public\\\".\\\"example\\\" TO \\\"anon\\\", \\\"authenticated\\\";\\n\\nREVOKE ALL ON TABLE \\\"public\\\".\\\"example\\\" FROM \\\"postgres\\\";\\n\\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \\\"public\\\".\\\"example\\\" TO \\\"postgres\\\";\\n\\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \\\"public\\\".\\\"example\\\" TO \\\"service_role\\\";\\n\",\"destructive\":[],\"message\":\"Schema changes found.\"},\"timestamp\":\"2026-12-28T18:19:52.661Z\"}\n",
+      "stderr": "Initialising schema...\nSeeding globals from roles.sql...\nGenerated migration SQL:\nCREATE TABLE \"public\".\"example\" (\n  \"id\" integer\n);\n\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \"public\".\"example\" TO \"anon\", \"authenticated\";\n\nREVOKE ALL ON TABLE \"public\".\"example\" FROM \"postgres\";\n\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \"public\".\"example\" TO \"postgres\";\n\nGRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE \"public\".\"example\" TO \"service_role\";\n\n",
+      "requests": []
+    },
+    "stream-json/sync-empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"changed\":false,\"sql\":\"\",\"destructive\":[],\"message\":\"No schema changes found.\"},\"timestamp\":\"2026-12-28T18:20:01.590Z\"}\n",
+      "stderr": "Initialising schema...\nSeeding globals from roles.sql...\nApplying migration 20260101000000_example.sql...\nNo schema changes found\n",
+      "requests": []
+    },
+    "stream-json/generate": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"Finished supabase db schema declarative generate.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T18:20:02.252Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nDeclarative schema written to supabase/schemas\n",
+      "requests": []
+    },
+    "stream-json/diff": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"diff\":\"ALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON SEQUENCES FROM \\\"anon\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON SEQUENCES FROM \\\"authenticated\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON SEQUENCES FROM \\\"service_role\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" GRANT EXECUTE ON FUNCTIONS TO PUBLIC;\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON FUNCTIONS FROM \\\"anon\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON FUNCTIONS FROM \\\"authenticated\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON FUNCTIONS FROM \\\"service_role\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON TABLES FROM \\\"anon\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON TABLES FROM \\\"authenticated\\\";\\n\\nALTER DEFAULT PRIVILEGES FOR ROLE \\\"postgres\\\" IN SCHEMA \\\"public\\\" REVOKE ALL ON TABLES FROM \\\"service_role\\\";\\n\\nREVOKE ALL ON SCHEMA \\\"public\\\" FROM \\\"anon\\\";\\n\\nREVOKE ALL ON SCHEMA \\\"public\\\" FROM \\\"authenticated\\\";\\n\\nREVOKE ALL ON SCHEMA \\\"public\\\" FROM \\\"postgres\\\";\\n\\nREVOKE ALL ON SCHEMA \\\"public\\\" FROM \\\"service_role\\\";\\n\\nCREATE TABLE \\\"public\\\".\\\"example\\\" (\\n  \\\"id\\\" integer\\n);\\n\\nREVOKE ALL ON TABLE \\\"public\\\".\\\"example\\\" FROM \\\"anon\\\", \\\"authenticated\\\", \\\"service_role\\\";\\n\",\"file\":null,\"files\":[],\"schemas\":[\"public\"],\"engine\":\"pg-delta\",\"dropStatements\":[],\"message\":\"Diff complete.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T18:20:09.147Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nCreating shadow database...\nInitialising schema...\nSeeding globals from roles.sql...\nDiffing schemas: public\nFinished supabase db diff.\n\n",
+      "requests": []
+    },
+    "stream-json/diff-explicit": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"diff\":\"\",\"file\":null,\"schemas\":[],\"engine\":\"pg-delta\",\"message\":\"Diff generated.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T18:20:09.926Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "stream-json/diff-written": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"diff\":\"\",\"file\":\"<workdir>/review.sql\",\"schemas\":[],\"engine\":\"pg-delta\",\"message\":\"Diff written.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T18:20:10.655Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "stream-json/diff-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DbDiffExplicitFlagsError\",\"message\":\"must set both --from and --to when using explicit diff mode\"},\"timestamp\":\"2026-12-28T18:20:10.743Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/generate-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TargetPasswordConflictError\",\"message\":\"--password can't be used with --remote=<db-url>. Put the password in the connection string: postgres://USER:PASSWORD@HOST:PORT/postgres\"},\"timestamp\":\"2026-12-28T18:20:11.332Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/sync-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DeclarativeMutuallyExclusiveFlagsError\",\"message\":\"if any flags in the group [apply no-apply] are set none of the others can be; [apply no-apply] were all set\"},\"timestamp\":\"2026-12-28T18:20:11.421Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}
