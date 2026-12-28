@@ -321,6 +321,7 @@ jobs:
               fetch(req) {
                 const { pathname, search } = new URL(req.url);
                 if (req.method !== "POST" || !["/v1/messages", "/v1/messages/count_tokens"].includes(pathname)) {
+                  console.error(`blocked ${req.method} ${pathname}`);
                   return new Response(null, { status: 403 });
                 }
                 const { method, headers, body, signal } = req;
@@ -364,6 +365,7 @@ jobs:
               -v /tmp/ai-review:/tmp/ai-review:ro \
               -e ANTHROPIC_API_KEY=held-by-the-proxy \
               -e ANTHROPIC_BASE_URL=http://127.0.0.1:8787 \
+              -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
               gcr.io/distroless/base-debian13:nonroot@sha256:90ec1ffea069bc956aefca8e868eaf22db7126950e25fc63913c07a5c518ec75 \
               /claude --restricted --strict-mcp-config \
               -p "$(cat .github/ai-review/claude-review-prompt.md)" \
@@ -372,7 +374,8 @@ jobs:
               --json-schema "$(jq -c 'del(.["$schema"])' .github/ai-review/findings.schema.json)" \
               --tools "Read,Grep,Glob" \
               --add-dir /tmp/ai-review \
-              --max-turns 200 > /tmp/ai-review/claude-raw.json
+              --max-turns 200 \
+              --max-budget-usd 10 > /tmp/ai-review/claude-raw.json
             cli_exit=$?
 
             # `--json-schema` makes the CLI populate `.structured_output` on a
