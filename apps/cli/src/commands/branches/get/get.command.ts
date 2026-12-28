@@ -56,9 +56,7 @@ const config = {
   ),
   ...projectTargetFlags({ parent: true }),
   reveal: Flag.Boolean("reveal").pipe(
-    Flag.withDescription(
-      "Reveal secrets (database password, JWT secret and secret API keys) in full.",
-    ),
+    Flag.withDescription("Reveal the database password, JWT secret, and secret API keys in full."),
     Flag.withDefault(false),
   ),
 } as const;

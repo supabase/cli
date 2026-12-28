@@ -176,7 +176,7 @@
       "flags": [
         {
           "name": "reveal",
-          "description": "Reveal secrets (database password, JWT secret and secret API keys) in full."
+          "description": "Reveal the database password, JWT secret, and secret API keys in full."
         }
       ],
       "target": "hosted",
