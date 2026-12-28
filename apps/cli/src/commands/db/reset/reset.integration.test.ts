@@ -1584,9 +1584,12 @@ describe("db reset", () => {
           routeOpts: { running: false },
         });
         return Effect.gen(function* () {
-          const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain("is not running.");
+          const error = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "ResetLocalDbNotRunningError",
+            message: "The local stack is not running.",
+            suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+          });
           expect(child.spawned.some((s) => s.args[0] === "container" && s.args[1] === "rm")).toBe(
             false,
           );
@@ -2021,9 +2024,12 @@ describe("db reset", () => {
         stackDatabaseReady: false,
       });
       return Effect.gen(function* () {
-        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
-        expect(Exit.isFailure(exit)).toBe(true);
-        if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain("is not running.");
+        const error = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "ResetLocalDbNotRunningError",
+          message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+        });
         expect(stackApi.resetCalls).toBe(0);
       });
     });
@@ -2045,6 +2051,7 @@ describe("db reset", () => {
         expect(error).toMatchObject({
           _tag: "ResetLocalDbNotRunningError",
           message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${tmp.current}.`,
         });
         expect(stackApi.resetCalls).toBe(0);
       });
@@ -2088,6 +2095,29 @@ describe("db reset", () => {
         expect(stackApi.resetCalls).toBe(1);
       });
     });
+
+    it.effect(
+      "keeps the selected stack in the start advice when its database becomes unavailable after the reset",
+      () => {
+        const { layer, stackApi } = setup(tmp.current, {
+          toml: 'project_id = "test"\n',
+          args: ["db", "reset", "--stack", "feature"],
+          isLocal: true,
+          stackBackend: true,
+          stack: "feature",
+          stackUnavailableAfterReset: true,
+        });
+        return Effect.gen(function* () {
+          const error = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "ResetLocalDbNotRunningError",
+            message: "owner unavailable",
+            suggestion: `Run \`supabase start --stack feature\` in ${tmp.current}.`,
+          });
+          expect(stackApi.resetCalls).toBe(1);
+        });
+      },
+    );
 
     const BUCKET_TOML = ['project_id = "test"', "[storage.buckets.dogfood]", "public = true"].join(
       "\n",

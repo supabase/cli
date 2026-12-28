@@ -3619,13 +3619,18 @@ describe("gen types", () => {
         expect(Exit.isFailure(exit)).toBe(true);
         expect(out.stderrText).toContain("Target: local stack (");
         if (Exit.isFailure(exit)) {
-          expect(String(exit.cause)).toContain("supabase start is not running.");
+          expect(String(exit.cause)).toContain("The local stack is not running.");
           expect(
             Option.exists(
               Cause.findErrorOption(exit.cause),
               Predicate.isTagged("GenTypesLocalDbNotRunningError"),
             ),
           ).toBe(true);
+          expect(Cause.findErrorOption(exit.cause)).toEqual(
+            Option.some(
+              expect.objectContaining({ suggestion: `Run \`supabase start\` in ${workdir}.` }),
+            ),
+          );
         }
       }).pipe(Effect.provide(Platform.layer)),
     );
@@ -3659,7 +3664,7 @@ describe("gen types", () => {
           );
 
           expect(error).toBeInstanceOf(GenTypesLocalDbNotRunningError);
-          expect(error.message).toBe("supabase start is not running.");
+          expect(error.message).toBe("The local stack is not running.");
           expect(child.calls.map((call) => call.command)).toEqual(["docker", "podman"]);
         }).pipe(Effect.provide(Platform.layer)),
     );
@@ -3711,30 +3716,31 @@ describe("gen types", () => {
         name: "a missing database container in a linked checkout",
         linked: true,
         stderr: "Error: No such container: supabase_db_demo",
-        expected: {
+        expected: (workdir: string) => ({
           code: "GenTypesLocalDbNotRunningError",
-          message: "supabase start is not running.",
-          suggestion: "To use the linked project instead, pass --remote.",
-        },
+          message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${workdir}.\nTo use the linked project instead, pass --remote.`,
+        }),
       },
       {
         name: "an unreachable Docker daemon in a linked checkout",
         linked: true,
         stderr: "Cannot connect to the Docker daemon",
-        expected: {
+        expected: () => ({
           code: "GenTypesLocalDbInspectError",
           message: "failed to inspect service: Cannot connect to the Docker daemon",
           suggestion: "To use the linked project instead, pass --remote.",
-        },
+        }),
       },
       {
         name: "a missing database container in an unlinked checkout",
         linked: false,
         stderr: "Error: No such container: supabase_db_demo",
-        expected: {
+        expected: (workdir: string) => ({
           code: "GenTypesLocalDbNotRunningError",
-          message: "supabase start is not running.",
-        },
+          message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${workdir}.`,
+        }),
       },
     ])("reports $name in the JSON error envelope", ({ linked, stderr, expected }) =>
       Effect.gen(function* () {
@@ -3748,7 +3754,7 @@ describe("gen types", () => {
         });
         yield* genTypes(defaultFlags()).pipe(withJsonErrorHandling, Effect.provide(layer));
 
-        expect(out.failures).toStrictEqual([expected]);
+        expect(out.failures).toStrictEqual([expected(workdir)]);
       }).pipe(Effect.provide(Platform.layer)),
     );
 
