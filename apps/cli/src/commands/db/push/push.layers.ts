@@ -1,4 +1,5 @@
 import { Layer } from "effect";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { commandCredentialsLayer } from "../../../auth/command-credentials.layer.ts";
@@ -59,7 +60,7 @@ const dbConfig = dbConfigLayer.pipe(
   Layer.provide(identityStitchLayer),
 );
 
-export const dbPushRuntimeLayer = Layer.mergeAll(
+const completion = Layer.mergeAll(
   dbConfig,
   dbConnectionLayer,
   cliSettings,
@@ -72,3 +73,8 @@ export const dbPushRuntimeLayer = Layer.mergeAll(
   telemetryStateLayer,
   commandRuntimeLayer(["db", "push"]),
 );
+
+export const dbPushRuntime = {
+  required: Layer.empty,
+  completion: commandProjectLayer.pipe(Layer.provideMerge(completion)),
+};

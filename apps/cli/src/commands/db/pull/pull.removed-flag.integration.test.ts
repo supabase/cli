@@ -181,9 +181,14 @@ describe("db pull removed surfaces through command dispatch", () => {
 
   it.live("a missing profile fails plain db pull with a profile load error", () =>
     Effect.gen(function* () {
-      const { exit } = yield* runDbPull([], { env: { SUPABASE_PROFILE: "missing-profile" } });
+      const { exit, analytics } = yield* runDbPull([], {
+        env: { SUPABASE_PROFILE: "missing-profile" },
+      });
 
       expect(passedRemovalGuard(exit)).toMatchObject({ _tag: "ProfileLoadError" });
+      expect(
+        analytics.captured.filter((event) => event.event === "cli_command_executed"),
+      ).toHaveLength(1);
     }),
   );
 
@@ -300,7 +305,7 @@ describe("db pull removed surfaces through command dispatch", () => {
     Effect.gen(function* () {
       const { exit, out } = yield* runDbPull(["--use-pg-delta"], { format: "json" });
 
-      expect(Exit.isSuccess(exit)).toBe(true);
+      removedError(exit);
       expect(out.failures).toHaveLength(1);
       expect(out.failures[0]).toMatchObject({
         code: "RemovedSurfaceError",

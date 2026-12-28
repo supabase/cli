@@ -406,7 +406,7 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         yield* configValues.load({ workdir, projectRef: Option.some(projectRef) }),
         { workdir, ref: projectRef },
       );
-      yield* Effect.useSpan("bootstrap.pushMigrations", (span) =>
+      const push = yield* Effect.useSpan("bootstrap.pushMigrations", (span) =>
         dbPushCore({
           workdir,
           projectRef,
@@ -422,7 +422,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
           dnsResolver,
           toml,
           preapproved: Option.some(consent),
-          emitStructuredResult: false,
           connectRetry: bootstrapRetrySchedule<DbConnectError>({
             schedule: retrySchedule,
             debug,
@@ -434,6 +433,11 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
       );
 
       if (isText) {
+        yield* output.raw(
+          push.upToDate
+            ? "Remote database is up to date.\n"
+            : `Finished ${aqua("supabase db push")}.\n`,
+        );
         const suggestion = suggestAppStart(path, runtimeInfo.cwd, workdir, starter.start, aqua);
         yield* emitSuccessTrailer(`${suggestion}\n`);
       } else {

@@ -71,6 +71,7 @@ import {
   DebugFlag,
   DnsResolverFlag,
   ExperimentalFlag,
+  WorkdirFlag,
   NetworkIdFlag,
   OutputFlag,
   YesFlag,
@@ -102,8 +103,25 @@ import {
 } from "../../../command-internal/edge-runtime-script.service.ts";
 import { PgDeltaSslProbe } from "../../../command-internal/pgdelta-ssl-probe.service.ts";
 import { PgDeltaEngine, PgDeltaEngineError } from "../shared/pgdelta-engine.service.ts";
-import type { DbPullFlags } from "./pull.command.ts";
-import { dbPull } from "./pull.handler.ts";
+import { PullPreflight, pullPreflightLayer } from "./pull.layers.ts";
+import { dbPullDeclaration, type DbPullFlags } from "./pull.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { mockAnalytics, mockProcessControl } from "../../../../tests/helpers/mocks.ts";
+
+const dbPull = (flags: DbPullFlags) =>
+  CommandExecutor.use((executor) => executor.run(dbPullDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      pullPreflightLayer(flags),
+      commandExecutorLayer,
+      commandRuntimeLayer(["db", "pull"]).pipe(Layer.provide(Platform.cryptoLayer)),
+      mockAnalytics().layer,
+      mockProcessControl().layer,
+    ]),
+  );
 import { database15, selection } from "../../../../tests/helpers/pins.ts";
 import { seedLock, unbundled } from "../../../../tests/helpers/stack-lock.ts";
 import { projectStateModeLayer } from "../../../shared/config/project-state-mode.ts";
@@ -500,6 +518,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     dockerDaemon?.layer ?? shadowSpawner.layer,
     alwaysReadyHttpClientLayer,
     resolver,
+    Layer.succeed(WorkdirFlag, Option.some(workdir)),
     Layer.succeed(ExperimentalFlag, opts.experimental ?? false),
     Layer.succeed(DebugFlag, false),
     Layer.succeed(DnsResolverFlag, "native"),
@@ -623,6 +642,22 @@ const readFileText = (file: string) =>
 const tmp = useTempWorkdir();
 
 describe("db pull", () => {
+  it.effect("keeps the .env snapshot validated before profile acquisition for the handler", () => {
+    const parsed = flags({ remote: REMOTE_LINKED });
+    const s = setup(tmp.current, { files: { "supabase/.env": "SUPABASE_EXPERIMENTAL=0\n" } });
+    return Effect.gen(function* () {
+      yield* dbPullDeclaration.hooks.onFlagsParsed(parsed);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.writeFileString(
+        path.join(tmp.current, "supabase", ".env"),
+        "SUPABASE_EXPERIMENTAL=1\n",
+      );
+      const snapshot = yield* yield* PullPreflight;
+      expect(snapshot.projectEnv?.SUPABASE_EXPERIMENTAL).toBe("0");
+    }).pipe(Effect.provide([pullPreflightLayer(parsed), s.layer]));
+  });
+
   it.effect("pulls a migration (pgdelta engine) and updates remote history under --yes", () => {
     const s = setup(tmp.current, {
       migrations: ["20240101000000"],
@@ -771,8 +806,9 @@ describe("db pull", () => {
       });
       return Effect.gen(function* () {
         yield* dbPull(flags({ remote: REMOTE_LINKED, diffEngine: Option.some("pg-delta") }));
-        const success = s.out.messages.find((m) => m.type === "success");
-        const data = yield* Schema.decodeUnknownEffect(PulledSchemaFiles)(success?.data);
+        const data = yield* Schema.decodeEffect(Schema.fromJsonString(PulledSchemaFiles))(
+          s.out.stdoutText,
+        );
         expect(data.schemaFiles).toHaveLength(3);
         expect(data.schemaFiles[0]).toMatch(/_remote_schema_schema_changes\.sql$/u);
         expect(data.schemaFiles[1]).toMatch(/_remote_schema_after_enum_values\.sql$/u);
@@ -1195,14 +1231,15 @@ describe("db pull", () => {
     });
     return Effect.gen(function* () {
       yield* dbPull(flags({ remote: REMOTE_LINKED, diffEngine: Option.some("migra") }));
-      const success = s.out.messages.find((m) => m.type === "success");
-      // `schemaWritten` is the real native path (not null as when delegated).
-      expect(success?.data).toMatchObject({
+      const data = yield* Schema.decodeEffect(Schema.fromJsonString(dbPullDeclaration.output))(
+        s.out.stdoutText,
+      );
+      if (data.declarative) throw new Error("Expected migration output");
+      expect(data).toMatchObject({
         declarative: false,
         remoteHistoryUpdated: true,
         engine: "migra",
       });
-      const data = yield* Schema.decodeUnknownEffect(PulledSchemaFiles)(success?.data);
       expect(data.schemaWritten).toMatch(/_remote_schema\.sql$/u);
       // Single-unit case: exactly one path, matching `schemaWritten`.
       expect(data.schemaFiles).toHaveLength(1);
@@ -1617,8 +1654,10 @@ describe("db pull", () => {
       expect(streamText(s.out, "stdout")).not.toContain("Finished supabase db pull.");
       // Diagnostics still go to stderr in machine mode; stdout stays payload-only.
       expect(streamText(s.out, "stderr")).toContain("Schema written to");
-      const success = s.out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ declarative: false, remoteHistoryUpdated: true });
+      expect(JSON.parse(s.out.stdoutText)).toMatchObject({
+        declarative: false,
+        remoteHistoryUpdated: true,
+      });
     }).pipe(Effect.provide(s.layer));
   });
 

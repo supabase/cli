@@ -25,10 +25,13 @@ const pgDeltaCommandSettingsRuntimeLayer = commandSettingsLayer.pipe(
   Layer.provide(debugLoggerLayer),
 );
 
-export const pgDeltaDbConfigRuntimeLayer = dbConfigLayer.pipe(
+export const pgDeltaDbConfigServices = dbConfigLayer.pipe(
   Layer.provide(pgDeltaCommandSettingsRuntimeLayer),
   Layer.provide(dbConnectionLayer),
   Layer.provide(debugLoggerLayer),
+);
+
+export const pgDeltaDbConfigRuntimeLayer = pgDeltaDbConfigServices.pipe(
   Layer.provide(identityStitchLayer),
 );
 

@@ -9,10 +9,14 @@ import { linkedProjectCache } from "../../../telemetry/linked-project-cache.laye
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { type Effect, Schema } from "effect";
+import { aqua } from "../../../command-internal/colors.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
 import { dbPush } from "./push.handler.ts";
-import { dbPushRuntimeLayer } from "./push.layers.ts";
+import { dbPushRuntime } from "./push.layers.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
@@ -65,6 +69,32 @@ const config = {
 
 export type DbPushFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const dbPushDeclaration = {
+  config,
+  output: Schema.Struct({
+    upToDate: Schema.Boolean,
+    dryRun: Schema.Boolean,
+    migrations: Schema.Array(Schema.String),
+    seeds: Schema.Array(Schema.String),
+    roles: Schema.Array(Schema.String),
+    message: Schema.Literals([
+      "Local database is up to date.",
+      "Remote database is up to date.",
+      "Finished supabase db push.",
+    ]),
+  }),
+  handler: dbPush,
+  hooks: {
+    onResultReady: (
+      { output }: Effect.Success<ReturnType<typeof dbPush>>,
+      { ux }: ResultReadyContext,
+    ) =>
+      ux.writeStdoutLine(() =>
+        output.upToDate ? output.message : `Finished ${aqua("supabase db push")}.`,
+      ),
+  },
+};
+
 export const dbPushCommand = Command.make("push", config).pipe(
   withSearchHints({
     intents: [
@@ -84,10 +114,7 @@ export const dbPushCommand = Command.make("push", config).pipe(
       description: "Preview changes to the local database without applying them",
     },
   ]),
-  Command.withHandler((flags) =>
-    dbPush(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(dbPushRuntimeLayer),
+  withManagedHandler({ ...dbPushDeclaration, runtime: dbPushRuntime }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
