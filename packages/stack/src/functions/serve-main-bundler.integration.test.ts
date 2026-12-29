@@ -37,11 +37,13 @@ type SourceFixture = {
   readonly onCreate: (options: Record<string, unknown>) => void;
   /* More names in the functions root: `f<number>.ts` can be read, any other is gone by the time it is stat'ed. */
   readonly names?: ReadonlyArray<string>;
-  readonly statModes?: Array<"sync" | "async">;
+  readonly stats?: Array<{ readonly path: string; readonly mode: "sync" | "async" }>;
   /* Makes every directory listing fail, as an unreadable source tree does. */
   readonly unreadable?: boolean;
   readonly logs?: Array<ReadonlyArray<unknown>>;
 };
+
+const namedFile = /^\/functions\/f\d+\.ts$/u;
 
 const serveSandboxed = (
   functionsConfig: string,
@@ -57,11 +59,10 @@ const serveSandboxed = (
     const bundled = defaultFunctionsBootstrap;
     let serveOptions: ServeOptions | undefined;
     const stat = (path: string, mode: "sync" | "async") => {
+      source?.stats?.push({ path, mode });
       const isDirectory = path === "/functions" || path === "/functions/hello";
-      const isNamed = /^\/functions\/f\d+\.ts$/u.test(path);
-      const isFile = isNamed || path === "/functions/hello/index.ts";
+      const isFile = namedFile.test(path) || path === "/functions/hello/index.ts";
       if (!isDirectory && !isFile) throw new MissingFixture();
-      if (isNamed) source?.statModes?.push(mode);
       return {
         isDirectory,
         isFile,
@@ -175,8 +176,24 @@ describe("stack-owned functions bootstrap", () => {
       const path = yield* Path.Path;
       const run = Effect.runPromiseWith(yield* Effect.context<FileSystem.FileSystem | Path.Path>());
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-bootstrap-" });
-      yield* fs.makeDirectory(path.join(root, "hello"));
-      yield* fs.writeFileString(path.join(root, "hello", "index.ts"), "export default 1");
+      const directory = path.join(root, "hello");
+      const entrypoint = path.join(directory, "index.ts");
+      yield* fs.makeDirectory(directory);
+      yield* fs.writeFileString(entrypoint, "export default 1");
+      const stat = (filename: string) =>
+        fs.stat(filename).pipe(
+          Effect.map((info) => ({
+            isDirectory: info.type === "Directory",
+            isFile: info.type === "File",
+            isSymlink: false,
+            size: Number(info.size),
+            mtime: Option.getOrNull(info.mtime),
+          })),
+        );
+      const tree = new Map([
+        [directory, yield* stat(directory)],
+        [entrypoint, yield* stat(entrypoint)],
+      ]);
       const secret = "bootstrap-test-secret";
       const envRecord: Record<string, string> = {
         SUPABASE_INTERNAL_FUNCTIONS_ROOT: root,
@@ -205,25 +222,12 @@ describe("stack-owned functions bootstrap", () => {
             get: (name: string) => envRecord[name],
             toObject: () => envRecord,
           },
-          lstat: (filename: string) =>
-            run(
-              fs.stat(filename).pipe(
-                Effect.map((info) => ({
-                  isDirectory: info.type === "Directory",
-                  isFile: info.type === "File",
-                  isSymlink: false,
-                  size: Number(info.size),
-                  mtime: Option.getOrNull(info.mtime),
-                })),
-              ),
-            ),
-          lstatSync: () => ({
-            isDirectory: false,
-            isFile: true,
-            isSymlink: false,
-            size: 1,
-            mtime: null,
-          }),
+          lstat: (filename: string) => run(stat(filename)),
+          lstatSync: (filename: string) => {
+            const info = tree.get(filename);
+            if (info === undefined) throw new MissingFixture();
+            return info;
+          },
           readDir: (filename: string) =>
             Stream.toAsyncIterable(
               Stream.fromIterableEffect(Effect.promise(() => run(fs.readDirectory(filename)))).pipe(
@@ -723,7 +727,7 @@ const dateAt = (epochMs: number) => DateTime.toDateUtc(DateTime.makeUnsafe(epoch
 describe("stack-owned functions bootstrap worker reuse", () => {
   const serve = (
     env: Record<string, string>,
-    fixture: Pick<SourceFixture, "unreadable" | "logs" | "names" | "statModes"> = {},
+    fixture: Pick<SourceFixture, "unreadable" | "logs" | "names" | "stats"> = {},
   ) =>
     Effect.gen(function* () {
       let modifiedAtMs = 1_767_225_600_000;
@@ -766,16 +770,19 @@ describe("stack-owned functions bootstrap worker reuse", () => {
 
   it.live("awaits one stat in 32 of a large folder and stats no ignored entry", () =>
     Effect.gen(function* () {
-      const statModes: Array<"sync" | "async"> = [];
+      const stats: Array<{ readonly path: string; readonly mode: "sync" | "async" }> = [];
       const { invoke } = yield* serve(
         {},
         {
           names: ["node_modules", ".git", ...Array.from({ length: 256 }, (_, i) => `f${i}.ts`)],
-          statModes,
+          stats,
         },
       );
       yield* invoke;
-      expect(statModes).toEqual(
+      const paths = stats.map(({ path }) => path);
+      expect(paths).not.toContain("/functions/node_modules");
+      expect(paths).not.toContain("/functions/.git");
+      expect(stats.filter(({ path }) => namedFile.test(path)).map(({ mode }) => mode)).toEqual(
         Array.from({ length: 256 }, (_, i) => (i % 32 === 0 ? "async" : "sync")),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
