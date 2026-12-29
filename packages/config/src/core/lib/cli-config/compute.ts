@@ -12,8 +12,8 @@ const computeEntry = Schema.Struct({
     Schema.String.annotate({
       description: dedent`
         Runtime the compute is built on: \`dockerfile\` to build the directory's own
-        Dockerfile, or one of the catalog runtimes (\`node\`, \`deno\`). Guessed from
-        marker files when unset.
+        Dockerfile, or one of the catalog runtimes (\`node\`, \`deno\`, \`functions\`).
+        Guessed from marker files when unset.
       `,
       examples: ["node"],
       tags,
