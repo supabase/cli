@@ -1,5 +1,5 @@
 import { FlagDocumentation } from "../../../command-internal/flag-documentation.ts";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -10,13 +10,14 @@ import { linkedProjectCache } from "../../../telemetry/linked-project-cache.laye
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { removedFlag } from "../../../command-internal/removed-command.ts";
-import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
+import { aqua } from "../../../command-internal/colors.ts";
 import { parseSchemaFlags } from "../../../command-internal/schema-flags.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { dbPull, resolveRemovedExperimental } from "./pull.handler.ts";
-import { dbPullRuntimeLayer } from "./pull.layers.ts";
+import { dbPull } from "./pull.handler.ts";
+import { dbPullRuntime, PullPreflight, pullPreflightLayer } from "./pull.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -82,9 +83,48 @@ const DECLARATIVE_SUGGESTION =
 const EXPERIMENTAL_SUGGESTION =
   "Use --declarative to pull per-object schema files, or pass --experimental=false (or unset SUPABASE_EXPERIMENTAL) for a migration pull.";
 
-// Rejected on a credential-free runtime: `dbPullRuntimeLayer` loads the profile and command
-// settings eagerly, so building it first could fail before the removal message.
-const removedFlagLayer = Layer.mergeAll(commandRuntimeLayer(["db", "pull"]), telemetryStateLayer);
+export const dbPullDeclaration = {
+  config,
+  output: Schema.Union([
+    Schema.Struct({
+      declarative: Schema.Literal(true),
+      schemaWritten: Schema.String,
+      remoteHistoryUpdated: Schema.Literal(false),
+      engine: Schema.Literal("pg-delta"),
+      message: Schema.Literal("Declarative schema pulled."),
+    }),
+    Schema.Struct({
+      declarative: Schema.Literal(false),
+      schemaWritten: Schema.String,
+      schemaFiles: Schema.Array(Schema.String),
+      remoteHistoryUpdated: Schema.Boolean,
+      engine: Schema.Literals(["pg-delta", "migra"]),
+      message: Schema.Literal("Schema pulled."),
+    }),
+  ]),
+  handler: (flags: DbPullFlags) =>
+    Effect.gen(function* () {
+      const { projectEnv } = yield* yield* PullPreflight;
+      return yield* dbPull(flags, projectEnv);
+    }),
+  hooks: {
+    onFlagsParsed: (flags: DbPullFlags) =>
+      Effect.gen(function* () {
+        if (Option.isSome(flags.usePgDelta)) {
+          return yield* removedFlag("--use-pg-delta", DECLARATIVE_SUGGESTION);
+        }
+        const { experimental } = yield* yield* PullPreflight;
+        if (experimental) {
+          return yield* removedFlag(
+            "The --experimental structured-dump mode of db pull",
+            EXPERIMENTAL_SUGGESTION,
+          );
+        }
+      }),
+    onResultReady: (_result: unknown, { ux }: ResultReadyContext) =>
+      ux.writeStdoutLine(() => `Finished ${aqua("supabase db pull")}.`),
+  },
+};
 
 export const dbPullCommand = Command.make("pull", config).pipe(
   withSearchHints({
@@ -99,36 +139,8 @@ export const dbPullCommand = Command.make("pull", config).pipe(
     "Migration mode compares supabase/migrations with the selected live database (the local database by default, or the one --remote selects), writes the complete difference as migration files, and records them in that database's migration history; a hosted database asks for confirmation first, or needs --yes in a non-interactive run. --declarative instead replaces the declarative schema tree and does not create migrations or update migration history.",
   ),
   Command.withShortDescription("Pull schema from a database"),
-  Command.withHandler((flags) => {
-    const rejectRemoved = <E, R>(rejection: Effect.Effect<never, E, R>) =>
-      rejection.pipe(
-        withCommandTelemetry({ flags, config }),
-        withJsonErrorHandling,
-        Effect.provide(removedFlagLayer),
-      );
-
-    if (Option.isSome(flags.usePgDelta)) {
-      return rejectRemoved(removedFlag("--use-pg-delta", DECLARATIVE_SUGGESTION));
-    }
-    return resolveRemovedExperimental(flags).pipe(
-      Effect.matchEffect({
-        onFailure: (error) => rejectRemoved(Effect.fail(error)),
-        onSuccess: ({ experimental, projectEnv }) =>
-          experimental
-            ? rejectRemoved(
-                removedFlag(
-                  "The --experimental structured-dump mode of db pull",
-                  EXPERIMENTAL_SUGGESTION,
-                ),
-              )
-            : dbPull(flags, projectEnv).pipe(
-                withCommandTelemetry({ flags, config }),
-                withJsonErrorHandling,
-                Effect.provide(dbPullRuntimeLayer),
-              ),
-      }),
-    );
-  }),
+  withManagedHandler({ ...dbPullDeclaration, runtime: dbPullRuntime }),
+  Command.provide(pullPreflightLayer),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),

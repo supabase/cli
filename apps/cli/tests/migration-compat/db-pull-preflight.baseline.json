@@ -1,0 +1,39 @@
+{
+  "revision": "6c351ef5ee28fe98afa1cab7e5021959ebb7efb1",
+  "argv": [
+    "--workdir",
+    "<workdir>",
+    "db",
+    "pull",
+    "--profile",
+    "missing-profile",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "missing-profile/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProfileLoadError\",\"message\":\"unknown profile \\\"missing-profile\\\"\",\"suggestion\":\"Use a built-in profile (supabase, supabase-staging, supabase-local, snap) or a path to a .yaml, .yml, or .json profile file. Check the --profile value.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "removed-env/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"The --experimental structured-dump mode of db pull was removed.\",\"suggestion\":\"Use --declarative to pull per-object schema files, or pass --experimental=false (or unset SUPABASE_EXPERIMENTAL) for a migration pull.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "missing-profile/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProfileLoadError\",\"message\":\"unknown profile \\\"missing-profile\\\"\",\"suggestion\":\"Use a built-in profile (supabase, supabase-staging, supabase-local, snap) or a path to a .yaml, .yml, or .json profile file. Check the --profile value.\"},\"timestamp\":\"2026-12-28T17:39:17.187Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "removed-env/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"The --experimental structured-dump mode of db pull was removed.\",\"suggestion\":\"Use --declarative to pull per-object schema files, or pass --experimental=false (or unset SUPABASE_EXPERIMENTAL) for a migration pull.\"},\"timestamp\":\"2026-12-28T17:39:17.222Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}
