@@ -2497,7 +2497,7 @@ const deployViaDocker = Effect.fn("functions.deploy.viaDocker")(function* (
   }
 });
 
-const filterPruneCandidates = Effect.fn("functions.deploy.pruneCandidates")(function* (
+function filterPruneCandidates(
   configs: ReadonlyArray<ResolvedDeployFunctionConfig>,
   remoteFunctions: ReadonlyArray<RemoteFunction>,
 ) {
@@ -2505,7 +2505,7 @@ const filterPruneCandidates = Effect.fn("functions.deploy.pruneCandidates")(func
   return remoteFunctions
     .filter((remote) => remote.status !== "REMOVED" && !localSlugs.has(remote.slug))
     .map((remote) => remote.slug);
-});
+}
 
 const pruneFunctions = Effect.fn("functions.deploy.prune")(function* (
   projectRef: string,
@@ -2669,7 +2669,7 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
     dependencies.apiMaxRetries,
   );
   const toDeploy = configs.filter((config) => config.enabled).map((config) => config.slug);
-  const toPrune = flags.prune ? yield* filterPruneCandidates(configs, remoteFunctions) : [];
+  const toPrune = flags.prune ? filterPruneCandidates(configs, remoteFunctions) : [];
   if (toDeploy.length > 0 || toPrune.length > 0) {
     yield* requireDeployConsent(toDeploy, toPrune);
   }
