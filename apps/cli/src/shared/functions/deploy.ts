@@ -2362,7 +2362,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
               return Effect.succeed(Option.none<BulkUpdateFunction>());
             }
 
-            return toBulkUpdateItem(result.fn).pipe(Effect.map(Option.some));
+            return toBulkUpdateItem(result.fn).pipe(Effect.asSome);
           }),
         );
       }).pipe(
