@@ -230,10 +230,10 @@ const readMigration = Effect.fnUntraced(function* (workdir: string, file: string
   return yield* fs.readFileString(yield* migrationPath(workdir, file));
 });
 
-const seedExistingMigration = Effect.fnUntraced(function* (workdir: string) {
+const seedExistingMigration = Effect.fnUntraced(function* (workdir: string, file = "existing.sql") {
   const fs = yield* FileSystem.FileSystem;
   yield* fs.makeDirectory(yield* migrationsDir(workdir), { recursive: true });
-  yield* fs.writeFileString(yield* migrationPath(workdir, "existing.sql"), "select 1;\n");
+  yield* fs.writeFileString(yield* migrationPath(workdir, file), "select 1;\n");
 });
 
 const writeProjectFile = Effect.fnUntraced(function* (workdir: string, name: string, body: string) {
@@ -303,13 +303,15 @@ describe("migration fetch", () => {
       rows: [{ version: "20240101000000", name: "init", statements: ["create table a"] }],
     });
     return Effect.gen(function* () {
-      yield* seedExistingMigration(tmp.current);
+      const file = "20240101000000_init.sql";
+      yield* seedExistingMigration(tmp.current, file);
       const error = yield* migrationFetch(flags({ remote: Option.some({ _tag: "Linked" }) })).pipe(
         Effect.flip,
       );
       expect(error).toBeInstanceOf(OperationCanceledError);
       expect(cache.cachedRef).toBe(VALID_REF);
-      expect(yield* listMigrations(tmp.current)).toEqual(["existing.sql"]);
+      expect(yield* listMigrations(tmp.current)).toEqual([file]);
+      expect(yield* readMigration(tmp.current, file)).toBe("select 1;\n");
     }).pipe(Effect.provide(layer));
   });
 
