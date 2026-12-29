@@ -2417,6 +2417,8 @@ interface DeployViaDockerOptions {
   readonly apiMaxRetries: Option.Option<number>;
   /** Already resolved (explicit flag > `SUPABASE_NETWORK_ID` > generated) — see the caller. */
   readonly networkMode: string;
+  /** Deploy even when the remote bundle hash already matches. */
+  readonly force?: boolean;
   readonly verbose?: boolean;
   readonly styleEmphasis?: (text: string) => string;
   readonly projectEnvValues?: Readonly<Record<string, string>>;
@@ -2434,6 +2436,7 @@ const deployViaDocker = Effect.fn("functions.deploy.viaDocker")(function* (
     api,
     apiMaxRetries,
     networkMode,
+    force = false,
     verbose = false,
     styleEmphasis = (text: string) => text,
     projectEnvValues,
@@ -2463,6 +2466,7 @@ const deployViaDocker = Effect.fn("functions.deploy.viaDocker")(function* (
     });
     const current = remoteBySlug.get(config.slug);
     if (
+      !force &&
       current?.ezbr_sha256 === bundled.metadata.sha256 &&
       (bundled.metadata.verify_jwt === undefined ||
         current.verify_jwt === bundled.metadata.verify_jwt)
@@ -2713,6 +2717,7 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
           api: dependencies.api,
           apiMaxRetries: dependencies.apiMaxRetries,
           networkMode,
+          force: flags.force,
           verbose: debugEnabled,
           styleEmphasis,
           projectEnvValues: context.projectEnvValues,
