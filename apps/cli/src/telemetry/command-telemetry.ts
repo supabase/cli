@@ -560,6 +560,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         const {
           [PropConfigKey]: configKey,
           processControlledFailure,
+          targetGroups,
           ...recordedAttributes
         } = yield* Ref.get(attributes);
         const onSuccess = Exit.isSuccess(exit) ? yield* Ref.get(successAttributes) : undefined;
@@ -609,10 +610,13 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
             ? undefined
             : (failureProjectRef(failureCause) ??
               (entitlement && addonProjectRefFromUpgradeUrl(entitlement.upgrade_url)));
+        const failedGroups =
+          failedProjectRef === undefined || failedProjectRef === targetGroups?.project
+            ? undefined
+            : { project: failedProjectRef };
+        const groups = failedGroups ?? targetGroups;
         const contextWithProject: AnalyticsContext =
-          failedProjectRef === undefined
-            ? analyticsContext
-            : { ...analyticsContext, groups: { project: failedProjectRef } };
+          groups === undefined ? analyticsContext : { ...analyticsContext, groups };
         const captureContext = Option.match(stitchedDistinctId, {
           onNone: () => contextWithProject,
           onSome: (distinct_id) => ({ ...contextWithProject, distinct_id }),

@@ -283,8 +283,12 @@ During `supabase link`, the CLI:
 - emits `cli_project_linked`
 - uses scoped analytics context so later captures in the same invocation can reuse those groups
 
-For later commands, the analytics layer can also derive groups from the cached linked project
-state when available.
+For later commands, `cli_command_executed` and `cli_upgrade_suggested` take their project group
+from the project a failure names, then the project the command resolved as its target (a project
+flag, or a database URL on a hosted Supabase host), then the cached linked project state. The
+organization is added when the link covers the target. A database URL itself is never sent, only
+the project ref it names. Events captured while a command is still running use the cached linked
+project state.
 
 ## Consent and State
 

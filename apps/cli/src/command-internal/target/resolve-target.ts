@@ -5,7 +5,9 @@ import { CommandSettings } from "../../config/command-settings.service.ts";
 import { PROJECT_REF_PATTERN, type ProjectRefSource } from "../../config/project-ref.service.ts";
 import { CommandTarget } from "../../shared/output/command-target.service.ts";
 import { readLinkSnapshotSoft } from "../../shared/config/link-snapshot.ts";
-import { resolveHostedRemote, selectTarget } from "./remote-resolution.ts";
+import { isHostedDbHost } from "../supabase-tls.ts";
+import { recordTargetProject, resolveHostedRemote, selectTarget } from "./remote-resolution.ts";
+import { refFromDbUrl } from "./target-deprecation.ts";
 import type { TargetFlagValues } from "./target-flags.ts";
 import { linkedAlternativeHint } from "./target-identity.ts";
 import { TargetPolicy } from "./target-policy.ts";
@@ -47,6 +49,14 @@ const hintLinkedAlternative = Effect.fnUntraced(function* () {
   const cell = yield* Effect.serviceOption(CommandTarget);
   if (Option.isNone(cell)) return;
   yield* cell.value.hintLocal(linkedAlternativeHint({ ref: linkedRef.value, cache: link.parent }));
+});
+
+// `refFromDbUrl` reads a pooler user on any host, so the host is checked before the ref is sent.
+const recordDbUrlProject = Effect.fnUntraced(function* (url: string) {
+  const { projectHost, poolerHost } = yield* CommandSettings;
+  const ref = refFromDbUrl(url, projectHost);
+  if (ref === undefined || !isHostedDbHost(new URL(url).hostname, projectHost, poolerHost)) return;
+  yield* recordTargetProject({ ref });
 });
 
 /** The selector that picked a remote target, named the way the user typed it. */
@@ -100,6 +110,7 @@ export const resolveTarget = Effect.fn("Target.resolve")(function* (flags: Targe
       return yield* finish({ kind: "local" }, "flag");
     case "DbUrl":
       yield* rejectRemoteStackSelector(flags);
+      yield* recordDbUrlProject(selection.url);
       return yield* finish({ kind: "db-url", url: Redacted.make(selection.url) }, "flag");
     case "Default":
       yield* rejectStackSelectorOnLegacy;

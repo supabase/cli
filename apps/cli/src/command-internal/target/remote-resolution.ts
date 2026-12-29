@@ -12,6 +12,7 @@ import {
 } from "../../shared/runtime/command-runtime.service.ts";
 import { formatNamedRef, sanitizeInlineName } from "../http-errors.ts";
 import { readLinkSnapshotSoft } from "../../shared/config/link-snapshot.ts";
+import { recordCommandTelemetry } from "../../telemetry/command-telemetry-attributes.ts";
 import { readCachedLinkedProject, resolveLinkedParentRef } from "../parent-project-ref.ts";
 import { BRANCH_PROJECT_REF_PATTERN } from "../ref-patterns.ts";
 import {
@@ -291,10 +292,36 @@ export const resolveRemoteTarget = Effect.fn("Target.resolveRemote")(function* (
 });
 
 /**
+ * Tags the command's post-run events with the project it acts on. The organization is known
+ * only for the linked ref, its cached parent project, or a branch found under either.
+ */
+export const recordTargetProject = Effect.fnUntraced(function* (target: {
+  readonly ref: string;
+  readonly parentRef?: string | undefined;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { workdir } = yield* CommandSettings;
+  const link = yield* readLinkSnapshotSoft(fs, path, workdir);
+  const linkedProject = Option.getOrUndefined(link.parent);
+  const linkedRefs = [Option.getOrUndefined(link.ref), linkedProject?.ref];
+  const coveredByLink =
+    linkedRefs.includes(target.ref) ||
+    (target.parentRef !== undefined && linkedRefs.includes(target.parentRef));
+  const organization = coveredByLink ? linkedProject?.organizationId : undefined;
+  yield* recordCommandTelemetry({
+    targetGroups: {
+      project: target.ref,
+      ...(organization === undefined ? {} : { organization }),
+    },
+  });
+});
+
+/**
  * Resolves a hosted selection to its project: a bare `--remote` first checks that the word after
  * it does not name a branch, then the value's own lookup runs.
  */
 export const resolveHostedRemote = Effect.fnUntraced(function* (remote: HostedRemote) {
   if (remote._tag === "Linked") yield* rejectAmbiguousRemote();
-  return yield* resolveRemoteTarget(remote);
+  return yield* resolveRemoteTarget(remote).pipe(Effect.tap(recordTargetProject));
 });

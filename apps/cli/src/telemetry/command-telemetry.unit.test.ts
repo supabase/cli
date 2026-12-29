@@ -45,7 +45,7 @@ import {
   recordFailureBeforeHandler,
   withCommandTelemetry,
 } from "./command-telemetry.ts";
-import { recordCommandTelemetry } from "./command-telemetry-attributes.ts";
+import { recordCommandTelemetry, type TargetGroups } from "./command-telemetry-attributes.ts";
 import { stackBackendLayer } from "../command-internal/stack-backend.ts";
 import {
   QUERY_OUTPUT_FORMATS,
@@ -1222,6 +1222,56 @@ describe("withCommandTelemetry", () => {
     );
   });
 
+  describe("a recorded target", () => {
+    const target = { project: "abcdefghijklmnopqrst", organization: "orgidorgidorgidorgid" };
+    const missingRole = (projectRef: string) =>
+      Effect.fail(
+        new DbConfigLoginRoleMissingPrivilegedRoleError({
+          message: "missing role",
+          suggestion: "use a password",
+          projectRef,
+        }),
+      );
+
+    it.live.each([
+      { name: "becomes the groups of a success", program: Effect.void, groups: target },
+      {
+        name: "keeps its organization when the failure names the same project",
+        program: missingRole(target.project),
+        groups: target,
+      },
+      {
+        name: "yields to a failure that names another project",
+        program: missingRole("otherotherotherother"),
+        groups: { project: "otherotherotherother" },
+      },
+    ])("$name", ({ program, groups }) => {
+      const analytics = mockContextualAnalytics();
+      return recordCommandTelemetry({ targetGroups: target }).pipe(
+        Effect.andThen(program),
+        withCommandTelemetry(),
+        Effect.provide(
+          Layer.mergeAll(
+            analytics.layer,
+            mockProcessControl().layer,
+            mockOutput({ format: "text" }).layer,
+            Stdio.layerTest({ args: Effect.succeed(["migration", "list"]) }),
+            commandRuntimeLayer(["migration", "list"]).pipe(Layer.provide(Platform.cryptoLayer)),
+          ),
+        ),
+        Effect.exit,
+        Effect.tap(() =>
+          Effect.sync(() => {
+            const properties = analytics.captured[0]?.properties;
+            expect(properties?.["groups"]).toEqual(groups);
+            expect(properties).not.toHaveProperty("targetGroups");
+          }),
+        ),
+        Effect.asVoid,
+      );
+    });
+  });
+
   it.live("preserves the command failure when telemetry capture defects", () => {
     const failure = new DbDumpRunError({ message: "command failure" });
 
@@ -1599,9 +1649,10 @@ describe("withCommandTelemetry", () => {
         upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
       },
     });
-    const runGated = (failure = gatedFailure) => {
+    const runGated = (failure = gatedFailure, targetGroups?: TargetGroups) => {
       const analytics = mockContextualAnalytics();
-      return Effect.fail(failure).pipe(
+      return recordCommandTelemetry(targetGroups === undefined ? {} : { targetGroups }).pipe(
+        Effect.andThen(Effect.fail(failure)),
         withCommandTelemetry(),
         Effect.provide(
           Layer.mergeAll(
@@ -1634,6 +1685,19 @@ describe("withCommandTelemetry", () => {
               exit_code: 1,
               error_category: "plan_limit",
             });
+          }),
+        ),
+      ),
+    );
+
+    it.live("tags both events with the recorded target when the upgrade URL names no project", () =>
+      runGated(gatedFailure, { project: "abcdefghijklmnopqrst" }).pipe(
+        Effect.tap((captured) =>
+          Effect.sync(() => {
+            expect(captured.map((event) => event.properties?.["groups"])).toEqual([
+              { project: "abcdefghijklmnopqrst" },
+              { project: "abcdefghijklmnopqrst" },
+            ]);
           }),
         ),
       ),

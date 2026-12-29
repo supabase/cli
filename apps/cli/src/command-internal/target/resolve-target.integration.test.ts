@@ -41,6 +41,10 @@ import {
   ErrorActionabilityId,
   statusCodeActionability,
 } from "../../shared/telemetry/error-actionability.ts";
+import {
+  CommandTelemetryAttributes,
+  type TargetGroups,
+} from "../../telemetry/command-telemetry-attributes.ts";
 import type { RemoteValue } from "./remote-value.ts";
 import { resolveTarget } from "./resolve-target.ts";
 import { type StackBackend, stackBackendLayer } from "../stack-backend.ts";
@@ -115,7 +119,11 @@ const run = (
     readonly linked?: boolean;
     readonly projectId?: Option.Option<string>;
     readonly savedRef?: string;
-    readonly cache?: { readonly ref: string; readonly name?: string };
+    readonly cache?: {
+      readonly ref: string;
+      readonly name?: string;
+      readonly organization_id?: string;
+    };
     readonly args?: ReadonlyArray<string>;
     readonly command?: ReadonlyArray<string>;
     readonly format?: OutputFormat;
@@ -126,9 +134,11 @@ const run = (
     readonly listings?: Readonly<Record<string, Listing>>;
     readonly stack?: string;
     readonly backend?: StackBackend;
+    readonly poolerHost?: string;
   } = {},
 ) =>
   Effect.gen(function* () {
+    let targetGroups: TargetGroups | undefined;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: "resolve-target-" });
@@ -185,6 +195,7 @@ const run = (
             projectId: options.projectId ?? Option.none(),
             ...(options.storedToken === true ? { accessToken: Option.none() } : {}),
             ...(options.stack === undefined ? {} : { stack: options.stack }),
+            ...(options.poolerHost === undefined ? {} : { poolerHost: options.poolerHost }),
           }),
           options.backend === undefined ? Layer.empty : stackBackendLayer(options.backend),
           options.args === undefined
@@ -193,6 +204,12 @@ const run = (
           options.command === undefined ? Layer.empty : commandRuntimeLayer(options.command),
         ),
       ),
+      Effect.provideService(CommandTelemetryAttributes, {
+        record: (values) =>
+          Effect.sync(() => {
+            targetGroups = values.targetGroups ?? targetGroups;
+          }),
+      }),
       Effect.withTracer(tracer),
       Effect.withTracerEnabled(true),
       Effect.exit,
@@ -200,6 +217,7 @@ const run = (
     const attributes = spans.find((span) => span.name === "Target.resolve")?.attributes;
     return {
       exit,
+      targetGroups,
       stdout: out.stdoutText,
       stderr: out.stderrText,
       warnings: stripAnsi(out.stderrText)
@@ -1125,6 +1143,84 @@ describe("resolveTarget", () => {
       expect(failureOf(result.exit)).toMatchObject({ _tag: "TargetSelectorConflictError" });
     }),
   );
+
+  describe("the project recorded for the post-run events", () => {
+    const ORG_ID = "orgidorgidorgidorgid";
+    const PARENT_REF = "parentparentparentpa";
+    const poolerUser = (host: string) =>
+      `postgresql://postgres.${FLAG_REF}:hunter2@${host}:6543/postgres`;
+    const linkedTo = (ref: string) => ({
+      savedRef: FILE_REF,
+      cache: { ref, organization_id: ORG_ID },
+    });
+
+    it.effect.each([
+      { name: "a direct host", url: SECRET_URL, project: "abcdefghijklmnopqrst" },
+      {
+        name: "a pooler user on the pooler domain",
+        url: poolerUser("aws-0-us-east-1.pooler.supabase.com"),
+        project: FLAG_REF,
+      },
+      { name: "a pooler user on a foreign host", url: poolerUser("db.example.com") },
+      {
+        name: "a pooler user on a look-alike domain",
+        url: poolerUser("aws-0.pooler.evilsupabase.com"),
+      },
+      {
+        name: "a pooler user under a profile with no pooler host",
+        url: poolerUser("aws-0-us-east-1.pooler.supabase.com"),
+        poolerHost: "",
+      },
+    ])("reads a database URL with $name", ({ url, project, poolerHost }) =>
+      Effect.gen(function* () {
+        const result = yield* run(
+          "selectable",
+          { ...none, ...remote({ _tag: "DbUrl", url }) },
+          poolerHost === undefined ? {} : { poolerHost },
+        );
+        expect(result.targetGroups).toEqual(project === undefined ? undefined : { project });
+      }),
+    );
+
+    it.effect.each([
+      {
+        name: "the linked project, with its organization",
+        value: { _tag: "Linked" } as const,
+        options: linkedTo(FILE_REF),
+        expected: { project: FILE_REF, organization: ORG_ID },
+      },
+      {
+        name: "another project, without an organization",
+        value: { _tag: "Ref", ref: FLAG_REF } as const,
+        options: linkedTo(FILE_REF),
+        expected: { project: FLAG_REF },
+      },
+      {
+        name: "a branch under the linked project by its own ref, with the organization",
+        value: { _tag: "Branch", name: "feature-x" } as const,
+        options: { ...linkedTo(FILE_REF), branches: [fileBranch("feature-x")] },
+        expected: { project: BRANCH_REF, organization: ORG_ID },
+      },
+      {
+        name: "a checkout linked to a branch, with its parent's organization",
+        value: { _tag: "Linked" } as const,
+        options: linkedTo(PARENT_REF),
+        expected: { project: FILE_REF, organization: ORG_ID },
+      },
+    ])("records $name", ({ value, options, expected }) =>
+      Effect.gen(function* () {
+        const result = yield* run("selectable", { ...none, ...remote(value) }, options);
+        expect(result.targetGroups).toEqual(expected);
+      }),
+    );
+
+    it.effect("records nothing for the local target", () =>
+      Effect.gen(function* () {
+        const result = yield* run("selectable", none, linkedTo(FILE_REF));
+        expect(result.targetGroups).toBeUndefined();
+      }),
+    );
+  });
 
   describe("the default-local banner", () => {
     it.effect("hints at --remote when the checkout is linked", () =>

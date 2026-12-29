@@ -18,6 +18,15 @@ const PINNED_PROFILES: ReadonlySet<ProfileName> = new Set<ProfileName>([
   "snap",
 ]);
 
+/** An empty pooler host matches no host: a profile without one treats only direct hosts as hosted. */
+export function isHostedDbHost(rawHost: string, projectHost: string, poolerHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/\.$/, "");
+  const domain = getDomain(host);
+  return (
+    isDirectDbHost(host, projectHost) || (domain !== null && domain.toLowerCase() === poolerHost)
+  );
+}
+
 /**
  * Pins the bundled Supabase CA (`require` plus an inline root CA, which the driver and `pg_dump`
  * promote to `verify-ca`) on a remote connection, linked or `--db-url`, to a hosted Supabase
@@ -34,12 +43,7 @@ export function pinSupabaseTls(conn: PgConnInput, profile: string): PgConnInput 
   ) {
     return conn;
   }
-  const host = conn.host.toLowerCase().replace(/\.$/, "");
-  const domain = getDomain(host);
-  const hosted =
-    isDirectDbHost(host, projectHost(profile)) ||
-    (domain !== null && domain.toLowerCase() === poolerHost(profile));
-  if (!hosted) return conn;
+  if (!isHostedDbHost(conn.host, projectHost(profile), poolerHost(profile))) return conn;
   return conn.sslrootcert !== undefined || conn.sslrootcertInline !== undefined
     ? { ...conn, sslmode: "require" }
     : { ...conn, sslmode: "require", sslrootcertInline: rootCaBundle() };

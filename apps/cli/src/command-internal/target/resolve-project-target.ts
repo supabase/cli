@@ -1,7 +1,12 @@
 import { Effect, Option } from "effect";
 
 import { resolveParentScopedProjectRef } from "./parent-scoped-project-ref.ts";
-import { rejectRefShapedRemote, resolveHostedRemote, selectTarget } from "./remote-resolution.ts";
+import {
+  recordTargetProject,
+  rejectRefShapedRemote,
+  resolveHostedRemote,
+  selectTarget,
+} from "./remote-resolution.ts";
 import type { ProjectTargetFlagValues } from "./target-flags.ts";
 import { TargetNeedsProjectError } from "./target.errors.ts";
 
@@ -98,5 +103,7 @@ export function resolveProjectTarget(
   options?: ParentProjectTargetOptions | DetailedProjectTargetOptions,
 ) {
   if (options === undefined) return Effect.map(resolveHosted(flags), (target) => target.ref);
-  return "parent" in options ? resolveParent(flags) : resolveHosted(flags);
+  return "parent" in options
+    ? resolveParent(flags).pipe(Effect.tap((ref) => recordTargetProject({ ref })))
+    : resolveHosted(flags);
 }
