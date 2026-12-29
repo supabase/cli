@@ -101,6 +101,7 @@ describe("resolvePostgresUser", () => {
   it("detects a Modal Sandbox and scans for its node account, since it has no preferred user", () => {
     expect(userOf(modal, [root, entry("node", 1000)])).toBe("node");
     expect(userOf({ ...sandbox, ...modal, IS_SANDBOX: "1" }, [postgres, ubuntu])).toBe("postgres");
+    expect(userOf({ ...sandbox, ...modal }, [postgres, ubuntu])).toBe("ubuntu");
   });
 
   it("suggests creating an account when a Modal Sandbox has none usable", () => {
