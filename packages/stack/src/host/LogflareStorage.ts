@@ -47,9 +47,7 @@ export const analyticsDatabase = Effect.fnUntraced(function* (
     addressParameters.test(name),
   );
   for (const name of replaced) url.searchParams.delete(name);
-  // A socket directory is passed as the `host` parameter, which takes precedence over the hostname.
-  if (bound.kind === "unix") url.searchParams.set("host", bound.path);
-  else url.hostname = bound.host ?? "127.0.0.1";
+  url.hostname = bound.host ?? "127.0.0.1";
   url.port = String(bound.port);
   return { url: url.toString() } satisfies AnalyticsDatabase;
 });

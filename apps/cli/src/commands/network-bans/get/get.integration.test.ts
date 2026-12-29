@@ -1,8 +1,7 @@
 import { type V1ListAllNetworkBansOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Layer, Exit, FileSystem, Option, Schema } from "effect";
 
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
@@ -21,7 +20,21 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { networkBansGet } from "./get.handler.ts";
+import { networkBansGetDelivery, type NetworkBansGetFlags } from "./get.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const networkBansGet = (flags: NetworkBansGetFlags) =>
+  CommandExecutor.use((executor) => executor.run(networkBansGetDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["network-bans", "get"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -159,11 +172,7 @@ describe("network-bans get integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* networkBansGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({
-        banned_ipv4_addresses: ["192.168.0.1", "192.168.0.2"],
-      });
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({ ...SAMPLE_BANS, message: "" });
       // TS-native machine-readable modes skip the stderr heading.
       expect(out.stderrText).toBe(unverifiedTargetBanner());
     }).pipe(Effect.provide(layer));
@@ -173,11 +182,9 @@ describe("network-bans get integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* networkBansGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({
-        banned_ipv4_addresses: ["192.168.0.1", "192.168.0.2"],
-      });
+      expect(out.events.filter((event) => event.type === "result")).toMatchObject([
+        { data: { ...SAMPLE_BANS, message: "" } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -312,13 +319,14 @@ describe("network-bans get integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("emits exactly one JSON failure for HTTP 503", () => {
     const { layer, out } = setup({ format: "json", status: 503 });
     return Effect.gen(function* () {
-      yield* networkBansGet({ remote: Option.none(), projectRef: Option.none() }).pipe(
-        withJsonErrorHandling,
+      const exit = yield* Effect.exit(
+        networkBansGet({ remote: Option.none(), projectRef: Option.none() }),
       );
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(out.failures).toMatchObject([{ code: "NetworkBansGetUnexpectedStatusError" }]);
     }).pipe(Effect.provide(layer));
   });
 

@@ -10,9 +10,12 @@ import {
   takeSharedLock,
 } from "./drivers/Sqlite.ts";
 
-class LockBusy extends Schema.TaggedError<LockBusy>()("Namespace.LockBusy", {
-  message: Schema.String,
-}) {}
+class LockBusy extends Schema.TaggedError<LockBusy, { readonly brand: unique symbol }>()(
+  "Namespace.LockBusy",
+  {
+    message: Schema.String,
+  },
+) {}
 
 /** Whether `error` is a lock acquisition failure because another holder kept the lock for the whole budget. */
 export const isLockBusy = (error: NamespaceError): boolean => Schema.is(LockBusy)(error.cause);
@@ -63,9 +66,7 @@ const holdWith = (
         yield* acquireLock(file, "create").pipe(
           Scope.provide(attempt),
           Effect.flatMap(take),
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void,
-          ),
+          Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
         );
       }),
     ).pipe(

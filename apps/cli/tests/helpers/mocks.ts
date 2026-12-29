@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import process from "node:process";
-import { BunCrypto, BunPath, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { ConfigEnvPins, definedEnv } from "./config-env-pins.ts";
 import {
   Console,
@@ -13,6 +13,8 @@ import {
   Path,
   Random,
   Schema,
+  Sink,
+  Stdio,
   Stream,
 } from "effect";
 import type { CliProjectEnvironment, CliProjectPaths } from "@supabase/config";
@@ -72,7 +74,7 @@ const { defaultTestHomeDir, defaultTestConfigDir } = Effect.runSync(
       `supabase-cli-test-home-${process.pid.toString(36)}-${suffix}`,
     );
     return { defaultTestHomeDir: homeDir, defaultTestConfigDir: path.join(homeDir, ".supabase") };
-  }).pipe(Effect.provide(BunPath.layer)),
+  }).pipe(Effect.provide(Platform.pathLayer)),
 );
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -228,16 +230,18 @@ export function mockProcessControl(
   };
 }
 
+const optionalMessage = (message: string | undefined) => (message === undefined ? {} : { message });
+
 export function mockOutput(
   opts: {
     format?: OutputFormat;
     interactive?: boolean;
     confirmRelogin?: boolean;
     confirmLogout?: boolean;
-    promptTextFail?: boolean;
     promptConfirmFail?: boolean;
     promptTextResponses?: ReadonlyArray<string>;
     promptSelectResponses?: ReadonlyArray<string>;
+    promptSelectInterrupt?: boolean;
     promptPasswordResponses?: ReadonlyArray<string>;
     promptConfirmResponses?: ReadonlyArray<boolean>;
   } = {},
@@ -245,8 +249,15 @@ export function mockOutput(
   const messages: OutputMessage[] = [];
   const failures: Array<Parameters<ReturnType<typeof Output.of>["fail"]>[0]> = [];
   const progressEvents: ProgressEvent[] = [];
+  const taskSettlements: Array<{ type: "clear" | "fail" | "cancel"; message?: string }> = [];
   const events: OutputEvent[] = [];
   const rawChunks: Array<{ text: string; stream: "stdout" | "stderr" }> = [];
+  const stderrAtConfirm: string[] = [];
+  const stderrText = () =>
+    rawChunks
+      .filter((c) => c.stream === "stderr")
+      .map((c) => c.text)
+      .join("");
   const promptConfirmCalls: Array<{
     message: string;
     opts?: { defaultValue?: boolean };
@@ -264,6 +275,7 @@ export function mockOutput(
           autocompleteThreshold?: number;
           placeholder?: string;
           maxItems?: number;
+          silentCancel?: boolean;
         }
       | undefined;
   }> = [];
@@ -319,6 +331,7 @@ export function mockOutput(
               }),
             fail: (nextMessage?: string) =>
               Effect.sync(() => {
+                taskSettlements.push({ type: "fail", ...optionalMessage(nextMessage) });
                 if (nextMessage !== undefined) {
                   messages.push({ type: "error", message: nextMessage });
                 }
@@ -331,11 +344,14 @@ export function mockOutput(
               }),
             cancel: (nextMessage?: string) =>
               Effect.sync(() => {
+                taskSettlements.push({ type: "cancel", ...optionalMessage(nextMessage) });
                 if (nextMessage !== undefined) {
                   messages.push({ type: "warn", message: nextMessage });
                 }
               }),
-            clear: Effect.void,
+            clear: Effect.sync(() => {
+              taskSettlements.push({ type: "clear" });
+            }),
           };
         }),
       event: (event) =>
@@ -389,38 +405,26 @@ export function mockOutput(
               progressEvents.push({ type: "stop", message: msg });
             }),
         })),
-      promptText: (() => {
-        let callCount = 0;
-        return (
-          message: string,
-          options?: {
-            defaultValue?: string;
-            initialValue?: string;
-            validate?: (v: string) => string | undefined;
-          },
-        ) => {
-          callCount++;
-          promptTextCalls.push({ message, opts: options });
-          // Runs the validate callback so both branches get coverage.
-          if (options?.validate) {
-            options.validate(""); // returns an error message
-            options.validate("123456"); // returns undefined
-          }
-          // Fails the verification prompt (2nd call), not the "Press Enter" prompt (1st call).
-          if (opts.promptTextFail && callCount > 1) {
-            return Effect.fail(
-              new NonInteractiveError({
-                detail: "Prompt cancelled",
-                suggestion: "Run in interactive mode",
-              }),
-            );
-          }
-          return Effect.succeed(promptTextResponses.shift() ?? "123456");
-        };
-      })(),
+      promptText: (
+        message: string,
+        options?: {
+          defaultValue?: string;
+          initialValue?: string;
+          validate?: (v: string) => string | undefined;
+        },
+      ) => {
+        promptTextCalls.push({ message, opts: options });
+        // Runs the validate callback so both branches get coverage.
+        if (options?.validate) {
+          options.validate(""); // returns an error message
+          options.validate("123456"); // returns undefined
+        }
+        return Effect.succeed(promptTextResponses.shift() ?? "123456");
+      },
       promptPassword: () => Effect.succeed(promptPasswordResponses.shift() ?? ""),
       promptConfirm: (message, promptOptions) =>
         Effect.sync(() => {
+          stderrAtConfirm.push(stderrText());
           promptConfirmCalls.push({ message, opts: promptOptions });
         }).pipe(
           Effect.flatMap(() =>
@@ -440,10 +444,13 @@ export function mockOutput(
           ),
         ),
       promptSelect: (message, options, behavior) =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
           promptSelectCalls.push({ message, options, behavior });
+          if (opts.promptSelectInterrupt === true) {
+            return Effect.interrupt;
+          }
           const response = promptSelectResponses.shift();
-          return response ?? options[0]!.value;
+          return Effect.succeed(response ?? options[0]!.value);
         }),
       promptMultiSelect: (_message, options) =>
         Effect.succeed(options.map((option) => option.value)),
@@ -459,8 +466,10 @@ export function mockOutput(
     messages,
     failures,
     progressEvents,
+    taskSettlements,
     events,
     promptConfirmCalls,
+    stderrAtConfirm,
     promptSelectCalls,
     promptTextCalls,
     rawChunks,
@@ -471,10 +480,7 @@ export function mockOutput(
         .join("");
     },
     get stderrText() {
-      return rawChunks
-        .filter((c) => c.stream === "stderr")
-        .map((c) => c.text)
-        .join("");
+      return stderrText();
     },
   };
 }
@@ -739,13 +745,13 @@ export function emptyEnv(env: Readonly<Record<string, string | undefined>> = {})
   const projectLinkStateLayer = mockProjectLinkState();
   const analytics = mockAnalytics();
   return Layer.mergeAll(
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     runtimeInfoLayer,
     cliProjectContextLayer,
     cliProjectHomeLayer,
     projectLinkStateLayer,
-    legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
+    legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
     analytics.layer,
     mockTelemetryRuntime(),
     mockTty(),
@@ -754,9 +760,29 @@ export function emptyEnv(env: Readonly<Record<string, string | undefined>> = {})
       Layer.provide(runtimeInfoLayer),
       Layer.provide(cliProjectContextLayer),
       Layer.provide(envLayer),
-      Layer.provide(BunServices.layer),
+      Layer.provide(Platform.layer),
     ),
   );
+}
+
+/** A `Stdio` layer whose stderr writes are recorded; it receives no input. */
+export function capturedStderr(): {
+  readonly layer: Layer.Layer<Stdio.Stdio>;
+  readonly writes: Array<string>;
+} {
+  const writes: Array<string> = [];
+  const decoder = new TextDecoder();
+  return {
+    writes,
+    layer: Stdio.layerTest({
+      stderr: () =>
+        Sink.forEach((chunk: string | Uint8Array) =>
+          Effect.sync(() => {
+            writes.push(typeof chunk === "string" ? chunk : decoder.decode(chunk));
+          }),
+        ),
+    }),
+  };
 }
 
 /**

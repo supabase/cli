@@ -30,14 +30,12 @@ import { collectText, describeContainerCliFailure, spawnContainerCli } from "../
 import type { DbConfigLoadError } from "../db-config.errors.ts";
 import { DbConnection, type DbSession } from "../db-connection.service.ts";
 import type { PgConnInput } from "../db-connection.service.ts";
-import { CLI_PROJECT_LABEL } from "../docker-ids.ts";
 import type { DockerRun } from "../docker-run.service.ts";
 import { applyMigrations } from "../migration-apply.ts";
 import type { VaultSecret } from "../vault.ts";
 import {
   ensureNetwork,
   createContainer,
-  COMPOSE_PROJECT_LABEL,
   type ContainerError,
   type ContainerOpts,
 } from "./container-lifecycle.ts";
@@ -55,11 +53,13 @@ import {
   type StartSetupLocalDatabaseError,
   resolveDbSetupPrelude,
   setupDatabase,
+  type SetupDatabaseResult,
 } from "./db-setup.ts";
 import {
   buildShadowPostgresContainerSpec,
   type ShadowPostgresContainerSpecInput,
 } from "./postgres.service.ts";
+import { dockerProjectLabels } from "../../shared/functions/functions-docker.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
 
@@ -83,6 +83,7 @@ export class ShadowDbError extends Data.TaggedError("ShadowDbError")<{
     | "port_conflict"
     | "filesystem"
     | "database";
+  readonly suggestion?: string;
   readonly cause?: unknown;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
@@ -211,11 +212,7 @@ export const createShadowDatabase = (
   input: CreateShadowDatabaseInput,
 ): Effect.Effect<ShadowDatabaseHandle, ShadowDbError> =>
   Effect.gen(function* () {
-    const labels = {
-      [CLI_PROJECT_LABEL]: input.projectId,
-      [COMPOSE_PROJECT_LABEL]: input.projectId,
-    };
-    yield* ensureNetwork(spawner, input.networkId, labels);
+    yield* ensureNetwork(spawner, input.networkId, dockerProjectLabels(input.projectId));
     // Both overrides are the shadow baseline cache's and nobody else's — see each field's doc
     // comment on {@link CreateShadowDatabaseInput}.
     const baseSpec = buildShadowPostgresContainerSpec(input);
@@ -224,8 +221,8 @@ export const createShadowDatabase = (
       ...(input.autoRemove === undefined ? {} : { autoRemove: input.autoRemove }),
       ...(input.restoreArchive === undefined ? {} : { preStartArchives: [input.restoreArchive] }),
     };
-    // No name or network alias — see this module's own header. The pgsodium root key (PG15+
-    // only) is delivered straight into the container via `docker cp`
+    // No name or network alias — see this module's own header. The pgsodium root key is
+    // delivered straight into the container via `docker cp`
     // ({@link StartContainerSpec.secretFiles}), same as every other container's secrets.
     const containerOpts: ContainerOpts = {
       projectId: input.projectId,
@@ -505,7 +502,7 @@ interface ShadowSetupRunInput<E> {
   readonly fs: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly workdir: string;
-  /** Labels the shadow's own PG15+ one-shot migrate job containers, same as the real local `db` container's. */
+  /** Labels the shadow's own one-shot migrate job containers, same as the real local `db` container's. */
   readonly projectId: string;
   readonly container: string;
   readonly networkId: string;
@@ -576,11 +573,11 @@ export const setupShadowDatabase = <E>(
     Effect.gen(function* () {
       if (baseline.baselinePresent) return;
       if (baseline.snapshotRequired) {
-        yield* Effect.scoped(
+        const setupResult = yield* Effect.scoped(
           Effect.gen(function* () {
             const setupSession = yield* connectShadowDatabase(input.connConfig);
             const resolved = yield* resolveDbSetupPrelude(input.setup);
-            yield* setupDatabase(
+            return yield* setupDatabase(
               spawner,
               buildShadowSetupDatabaseInput(input, setupSession, resolved),
               options,
@@ -593,7 +590,7 @@ export const setupShadowDatabase = <E>(
             );
           }),
         );
-        yield* baseline.snapshotBaseline;
+        yield* baseline.snapshotBaseline(setupResult);
         return;
       }
       const session = yield* connectShadowDatabase(input.connConfig);
@@ -638,19 +635,23 @@ export interface ShadowBaselineState {
   readonly snapshotRequired: boolean;
   /**
    * Runs after a freshly provisioned baseline and before the template / user
-   * migrations. Takes no session; a real snapshot stops the container.
+   * migrations. Takes no session; a real snapshot stops the container. `setup` is what
+   * provisioning reported: a baseline built from a bundled fallback image is not published
+   * under its pin's key.
    *
    * A failed snapshot degrades silently except when the shadow does not come
    * back — that is a {@link ShadowDbError}.
    */
-  readonly snapshotBaseline: Effect.Effect<void, ShadowDbError, Output | DbConnection>;
+  readonly snapshotBaseline: (
+    setup: SetupDatabaseResult,
+  ) => Effect.Effect<void, ShadowDbError, Output | DbConnection>;
 }
 
 /** The baseline state every uncached caller passes: provision it, snapshot nothing. */
 const SHADOW_BASELINE_COLD: ShadowBaselineState = {
   baselinePresent: false,
   snapshotRequired: false,
-  snapshotBaseline: Effect.void,
+  snapshotBaseline: () => Effect.void,
 };
 
 const shadowBaselineStateName = (baseline: ShadowBaselineState): string =>
@@ -690,11 +691,11 @@ const migrateShadowDatabaseWith = <E>(
       if (!baseline.baselinePresent && baseline.snapshotRequired) {
         // Own scope: the baseline session must be closed before `snapshotBaseline` — see this
         // function's own doc comment.
-        yield* Effect.scoped(
+        const setupResult = yield* Effect.scoped(
           Effect.gen(function* () {
             const setupSession = yield* connectShadowDatabase(input.connConfig);
             const resolved = yield* resolveDbSetupPrelude(input.setup);
-            yield* setupDatabase(
+            return yield* setupDatabase(
               spawner,
               buildShadowSetupDatabaseInput(input, setupSession, resolved),
               setupOptions,
@@ -707,7 +708,7 @@ const migrateShadowDatabaseWith = <E>(
             );
           }),
         );
-        yield* baseline.snapshotBaseline;
+        yield* baseline.snapshotBaseline(setupResult);
       }
       const session = yield* connectShadowDatabase(input.connConfig);
       if (!baseline.baselinePresent && !baseline.snapshotRequired) {

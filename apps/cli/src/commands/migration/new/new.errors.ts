@@ -11,8 +11,9 @@ import {
  */
 export class MigrationNewWriteError extends Data.TaggedError("MigrationNewWriteError")<{
   readonly message: string;
+  readonly reason: "invalid-name" | "io";
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
-    return actionability.permission;
+    return this.reason === "invalid-name" ? actionability.invalidInput : actionability.permission;
   }
 }

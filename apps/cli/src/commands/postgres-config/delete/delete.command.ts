@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Layer } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -8,18 +8,22 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { postgresConfigRead, postgresConfigWrite } from "../postgres-config.shared.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
+import {
+  postgresConfigDelivery,
+  postgresConfigRead,
+  postgresConfigWrite,
+} from "../postgres-config.shared.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../../command-internal/output-formats.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts";
-import {
-  validateOutputFormat,
-  withCommandTelemetry,
-} from "../../../telemetry/command-telemetry.ts";
+import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { postgresConfigDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * CSV-splits each occurrence into config keys, failing at parse time with a diagnostic
@@ -41,7 +45,17 @@ const config = {
 
 export type PostgresConfigDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const runtime = managementApiRuntime(["postgres-config", "delete"]);
+export const postgresConfigDeleteDelivery = {
+  ...postgresConfigDelivery,
+  config,
+  handler: postgresConfigDelete,
+};
 export const postgresConfigDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: ["reset postgres parameters to defaults", "remove custom postgres settings"],
+    keywords: ["revert", "reset to default"],
+  }),
   Command.withDescription("Delete specific Postgres database config overrides."),
   Command.withShortDescription("Delete Postgres database config overrides"),
   withPermissions(
@@ -54,21 +68,15 @@ export const postgresConfigDeleteCommand = Command.make("delete", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      // Validate the -o value before the --experimental gate, so an invalid value is
-      // reported even without --experimental set.
-      yield* validateOutputFormat(RESOURCE_OUTPUT_FORMATS);
-      // managementApiRuntimeLayer eagerly resolves an access token, so it's provided here
-      // (after the gate) rather than via Command.provide, which would build it — and fail
-      // on a missing token — before this generator's first yield* runs.
-      yield* requiredExperimentalAccess.check;
-      return yield* postgresConfigDelete(flags).pipe(
-        withCommandTelemetry({ flags }),
-        Effect.provide(managementApiRuntimeLayer(["postgres-config", "delete"])),
-      );
-    }).pipe(withJsonErrorHandling),
-  ),
-  requiredExperimentalAccess.annotate,
+  withManagedHandler({
+    ...postgresConfigDeleteDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
+  requiredExperimentalAccess.enforce,
+  Command.provideEffectDiscard(validateOutputFormat(RESOURCE_OUTPUT_FORMATS)),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

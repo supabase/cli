@@ -140,6 +140,15 @@ export const serviceJwt = Effect.fn("ServiceConfig.serviceJwt")(
     ).pipe(Effect.mapError((cause) => serviceError("launch", cause))),
 );
 
+export const HeapMb = Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 65_536 }));
+
+/* Replaces the artifact's whole `NODE_OPTIONS` default, so it keeps the
+   `--max-semi-space-size=2` every Node artifact sets alongside its heap limit. */
+export const nodeHeapEnv = (heapMb: number | undefined): Readonly<Record<string, string>> =>
+  heapMb === undefined
+    ? {}
+    : { NODE_OPTIONS: `--max-old-space-size=${heapMb} --max-semi-space-size=2` };
+
 /** A required input that is neither bound by a composition nor provided in config. */
 export const missingInput = (service: string, input: string): ServiceError =>
   new ServiceError({

@@ -1,3 +1,4 @@
+import { apiCommands } from "../../commands/api/generated.ts";
 import { GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES } from "../../commands/gen/types/types.languages.ts";
 
 /**
@@ -11,6 +12,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "sql-paths",
   "schema",
   "level",
+  "ignore",
   "fail-on",
   "type",
   "output-dir",
@@ -30,6 +32,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "algorithm",
   "attribute-mapping-file",
   "auth",
+  "code",
   "config",
   "custom-hostname",
   "db-allow-cidr",
@@ -66,6 +69,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "project-id",
   "project-ref",
   "query-timeout",
+  "reason",
   "region",
   "release-channel",
   "remote-label",
@@ -76,17 +80,21 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "search",
   "secrets-scope",
   "secrets-scope:custom",
+  "session",
   "size",
   "source",
   "sql",
   "status",
+  "severity",
   "sub",
   ...GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES,
   "tail",
   "template",
+  "template-sha",
   "timestamp",
   "to",
   "token",
+  "trace-id",
   "valid-for",
   "version",
   // Built by `issueOptionalTextFlag`, invisible to the static scan.
@@ -96,6 +104,8 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "actual-output",
   "expected-behavior",
   "reproduce",
+  "impact",
+  "found-how",
   "crash-report-id",
   "docker-services",
   "problem",
@@ -110,6 +120,12 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "stack",
   "stack-id",
   "preparation",
+  // Runtime flags of the generated API commands, plus each generated flag that is not a boolean.
+  "body",
+  "timeout",
+  ...apiCommands.flatMap((entry) =>
+    entry.flags.filter((flag) => flag.type !== "boolean").map((flag) => flag.name),
+  ),
 ]);
 
 /** Single-character short flags (no `-` prefix) that consume the next token. */

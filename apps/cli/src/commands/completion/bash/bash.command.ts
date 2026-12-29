@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
@@ -6,7 +7,9 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { CompletionNoDescriptionsFlagDef } from "../completion.flags.ts";
 import { completionBash } from "./bash.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   noDescriptions: CompletionNoDescriptionsFlagDef,
@@ -14,6 +17,11 @@ const config = {
 export type CompletionBashFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const completionBashCommand = Command.make("bash", config).pipe(
+  withSearchHints({
+    intents: ["enable tab completion in bash", "install bash autocomplete via bash_completion.d"],
+    keywords: [],
+  }),
+  withSidebar({ title: "Generate bash script" }),
   Command.withDescription(
     "Generate the autocompletion script for the bash shell.\n\n" +
       "This script depends on the 'bash-completion' package.\n" +
@@ -34,4 +42,5 @@ export const completionBashCommand = Command.make("bash", config).pipe(
   ),
   Command.provide(commandRuntimeLayer(["completion", "bash"])),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

@@ -1,47 +1,70 @@
-#!/usr/bin/env bun
-import { BunServices } from "@effect/platform-bun";
-import { Effect, Exit, Layer, Stdio } from "effect";
+#!/usr/bin/env node
+import * as Platform from "../shared/runtime/platform.ts";
+import { Effect, Exit, Layer, Record as Rec, Stdio } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { runCli } from "../shared/cli/run.ts";
+import { keepClosedPipesNonFatal } from "../shared/runtime/process-control.layer.ts";
 import { upgradeNoticeHook } from "../command-internal/upgrade-notice.ts";
 import { analyticsLayerFor } from "../telemetry/analytics.layer.ts";
 import { defaultCompleteDeps, tryComplete } from "./complete.ts";
-import { resolveProjectStateSelection } from "../command-internal/stack-backend.ts";
-import { resolveComputeEnabled } from "../commands/experimental/compute/compute-backend.ts";
+import {
+  readExperimentalShellOverrides,
+  readProjectConfigFileRef,
+} from "../shared/config/experimental-feature.ts";
 import { cliConfigProviderLayer } from "../shared/config/cli-config-provider.layer.ts";
-import { cliEntrypointForFeatures, rootCommandForFeatures } from "./root.ts";
+import { legacyFeatures, optInGates, resolveSelectedFeatures } from "./feature-gates.ts";
+import { builtInRoot } from "./root-help.ts";
+
+keepClosedPipesNonFatal();
 
 const args = await Effect.runPromise(
   Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio;
     return yield* stdio.args;
-  }).pipe(Effect.provide(BunServices.layer)),
+  }).pipe(Effect.provide(Platform.layer)),
 );
 
-const selectionExit = await Effect.runPromiseExit(
+// One run for the selection and the opt-in advice inputs, so startup builds the services once.
+const { selectionExit, offFeatures, configFile } = await Effect.runPromise(
   Effect.gen(function* () {
-    const { projectState, stackBackend } = yield* resolveProjectStateSelection({
-      args,
-      cwd: process.cwd(),
-    });
-    const computeEnabled = yield* resolveComputeEnabled({
-      args,
-      cwd: process.cwd(),
-    });
-    return { projectState, stackBackend, computeEnabled };
-  }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, cliConfigProviderLayer))),
+    const selectionExit = yield* Effect.exit(
+      Effect.suspend(() => resolveSelectedFeatures({ args, cwd: process.cwd() })),
+    );
+    const features = Exit.isSuccess(selectionExit) ? selectionExit.value : legacyFeatures;
+    const off = Rec.keys(optInGates).filter((feature) => optInGates[feature].isOff(features));
+    if (off.length === 0) return { selectionExit, offFeatures: [], configFile: undefined };
+    const offFeatures = yield* Effect.forEach(off, (feature) =>
+      readExperimentalShellOverrides(feature).pipe(
+        Effect.map((shellOverrides) => ({ feature, shellOverrides })),
+      ),
+    );
+    const configFile = yield* readProjectConfigFileRef({ args, cwd: process.cwd() });
+    return { selectionExit, offFeatures, configFile };
+  }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, cliConfigProviderLayer))),
 );
-const selectedFeatures = Exit.isSuccess(selectionExit)
-  ? selectionExit.value
-  : ({ stackBackend: "legacy", computeEnabled: false } as const);
-const { rootCommand: selectedRoot, agentDefaultOutputFormat } = cliEntrypointForFeatures(
-  selectedFeatures,
-  args,
-);
-const stackRootCommand =
-  selectedFeatures.stackBackend === "stack"
-    ? undefined
-    : rootCommandForFeatures({ ...selectedFeatures, stackBackend: "stack" });
+const selectedFeatures = Exit.isSuccess(selectionExit) ? selectionExit.value : legacyFeatures;
+const canUseBuiltInRoot =
+  Exit.isSuccess(selectionExit) && offFeatures.length === Rec.keys(optInGates).length;
+const shallowRoot = canUseBuiltInRoot ? builtInRoot(args) : undefined;
+const {
+  rootCommand: selectedRoot,
+  agentDefaultOutputFormat,
+  optInRoots,
+} = shallowRoot === undefined
+  ? await Effect.runPromise(
+      Effect.map(
+        Effect.promise(() => import("./root.ts")),
+        ({ cliEntrypointForFeatures, rootCommandForFeatures }) => ({
+          ...cliEntrypointForFeatures(selectedFeatures, args),
+          optInRoots: offFeatures.map(({ feature, shellOverrides }) => ({
+            feature,
+            root: rootCommandForFeatures(optInGates[feature].optIn(selectedFeatures)),
+            shellOverrides,
+          })),
+        }),
+      ),
+    )
+  : { rootCommand: shallowRoot, agentDefaultOutputFormat: "json" as const, optInRoots: [] };
 const selectionCause = Exit.isFailure(selectionExit) ? selectionExit.cause : undefined;
 const selectedProjectState = Exit.isSuccess(selectionExit)
   ? selectionExit.value.projectState
@@ -68,7 +91,8 @@ if (
           : "legacy",
       ).pipe(Layer.provide(FetchHttpClient.layer)),
       agentDefaultOutputFormat,
-      ...(stackRootCommand ? { stackRootCommand } : {}),
+      optInRoots,
+      ...(configFile ? { configFile } : {}),
       afterSuccess: upgradeNoticeHook,
       ...(selectionCause ? { beforeParse: Effect.failCause(selectionCause) } : {}),
     }),

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type * as PlatformError from "effect/PlatformError";
 import { createServer } from "node:net";
@@ -26,12 +26,15 @@ import {
   registerTempHome,
   registerTempStackProject,
 } from "./stack-e2e-cleanup.ts";
+import { withoutBunNodeShim } from "./node-path.ts";
+import { activeStackPortPaths, setConfigValues } from "./jsonc-config.ts";
 
 export { stripAnsi } from "./ansi.ts";
 
 const BINARY_EXT = process.platform === "win32" ? ".exe" : "";
 const SHIM_PATH = fileURLToPath(new URL("../../dist/supabase.js", import.meta.url));
 const BINARY_PATH = fileURLToPath(new URL(`../../dist/supabase${BINARY_EXT}`, import.meta.url));
+const SOURCE_ENTRY_PATH = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 
 // E2E subprocesses should only enter agent output mode when a test explicitly
 // opts in via `options.env`. Keep this list aligned with @vercel/detect-agent
@@ -73,6 +76,8 @@ export type RunResult = {
   stdout: string;
   stderr: string;
   exitCode: number;
+  /** Why no exit code was reported, such as the signal that killed the process. */
+  exitFailure?: string;
   /** Set when the harness exit bound fired and SIGKILLed the process group. */
   timedOutAfterMs?: number;
 };
@@ -127,7 +132,7 @@ class TempStackCleanupError extends Data.TaggedError("TempStackCleanupError")<{
   readonly message: string;
 }> {}
 
-const helperServices = BunServices.layer;
+const helperServices = Platform.layer;
 
 /* UTF-8 decoding that keeps a leading byte order mark, like Node's `Buffer#toString`. */
 const chunkDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -166,7 +171,7 @@ export function helperRejection(error: Error): Error {
 
 /** Promise edge for the helpers non-Effect tests `await`. */
 const runHelper = <A, E extends Error>(
-  effect: Effect.Effect<A, E, BunServices.BunServices>,
+  effect: Effect.Effect<A, E, Platform.Services>,
 ): Promise<A> =>
   Effect.runPromise(effect.pipe(Effect.mapError(helperRejection), Effect.provide(helperServices)));
 
@@ -357,32 +362,28 @@ const overrideStackPortsEffect = (projectDir: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const pathService = yield* Path.Path;
-    const configPath = pathService.join(projectDir, "supabase", "config.toml");
+    const configPath = pathService.join(projectDir, "supabase", "config.jsonc");
     /* Decoded keeping a leading byte order mark, like Node's `Buffer#toString`. */
     const config = chunkDecoder.decode(yield* fs.readFile(configPath));
     const assigned = new Set<number>();
-    const lines: string[] = [];
-    for (const line of config.split("\n")) {
-      const match = /^(\s*(?:port|smtp_port|pop3_port|inspector_port|shadow_port) = )\d+$/.exec(
-        line,
-      );
-      if (match === null) {
-        lines.push(line);
-        continue;
-      }
+    const edits: Array<{ path: ReadonlyArray<string>; value: number }> = [];
+    for (const path of activeStackPortPaths(config)) {
       let port = yield* pickFreePort;
       while (assigned.has(port)) {
         port = yield* pickFreePort;
       }
       assigned.add(port);
-      lines.push(`${match[1]}${port}`);
+      edits.push({ path, value: port });
     }
-    yield* fs.writeFileString(configPath, lines.join("\n"));
+    if (edits.length === 0) {
+      throw new Error(`no active stack ports found in ${configPath}`);
+    }
+    yield* fs.writeFileString(configPath, setConfigValues(config, edits));
   });
 
 /**
  * Rewrites every active port assignment in an `init`-generated
- * `supabase/config.toml` with a freshly allocated free port, so stacks started
+ * `supabase/config.jsonc` with a freshly allocated free port, so stacks started
  * from default configs cannot collide on host ports with other e2e stacks on
  * the same runner. Commented-out port lines are left untouched.
  */
@@ -423,7 +424,10 @@ const stopAndRemoveStackProject = (dir: string, cleanupTimeoutMs: number) =>
 
     // `init` can fail before creating a project config. There is no stack to
     // stop in that case, so remove the exact owned directory directly.
-    if (!(yield* pathExists(fs, pathService.join(dir, "supabase", "config.toml")))) {
+    const hasConfig =
+      (yield* pathExists(fs, pathService.join(dir, "supabase", "config.jsonc"))) ||
+      (yield* pathExists(fs, pathService.join(dir, "supabase", "config.toml")));
+    if (!hasConfig) {
       yield* removeOwnedDir(dir);
       return;
     }
@@ -586,6 +590,8 @@ export interface SpawnSupabaseOptions {
   readonly exitTimeoutMs?: number;
   /** Close the read end of this stream at spawn, like a `| head` reader that has already exited. */
   readonly closeStream?: "stdout" | "stderr";
+  /** Run `src/main.ts` directly under `node` with the `@supabase/source` condition instead of the shim and compiled binary, with no build. */
+  readonly nodeSource?: boolean;
 }
 
 export interface SpawnedSupabase {
@@ -676,20 +682,29 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
   for (const [key, value] of Object.entries(mergedEnv)) {
     if (value !== undefined) env[key] = value;
   }
-  const artifactsExist = (yield* pathExists(fs, SHIM_PATH)) && (yield* pathExists(fs, BINARY_PATH));
-  if (!artifactsExist) {
-    return yield* new CliBuildArtifactsError({
-      message:
-        `Missing CLI build artifacts. Run \`pnpm --filter supabase build\` before invoking e2e tests.\n` +
-        `  expected shim:   ${SHIM_PATH}\n` +
-        `  expected binary: ${BINARY_PATH}`,
-    });
+  const nodeSource = options?.nodeSource === true;
+  if (nodeSource && env["PATH"] !== undefined) {
+    env["PATH"] = withoutBunNodeShim(env["PATH"]);
   }
-  // Exercise the same shim + compiled shell binary handoff that published
-  // packages use. `SUPABASE_CLI_BINARY_OVERRIDE` points the shim at the local
-  // build artifact without needing platform wrapper packages.
-  env["SUPABASE_CLI_BINARY_OVERRIDE"] = BINARY_PATH;
-  const shimArgs = [SHIM_PATH, ...args];
+  if (!nodeSource) {
+    const artifactsExist =
+      (yield* pathExists(fs, SHIM_PATH)) && (yield* pathExists(fs, BINARY_PATH));
+    if (!artifactsExist) {
+      return yield* new CliBuildArtifactsError({
+        message:
+          `Missing CLI build artifacts. Run \`pnpm --filter supabase build\` before invoking e2e tests.\n` +
+          `  expected shim:   ${SHIM_PATH}\n` +
+          `  expected binary: ${BINARY_PATH}`,
+      });
+    }
+    // Exercise the same shim + compiled shell binary handoff that published
+    // packages use. `SUPABASE_CLI_BINARY_OVERRIDE` points the shim at the local
+    // build artifact without needing platform wrapper packages.
+    env["SUPABASE_CLI_BINARY_OVERRIDE"] = BINARY_PATH;
+  }
+  const shimArgs = nodeSource
+    ? ["--conditions=@supabase/source", SOURCE_ENTRY_PATH, ...args]
+    : [SHIM_PATH, ...args];
   const commandArgs = options?.closeStream
     ? ["-e", closedStreamRelay(yield* encodeArgv(shimArgs), options.closeStream)]
     : shimArgs;
@@ -779,19 +794,27 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
   /* "close" in Node terms: the root exited and every holder of its stdout/stderr let go. */
   yield* Effect.forkScoped(
     Effect.gen(function* () {
-      const [exitCode] = yield* Effect.all(
+      const [exit] = yield* Effect.all(
         [
-          /* A signal death has no code and reports exit code 1. */
+          /* A signal death has no code and reports exit code 1; the cause names the signal. */
           handle.exitCode.pipe(
-            Effect.map((code): number => code),
-            Effect.orElseSucceed(() => 1),
+            Effect.map((code): Pick<RunResult, "exitCode" | "exitFailure"> => ({ exitCode: code })),
+            Effect.catch((error) =>
+              Effect.succeed({
+                exitCode: 1,
+                exitFailure:
+                  error.cause instanceof Error
+                    ? `${error.message}: ${error.cause.message}`
+                    : error.message,
+              }),
+            ),
           ),
           Fiber.join(stdoutDrained),
           Fiber.join(stderrDrained),
         ],
         { concurrency: "unbounded" },
       );
-      const result: RunResult = { stdout, stderr, exitCode };
+      const result: RunResult = { stdout, stderr, ...exit };
       closeResult = result;
       yield* PubSub.publish(stdoutChanged, undefined);
       yield* Deferred.succeed(closed, result);
@@ -854,10 +877,9 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
         ),
       ),
       Effect.tap(() => disposeOwnHome),
-      Effect.flatMap((result) =>
-        stdinError === undefined
-          ? Effect.succeed(result)
-          : Effect.fail(new CliStdinWriteError({ cause: stdinFailure(result) })),
+      Effect.filterOrFail(
+        () => stdinError === undefined,
+        (result) => new CliStdinWriteError({ cause: stdinFailure(result) }),
       ),
     );
 
@@ -960,7 +982,7 @@ const runSupabaseUntil = (
           Effect.andThen(Effect.sync(() => killProcessGroup(spawned.pid, "SIGKILL"))),
         ),
       );
-      const result = yield* spawned.waitForExit();
+      const { exitFailure: _expectedStop, ...result } = yield* spawned.waitForExit();
       return { ...result, exitCode: 0 };
     }),
   );
@@ -996,6 +1018,7 @@ export function runSupabase(
 export function requireCliSuccess(
   result: {
     readonly exitCode: number;
+    readonly exitFailure?: string;
     readonly stdout: string;
     readonly stderr: string;
     readonly timedOutAfterMs?: number;
@@ -1003,10 +1026,13 @@ export function requireCliSuccess(
   command: string,
 ): void {
   if (result.exitCode !== 0) {
-    const reason =
-      result.timedOutAfterMs === undefined
-        ? `exit ${result.exitCode}`
-        : `exit ${result.exitCode}; harness SIGKILLed it after ${result.timedOutAfterMs}ms without exit`;
+    const reason = [
+      `exit ${result.exitCode}`,
+      ...(result.exitFailure === undefined ? [] : [result.exitFailure]),
+      ...(result.timedOutAfterMs === undefined
+        ? []
+        : [`harness SIGKILLed it after ${result.timedOutAfterMs}ms without exit`]),
+    ].join("; ");
     throw new Error(
       `${command} failed (${reason})\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
     );

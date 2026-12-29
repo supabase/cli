@@ -14,7 +14,9 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { genBearerJwt } from "./bearer-jwt.handler.ts";
 import { parseBearerJwtExp, parseBearerJwtValidFor } from "./bearer-jwt.flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   // `--role` stays optional at parse time so a missing value is enforced in
@@ -67,6 +69,14 @@ const genBearerJwtRuntimeLayer = Layer.mergeAll(
 );
 
 export const genBearerJwtCommand = Command.make("bearer-jwt", config).pipe(
+  withSearchHints({
+    intents: [
+      "make a token for calling the data api as a user or role",
+      "get a jwt to test requests with curl",
+      "create a JWT for a specific role or user id",
+    ],
+    keywords: ["jwt", "bearer", "token"],
+  }),
   Command.withDescription("Generate a Bearer Auth JWT for accessing Data API"),
   Command.withShortDescription("Generate a Bearer Auth JWT for accessing Data API"),
   withPermissions({
@@ -80,4 +90,5 @@ export const genBearerJwtCommand = Command.make("bearer-jwt", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

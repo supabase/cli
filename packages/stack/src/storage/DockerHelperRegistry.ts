@@ -78,9 +78,7 @@ export const makeDockerHelperRegistry = (
             const helperScope = yield* Scope.make();
             const id = yield* restore(open).pipe(
               Scope.provide(helperScope),
-              Effect.onExit((exit) =>
-                Exit.isFailure(exit) ? Scope.close(helperScope, exit) : Effect.void,
-              ),
+              Effect.onError((cause) => Scope.close(helperScope, Exit.failCause(cause))),
             );
             const generation = yield* Ref.updateAndGet(generations, (value) => value + 1);
             yield* Ref.update(helpers, (map) =>

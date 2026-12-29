@@ -1,3 +1,4 @@
+import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Layer } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -8,7 +9,9 @@ import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.
 import { stdinLayer } from "../../shared/runtime/stdin.layer.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { init } from "./init.handler.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   interactive: Flag.Boolean("interactive").pipe(
@@ -22,7 +25,7 @@ const config = {
   ),
   force: Flag.Boolean("force").pipe(
     Flag.withDescription(
-      "Write a fresh supabase/config.toml, replacing an existing config.toml and removing any config.json or config.jsonc.",
+      "Write a fresh supabase/config.jsonc, replacing an existing config.jsonc and removing any config.json or config.toml.",
     ),
     Flag.withDefault(false),
   ),
@@ -46,6 +49,15 @@ const config = {
 export type InitFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const initCommand = Command.make("init", config).pipe(
+  withSearchHints({
+    intents: [
+      "initialize my project folder for the first time",
+      "create the supabase directory and its config file",
+      "start over with a fresh config file",
+    ],
+    keywords: ["config.jsonc", "scaffold", "orioledb", "vscode", "intellij", "ide"],
+  }),
+  withSidebar({ category: "general" }),
   Command.withDescription("Initialize a local project."),
   Command.withShortDescription("Initialize a local project"),
   Command.withExamples([
@@ -66,7 +78,7 @@ export const initCommand = Command.make("init", config).pipe(
     ],
   }),
   Command.withHandler((flags) =>
-    init(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
+    init(flags).pipe(withCommandTelemetry({ flags, aliasConfig: config }), withJsonErrorHandling),
   ),
   // `stdinLayer` satisfies `promptYesNo`'s `Stdin` requirement (via the
   // shared `initProject` IDE prompts). The prompts are gated on a TTY stdin, so
@@ -77,4 +89,5 @@ export const initCommand = Command.make("init", config).pipe(
     Layer.mergeAll(commandRuntimeLayer(["init"]), stdinLayer, cliConfigProviderLayer),
   ),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "write", when: [{ flag: "force", impact: "destructive" }] }),
 );

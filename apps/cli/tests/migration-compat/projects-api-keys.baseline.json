@@ -1,0 +1,165 @@
+{
+  "revision": "305b9be1c41ec8fb555db11b815ee8a8ab66d261",
+  "argv": ["projects", "api-keys"],
+  "cases": {
+    "text/default": {
+      "exitCode": 0,
+      "stdout": "\n  \n   NAME    | KEY VALUE      \n  ---------|----------------\n   default | fixture-public \n   backend | ******         \n   absent  | ******         \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/masked": {
+      "exitCode": 0,
+      "stdout": "{\"keys\":[{\"api_key\":\"fixture-public\",\"type\":\"publishable\",\"name\":\"default\"},{\"api_key\":null,\"type\":\"secret\",\"name\":\"backend\"},{\"name\":\"absent\"}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/revealed": {
+      "exitCode": 0,
+      "stdout": "{\"keys\":[{\"api_key\":\"fixture-public\",\"type\":\"publishable\",\"name\":\"default\"},{\"api_key\":\"fixture-revealed\",\"type\":\"secret\",\"name\":\"backend\"},{\"name\":\"absent\"}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsApiKeysUnexpectedStatusError\",\"message\":\"unexpected get api keys status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/unlinked": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/masked": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"keys\":[{\"api_key\":\"fixture-public\",\"type\":\"publishable\",\"name\":\"default\"},{\"api_key\":null,\"type\":\"secret\",\"name\":\"backend\"},{\"name\":\"absent\"}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-14T18:07:27.882Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/revealed": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"keys\":[{\"api_key\":\"fixture-public\",\"type\":\"publishable\",\"name\":\"default\"},{\"api_key\":\"fixture-revealed\",\"type\":\"secret\",\"name\":\"backend\"},{\"name\":\"absent\"}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-14T18:07:28.029Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsApiKeysUnexpectedStatusError\",\"message\":\"unexpected get api keys status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-14T18:07:28.155Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/unlinked": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\"},\"timestamp\":\"2026-12-14T18:07:28.267Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "raw/env": {
+      "exitCode": 0,
+      "stdout": "SUPABASE_ABSENT_KEY=\"******\"\nSUPABASE_BACKEND_KEY=\"fixture-revealed\"\nSUPABASE_PUBLISHABLE_KEY=\"fixture-public\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "raw/toml": {
+      "exitCode": 0,
+      "stdout": "SUPABASE_PUBLISHABLE_KEY = \"fixture-public\"\nSUPABASE_BACKEND_KEY = \"fixture-revealed\"\nSUPABASE_ABSENT_KEY = \"******\"\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "raw/yaml": {
+      "exitCode": 0,
+      "stdout": "- apikey:\n    true: fixture-public\n  description: {}\n  hash: {}\n  id: {}\n  insertedat: {}\n  name: default\n  prefix: {}\n  secretjwttemplate: {}\n  type:\n    true: publishable\n  updatedat: {}\n- apikey:\n    true: fixture-revealed\n  description: {}\n  hash: {}\n  id: {}\n  insertedat: {}\n  name: backend\n  prefix: {}\n  secretjwttemplate: {}\n  type:\n    true: secret\n  updatedat: {}\n- apikey: {}\n  description: {}\n  hash: {}\n  id: {}\n  insertedat: {}\n  name: absent\n  prefix: {}\n  secretjwttemplate: {}\n  type: {}\n  updatedat: {}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "raw/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"api_key\": \"fixture-public\",\n    \"name\": \"default\",\n    \"type\": \"publishable\"\n  },\n  {\n    \"api_key\": \"fixture-revealed\",\n    \"name\": \"backend\",\n    \"type\": \"secret\"\n  },\n  {\n    \"name\": \"absent\"\n  }\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "linked/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"keys\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-14T18:07:28.902Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "alias": {
+      "exitCode": 0,
+      "stdout": "{\"keys\":[{\"api_key\":\"fixture-public\",\"type\":\"publishable\",\"name\":\"default\"},{\"api_key\":null,\"type\":\"secret\",\"name\":\"backend\"},{\"name\":\"absent\"}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Warning: --project-ref is deprecated and will be removed in v4. Use --remote=<ref> instead\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "conflict": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetProjectRefConflictError\",\"message\":\"--project-ref cannot be combined with --remote=<value>.\",\"suggestion\":\"Use --remote=<ref> alone.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "invalid-output": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"csv\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/denied-plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsApiKeysUnexpectedStatusError\",\"message\":\"unexpected get api keys status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied-plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"ProjectsApiKeysUnexpectedStatusError\",\"message\":\"unexpected get api keys status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-15T16:34:50.334Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

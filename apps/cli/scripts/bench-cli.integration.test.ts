@@ -1,6 +1,8 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Duration, Effect, FileSystem, Layer, Ref } from "effect";
+import { Duration, Effect, Fiber, FileSystem, Layer, Ref } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 import { FetchHttpClient } from "effect/http";
 import { startReplayServer } from "../../cli-e2e/src/server/replay-server.ts";
 import {
@@ -51,7 +53,7 @@ fi
 // `slow`, and reports one container call per launch when traced.
 const LOGGING_CLI = `#!/bin/sh
 LOG="$(dirname "$0")/calls.log"
-echo "$(basename "$0") $* stack=\${SUPABASE_EXPERIMENTAL_STACK:-} dnt=\${DO_NOT_TRACK:-} tel=\${SUPABASE_TELEMETRY_DISABLED:-} home=\${SUPABASE_HOME:-} cwd=$PWD" >> "$LOG"
+echo "$(basename "$0") $* stack=\${SUPABASE_EXPERIMENTAL_STACK_ENABLED:-} dnt=\${DO_NOT_TRACK:-} tel=\${SUPABASE_TELEMETRY_DISABLED:-} home=\${SUPABASE_HOME:-} cwd=$PWD" >> "$LOG"
 case "$1" in
   slow) exec /bin/sleep 30 ;;
   fail) exit 3 ;;
@@ -228,12 +230,14 @@ describe("runWorkloadBench", () => {
   it.effect("opens stack mode only for stack workloads and never lets telemetry through", () =>
     Effect.scoped(
       Effect.gen(function* () {
+        const effectContext = yield* Effect.context<never>();
+
         const builds = yield* makeBuilds;
         const run = (workload: Workload) =>
           runWorkloadBench(
             baseOptions(builds.base, { branch: builds.branch, runs: 1, warmup: 0 }),
             workload,
-            Ref.make(false).pipe(Effect.runSync),
+            Ref.make(false).pipe(Effect.runSyncWith(effectContext)),
           );
 
         yield* run(stackWorkload({ id: "stack", args: ["on"], setup: [["boot"]] }));
@@ -439,30 +443,39 @@ describe("prepareArtifacts", () => {
 });
 
 describe("runLaunch", () => {
-  it.live("kills a launch that outlives the timeout and records a failing exit code", () =>
+  it.effect("kills a launch that outlives the timeout and records a failing exit code", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const dir = yield* fs.makeTempDirectoryScoped({ prefix: "bench-hung-cli-" });
-        const pidFile = `${dir}/pid`;
+        // Reading the FIFO blocks until the launch has written its PID, so the timeout is only
+        // advanced once the hung process exists; a launch that ends first fails the test instead.
+        const pidFifo = `${dir}/pid`;
+        expect(yield* spawner.exitCode(ChildProcess.make("mkfifo", [pidFifo]))).toBe(0);
         const binary = `${dir}/supabase`;
-        yield* fs.writeFileString(
-          binary,
-          `#!/bin/sh\necho $$ > "${pidFile}"\nexec /bin/sleep 60\n`,
-        );
+        yield* fs.writeFileString(binary, "#!/bin/sh\necho $$ > ./pid\nexec /bin/sleep 60\n");
         yield* fs.chmod(binary, 0o755);
 
-        const result = yield* runLaunch({
+        const launch = yield* runLaunch({
           binary,
           args: [],
           cwd: dir,
           env: {},
           timeout: Duration.millis(500),
-        });
+        }).pipe(Effect.forkScoped);
+        const launchEndedFirst = Fiber.join(launch).pipe(
+          Effect.flatMap((result) =>
+            Effect.die(new Error(`launch exited with ${result.exitCode} before writing its PID`)),
+          ),
+        );
+        const pid = Number(
+          (yield* fs.readFileString(pidFifo).pipe(Effect.raceFirst(launchEndedFirst))).trim(),
+        );
+        yield* TestClock.adjust(Duration.millis(500));
+        const result = yield* Fiber.join(launch);
 
         expect(result.exitCode).toBe(LAUNCH_TIMEOUT_EXIT_CODE);
-        expect(result.wallMs).toBeLessThan(30_000);
-        const pid = Number((yield* fs.readFileString(pidFile)).trim());
         expect(Number.isInteger(pid)).toBe(true);
         expect(() => process.kill(pid, 0)).toThrow();
       }),

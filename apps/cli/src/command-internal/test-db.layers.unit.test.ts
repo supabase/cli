@@ -1,14 +1,14 @@
 /**
  * Verifies `IdentityStitch` is exposed at the top level of
- * `testDbRuntimeLayer`, not just provided to the child `dbConfig` layer —
- * see `CLAUDE.md`'s "Layer.provide does not share to siblings" invariant.
- * Otherwise `withCommandTelemetry` can't read `stitchedDistinctId()` and
+ * `testDbRuntimeLayer`, not just provided to the child `dbConfig` layer, because
+ * `Layer.provide` does not share a service to siblings. Otherwise
+ * `withCommandTelemetry` can't read `stitchedDistinctId()` and
  * `test db --linked`'s `cli_command_executed` is mis-attributed to the
  * device id.
  */
 
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, Layer, Option } from "effect";
 
 import {
@@ -78,8 +78,8 @@ function ambientStubs() {
   );
 
   return Layer.mergeAll(
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     isolatedHomeLayer(tempRoot.current),
     mockTty(),
     mockProcessControl().layer,

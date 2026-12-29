@@ -59,12 +59,34 @@ describe("findPendingMigrations", () => {
     expect(result).toEqual({ kind: "missing-local", versions: ["0002"] });
   });
 
+  it("reports each remote version absent from local", () => {
+    const result = findPendingMigrations(local("20221201000000", "20221201000002"), [
+      "20221201000000",
+      "20221201000001",
+      "20221201000002",
+      "20221201000003",
+      "20221201000004",
+    ]);
+    expect(result).toEqual({
+      kind: "missing-local",
+      versions: ["20221201000001", "20221201000003", "20221201000004"],
+    });
+  });
+
   it("reports missing-remote for an out-of-order local migration", () => {
     const result = findPendingMigrations(local("0001", "0002"), ["0002"]);
     expect(result).toEqual({
       kind: "missing-remote",
       paths: ["supabase/migrations/0001_name.sql"],
     });
+  });
+
+  it("prefers missing-local when both missing-local and missing-remote occur", () => {
+    const result = findPendingMigrations(
+      local("20221201000000", "20221201000001", "20221201000002", "20221201000003"),
+      ["20221201000002", "20221201000004"],
+    );
+    expect(result).toEqual({ kind: "missing-local", versions: ["20221201000004"] });
   });
 
   it("treats an empty remote history as all-local pending", () => {

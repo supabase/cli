@@ -144,6 +144,7 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
       password: flags.password,
       hasPasswordFlag: true,
       networkBanRemoval: yield* hostedMutationPreapproval,
+      dryRun: flags.dryRun,
     };
     const { conn, isLocal, ref: resolvedRef } = yield* resolver.resolveConnection(connectionInput);
     const db = isLocal ? "local" : "remote";
@@ -258,15 +259,22 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
     // The script + diagnostic verb are connection-independent; the env is rebuilt
     // per connection so the pooler-fallback retry can target a different host.
     const mode = dataOnly
-      ? ({ verb: "data", script: dumpDataScript, buildEnv: buildDataDumpEnv } as const)
+      ? ({
+          verb: "data",
+          noun: "data",
+          script: dumpDataScript,
+          buildEnv: buildDataDumpEnv,
+        } as const)
       : roleOnly
         ? ({
             verb: "roles",
+            noun: "roles",
             script: dumpRoleScript,
             buildEnv: buildRoleDumpEnv,
           } as const)
         : ({
             verb: "schemas",
+            noun: "schema",
             script: dumpSchemaScript,
             buildEnv: buildSchemaDumpEnv,
           } as const);
@@ -294,11 +302,11 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
       yield* output.raw("DRY RUN: *only* printing the pg_dump script to console.\n", "stderr");
       yield* output.raw(`Dumping ${mode.verb} from ${db} database...\n`, "stderr");
       yield* output.raw(`${expandScript(mode.script, modeEnv)}\n`);
-      // Still prints "Dumped schema to <abs>." on dry-run, without creating/truncating
+      // Still prints "Dumped <schema|data|roles> to <abs>." on dry-run, without creating/truncating
       // the file.
       if (Option.isSome(fileFlag)) {
         const dryRunFile = path.resolve(cliSettings.workdir, fileFlag.value);
-        yield* output.raw(`Dumped schema to ${bold(dryRunFile)}.\n`, "stderr");
+        yield* output.raw(`Dumped ${mode.noun} to ${bold(dryRunFile)}.\n`, "stderr");
       }
       return;
     }
@@ -446,7 +454,7 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
 
     // Report the absolute output path on stderr.
     if (Option.isSome(resolvedFile)) {
-      yield* output.raw(`Dumped schema to ${bold(resolvedFile.value)}.\n`, "stderr");
+      yield* output.raw(`Dumped ${mode.noun} to ${bold(resolvedFile.value)}.\n`, "stderr");
     }
 
     if (sawNonAscii) {

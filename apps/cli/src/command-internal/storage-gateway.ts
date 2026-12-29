@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Schema, Stream } from "effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -22,6 +23,7 @@ export const PAGE_LIMIT = 100;
 export const DELETE_OBJECTS_LIMIT = 1000;
 
 interface BucketSummary {
+  readonly public?: boolean;
   readonly name: string;
   readonly id: string;
 }
@@ -44,6 +46,8 @@ interface UploadObjectOptions {
   readonly contentType: string;
   readonly cacheControl: string;
   readonly overwrite: boolean;
+  /** Object user metadata, sent as the base64 JSON `x-metadata` header. */
+  readonly metadata?: Schema.JsonObject;
 }
 
 export interface StorageGateway {
@@ -208,7 +212,10 @@ const decodeBucketSummaries = (
       if (name === null || id === null) {
         return yield* failParse("invalid bucket entry");
       }
-      result.push({ name, id });
+      const visibility = obj?.["public"];
+      if (visibility !== undefined && typeof visibility !== "boolean")
+        return yield* failParse("invalid bucket visibility");
+      result.push({ name, id, ...(visibility === undefined ? {} : { public: visibility }) });
     }
     return result;
   });
@@ -448,21 +455,21 @@ export const makeStorageGateway = Effect.fnUntraced(function* (opts: {
       return HttpClientResponse.stream(
         httpClient.execute(req).pipe(
           Effect.mapError(networkError),
-          Effect.flatMap((response) =>
-            response.status === 200
-              ? Effect.succeed(response)
-              : response.text.pipe(
-                  Effect.mapError(networkError),
-                  Effect.flatMap((body) =>
-                    Effect.fail(
-                      new StorageGatewayStatusError({
-                        status: response.status,
-                        body,
-                        message: `Error status ${response.status}: ${body}`,
-                      }),
-                    ),
+          Effect.filterOrElse(
+            (response) => response.status === 200,
+            (response) =>
+              response.text.pipe(
+                Effect.mapError(networkError),
+                Effect.flatMap((body) =>
+                  Effect.fail(
+                    new StorageGatewayStatusError({
+                      status: response.status,
+                      body,
+                      message: `Error status ${response.status}: ${body}`,
+                    }),
                   ),
                 ),
+              ),
           ),
         ),
       ).pipe(
@@ -481,6 +488,14 @@ export const makeStorageGateway = Effect.fnUntraced(function* (opts: {
       }
       if (options.overwrite) {
         req = req.pipe(HttpClientRequest.setHeader("x-upsert", "true"));
+      }
+      if (options.metadata !== undefined) {
+        req = req.pipe(
+          HttpClientRequest.setHeader(
+            "x-metadata",
+            Base64.encode(JSON.stringify(options.metadata)),
+          ),
+        );
       }
       // `bodyFile` streams the file without buffering. FileSystem is provided
       // here (not via the Effect type) so the gateway's public Effect stays

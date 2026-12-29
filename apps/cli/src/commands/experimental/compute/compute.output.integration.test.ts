@@ -1,9 +1,9 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { ComputeEnvNotSupportedError } from "./compute.errors.ts";
+import { ComputeEnvNotSupportedError } from "../../../shared/compute/compute-command.errors.ts";
 import { makeComputeProject, setupCompute } from "../../../../tests/helpers/compute.ts";
-import { emitComputeMachineOutput } from "./compute.output.ts";
+import { emitComputeMachineOutput } from "../../../shared/compute/compute-output.ts";
 
 /**
  * The env branch here is unreachable in production (commands refuse `-o env`
@@ -29,6 +29,6 @@ describe("emitComputeMachineOutput", () => {
         expect(error).toBeInstanceOf(ComputeEnvNotSupportedError);
         expect(out.stdoutText).toBe("");
       }),
-    ).pipe(Effect.provide(BunServices.layer));
+    ).pipe(Effect.provide(Platform.layer));
   });
 });

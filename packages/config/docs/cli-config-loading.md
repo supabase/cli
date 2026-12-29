@@ -18,9 +18,8 @@ This document explains how the CLI's on-disk config document loading works, acro
   `experimental` have no v2 project-config API counterpart at all — so a comparison consumer
   should restrict itself to `comparableProjectConfigPaths`/`isComparableProjectConfigPath`
   rather than treating a section's presence in that list as a per-field guarantee. Owned by
-  `@supabase/config` (`packages/config/src/project-config/`).
-- `CliSettings`: the CLI's effective runtime settings bundle (platform `apiUrl`, `dashboardUrl`,
-  access token, telemetry flags, `supabaseHome`, `noKeyring`, `debug`). Lives in `apps/cli`, not
+  `@supabase/config` (`packages/config/src/core/lib/project-config/`).
+- `CliSettings`: the CLI's effective runtime settings bundle (access token, telemetry flags, `supabaseHome`, `noKeyring`, `debug`). Lives in `apps/cli`, not
   this package.
 - `CliProjectEnvironment`: the merged env map for the active project (`supabase/.env` +
   `.env.local` + ambient `process.env`).
@@ -40,7 +39,7 @@ shape of whatever they're passed — `resolveCliConfigValue` is `Cli*`-named for
 
 Within `CliConfig` itself, `project_id` is overloaded by position: the root-scope `project_id` is
 a local identifier that defaults to the working directory name when running `supabase init` (see
-`packages/config/src/base.ts`), while a `[remotes.<label>].project_id` is the hosted project's
+`packages/config/src/core/lib/cli-config/base.ts`), while a `[remotes.<label>].project_id` is the hosted project's
 ref — the value that binds that remote block to a specific persistent Supabase branch.
 
 The `Cli*` prefix names the local checkout side — what the CLI reads, writes, or resolves about
@@ -52,11 +51,10 @@ rule.)
 
 ## The `/io` facade
 
-`@supabase/config` (`.`), `@supabase/config/effect`, and `@supabase/config/io` are the package's
-three published entrypoints (see the package README's "Entrypoints" section for the full
-contract). `./io` is the one whose names diverge from the vocabulary above: it is a Promise-based
-facade over `./effect`'s programs, for non-Effect consumers, and its seven exports (verified
-against `packages/config/src/node.ts`/`bun.ts`) are:
+The package README's "Entrypoints" section is the inventory of published module entrypoints and
+their contract. `./io` is the one whose names diverge from the vocabulary above: it is a
+Promise-based facade whose Effect twin is `./effect/io`, for non-Effect consumers. Its Promise
+operations (see `packages/config/src/io/node.ts`/`bun.ts`) include:
 
 - `loadCliConfig`
 - `saveCliConfig`
@@ -65,9 +63,12 @@ against `packages/config/src/node.ts`/`bun.ts`) are:
 - `findCliProjectPaths`
 - `loadCliProjectEnvironment`
 - `inferFunctionsManifest`
+- `configJsonPath`
+- `configTomlPath`
+- `loadDotEnvFile`
 
-Every name here matches its `./effect` counterpart one-to-one (only the return type changes,
-`Effect` to `Promise`) — the subpath itself (`/io` vs `/effect`) is what conveys Promise-vs-Effect.
+Every name here matches its `./effect/io` counterpart one-to-one (only the return type changes,
+`Effect` to `Promise`) — the subpath itself (`/io` vs `/effect/io`) is what conveys Promise-vs-Effect.
 `findCliProjectRootFor`/`findCliProjectPathsFor`/`loadCliProjectEnvironmentFor`/
 `loadFunctionsManifest` were the pre-CLI-2234 names: the first three carried a `For` suffix their
 `./effect` counterparts didn't, and the fourth wrapped `./effect`'s `inferFunctionsManifest` under
@@ -364,7 +365,6 @@ does not invent a project from `.supabase/` alone.
 
 `CliSettings` contains effective CLI runtime settings such as:
 
-- `apiUrl`, `dashboardUrl`, `projectHost` — the platform endpoints
 - `accessToken`
 - `supabaseHome`
 - `noKeyring`
@@ -572,16 +572,19 @@ broaden config loading semantics in `@supabase/config`.
 contract:
 
 - access token
-- the platform endpoints
 - `supabaseHome` and keyring behavior
 - debug and telemetry flags
+
+Platform endpoints are not in `CliSettings`: they come from the active profile, in
+`CommandSettings`.
 
 The important rule is semantic overlap, not storage overlap. A value does not belong in
 `CliConfig` just because it can be sourced from env.
 
 For example:
 
-- `CliSettings.apiUrl` is the Supabase platform Management API base URL
+- `CommandSettings.apiUrl` is the Supabase platform Management API base URL, from the active
+  profile
 - `CliConfig.studio.api_url` is the local API URL used by Studio
 
 Those are different meanings and should remain separate.

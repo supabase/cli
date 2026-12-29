@@ -168,7 +168,7 @@ describe("runWithPoolerFallback", () => {
         retry: () => Effect.succeed({ exitCode: 0, stderr: "" }),
         directHost: "db.abcdefghijklmnopqrst.supabase.co",
         eligible: true,
-        resolveFallback: Effect.succeed(Option.some(poolerConn)),
+        resolveFallback: Effect.succeedSome(poolerConn),
         classifyError: (error: Error) => error === directError,
       });
 

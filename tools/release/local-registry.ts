@@ -23,7 +23,10 @@ const REGISTRY = `http://localhost:${PORT}`;
 const LOCAL_USER = "local-dev";
 const LOCAL_PASS = "local-dev-password";
 
-class LocalRegistryError extends Schema.TaggedError<LocalRegistryError>()("LocalRegistryError", {
+class LocalRegistryError extends Schema.TaggedError<
+  LocalRegistryError,
+  { readonly brand: unique symbol }
+>()("LocalRegistryError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {}

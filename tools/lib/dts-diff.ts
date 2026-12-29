@@ -8,9 +8,12 @@
 
 import { Config, Effect, FileSystem, Path, Schema } from "effect";
 
-class DtsDiffError extends Schema.TaggedError<DtsDiffError>()("DtsDiffError", {
-  message: Schema.String,
-}) {}
+class DtsDiffError extends Schema.TaggedError<DtsDiffError, { readonly brand: unique symbol }>()(
+  "DtsDiffError",
+  {
+    message: Schema.String,
+  },
+) {}
 
 const foreignFailure = (cause: unknown) =>
   new DtsDiffError({ message: cause instanceof Error ? cause.message : String(cause) });

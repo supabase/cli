@@ -25,8 +25,9 @@ import { CliConfigLoadError } from "../shared/config/cli-config-load.errors.ts";
 import { DebugLogger } from "../shared/output/debug-logger.service.ts";
 import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import { Output } from "../shared/output/output.service.ts";
-import { PropConfigFormat, PropConfigKey } from "../shared/telemetry/event-catalog.ts";
+import { PropConfigKey } from "../shared/telemetry/event-catalog.ts";
 import { recordCommandTelemetry } from "../telemetry/command-telemetry-attributes.ts";
+import { failedConfigFilePath, recordConfigFormat } from "./cli-config-format-telemetry.ts";
 import { CLI_CONFIG_FAMILIES, CLI_CONFIG_REMOVED_ENV_NAMES } from "./cli-config-key-annotations.ts";
 import {
   collectEnvReferences,
@@ -90,10 +91,10 @@ const deprecatedKeyLine = (deprecatedPath: string): string => {
 };
 
 const unrecognizedSchemaLine = (file: string, ref: string): string =>
-  `WARN: ${file} declares schema ${escapeControlCharacters(ref)}, which is not the Supabase CLI config schema, so it is read as v1. Set it to ${CLI_CONFIG_SCHEMA_URL} to remove this warning.\n`;
+  `WARN: ${escapeControlCharacters(file)} declares schema ${escapeControlCharacters(ref)}, which is not the Supabase CLI config schema, so it is read as v1. Set it to ${CLI_CONFIG_SCHEMA_URL} to remove this warning.\n`;
 
 const unknownKeysLine = (file: string, keys: ReadonlyArray<string>): string =>
-  `WARN: ${file} has keys this version of the Supabase CLI does not recognize and ignores: ${keys.map(escapeControlCharacters).join(", ")}. Check them for typos, remove keys older CLI versions used, or upgrade the CLI if they come from a newer version.\n`;
+  `WARN: ${escapeControlCharacters(file)} has keys this version of the Supabase CLI does not recognize and ignores: ${keys.map(escapeControlCharacters).join(", ")}. Check them for typos, remove keys older CLI versions used, or upgrade the CLI if they come from a newer version.\n`;
 
 const registryEnvNames = cliConfigRegistry.keys.flatMap((key) => key.env);
 
@@ -127,18 +128,6 @@ const withEnvOrigins = <T extends { readonly valueOrigins?: ReadonlyArray<CliCon
           (origin) => injected.find((env) => sameDocumentValue(env.path, origin.path)) ?? origin,
         ),
       };
-
-const cliConfigFileFormat = (filePath: string) =>
-  filePath.endsWith(".jsonc") ? "jsonc" : filePath.endsWith(".json") ? "json" : "toml";
-
-const recordConfigFormat = (filePath: string | undefined) =>
-  filePath === undefined
-    ? Effect.void
-    : recordCommandTelemetry({ [PropConfigFormat]: cliConfigFileFormat(filePath) });
-
-const failedConfigFilePath = (
-  error: Effect.Error<ReturnType<typeof parseCliConfigDocumentFile>>,
-): string | undefined => ("path" in error ? error.path : undefined);
 
 export const cliConfigValuesLayer = Layer.effect(
   CliConfigValues,
@@ -204,9 +193,7 @@ export const cliConfigValuesLayer = Layer.effect(
         yield* printOnce(deprecatedKeyLine(deprecatedPath));
       }
       if (parsed !== null) {
-        const displayPath = (filePath: string) =>
-          path.relative(target.workdir, filePath).replaceAll("\\", "/");
-        const used = displayPath(parsed.path);
+        const used = parsed.path;
         const declaration = parsed.schemaDeclaration;
         if (declaration !== undefined && declaration.version === undefined) {
           yield* printOnce(unrecognizedSchemaLine(used, declaration.ref));
@@ -218,9 +205,8 @@ export const cliConfigValuesLayer = Layer.effect(
           yield* printOnce(unknownKeysLine(used, unknownKeys));
         }
         for (const ignoredPath of parsed.ignoredPaths) {
-          const ignored = displayPath(ignoredPath);
           yield* warnOnce(
-            `Ignoring ${ignored} because ${used} takes precedence. Delete the file you don't use.`,
+            `Ignoring ${escapeControlCharacters(ignoredPath)} because ${escapeControlCharacters(used)} takes precedence. Delete the file you don't use.`,
           );
         }
       }

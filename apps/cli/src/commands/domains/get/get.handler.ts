@@ -1,37 +1,21 @@
+import { CommandUX } from "../../../command-internal/command-executor.ts";
+import { hostnameResult } from "../domains.delivery.ts";
 import { Effect } from "effect";
 
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
-import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import { Output } from "../../../shared/output/output.service.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
-import { emitHostnameResult } from "../domains.emit.ts";
 import { mapDomainsHttpError } from "../domains.errors.ts";
 import type { DomainsGetFlags } from "./get.command.ts";
 
 const mapGetError = mapDomainsHttpError("get");
 
-export const domainsGet = Effect.fn("domains.get")(function* (flags: DomainsGetFlags) {
-  const output = yield* Output;
+export const domainsGet = Effect.fn("domains.get")(function* (
+  _flags: DomainsGetFlags,
+  ref: string,
+) {
   const api = yield* CommandPlatformApi;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
-
-  const ref = yield* resolveProjectTarget(flags);
-
-  // Write the linked-project cache and persist the telemetry state file on
-  // success and failure.
-  yield* Effect.gen(function* () {
-    const fetching =
-      output.format === "text"
-        ? yield* output.task("Fetching custom hostname config...")
-        : undefined;
-    const response = yield* api.v1.getHostnameConfig({ ref }).pipe(
-      Effect.tapError(() => fetching?.fail() ?? Effect.void),
-      Effect.catch(mapGetError),
-    );
-    yield* fetching?.clear ?? Effect.void;
-
-    yield* emitHostnameResult(response);
-  }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)), Effect.ensuring(telemetryState.flush));
+  const ux = yield* CommandUX;
+  const response = yield* ux
+    .task("Fetching custom hostname config...", api.v1.getHostnameConfig({ ref }))
+    .pipe(Effect.catch(mapGetError));
+  return yield* hostnameResult(response);
 });

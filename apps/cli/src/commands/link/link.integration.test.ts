@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import type { V1ListAllBranchesOutput } from "@supabase/api/effect";
 import {
@@ -40,8 +40,16 @@ import {
   unverifiedTargetBanner,
 } from "../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
-import { link } from "./link.handler.ts";
-import type { LinkFlags } from "./link.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
+import { linkExecution, type LinkFlags } from "./link.command.ts";
+
+const link = (input: LinkFlags) =>
+  CommandExecutor.use((executor) => executor.run(linkExecution, input, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["link"]), commandProjectLayer]),
+  );
 
 const HEALTHY_PROJECT = {
   id: VALID_REF,
@@ -104,6 +112,7 @@ const LINK_BRANCH: LinkBranch = {
   name: "feature-branch",
   project_ref: BRANCH_PROJECT_REF,
   parent_project_ref: PARENT_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -169,6 +178,8 @@ interface V1StubResult {
 }
 
 interface SetupOpts {
+  /** The loaded profile's dashboard URL. */
+  readonly dashboardUrl?: string;
   format?: "text" | "json" | "stream-json";
   project?: V1StubResult;
   apiKeys?: V1StubResult;
@@ -241,6 +252,21 @@ function setup(opts: SetupOpts = {}) {
   const analytics = opts.analytics ?? mockAnalytics();
   const telemetry = mockTelemetryStateTracked();
   const linkedCache = mockLinkedProjectCacheTracked();
+  const atCache: Array<{ ref: string; stdout: string; result: boolean; failures: number }> = [];
+  const observedCache = Layer.effect(
+    LinkedProjectCache,
+    Effect.map(LinkedProjectCache, (cache) => ({
+      cache: (ref: string) =>
+        Effect.sync(() => {
+          atCache.push({
+            ref,
+            stdout: out.stdoutText,
+            result: out.events.some((event) => event.type === "result"),
+            failures: out.failures.length,
+          });
+        }).pipe(Effect.andThen(cache.cache(ref))),
+    })),
+  ).pipe(Layer.provide(linkedCache.layer));
   const apiMock = mockCommandPlatformApiService({
     v1: {
       getProject: stub(opts.project, HEALTHY_PROJECT),
@@ -253,6 +279,7 @@ function setup(opts: SetupOpts = {}) {
   const cliSettings = mockCommandSettings({
     workdir: tempRoot.current,
     projectId: opts.projectId ?? Option.none(),
+    ...(opts.dashboardUrl === undefined ? {} : { dashboardUrl: opts.dashboardUrl }),
   });
   const layer = Layer.merge(
     buildTestRuntime({
@@ -261,12 +288,21 @@ function setup(opts: SetupOpts = {}) {
       cliSettings,
       analytics,
       telemetry: telemetry.layer,
-      linkedProjectCache: linkedCache.layer,
+      linkedProjectCache: observedCache,
       fileSystem: opts.fileSystem,
     }),
     cliConfigValuesTestLayer,
   );
-  return { layer, out, analytics, telemetry, linkedCache, apiMock, workdir: tempRoot.current };
+  return {
+    layer,
+    out,
+    analytics,
+    telemetry,
+    linkedCache,
+    atCache,
+    apiMock,
+    workdir: tempRoot.current,
+  };
 }
 
 const flags = (overrides: Partial<LinkFlags> = {}): LinkFlags => ({
@@ -329,7 +365,7 @@ const failRemoveFsLayer = (name: string): Layer.Layer<FileSystem.FileSystem> =>
             : real.remove(path, options),
       }),
     ),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 
 // Seeds the 3rd-priority parent candidate for a branch-name lookup, and the file
 // `resolver.resolveForLink` falls back to for a plain ref link.
@@ -427,7 +463,7 @@ describe("link integration", () => {
           {
             groupType: "project",
             groupKey: VALID_REF,
-            properties: { name: "My Project", organization_slug: "acme" },
+            properties: { organization_slug: "acme" },
           },
         ]);
         const capture = analytics.captured.find((c) => c.event === "cli_project_linked");
@@ -507,6 +543,21 @@ describe("link integration", () => {
           message: expect.stringContaining("project is paused"),
           suggestion: expect.stringContaining(
             `An admin must unpause it from the Supabase dashboard at https://supabase.com/dashboard/project/${VALID_REF}`,
+          ),
+        });
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("links the paused-project hint to the profile's dashboard", () => {
+      const { layer } = setup({
+        project: { ok: { ...HEALTHY_PROJECT, status: "INACTIVE" } },
+        dashboardUrl: "https://dashboard.example.test",
+      });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(link(flags()));
+        expect(error).toMatchObject({
+          suggestion: expect.stringContaining(
+            `dashboard at https://dashboard.example.test/project/${VALID_REF}`,
           ),
         });
       }).pipe(Effect.provide(layer));
@@ -753,12 +804,28 @@ describe("link integration", () => {
       }).pipe(Effect.provide(layer));
     });
 
-    it.effect("flushes telemetry and runs the linked-project cache via ensuring", () => {
-      const { layer, telemetry, linkedCache } = setup();
+    it.effect("delivers text success before one cache attempt and flushes telemetry", () => {
+      const { layer, telemetry, atCache } = setup();
       return Effect.gen(function* () {
         yield* link(flags());
-        expect(telemetry.flushed).toBe(true);
-        expect(linkedCache.cached).toBe(true);
+        expect(atCache).toEqual([
+          { ref: VALID_REF, stdout: "Finished supabase link.\n", result: false, failures: 0 },
+        ]);
+        expect(telemetry.flushCount).toBe(1);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("attempts the cache once before delivering a failure after ref resolution", () => {
+      const { layer, out, telemetry, atCache } = setup({
+        format: "stream-json",
+        project: { fail: statusCodeFailure(401) },
+      });
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(link(flags()));
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(atCache).toEqual([{ ref: VALID_REF, stdout: "", result: false, failures: 0 }]);
+        expect(out.failures).toHaveLength(1);
+        expect(telemetry.flushCount).toBe(1);
       }).pipe(Effect.provide(layer));
     });
 
@@ -766,9 +833,9 @@ describe("link integration", () => {
       const { layer, out, workdir } = setup({ format: "json" });
       return Effect.gen(function* () {
         yield* link(flags());
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({ project_ref: VALID_REF });
-        expect(success?.data).not.toHaveProperty("branch");
+        const result = JSON.parse(out.stdoutText);
+        expect(result).toMatchObject({ project_ref: VALID_REF });
+        expect(result).not.toHaveProperty("branch");
         expect(out.stdoutText).not.toContain("Finished supabase link.");
         expect(yield* readTemp(workdir, "project-ref")).toBe(VALID_REF);
       }).pipe(Effect.provide(layer));
@@ -778,8 +845,9 @@ describe("link integration", () => {
       const { layer, out } = setup({ format: "stream-json" });
       return Effect.gen(function* () {
         yield* link(flags());
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({ project_ref: VALID_REF });
+        expect(out.events.find((e) => e.type === "result")?.data).toMatchObject({
+          project_ref: VALID_REF,
+        });
       }).pipe(Effect.provide(layer));
     });
   });
@@ -1452,8 +1520,7 @@ describe("link integration", () => {
             flags({ refOrBranch: Option.some("feature-branch"), projectRef: Option.none() }),
           );
           expect(yield* readTemp(workdir, "project-ref")).toBe(BRANCH_PROJECT_REF);
-          const success = out.messages.find((m) => m.type === "success");
-          expect(success?.data).toMatchObject({
+          expect(JSON.parse(out.stdoutText)).toMatchObject({
             project_ref: BRANCH_PROJECT_REF,
             branch: "feature-branch",
             parent_project_ref: PARENT_REF,
@@ -1485,22 +1552,25 @@ describe("link integration", () => {
       },
     );
 
-    it.effect("stream-json mode: emits branch + parent_project_ref in the success payload", () => {
-      const { layer, out, workdir } = setup({
+    it.effect("stream-json mode: delivers the branch result before caching the branch ref", () => {
+      const { layer, out, atCache, workdir } = setup({
         format: "stream-json",
         branches: { ok: [LINK_BRANCH] },
+        project: { fail: statusCodeFailure(404) },
       });
       return Effect.gen(function* () {
         yield* writeLinkedParentRef(workdir, PARENT_REF);
         yield* link(
           flags({ refOrBranch: Option.some("feature-branch"), projectRef: Option.none() }),
         );
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({
+        expect(out.events.find((e) => e.type === "result")?.data).toMatchObject({
           project_ref: BRANCH_PROJECT_REF,
           branch: "feature-branch",
           parent_project_ref: PARENT_REF,
         });
+        expect(atCache).toEqual([
+          { ref: BRANCH_PROJECT_REF, stdout: out.stdoutText, result: true, failures: 0 },
+        ]);
       }).pipe(Effect.provide(layer));
     });
   });
@@ -1565,7 +1635,7 @@ describe("link integration", () => {
             {
               groupType: "project",
               groupKey: PARENT_REF,
-              properties: { name: "My Project", organization_slug: "acme" },
+              properties: { organization_slug: "acme" },
             },
           ]);
           expect(yield* jsonText(analytics.captured)).not.toContain('"main"');

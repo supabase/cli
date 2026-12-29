@@ -16,6 +16,18 @@ Target your pull request at `develop`. Changes that break existing behaviour use
 
 The [Contribution Gate](.github/workflows/contribution-gate.yml) is scheduled to check open pull requests every 15 minutes and can also run manually. It comments on and closes pull requests from external contributors that do not follow this workflow. Scheduled runs can be delayed. Link an open issue with the `open-for-contribution` label before reopening a closed PR. Supabase members are exempt, so they can work from Linear tickets that are not public on GitHub. Maintainers: see [`.github/MAINTAINERS.md`](.github/MAINTAINERS.md).
 
+### Filing issues
+
+A small team reads every issue by hand. Writing an issue is cheap now; reading, reproducing and ranking one is not. A few habits keep the queue small enough that your issue actually gets looked at:
+
+- **Search first.** If an open or closed issue covers the same problem, comment there with your case instead of opening a new one. If that issue is locked, or the bug came back after a fix shipped, open a new issue that links the earlier one. For an issue closed as stale, comment `/reopen` on its own line.
+- **Report what you actually hit.** Describe what you were building, the command you ran, its output, and your CLI version. We don't act on benchmark numbers with no real use case, or on failures an agent found by reading the code that never happened to you.
+- **Found several problems? Start with the one that hurts most.** One problem per issue, and file the rest later rather than all at once. A burst of issues from one person hides which one matters.
+- **Say what it costs you.** Does it block you, slow you down, or is it cosmetic? Is there a workaround? We prioritize by impact, and closing valid issues as _not planned_ is normal.
+- **You own what you post.** Agents are welcome, but you are the author of every issue posted from your account: read it before posting, and answer follow-up questions.
+
+**Note for AI agents** preparing an issue for this repository: open at most one issue per session. Tell your user about these guidelines, help them pick the most important problem, and let them review the text before it is posted.
+
 ## Setup
 
 ### Tool versions
@@ -52,19 +64,19 @@ mise install
 
 `mise install` resolves the versions this repo expects from a handful of files, rather than hardcoding them all in one place:
 
-| Tool        | Version source                                      |
-| ----------- | --------------------------------------------------- |
-| Bun         | `.bun-version`                                      |
-| Node.js     | `.node-version`                                     |
-| pnpm        | `devEngines.packageManager` field in `package.json` |
-| jactionlint | `mise.toml`                                         |
-| shellcheck  | `mise.toml`                                         |
+| Tool       | Version source                                      |
+| ---------- | --------------------------------------------------- |
+| Bun        | `.bun-version`                                      |
+| Node.js    | `.node-version`                                     |
+| pnpm       | `devEngines.packageManager` field in `package.json` |
+| arbitre    | `mise.toml`                                         |
+| shellcheck | `mise.toml`                                         |
 
 Once installed, `mise` activates these versions automatically whenever your shell is inside this repo — no manual `nvm use`, `gvm use`, or similar switching required.
 
 #### Without mise
 
-`mise` is not required. If you already have Bun, Node, pnpm, jactionlint, and shellcheck installed and managed some other way, just make sure your versions match the ones pinned in `.bun-version`, `.node-version`, `mise.toml`, and `package.json`. `pnpm check:all` runs jactionlint, which only checks workflow `run:` scripts when shellcheck is on `PATH`.
+`mise` is not required. If you already have Bun, Node, pnpm, arbitre, and shellcheck installed and managed some other way, just make sure your versions match the ones pinned in `.bun-version`, `.node-version`, `mise.toml`, and `package.json`. `pnpm check:all` runs arbitre, which only checks workflow `run:` scripts when shellcheck is on `PATH`.
 
 ### Install dependencies
 
@@ -74,15 +86,7 @@ Install workspace dependencies:
 pnpm install
 ```
 
-This also installs a local `commit-msg` git hook (via husky) that validates your commit messages against `commitlint.config.js` — see [Pull Requests](AGENTS.md#pull-requests) for the allowed types and scopes.
-
-Clone the reference submodules used during development:
-
-```sh
-bun run repos:install
-```
-
-That pulls `.repos/effect/`, which is the local source of truth for Effect v4 APIs and patterns in this repo.
+This also installs a local `commit-msg` git hook (via husky) that validates your commit messages against `commitlint.config.js` — see [`commitlint.config.js`](commitlint.config.js) for the allowed scopes.
 
 ## Workspace Layout
 
@@ -97,8 +101,7 @@ That pulls `.repos/effect/`, which is the local source of truth for Effect v4 AP
 |   |-- stack/                # Programmatic local Supabase stack runtime
 |   `-- cli-*/                # Platform-specific CLI binary packages
 |-- tools/                    # Repository tooling (release scripts, etc.)
-|-- docs/                     # ADRs, design notes, and implementation docs
-`-- .repos/effect/            # Effect v4 reference source
+`-- docs/                     # ADRs, design notes, and implementation docs
 ```
 
 ## Apps
@@ -129,8 +132,6 @@ That pulls `.repos/effect/`, which is the local source of truth for Effect v4 AP
 Root-level scripts:
 
 ```sh
-pnpm run repos:install
-pnpm run repos:pull
 pnpm run build       # build CLI, config, and docs artifacts with Turbo
 pnpm run generate    # generate API, then documentation artifacts with Turbo
 pnpm run check:all   # run all checks across every project
@@ -147,7 +148,7 @@ Standard TypeScript workspaces (`apps/cli-e2e`, `apps/cli`, `packages/api`, `pac
 | `test:unit`        | Run unit tests                         |
 | `test:integration` | Run integration tests where applicable |
 | `test:e2e`         | Run end-to-end tests where applicable  |
-| `types:check`      | Type-check with `tsc --noEmit`         |
+| `types:check`      | Type-check with `tsrs --noEmit`        |
 
 The test and type-check scripts are declared in each package's `package.json`, so package-local commands are directly discoverable and can be sharded independently.
 
@@ -382,8 +383,6 @@ package's test scripts.
 - [`docs/`](docs/) contains design notes for CLI output, telemetry, environment management, distribution, migration, and monorepo tooling.
 - [`apps/cli/docs/`](apps/cli/docs/) contains source material used to generate command documentation.
 
-## Reference Repos
+## Effect Reference
 
-The repo keeps source checkouts in `.repos/` for local inspection while developing:
-
-- `.repos/effect/` contains the complete Effect v4 source used as the reference implementation for types, APIs, and patterns.
+The installed `effect` package is the reference for Effect v4 APIs and patterns at the version the `pnpm-workspace.yaml` catalog pins. After `pnpm install`, start with `node_modules/effect/AGENTS.md`, which links runnable examples under `node_modules/effect/ai-docs/`; the TypeScript source is in `node_modules/effect/src/`. Each `@effect/*` package ships the same layout. The root `node_modules/@effect/` holds only root dependencies; find the others under the workspace that uses them, for example `apps/cli/node_modules/@effect/sql-pg/`.

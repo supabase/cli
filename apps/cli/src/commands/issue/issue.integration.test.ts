@@ -1,13 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
+import { CliOutput, Command } from "effect/cli";
 import { processEnvLayer } from "../../../tests/helpers/mocks.ts";
-import { buildIssueUrl } from "../../shared/issue/issue-url.ts";
+import { buildIssueUrl, type IssueFormFields } from "../../shared/issue/issue-url.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import type { OutputFormat } from "../../shared/output/types.ts";
 import { Browser } from "../../shared/runtime/browser.service.ts";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { TelemetryRuntime } from "../../shared/telemetry/runtime.service.ts";
 import { makeTelemetryIdentity } from "../../shared/telemetry/identity.ts";
+import * as Platform from "../../shared/runtime/platform.ts";
+import { issueBugConfig } from "./issue.command.ts";
 import { issueBug, issueDocs, issueFeature } from "./issue.handler.ts";
 
 type IssueOutputMessage = {
@@ -146,6 +149,8 @@ describe("issue", () => {
         actualOutput: Option.some("database failed to start"),
         expectedBehavior: Option.none(),
         reproduce: Option.some("Run supabase start in a fresh project"),
+        impact: Option.some("Slows me down"),
+        foundHow: Option.none(),
         crashReportId: Option.some("event-123"),
         dockerServices: Option.none(),
         additionalContext: Option.none(),
@@ -162,6 +167,8 @@ describe("issue", () => {
       expect(params.get("command")).toBe("supabase start");
       expect(params.get("actual-output")).toBe("database failed to start");
       expect(params.get("reproduce")).toBe("Run supabase start in a fresh project");
+      expect(params.get("impact")).toBe("Slows me down");
+      expect(params.has("found-how")).toBe(false);
       expect(params.get("ticket-id")).toBe("event-123");
       expect(out.stdoutText).toBe(`${browser.openedUrls[0]}\n`);
       expect(out.messages).toContainEqual(
@@ -182,6 +189,8 @@ describe("issue", () => {
         actualOutput: Option.none(),
         expectedBehavior: Option.none(),
         reproduce: Option.none(),
+        impact: Option.none(),
+        foundHow: Option.none(),
         crashReportId: Option.none(),
         dockerServices: Option.none(),
         additionalContext: Option.none(),
@@ -195,6 +204,41 @@ describe("issue", () => {
         expect.objectContaining({ type: "info", message: "GitHub issue form URL:" }),
       );
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("maps dropdown flags to form labels and keeps them in a long URL", () => {
+    const { layer, out } = issueSetup();
+    const silentFormatter: CliOutput.Formatter = {
+      formatCliError: () => "",
+      formatError: () => "",
+      formatErrors: () => "",
+      formatHelpDoc: () => "",
+      formatVersion: () => "",
+    };
+    const command = Command.make("bug", issueBugConfig).pipe(Command.withHandler(issueBug));
+
+    return Effect.gen(function* () {
+      yield* Command.runWith(command, { version: "0.0.0-test" })([
+        "--impact",
+        "slow",
+        "--found-how",
+        "reading-code",
+        "--actual-output",
+        "🔴".repeat(1_000),
+        "--no-browser",
+      ]);
+
+      const url = out.stdoutText.split("\n")[0] ?? "";
+      expect(url.length).toBeLessThanOrEqual(8_000);
+      const params = issueParams(url);
+      expect(params.get("impact")).toBe("Slows me down");
+      expect(params.get("found-how")).toBe("Reading the code, fuzzing, or benchmarking");
+      const actualOutput = params.get("actual-output") ?? "";
+      expect(actualOutput.startsWith("🔴")).toBe(true);
+      expect(actualOutput.endsWith("[truncated by Supabase CLI]")).toBe(true);
+    }).pipe(
+      Effect.provide(Layer.mergeAll(layer, Platform.layer, CliOutput.layer(silentFormatter))),
+    );
   });
 
   it.effect("opens feature form with matching issue form field IDs", () => {
@@ -246,14 +290,22 @@ describe("issue", () => {
 
   it("truncates long fields before encoding the issue URL", () => {
     const longOutput = "x".repeat(2_000);
-    const params = issueParams(
-      buildIssueUrl({
-        template: "bug-report.yml",
-        fields: {
-          "actual-output": longOutput,
-        },
-      }),
-    );
+    const fields: IssueFormFields<"bug"> = {
+      "affected-area": undefined,
+      "cli-version": undefined,
+      os: undefined,
+      "install-method": undefined,
+      command: undefined,
+      "actual-output": longOutput,
+      "expected-behavior": undefined,
+      reproduce: undefined,
+      impact: undefined,
+      "found-how": undefined,
+      "ticket-id": undefined,
+      "docker-services": undefined,
+      "additional-context": undefined,
+    };
+    const params = issueParams(buildIssueUrl("bug", fields));
 
     const actualOutput = params.get("actual-output");
     expect(actualOutput).toHaveLength(1_500);

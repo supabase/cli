@@ -9,13 +9,18 @@ import { withCliConfigFlags } from "../../../../../config/cli-config-flags.ts";
 import { withJsonErrorHandling } from "../../../../../shared/output/json-error-handling.ts";
 import { parseSchemaFlags } from "../../../../../command-internal/schema-flags.ts";
 import { withCommandTelemetry } from "../../../../../telemetry/command-telemetry.ts";
-import { dbSchemaDeclarativeSharedBase } from "../declarative.shared.ts";
+import {
+  dbSchemaDeclarativeSharedBase,
+  dbSchemaDeclarativeSharedFlags,
+} from "../declarative.shared.ts";
 import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
 import { dbSchemaDeclarativeSyncRuntimeLayer } from "./sync.layers.ts";
 import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.layer.ts";
 import { pgDeltaAccess } from "../declarative.gate.ts";
+import { withImpact } from "../../../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAG_NAMES } from "../../../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../../../command-internal/search-hints.ts";
 
 const config = {
   schema: Flag.String("schema").pipe(
@@ -51,6 +56,24 @@ const config = {
     ),
     Flag.optional,
   ),
+  failOnDestructive: Flag.Boolean("fail-on-destructive").pipe(
+    Flag.withDescription(
+      "Exit non-zero without writing a migration when sync warns about destructive changes, like DROP TABLE or DROP COLUMN.",
+    ),
+    Flag.withDefault(false),
+  ),
+  strictFunctionBodies: Flag.Boolean("strict-function-bodies").pipe(
+    Flag.withDescription(
+      "Fail when a function or procedure body in the declarative schema is invalid or cannot be validated, instead of warning.",
+    ),
+    Flag.withDefault(false),
+  ),
+  exitCode: Flag.Boolean("exit-code").pipe(
+    Flag.withDescription(
+      "Exit with status 2 when schema changes are found, without prompting, writing or applying a migration (errors keep exiting 1).",
+    ),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 // `--no-cache` is a shared flag on the `declarative` group (read from the parent),
@@ -60,7 +83,22 @@ export type DbSchemaDeclarativeSyncFlags = CliCommand.Command.Config.Infer<typeo
   readonly strictCoverage: boolean;
 };
 
+export const withDbSchemaDeclarativeSyncTelemetry = (merged: DbSchemaDeclarativeSyncFlags) =>
+  withCommandTelemetry({
+    flags: merged,
+    config: { ...config, ...dbSchemaDeclarativeSharedFlags },
+    exitCodeTwoIsResult: true,
+  });
+
 export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
+  withSearchHints({
+    intents: [
+      "turn my declarative schema edits into a new migration",
+      "create a migration from changes to schema files",
+      "apply declarative schema changes to the local database",
+    ],
+    keywords: ["schema files"],
+  }),
   Command.withDescription(
     "Compares the supabase/migrations baseline with the complete declarative schema tree and writes the difference as migration files. When a legacy export omits known implicit extensions, interactive sync can add declarations and re-plan before writing. Use --no-apply for non-interactive generation without changing the local database; --apply or global --yes applies locally and updates local migration history.",
   ),
@@ -74,8 +112,11 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         "name",
         "apply",
         "no-apply",
+        "fail-on-destructive",
+        "exit-code",
         "no-cache",
         "strict-coverage",
+        "strict-function-bodies",
         ...STACK_SELECTOR_FLAG_NAMES,
       ],
     }),
@@ -90,20 +131,7 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         strictCoverage: shared.strictCoverage,
       };
       return yield* dbSchemaDeclarativeSync(merged).pipe(
-        withCommandTelemetry({
-          flags: {
-            "no-cache": merged.noCache,
-            "strict-coverage": merged.strictCoverage,
-            schema: merged.schema,
-            file: merged.file,
-            name: merged.name,
-            apply: merged.apply,
-            "no-apply": merged.noApply,
-          },
-          // Telemetry reports changed flags by canonical name, so map the shorthands: `sync
-          // -s public -f out.sql` must log `schema`/`file`.
-          aliases: { s: "schema", f: "file" },
-        }),
+        withDbSchemaDeclarativeSyncTelemetry(merged),
         withJsonErrorHandling,
       );
     }),
@@ -113,4 +141,5 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   withCliConfigFlags(config),
   pgDeltaAccess.annotate,
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "destructive", when: [{ flag: "exit-code", impact: "read" }] }),
 );

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import type { SpawnRequest, SpawnResult } from "@supabase/typegen";
 import {
@@ -65,16 +65,18 @@ function fakeSpawner(
         });
       }
       const stdinRead = yield* Deferred.make<void>();
-      const exitCode = ChildProcessSpawner.ExitCode(opts.exitCode ?? 0);
+      const code = ChildProcessSpawner.ExitCode(opts.exitCode ?? 0);
+      const exitCode =
+        opts.stdinBlocked === true
+          ? Effect.succeed(code)
+          : Deferred.await(stdinRead).pipe(Effect.as(code));
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(4242),
         stdout: Stream.make(encoder.encode(opts.stdout ?? "")),
         stderr: Stream.make(encoder.encode(opts.stderr ?? "")),
         all: Stream.empty,
-        exitCode:
-          opts.stdinBlocked === true
-            ? Effect.succeed(exitCode)
-            : Deferred.await(stdinRead).pipe(Effect.as(exitCode)),
+        exitCode,
+        exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
         isRunning: Effect.succeed(false),
         stdin:
           opts.stdinBlocked === true
@@ -223,7 +225,7 @@ describe("makeTypegenHost", () => {
         yield* spawnOf(spawner, "win32", env)(request({ env }));
         expect(calls[0]?.command).toBe(path.join(flutter, "dart.BAT"));
         expect(calls[0]?.shell).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
   });
 });

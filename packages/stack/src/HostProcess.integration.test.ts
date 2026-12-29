@@ -472,6 +472,37 @@ it.live("discovers dead stacks from their free leases without contacting recorde
   ),
 );
 
+it.live("discovers saved stacks without probing a held owner when owners is false", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "host-process-no-owners-" });
+      const state = yield* makeTestState(root);
+      const unresponsive = yield* silentListener;
+      yield* state.save({ ...savedStack(root, "held"), id: "held" });
+      yield* state.acquireLease("held");
+      yield* writeStaleHolder(root, "held", {
+        role: "owner",
+        secret: "stale",
+        port: unresponsive.port,
+        pid: process.pid,
+        release: yield* currentRelease,
+        lifetime: "detached",
+        startedAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      const entries = yield* discover({ stateRoot: root, owners: false });
+      expect(entries.map(({ definition, host }) => [definition.id, host])).toEqual([
+        ["held", undefined],
+      ]);
+      expect(unresponsive.connections()).toBe(0);
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+    ),
+  ),
+);
+
 it.live(
   "starts an owner through an external launcher and keeps it reachable after launcher exit",
   () =>
@@ -552,9 +583,26 @@ it.live("terminates a detached child when readiness is interrupted", () =>
   ),
 );
 
+/** Sets the caller's FTL JIT variable for the test's scope, so the owner default is observable. */
+const withCallerFtlJit = (value: string | undefined) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const previous = process.env.BUN_JSC_useFTLJIT;
+      if (value === undefined) delete process.env.BUN_JSC_useFTLJIT;
+      else process.env.BUN_JSC_useFTLJIT = value;
+      return previous;
+    }),
+    (previous) =>
+      Effect.sync(() => {
+        if (previous === undefined) delete process.env.BUN_JSC_useFTLJIT;
+        else process.env.BUN_JSC_useFTLJIT = previous;
+      }),
+  );
+
 it.live("reports a structured owner startup error without the owner log tail", () =>
   Effect.scoped(
     Effect.gen(function* () {
+      yield* withCallerFtlJit(undefined);
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "host-process-failed-start-" });
       const state = yield* makeTestState(root);
@@ -566,8 +614,32 @@ it.live("reports a structured owner startup error without the owner log tail", (
         register: savedStack(root, "failing"),
       }).pipe(Effect.flip);
       expect(failure.message).toContain("owner startup failed");
+      expect(failure.message).toContain("BUN_JSC_useFTLJIT=0");
       expect(failure.message).toContain("owner log:");
       expect(failure.message).not.toContain("failing-owner-diagnostic");
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+    ),
+  ),
+);
+
+it.live("keeps a caller's own FTL JIT setting for the owner", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* withCallerFtlJit("1");
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "host-process-ftl-override-" });
+      const state = yield* makeTestState(root);
+      const failure = yield* launchHost(state, {
+        stateRoot: root,
+        cacheRoot: root,
+        stackId: "stack",
+        entrypoint: fileURLToPath(new URL("../tests/failing-owner-fixture.ts", import.meta.url)),
+        register: savedStack(root, "failing"),
+      }).pipe(Effect.flip);
+      expect(failure.message).toContain("BUN_JSC_useFTLJIT=1");
     }),
   ).pipe(
     Effect.provide(

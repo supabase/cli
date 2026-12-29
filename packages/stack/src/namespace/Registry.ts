@@ -4,7 +4,7 @@ import { ServiceCreation } from "../services/Catalog.ts";
 import { SafeId } from "../identity/SafeId.ts";
 import { retrySharingViolation } from "../internal/sharing-violation.ts";
 import { namespaceError, type NamespaceError } from "./Capabilities.ts";
-import { OWNER_FILE, OWNER_LOG_FILE } from "./Lease.ts";
+import { OWNER_FILE, OWNER_LOG_FILE, type ListenAddress } from "./Lease.ts";
 import { stackLogsRoot } from "./Paths.ts";
 import * as Publication from "./Publication.ts";
 import { removeEmptyDirectory } from "./drivers/FileSystem.ts";
@@ -35,6 +35,8 @@ export interface StackKeysInput extends Schema.Schema.Type<typeof StackKeysInput
 
 export const ApiTls = Schema.Struct({ cert: Schema.String, key: Schema.String });
 export type ApiTls = Schema.Schema.Type<typeof ApiTls>;
+
+export { ListenAddress } from "./Lease.ts";
 
 export const StackCredentials = Schema.Struct({
   jwtSecret: Schema.String,
@@ -78,6 +80,13 @@ export const SavedStack = Schema.Struct({
   apiTls: Schema.optionalKey(ApiTls),
 });
 export interface SavedStack extends Schema.Schema.Type<typeof SavedStack> {}
+
+/**
+ * The address a runtime's owner binds when its launcher asks for none: a native stack stays on
+ * loopback, a container engine's proxies bind every interface.
+ */
+export const defaultListenAddress = (runtime: SavedStack["runtime"]): ListenAddress =>
+  runtime === "native" ? "127.0.0.1" : "0.0.0.0";
 
 export interface Interface {
   readonly read: (id: string) => Effect.Effect<SavedStack | undefined, NamespaceError>;

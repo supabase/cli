@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option } from "effect";
 
 import {
   VALID_REF,
@@ -21,6 +21,7 @@ const BRANCH_UUID = "11111111-1111-4111-8111-111111111111";
 
 const DETAIL = {
   ref: OTHER_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -37,6 +38,7 @@ const listedBranch = {
   name: "feat-x",
   project_ref: BRANCH_UUID,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -78,7 +80,7 @@ const getBranch = (argv: ReadonlyArray<string>, name: string) =>
     name: Option.some(name),
     remote: Option.some({ _tag: "Linked" }),
     projectRef: Option.none(),
-  }).pipe(Effect.provide(Layer.succeed(CliArgs, prepareCliArgs(root, argv))));
+  }).pipe(Effect.provideService(CliArgs, prepareCliArgs(root, argv)));
 
 const requested = (api: { readonly requests: ReadonlyArray<{ method: string; url: string }> }) =>
   api.requests.map(({ method, url }) => `${method} ${url}`);

@@ -5,7 +5,7 @@ import {
   type Stack,
 } from "@supabase/stack/effect";
 import { CliConfigSchema } from "@supabase/config";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   ConfigProvider,
@@ -51,6 +51,7 @@ const recordingApi = (
   handles: Stack[],
   restoreFailures = 0,
   warmReadyFailures = 0,
+  startFailure?: string,
 ) =>
   Layer.effect(
     StackApi,
@@ -72,6 +73,10 @@ const recordingApi = (
                 const restored = yield* Ref.make(false);
                 return {
                   ...instance,
+                  start:
+                    startFailure === undefined
+                      ? instance.start
+                      : Effect.fail(new StackError({ operation: "start", message: startFailure })),
                   ready: Effect.gen(function* () {
                     if (yield* Ref.get(restored)) {
                       const remaining = yield* Ref.getAndUpdate(readyFailures, (value) =>
@@ -120,7 +125,7 @@ const recordingApi = (
         ),
       });
     }),
-  ).pipe(Layer.provide(stackApiLayer), Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(stackApiLayer), Layer.provide(Platform.layer));
 const input = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -211,7 +216,7 @@ describe("stack shadow databases", () => {
       expect(yield* runtime("feature")).toBe("docker");
     }).pipe(
       Effect.provide(Layer.mergeAll(stackApiLayer, runtimeInfoLayer)),
-      Effect.provide([BunServices.layer, BunCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
     ),
   );
 
@@ -375,7 +380,7 @@ describe("stack shadow databases", () => {
           const api = yield* StackApi;
           expect(yield* api.discover({ stateRoot: path.join(root, "stacks") })).toEqual([]);
         }).pipe(Effect.provide(layers));
-      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     420_000,
   );
 
@@ -418,7 +423,7 @@ describe("stack shadow databases", () => {
         }).pipe(Effect.provide(layers));
         for (const shadowRoot of roots) expect(yield* fs.exists(shadowRoot)).toBe(false);
         expect(output.stderrText).not.toContain("Failed to destroy");
-      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     180_000,
   );
 
@@ -478,7 +483,7 @@ describe("stack shadow databases", () => {
             }),
           );
         }).pipe(Effect.provide(layers));
-      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     180_000,
   );
 
@@ -515,7 +520,45 @@ describe("stack shadow databases", () => {
         expect(output.stderrText).not.toContain("Failed to destroy");
         expect(roots).toHaveLength(1);
         for (const root of roots) expect(yield* fs.exists(root)).toBe(false);
-      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
+    120_000,
+  );
+
+  it.live(
+    "points at running stacks when the shadow PostgreSQL runs out of shared memory segments",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-shadow-shm-" });
+        const error = yield* stackWithShadowDatabase(input(fs, path, root), () => Effect.void, {
+          runtime: "native",
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              recordingApi(
+                [],
+                [],
+                0,
+                0,
+                "database-primary failed: PostgreSQL exited with code 1: FATAL:  could not create shared memory segment: No space left on device",
+              ),
+              stackCatalogSetupLayer,
+              dbConnectionLayer,
+              runtimeInfoLayer,
+              mockCommandSettings({ workdir: root, supabaseHome: root }),
+              mockOutput().layer,
+            ),
+          ),
+          Effect.flip,
+        );
+
+        expect(error).toMatchObject({
+          suggestion: expect.stringMatching(
+            /`supabase stack list`.*`supabase stack stop --stack <id>`.*`supabase stack prune --dry-run`/,
+          ),
+        });
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     120_000,
   );
 
@@ -554,7 +597,7 @@ describe("stack shadow databases", () => {
                 ),
             });
           }),
-        ).pipe(Layer.provide(stackApiLayer), Layer.provide([BunServices.layer, BunCrypto.layer]));
+        ).pipe(Layer.provide(stackApiLayer), Layer.provide([Platform.layer, Platform.cryptoLayer]));
 
         yield* stackWithShadowDatabase(input(fs, path, root), () => Effect.void, {
           runtime: "native",
@@ -575,7 +618,7 @@ describe("stack shadow databases", () => {
         expect(output.stderrText).toMatch(
           /Failed to destroy shadow stack [0-9a-f]{64}: Docker CLI or daemon isn't reachable\.\n/u,
         );
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     120_000,
   );
 
@@ -641,7 +684,7 @@ describe("stack shadow databases", () => {
                 ),
             });
           }),
-        ).pipe(Layer.provide(stackApiLayer), Layer.provide(BunServices.layer));
+        ).pipe(Layer.provide(stackApiLayer), Layer.provide(Platform.layer));
         const base = input(fs, path, root);
         const setup = {
           ...base,
@@ -664,7 +707,7 @@ describe("stack shadow databases", () => {
         );
 
         expect(pins).toEqual([target.pin]);
-      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
   }
 
@@ -753,7 +796,7 @@ describe("stack shadow databases", () => {
                 ),
             });
           }),
-        ).pipe(Layer.provide(stackApiLayer), Layer.provide(BunServices.layer));
+        ).pipe(Layer.provide(stackApiLayer), Layer.provide(Platform.layer));
         const base = input(fs, path, root);
 
         yield* stackWithShadowDatabase(
@@ -779,9 +822,51 @@ describe("stack shadow databases", () => {
         );
 
         expect(pins).toEqual([remote.pin]);
-      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
   }
+
+  it.live("refuses webhooks with pg_net excluded before starting a shadow database", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-shadow-preload-" });
+      const roots: string[] = [];
+      yield* fs.makeDirectory(path.join(root, "supabase"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(root, "supabase", "config.toml"),
+        '[local.services.database]\nexclude_preload_libraries = ["pg_net"]\n',
+      );
+      const context = yield* loadLocalProjectContext(root, (message) => message).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            runtimeInfoLayer,
+            mockCommandSettings({ workdir: root, supabaseHome: root }),
+            cliConfigValuesTestLayer,
+          ),
+        ),
+      );
+      const setup = { ...input(fs, path, root, { webhooksEnabled: true }), context };
+
+      const error = yield* stackWithShadowDatabase(setup, () => Effect.void, {
+        runtime: "native",
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            recordingApi(roots, []),
+            stackCatalogSetupLayer,
+            dbConnectionLayer,
+            runtimeInfoLayer,
+            mockCommandSettings({ workdir: root, supabaseHome: root }),
+            mockOutput().layer,
+          ),
+        ),
+        Effect.flip,
+      );
+
+      expect(error.message).toContain("Database webhooks need pg_net; remove pg_net");
+    }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
+  );
 
   it.live("refuses an unpinned OrioleDB version before creating a shadow stack", () =>
     Effect.gen(function* () {
@@ -815,6 +900,6 @@ describe("stack shadow databases", () => {
         "db.orioledb_version (or SUPABASE_DB_ORIOLEDB_VERSION) = 17.0.0.000 is not an OrioleDB build this CLI ships",
       );
       expect(roots).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });

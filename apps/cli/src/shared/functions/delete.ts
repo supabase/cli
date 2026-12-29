@@ -7,7 +7,6 @@ import {
 import { Effect } from "effect";
 import * as HttpClientError from "effect/http/HttpClientError";
 import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
-import { Output } from "../output/output.service.ts";
 import {
   DeleteFunctionNetworkError,
   DeleteFunctionUnexpectedStatusError,
@@ -20,18 +19,7 @@ export interface DeleteFunctionOptions {
   readonly slug: string;
 }
 
-export interface DeleteFunctionDependencies<ResolveError, ResolveRequirements> {
-  readonly api: ApiClient;
-  readonly resolveProjectRef: Effect.Effect<string, ResolveError, ResolveRequirements>;
-  /**
-   * Optional shell-specific styling for the slug/ref in the success line. Defaults to identity
-   * (plain text); keeping the hook injected keeps this shared module free of CLI-specific
-   * rendering.
-   */
-  readonly styleIdentifier?: (text: string) => string;
-}
-
-function validateSlug(slug: string): Effect.Effect<void, InvalidFunctionSlugError> {
+export function validateDeleteSlug(slug: string): Effect.Effect<void, InvalidFunctionSlugError> {
   if (validateFunctionSlugMessage(slug) === undefined) {
     return Effect.void;
   }
@@ -39,20 +27,14 @@ function validateSlug(slug: string): Effect.Effect<void, InvalidFunctionSlugErro
   return Effect.fail(new InvalidFunctionSlugError({ message: invalidFunctionSlugDetail }));
 }
 
-export const deleteFunction = Effect.fn("functions.delete")(function* <
-  ResolveError,
-  ResolveRequirements,
->(
+export const deleteFunction = Effect.fn("functions.delete")(function* (
   flags: DeleteFunctionOptions,
-  dependencies: DeleteFunctionDependencies<ResolveError, ResolveRequirements>,
+  projectRef: string,
+  api: ApiClient,
 ) {
-  const output = yield* Output;
-
-  yield* validateSlug(flags.slug);
-  const projectRef = yield* dependencies.resolveProjectRef;
   yield* requireHostedMutationConsent({ action: `Delete Function ${flags.slug}` });
 
-  const response = yield* dependencies.api
+  const response = yield* api
     .executeRaw(operationDefinitions.v1DeleteAFunction, {
       ref: projectRef,
       function_slug: flags.slug,
@@ -92,14 +74,9 @@ export const deleteFunction = Effect.fn("functions.delete")(function* <
     }
   }
 
-  if (output.format !== "text") {
-    yield* output.success("Deleted Edge Function.", {
-      function_slug: flags.slug,
-      project_ref: projectRef,
-    });
-    return;
-  }
-
-  const style = dependencies.styleIdentifier ?? ((text: string) => text);
-  yield* output.raw(`Deleted Function ${style(flags.slug)} from project ${style(projectRef)}.\n`);
+  return {
+    function_slug: flags.slug,
+    project_ref: projectRef,
+    message: "Deleted Edge Function.",
+  } as const;
 });

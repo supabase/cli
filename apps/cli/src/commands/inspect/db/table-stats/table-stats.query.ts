@@ -1,5 +1,5 @@
 import { inspectInt, inspectText, type InspectQuerySpec } from "../inspect-query.ts";
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../../command-internal/supabase-managed.ts";
 
 const SQL = `SELECT
   ts.name,
@@ -37,7 +37,7 @@ ORDER BY ts.total_size_bytes DESC`;
 export const tableStatsSpec: InspectQuerySpec = {
   name: "table-stats",
   sql: SQL,
-  params: () => [likeEscapeSchema(INTERNAL_SCHEMAS)],
+  params: () => [MANAGED_SCHEMA_PATTERNS],
   headers: ["Name", "Table size", "Index size", "Total size", "Estimated row count", "Seq scans"],
   project: (row) => [
     inspectText(row["name"]),

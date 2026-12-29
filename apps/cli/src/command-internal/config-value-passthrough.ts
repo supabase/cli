@@ -44,9 +44,10 @@ export const failOnInvalidConfigValue = (
 ) =>
   Effect.gen(function* () {
     const values = yield* CliConfigValues;
-    yield* values
-      .load({ workdir, projectRef })
-      .pipe(
-        Effect.catch((cause) => (isConfigValueFailure(cause) ? Effect.fail(cause) : Effect.void)),
-      );
+    yield* values.load({ workdir, projectRef }).pipe(
+      Effect.catchIf(
+        (cause) => !isConfigValueFailure(cause),
+        () => Effect.void,
+      ),
+    );
   });

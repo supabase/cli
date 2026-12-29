@@ -90,6 +90,7 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
               ? yield* makeDockerDatabaseRoot("stack-tools-", stackId)
               : yield* fs.makeTempDirectoryScoped({ prefix: "stack-tools-" });
           const database = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             root,
             cacheRoot,
             stackId,
@@ -112,13 +113,9 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
           const listener = yield* bindTcp(runtime === "native" ? "127.0.0.1" : "0.0.0.0", 0);
           if (!NetAddress.isInetAddress(listener.address))
             return yield* Effect.die("Expected TCP listener");
-          yield* serveTcp(
-            listener,
-            Effect.succeed(
-              endpoint.kind === "unix" ? { path: `${endpoint.path}/.s.PGSQL.5432` } : endpoint,
-            ),
-            "database:sql",
-          ).pipe(Effect.forkScoped);
+          yield* serveTcp(listener, Effect.succeed(endpoint), "database:sql").pipe(
+            Effect.forkScoped,
+          );
           const runner = yield* makeTestCommandRunner({ root, cacheRoot, stackId, runtime });
           const env = {
             PGHOST: runtime === "native" ? "127.0.0.1" : "host.docker.internal",
@@ -256,6 +253,7 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
                 ? yield* makeDockerDatabaseRoot(`stack-pgprove-${major}-`, stackId)
                 : yield* fs.makeTempDirectoryScoped({ prefix: `stack-pgprove-${major}-` });
             const database = yield* makeDatabase({
+              claimNativePort: () => Effect.succeed(true),
               root,
               cacheRoot,
               stackId,
@@ -278,13 +276,9 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
             const listener = yield* bindTcp(runtime === "native" ? "127.0.0.1" : "0.0.0.0", 0);
             if (!NetAddress.isInetAddress(listener.address))
               return yield* Effect.die("Expected TCP listener");
-            yield* serveTcp(
-              listener,
-              Effect.succeed(
-                endpoint.kind === "unix" ? { path: `${endpoint.path}/.s.PGSQL.5432` } : endpoint,
-              ),
-              "database:sql",
-            ).pipe(Effect.forkScoped);
+            yield* serveTcp(listener, Effect.succeed(endpoint), "database:sql").pipe(
+              Effect.forkScoped,
+            );
             const runner = yield* makeTestCommandRunner({ root, cacheRoot, stackId, runtime });
             const env = {
               PGHOST: runtime === "native" ? "127.0.0.1" : "host.docker.internal",

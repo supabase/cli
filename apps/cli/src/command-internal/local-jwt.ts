@@ -34,7 +34,7 @@ export interface Jwk {
 
 /**
  * HS256 signer for the default local-dev `anon`/`service_role` keys. {@link
- * generateAsymmetricLocalJwt} below covers the RS256/ES256 branch, taken when
+ * generateAsymmetricLocalJwt} below covers the asymmetric branch, taken when
  * `auth.signing_keys_path` is configured.
  *
  * Does not reuse `@supabase/stack`'s `generateJwt`: that helper uses a different issuer, a
@@ -110,17 +110,31 @@ function ensureRsaCrtParams(jwk: Jwk): Jwk {
   };
 }
 
-type SupportedJwtAlgorithm = "RS256" | "ES256";
+const SUPPORTED_JWT_ALGORITHMS = ["RS256", "ES256", "ES384", "ES512"] as const;
+
+type SupportedJwtAlgorithm = (typeof SUPPORTED_JWT_ALGORITHMS)[number];
+
+const EC_CURVE_BY_ALGORITHM = {
+  ES256: "P-256",
+  ES384: "P-384",
+  ES512: "P-521",
+} as const;
+
+const SUPPORTED_EC_CURVES: ReadonlyArray<string> = Object.values(EC_CURVE_BY_ALGORITHM);
+
+function isSupportedJwtAlgorithm(alg: string | undefined): alg is SupportedJwtAlgorithm {
+  return SUPPORTED_JWT_ALGORITHMS.some((supported) => supported === alg);
+}
 
 /**
- * Validates a JWK's `alg` field, rejecting anything other than `RS256`/`ES256`. An absent `alg`
+ * Validates a JWK's `alg` field against {@link SUPPORTED_JWT_ALGORITHMS}. An absent `alg`
  * is not rejected here — that's caught later, at sign time, by {@link signJwtWithJwk}'s own
  * `unsupported algorithm: ` check. Throws the bare error text; callers apply their own
  * decode-context wrapping.
  */
 export function assertDecodableJwkAlgorithm(alg: string | undefined): void {
-  if (alg !== undefined && alg !== "RS256" && alg !== "ES256") {
-    throw new Error("must be one of [RS256 ES256]");
+  if (alg !== undefined && !isSupportedJwtAlgorithm(alg)) {
+    throw new Error(`must be one of [${SUPPORTED_JWT_ALGORITHMS.join(" ")}]`);
   }
 }
 
@@ -130,7 +144,7 @@ export function assertDecodableJwkAlgorithm(alg: string | undefined): void {
  */
 function assertSupportedKty(jwk: Jwk): void {
   if (jwk.kty === "EC") {
-    if (jwk.crv !== "P-256") {
+    if (jwk.crv === undefined || !SUPPORTED_EC_CURVES.includes(jwk.crv)) {
       throw new Error(`unsupported curve: ${jwk.crv ?? ""}`);
     }
     return;
@@ -184,16 +198,29 @@ function assertKeyMatchesAlgorithm(jwk: Jwk, algorithm: SupportedJwtAlgorithm): 
   if (algorithm === "RS256" && jwk.kty !== "RSA") {
     throw new Error("key is of invalid type: RSA sign expects *rsa.PrivateKey");
   }
-  if (algorithm === "ES256" && jwk.kty !== "EC") {
+  if (algorithm === "RS256") {
+    return;
+  }
+  if (jwk.kty !== "EC") {
     throw new Error("key is of invalid type: ECDSA sign expects *ecdsa.PrivateKey");
   }
+  if (jwk.crv !== EC_CURVE_BY_ALGORITHM[algorithm]) {
+    throw new Error(`curve ${jwk.crv ?? ""} does not match algorithm ${algorithm}`);
+  }
 }
+
+const HASH_BY_ALGORITHM = {
+  RS256: "sha256",
+  ES256: "sha256",
+  ES384: "sha384",
+  ES512: "sha512",
+} as const satisfies Record<SupportedJwtAlgorithm, string>;
 
 /**
  * Signs an already-encoded JSON claims payload with a JWK private key. Header key order is `alg`,
  * `kid` (only when set), `typ`.
  *
- * `dsaEncoding: "ieee-p1363"` is required for ES256: Node's default ECDSA signature is
+ * `dsaEncoding: "ieee-p1363"` is required for the ES algorithms: Node's default ECDSA signature is
  * DER-encoded, not the raw (r‖s) format JWS requires. The header is serialized with
  * {@link encodeHtmlSafeJsonCompact}, not `JSON.stringify`, since a `kid` containing `<`/`>`/`&` must
  * HTML-escape so the signed bytes are stable.
@@ -209,7 +236,7 @@ export function signJwtWithJwk(jwk: Jwk, payloadJson: string): string {
   }
 
   const algorithm = jwk.alg;
-  if (algorithm !== "RS256" && algorithm !== "ES256") {
+  if (!isSupportedJwtAlgorithm(algorithm)) {
     throw new Error(`unsupported algorithm: ${algorithm ?? ""}`);
   }
 
@@ -233,19 +260,17 @@ export function signJwtWithJwk(jwk: Jwk, payloadJson: string): string {
     key: algorithm === "RS256" ? ensureRsaCrtParams(jwk) : jwk,
     format: "jwk",
   });
+  const signer = createSign(HASH_BY_ALGORITHM[algorithm]).update(data).end();
   const signature =
     algorithm === "RS256"
-      ? createSign("RSA-SHA256").update(data).end().sign(privateKey)
-      : createSign("sha256")
-          .update(data)
-          .end()
-          .sign({ key: privateKey, dsaEncoding: "ieee-p1363" });
+      ? signer.sign(privateKey)
+      : signer.sign({ key: privateKey, dsaEncoding: "ieee-p1363" });
 
   return `${data}.${signature.toString("base64url")}`;
 }
 
 /**
- * The RS256/ES256 signing path, used when `auth.signing_keys_path` resolves to a non-empty JWK
+ * The asymmetric signing path, used when `auth.signing_keys_path` resolves to a non-empty JWK
  * array — the first key in the file signs both the anon and service_role tokens. Same claim
  * shape as {@link generateLocalJwt} (`iss`/`role`/`exp`), except the expiry is 10 years from now.
  */

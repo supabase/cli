@@ -6,6 +6,7 @@ import { httpClientLayer } from "../../../auth/http-debug.layer.ts";
 import { commandPlatformApiFactoryLayer } from "../../../auth/command-platform-api-factory.layer.ts";
 import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
 import { projectRefLayer } from "../../../config/project-ref.layer.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { dbConfigLayer } from "../../../command-internal/db-config.layer.ts";
 import { dbConnectionLayer } from "../../../command-internal/db-connection.sql-pg.layer.ts";
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
@@ -21,7 +22,7 @@ import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts
  *
  * Mirrors `advisors.layers.ts`. Does not use `managementApiRuntimeLayer`, whose eager
  * `CommandPlatformApi` would resolve an access token at layer construction and fail
- * the auth-free `--local` path before the handler runs (CLAUDE.md invariant 5/7) — the
+ * the auth-free `--local` path before the handler runs — the
  * project-ref resolver instead gets the lazy `commandPlatformApiFactoryLayer`.
  *
  * Layers are memoised by reference, so `identityStitchLayer` is provided by the same
@@ -61,7 +62,7 @@ const dbConfig = dbConfigLayer.pipe(
   Layer.provide(identityStitchLayer),
 );
 
-export const dbLintRuntimeLayer = Layer.mergeAll(
+const completion = Layer.mergeAll(
   dbConfig,
   dbConnectionLayer,
   cliSettings,
@@ -75,3 +76,8 @@ export const dbLintRuntimeLayer = Layer.mergeAll(
   telemetryStateLayer,
   commandRuntimeLayer(["db", "lint"]),
 );
+
+export const dbLintRuntime = {
+  required: Layer.empty,
+  completion: commandProjectLayer.pipe(Layer.provideMerge(completion)),
+};

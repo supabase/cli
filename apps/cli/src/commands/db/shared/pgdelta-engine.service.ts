@@ -150,6 +150,8 @@ export interface PgDeltaDeclarativePlanInput extends PgDeltaCommonInput {
   readonly files: ReadonlyArray<PgDeltaSqlFile>;
   readonly manifest?: PgDeltaExportManifest;
   readonly noCache: boolean;
+  /** Fail when a routine body is invalid or could not be validated, instead of warning. */
+  readonly strictFunctionBodies: boolean;
   /** Already-loaded config used by native shadow/catalog provisioning. */
   readonly toml: DbConfigValues;
 }

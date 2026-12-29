@@ -20,8 +20,8 @@ describe("Auth settings environment", () => {
     expect(env.API_EXTERNAL_URL).toBe("https://login.example/auth/v1/");
     expect(env.GOTRUE_JWT_ISSUER).toBe("https://login.example/auth/v1/");
     expect(env.GOTRUE_MAILER_URLPATHS_INVITE).toBe("https://login.example/auth/v1/verify");
-    expect(env.GOTRUE_JWT_VALIDMETHODS).toBe("HS256,RS256,ES256");
-    expect(env.GOTRUE_JWT_VALID_METHODS).toBe("HS256,RS256,ES256");
+    expect(env.GOTRUE_JWT_VALIDMETHODS).toBe("HS256,RS256,ES256,ES384,ES512");
+    expect(env.GOTRUE_JWT_VALID_METHODS).toBe("HS256,RS256,ES256,ES384,ES512");
     expect(env).not.toHaveProperty("GOTRUE_MAILER_TEMPLATE_RELOADING_ENABLED");
   });
 
@@ -160,6 +160,41 @@ describe("Auth settings environment", () => {
     expect(env["GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGED_NOTIFICATION"]).toBe("changed");
     expect(env["GOTRUE_MAILER_NOTIFICATIONS_PASSWORD_CHANGED_ENABLED"]).toBeUndefined();
     expect(env["GOTRUE_MAILER_SUBJECTS_PASSWORD_CHANGED_NOTIFICATION"]).toBeUndefined();
+  });
+
+  it("forwards MFA recovery codes, off for stacks saved before the key existed", () => {
+    const factor = { enroll_enabled: false, verify_enabled: false };
+    const mfa = {
+      totp: factor,
+      web_authn: factor,
+      phone: {
+        ...factor,
+        otp_length: 6,
+        template: "Your code is {{ .Code }}",
+        max_frequency: "5s",
+      },
+      max_enrolled_factors: 10,
+    };
+    const env = (recovery_codes?: typeof factor) =>
+      settingsEnvironment(
+        Schema.decodeSync(Settings)({ mfa: recovery_codes ? { ...mfa, recovery_codes } : mfa }),
+        "https://issuer.example",
+      );
+
+    expect(env()).toMatchObject({
+      GOTRUE_MFA_RECOVERY_CODES_ENROLL_ENABLED: "false",
+      GOTRUE_MFA_RECOVERY_CODES_VERIFY_ENABLED: "false",
+    });
+    for (const recovery_codes of [
+      { enroll_enabled: true, verify_enabled: false },
+      { enroll_enabled: false, verify_enabled: true },
+      { enroll_enabled: true, verify_enabled: true },
+    ]) {
+      expect(env(recovery_codes)).toMatchObject({
+        GOTRUE_MFA_RECOVERY_CODES_ENROLL_ENABLED: String(recovery_codes.enroll_enabled),
+        GOTRUE_MFA_RECOVERY_CODES_VERIFY_ENABLED: String(recovery_codes.verify_enabled),
+      });
+    }
   });
 
   it("omits zero session limits and forwards every other value", () => {

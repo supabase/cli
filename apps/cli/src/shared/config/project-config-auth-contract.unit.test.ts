@@ -77,8 +77,8 @@ function isSecretShaped(key: string): boolean {
 }
 
 /**
- * `sms_vonage_api_key` is `_api_key`-shaped but genuinely not a secret: `packages/config/src/
- * auth/sms.ts`'s `vonage.api_key` field has no `secret()` wrapper, unlike its sibling
+ * `sms_vonage_api_key` is `_api_key`-shaped but genuinely not a secret: the `vonage.api_key` field
+ * in `packages/config/src/core/lib/cli-config/auth/sms.ts` has no `secret()` wrapper, unlike its sibling
  * `vonage.api_secret`. It already has an ordinary `stringRow`, so it's excluded from
  * `unmappedSecretApiPaths` and allowlisted here instead of being treated as an orphan.
  */

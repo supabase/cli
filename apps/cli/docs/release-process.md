@@ -256,8 +256,9 @@ flowchart TD
     plan --> shared
 
     shared["release-shared.yml"]
-    shared --> build["build<br/>sync-versions, build.ts, nfpm<br/>upload-artifact"]
-    build --> smoke["smoke-test matrix<br/>ubuntu-latest, macos-latest,<br/>macos-15-intel, windows-latest"]
+    shared --> compile["Native AOT matrix<br/>compile and run each binary"]
+    compile --> build["Linux assembly<br/>sign, archive, package and checksum"]
+    build --> smoke["Package smoke tests<br/>Linux, macOS and Windows"]
     smoke --> pub["publish<br/>id-token: write (OIDC trusted publishing)<br/>bun publish --provenance × 8 platform pkgs<br/>then bun publish --provenance umbrella supabase"]
     pub --> rel["softprops/action-gh-release (empty draft)<br/>→ upload-release-assets.ts upload (gh release upload per asset)<br/>→ upload-release-assets.ts verify → gh release edit --draft=false<br/>(--latest=false for maintenance)"]
     rel --> hb["publish-homebrew<br/>App-token-authed clone of homebrew-tap<br/>update-homebrew.ts --name <brew_name><br/>(beta, stable, maintenance)"]
@@ -280,7 +281,13 @@ gh workflow run release.yml \
 
 Auto-trigger paths leave `version` empty: semantic-release computes it from commits since the last tag. A dispatch with an empty `version` does the same for the dispatched ref, and fails if the channel does not match the ref or if semantic-release computes no release.
 
-The `develop` and `next` plans wait, up to 120 minutes, until the `publish` job of any in-flight `Release` run on `main` has finished before reading tags: that job pushes the stable tag after the npm publish, so a prerelease planned earlier would miss it and compute a stale version. The rest of the `main` run (Homebrew, Scoop, smoke tests) does not delay the plan. If the wait times out, the plan job fails; re-run it once that job has finished.
+The `develop` and `next` plans wait, up to 120 minutes, until the `publish` job of any in-flight `Release` run on `main` that is past the stable sign-off has finished before reading tags: that job pushes the stable tag after the npm publish, so a prerelease planned earlier would miss it and compute a stale version. The rest of the `main` run (Homebrew, Scoop, smoke tests) does not delay the plan. If the wait times out, the plan job fails; re-run it once that job has finished.
+
+A non-dry-run `stable` release is gated by the `cli-stable-release` environment (required reviewers: the `cli` team, deployments limited to `main`). Approving the deploy PR fast-forwards `main`; the `Release` run then waits in `Approve stable release` until a `cli` team member approves it under "Review deployments". Rejecting stops the release without a Slack failure alert: `main` stays ahead of the last stable tag and the next stable release includes those commits. The plan job fails a real stable release when the environment lacks a required-reviewers rule, because GitHub otherwise creates a missing environment unprotected.
+
+- A stable run waiting for sign-off, or a `main` run queued behind one, does not block `develop` or `next` plans; the in-flight wait above counts a `main` run only once it is past the sign-off.
+- Maintenance releases are not gated.
+- The concurrency group allows one `Release` run per ref, so a waiting run holds `main`'s slot and a newer push to `main` queues behind it (a still-newer push replaces the queued one). Reject the stale waiting run to let the newer one through.
 
 The plan job refuses a dispatch when:
 
@@ -362,7 +369,7 @@ A `develop-into-next` conflict PR is resolved by Claude (the `claude.opus` model
 
 Workflows on the sync branch run with repository secrets, so Claude never pushes a change under `.github/`. Claude resolves and fixes workflow files like any other, but those edits are posted as a review of suggestions, with a diff for file additions and deletions; a conflicted workflow keeps `develop`'s side until then. A maintainer reviews them and uses **Commit suggestions**, so the workflow change runs only once a person commits it, and repair waits for that. The publish job refuses to push when the merge's `.github/` differs from git's own merge (with `develop`'s side on conflicts) or a later commit touches `.github/`, and the repair token has no `workflows` permission. Claude's other edits run in the sync PR's CI before anyone reviews them, and land through a maintainer's approval or `Sync repair`'s approval under the conditions above.
 
-The PR is authored by the release App, so the person who resolved it can approve it. This is an accepted decision: sync resolvers are trusted maintainers with write access, and the resolution content is not independently reviewed. `bot-pr-auto-merge.yml` excludes both sync heads so the bot never approves or auto-merges them; only `Sync repair` approves, on the conditions above. This is an accepted decision: Claude's resolution and its own judgement of which findings the merge introduced reach `next` without a person reviewing them. **Approving the PR fast-forwards the target to the PR head** and deletes the sync branch; do not use the merge button (the repo is squash-only and squashing destroys the merge ancestry the sync relies on). The `Require fast-forward` check fails on these PRs to enforce that.
+The PR is authored by the release App, so the person who resolved it can approve it. This is an accepted decision: sync resolvers are trusted maintainers with write access, and the resolution content is not independently reviewed. The hourly `bot-pr-auto-merge.yml` sweep approves and queues only routine bot PRs (`dependabot/*`, `sync/api-package`, `slim-bump/*`, `slim-hotfix/*`) and ignores both sync heads, release-notes, deploy and cut PRs, so it never approves or auto-merges them; a push by anyone other than the bot removes its approval and auto-merge; to hold a bot PR, add `do not merge`, mark it draft, or dismiss `supabase-oss`'s approval, and the sweep withdraws its approval, auto-merge and queue entry and never re-approves (turning off auto-merge alone is not a hold); only `Sync repair` approves, on the conditions above. This is an accepted decision: Claude's resolution and its own judgement of which findings the merge introduced reach `next` without a person reviewing them. **Approving the PR fast-forwards the target to the PR head** and deletes the sync branch; do not use the merge button (the repo is squash-only and squashing destroys the merge ancestry the sync relies on). The `Require fast-forward` check fails on these PRs to enforce that.
 
 #### Fast-forward on approval
 
@@ -376,7 +383,7 @@ The PR is authored by the release App, so the person who resolved it can approve
 
 Before pushing, the job checks, in order:
 
-1. **Approver access.** The approver must have `admin`, `maintain`, or `write` permission on the repository. Otherwise the run ends green with a notice and nothing is pushed.
+1. **Approver access.** The approver must have `admin`, `maintain`, or `write` permission on the repository. Otherwise the run ends green with a notice and nothing is pushed. An approval from `supabase-oss` only moves a sync PR; on a deploy or cut PR the job comments and refuses, so a maintainer must approve.
 2. **Approved commit is the head.** The approval's commit must equal the current PR head, and the PR must be open and not a draft. A stale approval is rejected with a comment; re-approve the new head.
 3. **Required checks are green on the head.** `Check code quality`, `Run unit and integration tests`, `Run end-to-end tests`, and `Lint Pull Request` must all have succeeded. They are read from the PR's own check rollup (GraphQL), counting only GitHub Actions runs attached to this PR, so runs of another PR on the same commit cannot satisfy or mask a check. Deploy PRs and hotfix PRs into `main` run the full suite (`test.yml` also triggers on PRs into `main`), so these checks exist on the deploy PR head.
 4. **Major guard (any promotion into `main`).** If the commits since the last stable tag include a breaking `!` title, the PR needs the `release-major` label. Without it the job comments and fails.
@@ -488,7 +495,7 @@ Keep two to three stable majors supported at the same time, roughly six to twelv
 - Release workflows: `release.yml`, `release-shared.yml`, `build-cli-artifacts.yml`, `release-smoke-test.yml`, `verify-install-channels.yml`, `backfill-release-notes.yml`, `propose-release-notes.yml`, `slack-notify.yml`.
 - Live e2e workflows: `live-e2e.yml`, `live-e2e-suite.yml`, `live-e2e-gate.yml`, `live-e2e-notify.yml`.
 - PR gating on `v*.x`: `test.yml`, `lint-pull-request.yml`, `run-ci.yml`, `branch-policy.yml`.
-- Composite action `.github/actions/setup`.
+- Composite actions `.github/actions/setup` and `.github/actions/download-cli-artifacts`, and the native build script `.github/scripts/build-native-cli.sh`.
 - Model ids in `.github/ai-models.json`, read by `propose-release-notes.ts`.
 - Scripts in `apps/cli/scripts/`: `build.ts`, `build-binary.ts`, `compile-options.ts`, `macos-signing.ts`, `publish.ts`, `release-channels.ts`, `sync-versions.ts`, `update-homebrew.ts`, `update-scoop.ts`, `upload-release-assets.ts`, `analyze-commits-title.js`, `backfill-release-notes.ts`, `propose-release-notes.ts`.
 - The `release` block in `apps/cli/package.json` and the smoke tests under `apps/cli/tests/`.
@@ -497,30 +504,39 @@ Keep two to three stable majors supported at the same time, roughly six to twelv
 
 ### What each job does
 
-`**build` (ubuntu-latest):\*\*
+**Native compilation**
 
-1. `[bun apps/cli/scripts/sync-versions.ts --version X.Y.Z](../scripts/sync-versions.ts)` — writes the release version into every `package.json` (umbrella + eight platform packages) and resolves the umbrella's `workspace:`\* `optionalDependencies` to `X.Y.Z`.
-2. `[bun apps/cli/scripts/build.ts --version X.Y.Z](../scripts/build.ts)` — cross-compiles the Bun SFE for all eight targets (including windows-arm64), **ad-hoc signs the macOS binaries** (see [Code signing (macOS)](#code-signing-macos)), builds the six Linux packages via `nfpm`, produces the tar/zip archives, and writes `dist/checksums.txt`.
-3. `actions/upload-artifact` preserves `packages/cli-*/bin/` and `dist/` for the downstream jobs.
+[Build CLI Artifacts](../../../.github/workflows/build-cli-artifacts.yml) runs eight jobs for releases and preview packages. Each job runs [sync-versions.ts](../scripts/sync-versions.ts), then [build-native-cli.sh](../../../.github/scripts/build-native-cli.sh) invokes [build.ts](../scripts/build.ts) with `--native <platform-package>`. A mismatch between the target and the builder's OS, architecture or Linux libc fails the job. Each executable must print the requested version before upload.
 
-`**smoke-test` (matrix: `ubuntu-latest`, `macos-latest`, `macos-15-intel`, `windows-latest`):\*\*
+| Target      | x64 runner               | ARM64 runner                 |
+| ----------- | ------------------------ | ---------------------------- |
+| Linux glibc | `ubuntu-24.04`           | `ubuntu-24.04-arm`           |
+| Linux musl  | Alpine on `ubuntu-24.04` | Alpine on `ubuntu-24.04-arm` |
+| macOS       | `macos-15-intel`         | `macos-15`                   |
+| Windows     | `windows-2025`           | `windows-11-arm`             |
 
-Downloads the build artifact, makes the SFE executable (`chmod +x` on non-Windows), installs Scoop on Windows, and runs `pnpm run test:smoke -- --version X.Y.Z --tag <latest|beta|next|v<N>.stable>` from `apps/cli`. On the macOS legs this also verifies the binary's signature (`codesign --verify --strict`, correct identifier, not linker-signed) and executes `supabase --version`, which is the real AMFI gate. Any failure blocks publishing.
+When upgrading Bun, update the pinned multi-architecture Alpine image in the build script to match `.bun-version`. Local `pnpm build:binary` uses native AOT. Running `build.ts` without a mode still supports local cross-compilation using bytecode for other targets.
 
-The matrix does not yet include `windows-11-arm` (gate 6) or an Alpine musl runner (also gate 6). Until those land, arm64 / musl regressions only surface in Ring 2 validation.
+**Assembly and package smoke tests**
 
-`**publish` (ubuntu-latest, `if: !inputs.dry_run`):\*\*
+One GitHub-hosted Linux assembly job downloads all eight binaries, restores executable permissions and runs `build.ts --package-only`. It [signs the macOS binaries](#code-signing-macos), builds six Linux packages with `nfpm`, creates the tar and zip archives and writes `dist/checksums.txt`. A missing binary blocks packaging. The job uploads a `cli-build-<version>` artifact containing `packages/cli-*/bin/` and `dist/`, retained for seven days.
 
-1. Re-runs `sync-versions.ts` (download-artifact restores file modes but not JSON mutations).
+GitHub-hosted Linux, Windows and macOS smoke jobs download that artifact and run `pnpm run test:smoke` from `apps/cli`. Publishing uses the same artifact once all three jobs pass. Preview runs build their own versioned `cli-build-<version>` artifact and smoke test the published preview command.
+
+**Publish** (Ubuntu, unless `dry_run` is set)
+
+1. Re-runs `sync-versions.ts` because the build artifact excludes package manifests.
 2. `[bun apps/cli/scripts/publish.ts --tag <latest|beta|next|v<N>.stable>](../scripts/publish.ts)` — publishes the eight platform packages in parallel via OIDC trusted publishing (`bun publish --provenance`, no `NPM_TOKEN`), then the umbrella package last so `optionalDependencies` resolve cleanly at install time.
 3. `softprops/action-gh-release` creates an **empty draft** Release `v<version>` on `supabase/cli`.
 4. `[upload-release-assets.ts upload](../scripts/upload-release-assets.ts)` uploads the archives, packages, `checksums.txt`, unversioned aliases, and `install` script **one asset at a time** with `gh release upload --clobber`, up to three attempts each with a five-minute timeout. `gh` itself retries 5xx responses and dropped connections three times within a second; the outer loop covers longer stalls and the `--clobber` delete, which `gh` does not retry. `uploads.github.com` fails single uploads often enough that this is routine: in September 2026 one beta release hit a multi-hour backend degradation and another lost one connection on a healthy backend. The asset list, retry policy, and timeout handling are covered by the unit and integration tests next to the script.
 5. `upload-release-assets.ts verify` compares `gh release view --json assets` with the expected asset names. The job fails if any asset is missing or not `uploaded`, so a partial set is never published.
 6. `gh release edit v<version> --draft=false` finalises it (immutable from this point). Maintenance releases add `--latest=false` so `releases/latest` keeps pointing at the current major.
 
-A failed `publish` job can be re-run while the run's build-artifact cache exists (about a week); npm publish, the tag push, and the channel-note push skip work already done. Once the cache is evicted, the options are a `workflow_dispatch` on the tag, which rebuilds bytes that differ from npm and re-pushes the Homebrew/Scoop manifests, or deleting the draft.
+If publishing fails, choose **Re-run failed jobs** within seven days to reuse the original artifact. Avoid **Re-run all jobs** once npm publication starts. GitHub deletes the previous artifacts before the new attempt, and rebuilding can change package bytes. If npm rejects a repeat upload because the original is still staged, `publish.ts` waits for it to become installable and checks its integrity against this run's build. Once the artifact has expired or been deleted, the options are a `workflow_dispatch` on the tag, which rebuilds bytes that differ from npm and re-pushes the Homebrew/Scoop manifests, or deleting the draft.
 
 ### Post-publish: Homebrew + Scoop
+
+Each updater downloads `checksums.txt` from the GitHub Release for the requested version. These jobs can run after the build artifact expires.
 
 Both updaters run automatically from `release-shared.yml`'s `publish-homebrew` and `publish-scoop` jobs after the GitHub Release is finalised. Each job mints a GitHub App token scoped to `homebrew-tap` / `scoop-bucket` (via `actions/create-github-app-token` with the `GH_APP_CLIENT_ID` + `GH_APP_PRIVATE_KEY` secrets), runs `gh auth setup-git` + sets a `github-actions[bot]` git identity, then invokes `apps/cli/scripts/update-homebrew.ts` / `update-scoop.ts` with `--name <brew_name>` / `--name <scoop_name>`:
 
@@ -545,7 +561,7 @@ The macOS binary (`supabase` Bun SFE, `darwin-arm64` and `darwin-x64`) is signed
 
 Why this exists: `bun build --compile` emits only a degenerate "linker-signed" ad-hoc signature (identifier `a.out`, no requirements blob). macOS 26+ AMFI rejects it and SIGKILLs the process at launch ([CLI-1621](https://linear.app/supabase/issue/CLI-1621) / [#5556](https://github.com/supabase/cli/issues/5556)). A full ad-hoc signature fixes it.
 
-- **Signing runs on the Linux build runner** via [`rcodesign`](https://github.com/indygreg/apple-platform-rs) (the apple-codesign project), which signs Mach-O binaries without a macOS host. No macOS signing job exists, and **no Apple credentials are required for the current ad-hoc signing** (Phase 1). The version + sha256 are pinned in the "Install rcodesign" step of [`build-cli-artifacts.yml`](../../../.github/workflows/build-cli-artifacts.yml).
+- **Signing runs on the Linux build runner** via [`rcodesign`](https://github.com/indygreg/apple-platform-rs) (the apple-codesign project), which signs Mach-O binaries without a macOS host. The native macOS runners also ad-hoc sign their binaries for the version check. Neither step requires Apple credentials. The version + sha256 are pinned in the "Install rcodesign" step of [`build-cli-artifacts.yml`](../../../.github/workflows/build-cli-artifacts.yml).
 - **CI hard-fails if signing is unavailable**: the build job sets `SUPABASE_CLI_REQUIRE_SIGNING=1`, so a missing `rcodesign` fails the build rather than silently shipping unsigned binaries. Local builds without `rcodesign` degrade to a warning and skip signing.
 - **Validation gate (required before every production cut):** signing is produced on Linux, so it must be _proven_ on a real Mac before publishing. This is automatic — `publish` has `needs: smoke-test` and the macOS smoke legs (`macos-latest`, `macos-15-intel`) both check the signature and run the binary; a bad signature fails smoke-test and blocks publish. **Before relying on a release, dispatch a staged dry run and confirm the macOS smoke legs are green:**
 

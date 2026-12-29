@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, DateTime, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -488,7 +488,7 @@ describe("gen bearer-jwt integration", () => {
         if (Exit.isFailure(exit)) {
           const json = Cause.pretty(exit.cause);
           expect(json).toContain("GenBearerJwtKeyParseError");
-          expect(json).toContain("failed to parse JWK: must be one of [RS256 ES256]");
+          expect(json).toContain("failed to parse JWK: must be one of [RS256 ES256 ES384 ES512]");
         }
       }).pipe(Effect.provide(layer));
     },
@@ -595,7 +595,7 @@ describe("gen bearer-jwt integration", () => {
         expect(Exit.isFailure(exit)).toBe(true);
         if (Exit.isFailure(exit)) {
           expect(Cause.pretty(exit.cause)).toContain(
-            "failed to parse JWK: must be one of [RS256 ES256]",
+            "failed to parse JWK: must be one of [RS256 ES256 ES384 ES512]",
           );
         }
       }).pipe(Effect.provide(layer));
@@ -740,7 +740,7 @@ describe("gen bearer-jwt integration", () => {
           const json = Cause.pretty(exit.cause);
           expect(json).toContain("GenBearerJwtDecodeError");
           expect(json).toContain(
-            "failed to decode signing keys: failed to parse response body: must be one of [RS256 ES256]",
+            "failed to decode signing keys: failed to parse response body: must be one of [RS256 ES256 ES384 ES512]",
           );
         }
       }).pipe(Effect.provide(layer));
@@ -869,7 +869,7 @@ describe("gen bearer-jwt integration", () => {
           const json = Cause.pretty(exit.cause);
           expect(json).toContain("GenBearerJwtDecodeError");
           expect(json).toContain(
-            "failed to decode signing keys: failed to parse response body: must be one of [RS256 ES256]",
+            "failed to decode signing keys: failed to parse response body: must be one of [RS256 ES256 ES384 ES512]",
           );
         }
       }).pipe(Effect.provide(layer));
@@ -1231,8 +1231,8 @@ describe("gen bearer-jwt integration", () => {
     const out = mockOutput({ format: "text", interactive: false });
     const analytics = mockAnalytics();
     const layer = Layer.mergeAll(
-      BunServices.layer,
-      BunCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       processControlLayer,
       CliOutput.layer(textCliOutputFormatter()),
       out.layer,

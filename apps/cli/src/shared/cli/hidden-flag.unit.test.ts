@@ -1,8 +1,9 @@
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema, Stdio } from "effect";
 import { legacyProjectStateLayer } from "../config/legacy-project-state.layer.ts";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { CliOutput, Command, type HelpDoc } from "effect/cli";
 import { describe, expect, it } from "@effect/vitest";
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { branchesCommand } from "../../commands/branches/branches.command.ts";
 import { dbCommand } from "../../commands/db/db.command.ts";
 import { dbDiffCommand } from "../../commands/db/diff/diff.command.ts";
@@ -47,12 +48,13 @@ const testRootLayer = (formatter: CliOutput.Formatter, args: ReadonlyArray<strin
   const out = mockOutput({ format: "text" });
   return Layer.mergeAll(
     CliOutput.layer(formatter),
+    commandExecutorLayer,
     Layer.succeed(CliArgs, { args }),
     out.layer,
     commandTargetLayer.pipe(Layer.provide(out.layer)),
-    BunServices.layer,
-    BunCrypto.layer,
-    legacyProjectStateLayer.pipe(Layer.provide([BunServices.layer, BunCrypto.layer])),
+    Platform.layer,
+    Platform.cryptoLayer,
+    legacyProjectStateLayer.pipe(Layer.provide([Platform.layer, Platform.cryptoLayer])),
     mockRuntimeInfo(),
     mockAnalytics().layer,
     mockTelemetryRuntime(),
@@ -172,8 +174,8 @@ describe("native hidden flags", () => {
       ]),
     );
     const parserLayer = Layer.mergeAll(
-      BunServices.layer,
-      BunCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       CliOutput.layer(silentCliOutputFormatter),
     );
     const runParser = (args: ReadonlyArray<string>) =>
@@ -308,7 +310,7 @@ describe("hidden subcommands", () => {
           expect(error.message).toBe(`supabase ${path.join(" ")} was removed.`);
           expect(error.suggestion).toBe(suggestion);
         }
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it("does not list the removed inspect db aliases in help", () => {
@@ -346,7 +348,7 @@ describe("hidden subcommands", () => {
       expect(Exit.isFailure(unknownExit)).toBe(true);
       if (!Exit.isFailure(unknownExit)) return;
       expect(Cause.hasFails(unknownExit.cause)).toBe(true);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });
 

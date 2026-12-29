@@ -381,6 +381,10 @@ export function isComputeServing(compute: ComputeRecord): boolean {
  */
 const COMPUTE_WAIT_BUDGET = "22 minutes";
 
+const COMPUTE_BUILD_POLL_SCHEDULE = Schedule.spaced("2 seconds").pipe(
+  Schedule.upTo({ duration: "10 minutes" }),
+);
+
 /** Ceiling on the poll interval, before which the backoff below grows geometrically. */
 const COMPUTE_POLL_MAX_INTERVAL = Duration.seconds(15);
 
@@ -413,10 +417,58 @@ const COMPUTE_POLL_READ_RETRY = Schedule.spaced("2 seconds").pipe(
  * Verdicts about the route, the project or its enrolment, none of which a retry can change — so
  * these surface on the first read instead of holding the poll open for the full retry window.
  */
-const isPermanentReadFailure = (error: unknown) =>
+const isComputeTargetUnavailable = (error: unknown) =>
   error instanceof ComputeRouteNotFoundError ||
   error instanceof ComputeUnavailableError ||
   error instanceof ComputeProjectNotFoundError;
+
+export const awaitComputeBuild = Effect.fn("Compute.awaitBuild")(function* (
+  api: ApiClient,
+  projectRef: string,
+  name: string,
+  options: {
+    readonly schedule?: Schedule.Schedule<unknown>;
+    readonly retrySchedule?: Schedule.Schedule<unknown>;
+    readonly onPoll?: (compute: ComputeRecord) => Effect.Effect<void>;
+    readonly refSuffix?: string;
+    readonly statusCommand?: string;
+  } = {},
+) {
+  let attempts = 0;
+  const poll = Effect.gen(function* () {
+    attempts += 1;
+    const compute = yield* getCompute(api, projectRef, name).pipe(
+      Effect.retry({
+        schedule: options.retrySchedule ?? COMPUTE_POLL_READ_RETRY,
+        while: (error) => !isComputeTargetUnavailable(error),
+      }),
+    );
+    if (Option.isNone(compute)) {
+      return undefined;
+    }
+    if (options.onPoll !== undefined) {
+      yield* options.onPoll(compute.value);
+    }
+    return compute.value.buildState === "building" ? undefined : compute.value;
+  }).pipe(Effect.withTracerEnabled(false));
+
+  const result = yield* poll.pipe(
+    Effect.repeat({
+      schedule: options.schedule ?? COMPUTE_BUILD_POLL_SCHEDULE,
+      until: (compute) => compute !== undefined,
+    }),
+  );
+  yield* Effect.annotateCurrentSpan({ "poll.attempt_count": attempts });
+
+  if (result === undefined) {
+    return yield* new ComputeBuildTimeoutError({
+      detail: `"${name}" was still building when this command stopped waiting.`,
+      suggestion: `Check on it with \`${options.statusCommand ?? `supabase compute status ${name}${options.refSuffix ?? ""}`}\`.`,
+    });
+  }
+
+  return result;
+});
 
 /**
  * The record a poll may stop on, or undefined to keep waiting.
@@ -455,6 +507,7 @@ export const awaitComputeServing = Effect.fn("Compute.awaitServing")(function* (
      * re-resolve against whatever this checkout happens to be linked to.
      */
     readonly refSuffix?: string;
+    readonly statusCommand?: string;
   } = {},
 ) {
   // The last thing a poll actually saw, so an exhausted budget can say which stage it gave up
@@ -468,7 +521,7 @@ export const awaitComputeServing = Effect.fn("Compute.awaitServing")(function* (
     const compute = yield* getCompute(api, projectRef, name).pipe(
       Effect.retry({
         schedule: options.retrySchedule ?? COMPUTE_POLL_READ_RETRY,
-        while: (error) => !isPermanentReadFailure(error),
+        while: (error) => !isComputeTargetUnavailable(error),
       }),
     );
     if (Option.isNone(compute)) {
@@ -501,7 +554,7 @@ export const awaitComputeServing = Effect.fn("Compute.awaitServing")(function* (
     }
     return yield* new ComputeBuildTimeoutError({
       detail: `"${name}" was still building when this command stopped waiting.`,
-      suggestion: check,
+      suggestion: `Check on it with \`${options.statusCommand ?? `supabase compute status ${name}${options.refSuffix ?? ""}`}\`.`,
     });
   }
 

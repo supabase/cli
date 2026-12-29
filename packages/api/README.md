@@ -107,26 +107,32 @@ pnpm generate:check  # Regenerate in place and fail on any resulting diff
 
 ## Spec pipeline
 
-The spec is built from two upstream OpenAPI documents, `{baseUrl}/api/v1-json` and
-`{baseUrl}/api/v2-json`. They are fetched and merged into a single document (paths and
-`components.schemas` are unioned, and `info.title` is normalized to `Supabase API`), then
-overrides from `scripts/openapi-overrides.json` are applied to the merged document. The result is
-validated — operation ids must be unique, and version-prefixed operation ids must match the
-path's leading segment — before being written to `src/generated/openapi.json`. The merged
-document keeps only the keys the generator consumes (`openapi`, `info`, `paths`,
-`components.schemas`); upstream extras such as `servers`, `tags`, and `components.securitySchemes`
-are dropped so the snapshot never contains keys a regeneration would remove.
+The spec is built in two steps, so the only network access is the download:
 
-The committed snapshot and the generated modules are also checked against each other offline in
-ordinary test runs: `scripts/generated-output-sync.unit.test.ts` re-renders every generated file
-from the committed snapshot and requires byte equality, and `src/generated-contract-sync.unit.test.ts`
-asserts the operation-level bijection. Hand edits to `src/generated` fail both.
+1. `pnpm generate:download` fetches the upstream OpenAPI documents, `{baseUrl}/api/v1-json` and
+   `{baseUrl}/api/v2-json`, and merges them into `scripts/openapi-upstream.json` (paths and
+   `components.schemas` are unioned, and `info.title` is normalized to `Supabase API`). The
+   snapshot keeps only the keys the generator consumes (`openapi`, `info`, `paths`,
+   `components.schemas`); upstream extras such as `servers`, `tags`, and
+   `components.securitySchemes` are dropped. This is the only step that needs the network.
+2. `pnpm generate:sdk` runs offline. It applies `scripts/openapi-overrides.json` to the
+   snapshot, validates the result — operation ids must be unique, and version-prefixed operation
+   ids must match the path's leading segment — writes `src/generated/openapi.json`, and renders
+   the SDK modules from it.
+
+The committed snapshot, the overrides, and the generated files are checked against each other
+offline in ordinary test runs: `scripts/generated-output-sync.unit.test.ts` re-renders every
+generated file, including `openapi.json` rebuilt from the snapshot and overrides, and requires
+byte equality, so hand edits to `src/generated` fail it, and so does an override whose `test`
+guard no longer matches the snapshot. `src/generated-contract-sync.unit.test.ts` asserts the
+operation-level bijection between the generated `openapi.json` and the generated contracts and
+versioned client.
 
 The base URL is resolved in this order:
 
 1. `SUPABASE_API_URL` environment variable
 2. `scripts/openapi-source.json`, a committed sidecar file (`{ "baseUrl": ... }`) that is
-   rewritten after every successful `pnpm generate` run
+   rewritten after every successful `pnpm generate:download` run
 3. `https://api.supabase.com`
 
 To refresh from staging instead of production:
@@ -135,22 +141,24 @@ To refresh from staging instead of production:
 SUPABASE_API_URL=https://api.supabase.green pnpm generate
 ```
 
-`pnpm generate` is the single command to regenerate the spec and SDK. `pnpm generate:check`
-regenerates in place, formats, and fails if that produces any diff in `src/generated` or
-`scripts/openapi-source.json` — useful for verifying the committed snapshot is still current. If a
-failed check leaves an unwanted diff, discard it with:
+`pnpm generate` is the single command to refresh the snapshot and regenerate the spec and SDK.
+`pnpm generate:check` runs it, formats, and fails if that produces any diff in `src/generated`,
+`scripts/openapi-upstream.json`, or `scripts/openapi-source.json` — useful for verifying the
+committed snapshot is still current. If a failed check leaves an unwanted diff, discard it with:
 
 ```sh
-git restore -- src/generated scripts/openapi-source.json
+git restore -- src/generated scripts/openapi-upstream.json scripts/openapi-source.json
 ```
 
-The hourly [`api-package-sync.yml`](../../.github/workflows/api-package-sync.yml) workflow runs
-`generate` against production and opens a PR against `develop` whenever it detects drift, acting
-as the automated drift detector for the committed snapshot.
+The hourly [`api-package-sync.yml`](../../.github/workflows/api-package-sync.yml) workflow
+downloads the snapshot from production, regenerates, and opens a PR against `develop` whenever it
+detects drift, acting as the automated drift detector. A failed download fails the job. When
+regeneration fails because an override no longer applies, the PR still opens with the new
+snapshot, and its unit tests fail with the override error.
 
 ### Overrides
 
-`scripts/openapi-overrides.json` is a JSON-Patch-_like_ array applied to the merged document. It
+`scripts/openapi-overrides.json` is a JSON-Patch-_like_ array applied to the upstream snapshot. It
 supports:
 
 - `test` — assert a value at `path` before proceeding (as in RFC 6902)

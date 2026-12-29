@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, FileSystem, Latch, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Fiber, FileSystem, Latch, Layer, Option, Schema } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { TestClock } from "effect/testing";
 
@@ -19,10 +19,22 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { EventUpgradeSuggested } from "../../../shared/telemetry/event-catalog.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import { ssoList } from "./list.handler.ts";
+import { ssoListDelivery, type SsoListFlags } from "./list.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoList = (flags: SsoListFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoListDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "list"]),
+      commandProjectLayer,
+    ]),
+  );
 
 // Neither `saml.id` nor `domains[].id` is part of the actual provider response.
 const PROVIDER_ITEM = {
@@ -55,11 +67,6 @@ interface SetupOpts {
   body?: unknown;
   network?: "fail";
   projectId?: Option.Option<string>;
-  // Configures the upgrade-gate side-call branches:
-  //   "gated"     → entitlement says auth.saml_2 has_access=false
-  //   "notGated"  → entitlement says auth.saml_2 has_access=true
-  //   undefined   → no extra handlers wired; project lookup 404s
-  upgradeGate?: "gated" | "notGated";
   projectStatus?: string;
   stallProviders?: boolean;
   apiMaxRetries?: Option.Option<number>;
@@ -87,7 +94,6 @@ function setup(opts: SetupOpts = {}) {
 
   const status = opts.status ?? 200;
   const body = opts.body ?? { items: [PROVIDER_ITEM] };
-  const gate = opts.upgradeGate;
   const providersStalled = Latch.makeUnsafe(false);
 
   const api = mockCommandPlatformApi({
@@ -101,7 +107,7 @@ function setup(opts: SetupOpts = {}) {
         return Effect.succeed(jsonResponse(request, status, body));
       }
       if (url.endsWith(`/v1/projects/${VALID_REF}`)) {
-        if (gate === undefined && opts.projectStatus === undefined) {
+        if (opts.projectStatus === undefined) {
           return Effect.succeed(jsonResponse(request, 404, {}));
         }
         return Effect.succeed(
@@ -120,20 +126,6 @@ function setup(opts: SetupOpts = {}) {
               postgres_engine: "15",
               release_channel: "ga",
             },
-          }),
-        );
-      }
-      if (url.includes("/v1/organizations/acme/entitlements")) {
-        return Effect.succeed(
-          jsonResponse(request, 200, {
-            entitlements: [
-              {
-                feature: { key: "auth.saml_2", type: "boolean" },
-                hasAccess: gate === "notGated",
-                type: "boolean",
-                config: { enabled: false },
-              },
-            ],
           }),
         );
       }
@@ -222,9 +214,7 @@ describe("sso list integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* ssoList({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toHaveProperty("providers.length", 1);
+      expect(yield* decodeJson(out.stdoutText)).toHaveProperty("providers.length", 1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -232,7 +222,7 @@ describe("sso list integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* ssoList({ remote: Option.none(), projectRef: Option.none() });
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -329,38 +319,20 @@ describe("sso list integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("reports SAML-disabled error on 404", () => {
-    const { layer } = setup({ status: 404, body: {} });
+  it.effect("reports the API error on 404 with no further requests", () => {
+    const { layer, api } = setup({ status: 404, body: { message: "Project not found" } });
     return Effect.gen(function* () {
-      const exit = yield* Effect.exit(
+      const error = yield* Effect.flip(
         ssoList({ remote: Option.none(), projectRef: Option.none() }),
       );
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        const dump = Cause.pretty(exit.cause);
-        expect(dump).toContain("SsoListSamlDisabledError");
-        expect(dump).toContain("Looks like SAML 2.0 support is not enabled");
-      }
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("fires cli_upgrade_suggested on 404 when entitlement is gated", () => {
-    const { layer, analytics } = setup({ status: 404, body: {}, upgradeGate: "gated" });
-    return Effect.gen(function* () {
-      yield* Effect.exit(ssoList({ remote: Option.none(), projectRef: Option.none() }));
-      expect(analytics.captured.some((c) => c.event === EventUpgradeSuggested)).toBe(true);
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("does NOT fire cli_upgrade_suggested when entitlement is not gated", () => {
-    const { layer, analytics, api } = setup({ status: 404, body: {}, upgradeGate: "notGated" });
-    return Effect.gen(function* () {
-      yield* Effect.exit(ssoList({ remote: Option.none(), projectRef: Option.none() }));
-      expect(analytics.captured.some((c) => c.event === EventUpgradeSuggested)).toBe(false);
+      expect(error).toMatchObject({ _tag: "SsoListUnexpectedStatusError", status: 404 });
+      expect(error.message).toContain("Project not found");
+      expect(classifyCliCauseActionability(Cause.fail(error))).toMatchObject({
+        error_category: "invalid_input",
+        error_fingerprint: "tag:SsoListUnexpectedStatusError:not_found",
+      });
       expect(api.requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
         `GET https://api.supabase.com/v1/projects/${VALID_REF}/config/auth/sso/providers`,
-        `GET https://api.supabase.com/v1/projects/${VALID_REF}`,
-        "GET https://api.supabase.com/v1/organizations/acme/entitlements",
       ]);
       assertPermissionDrift({ command: "sso list", requests: api.requests });
     }).pipe(Effect.provide(layer));
@@ -392,6 +364,21 @@ describe("sso list integration", () => {
         type: "warn",
         message: `Project ${VALID_REF} status is INACTIVE instead of ACTIVE_HEALTHY. SSO providers can only be managed on an active, healthy project.`,
       });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("clears progress and flushes telemetry without a result on interruption", () => {
+    const { layer, out, providersStalled, telemetry } = setup({ stallProviders: true });
+    return Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        ssoList({ remote: Option.none(), projectRef: Option.none() }),
+      );
+      yield* providersStalled.await;
+      yield* Fiber.interrupt(fiber);
+      expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+      expect(out.taskSettlements).toEqual([{ type: "clear" }]);
+      expect(out.stdoutText).toBe("");
+      expect(telemetry.flushed).toBe(true);
     }).pipe(Effect.provide(layer));
   });
 
@@ -552,13 +539,12 @@ describe("sso list integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("delivers a JSON-mode failure exactly once", () => {
     const { layer, out } = setup({ format: "json", status: 500, body: {} });
     return Effect.gen(function* () {
-      yield* ssoList({ remote: Option.none(), projectRef: Option.none() }).pipe(
-        withJsonErrorHandling,
-      );
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      yield* Effect.flip(ssoList({ remote: Option.none(), projectRef: Option.none() }));
+      expect(out.messages.filter((m) => m.type === "fail")).toHaveLength(1);
+      expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
   });
 });

@@ -19,10 +19,10 @@ function generateRsaJwk(kid?: string): Jwk {
   return { ...jwk, kty: "RSA", alg: "RS256", kid };
 }
 
-function generateEcJwk(kid?: string): Jwk {
-  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+function generateEcJwk(kid?: string, alg = "ES256", namedCurve = "P-256"): Jwk {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve });
   const jwk = privateKey.export({ format: "jwk" });
-  return { ...jwk, kty: "EC", alg: "ES256", kid };
+  return { ...jwk, kty: "EC", alg, kid };
 }
 
 function publicJwkOf(jwk: Jwk): Jwk {
@@ -165,11 +165,37 @@ describe("generateAsymmetricLocalJwt", () => {
     );
   });
 
-  it("rejects an ES256 EC key whose curve is not P-256, wrapped in the private-key conversion error", () => {
-    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-384" });
-    const jwk = { ...privateKey.export({ format: "jwk" }), kty: "EC", alg: "ES256" };
+  it.each([
+    ["ES384", "P-384"],
+    ["ES512", "P-521"],
+  ])("signs and verifies an %s token from a %s EC JWK", (alg, namedCurve) => {
+    const jwk = generateEcJwk("ec-kid", alg, namedCurve);
+    const token = generateAsymmetricLocalJwt(jwk, "anon");
+    return importJWK(publicJwkOf(jwk), alg)
+      .then((publicKey) => jwtVerify(token, publicKey, { algorithms: [alg] }))
+      .then(({ protectedHeader }) => {
+        expect(protectedHeader).toEqual({ alg, kid: "ec-kid", typ: "JWT" });
+      });
+  });
+
+  it.each([
+    ["ES256", "P-384"],
+    ["ES384", "P-256"],
+    ["ES512", "P-384"],
+  ])(
+    "rejects an %s key on the %s curve instead of signing a token no verifier accepts",
+    (alg, namedCurve) => {
+      const jwk = generateEcJwk(undefined, alg, namedCurve);
+      expect(() => generateAsymmetricLocalJwt(jwk, "anon")).toThrow(
+        `failed to sign JWT: curve ${namedCurve} does not match algorithm ${alg}`,
+      );
+    },
+  );
+
+  it("rejects an EC key on an unsupported curve, wrapped in the private-key conversion error", () => {
+    const jwk = { ...generateEcJwk(), crv: "secp256k1" };
     expect(() => generateAsymmetricLocalJwt(jwk, "anon")).toThrow(
-      "failed to convert JWK to private key: unsupported curve: P-384",
+      "failed to convert JWK to private key: unsupported curve: secp256k1",
     );
   });
 
@@ -238,9 +264,8 @@ describe("signJwtWithJwk", () => {
 });
 
 describe("assertDecodableJwkAlgorithm", () => {
-  it("accepts RS256 and ES256", () => {
-    expect(() => assertDecodableJwkAlgorithm("RS256")).not.toThrow();
-    expect(() => assertDecodableJwkAlgorithm("ES256")).not.toThrow();
+  it.each(["RS256", "ES256", "ES384", "ES512"])("accepts %s", (alg) => {
+    expect(() => assertDecodableJwkAlgorithm(alg)).not.toThrow();
   });
 
   it("accepts an absent alg (validated later, at sign time, not at decode time)", () => {
@@ -248,6 +273,8 @@ describe("assertDecodableJwkAlgorithm", () => {
   });
 
   it("rejects an unsupported algorithm with the allowed-values message", () => {
-    expect(() => assertDecodableJwkAlgorithm("HS256")).toThrow("must be one of [RS256 ES256]");
+    expect(() => assertDecodableJwkAlgorithm("HS256")).toThrow(
+      "must be one of [RS256 ES256 ES384 ES512]",
+    );
   });
 });

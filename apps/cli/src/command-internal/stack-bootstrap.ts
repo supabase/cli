@@ -1,5 +1,6 @@
 import { Data, Effect, FileSystem, Path } from "effect";
 import type { DatabaseInstance } from "@supabase/stack/effect";
+import { preloadEntries, preloadLibraryName } from "@supabase/stack/internal/preload";
 import { Output } from "../shared/output/output.service.ts";
 import { applyDatabaseWebhooks, ensureStackWebhookSchema } from "./db-bootstrap/db-setup.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
@@ -71,11 +72,27 @@ const withDatabaseSession = <A, E, R>(
 export const applyStackWebhooksOnly = (
   database: DatabaseInstance,
   webhooksEnabled: boolean,
+  stackId: string,
 ): Effect.Effect<void, StackBootstrapError, DbConnection | FileSystem.FileSystem | Path.Path> =>
   withDatabaseSession(database, (session) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      // A running server keeps the preload list it started with, even after the config allows pg_net.
+      if (webhooksEnabled) {
+        const [row] = yield* session.query(
+          "SELECT current_setting('shared_preload_libraries') AS preload",
+        );
+        const preload = row?.["preload"];
+        if (
+          typeof preload !== "string" ||
+          !preloadEntries(preload).some((entry) => preloadLibraryName(entry) === "pg_net")
+        )
+          return yield* new StackBootstrapError({
+            reason: "apply",
+            message: `Database webhooks need pg_net, which the running database did not load. Run \`supabase stack stop --stack ${stackId}\`, then \`supabase stack start --stack ${stackId}\` to apply the preload settings.`,
+          });
+      }
       const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-stack-webhooks-" });
       yield* ensureStackWebhookSchema(session, fs, path, tmpDir);
       yield* applyDatabaseWebhooks(session, fs, path, tmpDir, webhooksEnabled);

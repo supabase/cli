@@ -26,6 +26,7 @@
         "name": "my-branch",
         "project_ref": "bbbbbbbbbbbbbbbbbbbb",
         "parent_project_ref": "replayfixtureprojref",
+        "region": "us-east-1",
         "is_default": false,
         "git_branch": "main",
         "persistent": false,

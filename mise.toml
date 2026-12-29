@@ -1,8 +1,8 @@
-min_version = '2026.11.6'
+min_version = '2026.12.14'
 
 [tools]
-jactionlint = "2"
-shellcheck = "0.11.0"
+arbitre = "3"
+shellcheck = "0.12.0"
 
 [settings]
 idiomatic_version_file_enable_tools = ["node", "bun", "pnpm"]

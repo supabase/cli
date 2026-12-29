@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path, Predicate, Result } from "effect";
 
@@ -8,6 +8,7 @@ import { mockCommandSettings } from "../../tests/helpers/command-mocks.ts";
 import {
   argvBoolValue,
   argvEnumValue,
+  argvProfileSelection,
   argvProfileValue,
   argvRemoteValue,
   argvWorkdirValue,
@@ -326,6 +327,15 @@ describe("argvProfileValue", () => {
     ).toEqual(Option.none());
   });
 
+  it("labels a --profile value as the flag's, even when it equals SUPABASE_PROFILE", () => {
+    expect(
+      argvProfileSelection(scan([["profile", ["missing.yaml"]]]), Option.none(), "missing.yaml"),
+    ).toEqual(Option.some({ value: "missing.yaml", source: "flag" }));
+    expect(argvProfileSelection(scan([]), Option.none(), "env.yml")).toEqual(
+      Option.some({ value: "env.yml", source: "env" }),
+    );
+  });
+
   it("uses the env var when neither the scan nor the parser saw the flag", () => {
     expect(argvProfileValue(scan([]), Option.none(), "env.yml")).toEqual(Option.some("env.yml"));
   });
@@ -381,7 +391,7 @@ describe("resolveArgvProfile", () => {
           expect(resolved.value.name).toBe("harness");
           expect(resolved.value.apiUrl).toBe("http://127.0.0.1:45555");
         }
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("returns none when the scan and the layer agree on an explicit supabase", () =>
@@ -396,7 +406,7 @@ describe("resolveArgvProfile", () => {
         Effect.provide(services(["sso", "add", "--profile", "supabase"], dir, "rogue-profile")),
       );
       expect(Option.isNone(resolved)).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("fails to load an untrimmed token persisted in the Supabase home", () =>
@@ -415,8 +425,11 @@ describe("resolveArgvProfile", () => {
         ),
         Effect.flip,
       );
-      expect(error.message).toBe(`failed to read profile: unsupported config file type ""`);
-    }).pipe(Effect.provide(BunServices.layer)),
+      expect(error.message).toBe(`unknown profile "snap\\n"`);
+      expect(error.suggestion).toContain(
+        `This profile comes from the saved profile file ${path.join(dir, "profile")}.`,
+      );
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
 
@@ -441,7 +454,7 @@ describe("validateArgvWorkdir", () => {
       expect(error.message).toBe(
         `failed to change workdir: chdir ${missing}: no such file or directory`,
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("treats an empty SUPABASE_WORKDIR as unset", () =>
@@ -451,6 +464,6 @@ describe("validateArgvWorkdir", () => {
       yield* validateArgvWorkdir(scan).pipe(
         Effect.provide(mockCommandSettings({ workdir: dir, workdirEnvValue: "" })),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });

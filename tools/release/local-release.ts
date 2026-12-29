@@ -15,12 +15,15 @@ import { Clock, Console, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import process from "node:process";
 import { parseArgs } from "node:util";
-import { compileOptions, stackReleaseDefine } from "../../apps/cli/scripts/compile-options.ts";
+import { cliBuildDefines, compileOptions } from "../../apps/cli/scripts/compile-options.ts";
 
 const PORT = 4873;
 const REGISTRY = `http://localhost:${PORT}`;
 
-class LocalReleaseError extends Schema.TaggedError<LocalReleaseError>()("LocalReleaseError", {
+class LocalReleaseError extends Schema.TaggedError<
+  LocalReleaseError,
+  { readonly brand: unique symbol }
+>()("LocalReleaseError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {}
@@ -44,7 +47,7 @@ const PLATFORM_PACKAGES = [
 ] as const;
 
 type PlatformInfo = {
-  bunTarget: string;
+  bunTarget: Bun.Build.CompileTarget;
   platformPkg: string;
   ext: string;
 };
@@ -184,12 +187,11 @@ const main = Effect.fnUntraced(function* () {
     const bunBinary = path.join(tmpPlatformBinDir, `supabase${platform.ext}`);
 
     yield* Console.log("[1/2] Compiling CLI binary...");
-    const define = yield* tryAsync(() => stackReleaseDefine());
+    const define = yield* cliBuildDefines();
     const buildResult = yield* tryAsync(() =>
       Bun.build({
         entrypoints: [entrypoint],
-        compile: { target: platform.bunTarget, outfile: bunBinary },
-        ...compileOptions,
+        ...compileOptions(bunBinary, platform.bunTarget),
         define,
       }),
     );
@@ -256,9 +258,7 @@ const main = Effect.fnUntraced(function* () {
     // and strips the execute bit from files outside the package's `bin` field; bun publish
     // preserves modes, matching production.
     yield* tryAsync(() =>
-      $`bun publish --access public --tag local --registry ${REGISTRY} --no-git-checks`.cwd(
-        tmpPlatformDir,
-      ),
+      $`bun publish --access public --tag local --registry ${REGISTRY}`.cwd(tmpPlatformDir),
     );
 
     yield* Console.log(`Publishing ${umbrellaName}@${version} to local registry...`);

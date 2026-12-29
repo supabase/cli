@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
 
@@ -36,6 +36,7 @@ const BRANCH_UUID = "11111111-2222-4333-8444-555555555555";
 
 const branchConfig = (ref: string, status: string) => ({
   ref,
+  region: "us-east-1",
   status,
   postgres_version: "15",
   postgres_engine: "15",
@@ -128,7 +129,7 @@ const runWith = <A, E, R>(
           api.layer,
           mockCommandSettings({ workdir: dir, projectId: Option.none() }),
           commandRuntimeLayer(["functions", "deploy"]).pipe(
-            Layer.provide([BunServices.layer, BunCrypto.layer]),
+            Layer.provide([Platform.layer, Platform.cryptoLayer]),
           ),
           options.args === undefined
             ? Layer.empty
@@ -152,7 +153,7 @@ const runWith = <A, E, R>(
       branchRequests: api.requests.length,
       requestedUrls: api.requests.map((request) => request.url),
     };
-  }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 const run = (input: RunInput, options: RunOptions = {}) =>
   runWith(input, options, (flags) => resolveProjectTarget(flags));

@@ -10,6 +10,7 @@ describe("buildPgProveArgs", () => {
       cwd: "/cwd",
       workdir: "/work",
       debug: false,
+      jobs: Option.none(),
     });
     expect(result.cmd).toEqual([
       "pg_prove",
@@ -33,6 +34,7 @@ describe("buildPgProveArgs", () => {
       cwd: "/cwd",
       workdir: "/work",
       debug: false,
+      jobs: Option.none(),
     });
     expect(result.binds).toEqual(["/cwd/nested:/cwd/nested:ro"]);
     expect(Option.getOrNull(result.workingDir)).toBe("/cwd/nested");
@@ -44,6 +46,7 @@ describe("buildPgProveArgs", () => {
       cwd: "/cwd",
       workdir: "/work",
       debug: false,
+      jobs: Option.none(),
     });
     expect(result.binds).toEqual(["/abs/dir:/abs/dir:ro"]);
     expect(result.cmd).toContain("/abs/dir/a_test.sql");
@@ -56,6 +59,7 @@ describe("buildPgProveArgs", () => {
       cwd: "/cwd",
       workdir: "/work",
       debug: false,
+      jobs: Option.none(),
     });
     expect(result.binds).toEqual(["/abs/dir:/abs/dir:ro"]);
     expect(result.cmd).toContain("/abs/dir/a_test.sql");
@@ -68,6 +72,7 @@ describe("buildPgProveArgs", () => {
       cwd: "/cwd",
       workdir: "/work",
       debug: false,
+      jobs: Option.none(),
     });
     expect(result.binds).toEqual(["/abs/dir:/abs/dir:ro"]);
     expect(Option.getOrNull(result.workingDir)).toBe("/abs/dir");
@@ -79,6 +84,7 @@ describe("buildPgProveArgs", () => {
       cwd: "/cwd",
       workdir: "/work",
       debug: false,
+      jobs: Option.none(),
     });
     expect(result.binds).toEqual(["/abs:/abs:ro", "/abs/second/dir:/abs/second/dir:ro"]);
     expect(Option.getOrNull(result.workingDir)).toBe("/abs");
@@ -91,6 +97,7 @@ describe("buildPgProveArgs", () => {
       cwd: "/cwd",
       workdir: "/work",
       debug: true,
+      jobs: Option.none(),
     });
     expect(result.cmd.at(-1)).toBe("--verbose");
   });

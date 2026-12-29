@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Ref, Scope } from "effect";
 import { StackError } from "@supabase/stack/effect";
@@ -20,7 +20,7 @@ const flags = (id?: string) => ({
   all: Option.none<boolean>(),
   stack: Option.fromUndefinedOr(id),
 });
-const live = Layer.provideMerge(stackApiLayer, Layer.merge(BunServices.layer, BunCrypto.layer));
+const live = Layer.provideMerge(stackApiLayer, Layer.merge(Platform.layer, Platform.cryptoLayer));
 const fixture = Effect.fn("StackStopTest.fixture")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -151,18 +151,16 @@ describe("stack stop", () => {
         StackApi.of({
           ...f.api,
           find: () =>
-            Effect.succeed(
-              Option.some({
-                ...saved,
-                host: {
-                  stackId: f.stack.id,
-                  identity: saved.definition.identity,
-                  pid: 1,
-                  port: 1,
-                  release: "test",
-                },
-              }),
-            ),
+            Effect.succeedSome({
+              ...saved,
+              host: {
+                stackId: f.stack.id,
+                identity: saved.definition.identity,
+                pid: 1,
+                port: 1,
+                release: "test",
+              },
+            }),
           open: () =>
             Effect.succeed({
               ...f.stack,

@@ -47,8 +47,9 @@ export class DbResetMigrationFileError extends Data.TaggedError("DbResetMigratio
 /**
  * A drop / migrate / seed / vault statement failed during the remote reset.
  * `suggestion` is set only by the `--experimental` schema-files apply branch
- * (`"See schema file: <Bold(fp)>"`); every other apply failure on this command
- * leaves it unset.
+ * (`"See schema file: <Bold(fp)>"`) and by a failed object-by-object drop
+ * (partly reset database); every other apply failure on this command leaves it
+ * unset.
  */
 export class DbResetApplyError extends Data.TaggedError("DbResetApplyError")<{
   readonly message: string;

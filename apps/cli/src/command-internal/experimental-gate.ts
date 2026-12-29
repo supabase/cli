@@ -1,4 +1,5 @@
 import { Data, Effect } from "effect";
+import { Command } from "effect/cli";
 
 import {
   actionability,
@@ -10,9 +11,8 @@ import { defineExperimentalAccess } from "./command-access-policy.ts";
 
 /**
  * Gates access to experimental commands and their children. Must run before any
- * mutual-exclusivity check, `withCommandTelemetry`, and any telemetry/linked-project file write —
- * a closed gate must produce none of those side effects. Each native experimental leaf annotates
- * {@link requiredExperimentalAccess} and runs its check first in its `.command.ts` for this reason. The message text and
+ * mutual-exclusivity check, `withCommandTelemetry`, or telemetry/linked-project file write.
+ * A closed gate must produce none of those side effects. The message text and
  * the `SUPABASE_EXPERIMENTAL` env fallback (see {@link resolveExperimental}) are established
  * behavior and must not change casually.
  */
@@ -29,13 +29,21 @@ export class ExperimentalRequiredError extends Data.TaggedError("ExperimentalReq
 }
 
 /** Fails with {@link ExperimentalRequiredError} unless experimental is enabled. */
-export const requiredExperimentalAccess = defineExperimentalAccess({
+const requiredAccess = defineExperimentalAccess({
   experimental: "required",
   check: Effect.gen(function* () {
     if (yield* resolveExperimental) return;
     return yield* new ExperimentalRequiredError();
   }),
 });
+
+export const requiredExperimentalAccess = {
+  ...requiredAccess,
+  // Install immediately after the handler so denial skips its execution and accounting.
+  enforce: <Name extends string, Input, ContextInput, E, R>(
+    command: Command.Command<Name, Input, ContextInput, E, R>,
+  ) => command.pipe(Command.provideEffectDiscard(requiredAccess.check), requiredAccess.annotate),
+};
 
 /**
  * Flag-conditional experimental check for commands that stay stable; the pairing test rejects it

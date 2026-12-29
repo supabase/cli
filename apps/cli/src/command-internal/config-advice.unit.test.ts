@@ -1,7 +1,4 @@
-import { Path } from "effect";
-import { BunPath } from "@effect/platform-bun";
 import { describe, expect, it } from "vitest";
-import { Effect } from "effect";
 import {
   configFileName,
   configFileRefFromPath,
@@ -13,6 +10,7 @@ import { schemaPathsTransitionWarning } from "./diff-engine.ts";
 import { enableLocalWebhooksSuggestion } from "./pg-net-guidance.ts";
 
 const json = { format: "json", path: "supabase/config.json" } as const;
+const toml = { format: "toml", path: "supabase/config.toml" } as const;
 
 describe("config advice", () => {
   it("renders a setting as TOML section syntax or a JSON dotted key", () => {
@@ -22,34 +20,26 @@ describe("config advice", () => {
     expect(configKey("json", "db", "password")).toBe("db.password");
   });
 
-  it("maps a config path to its format and workdir-relative display path", () =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      expect(configFileRefFromPath(path, "/work", "/work/supabase/config.jsonc")).toEqual({
-        format: "json",
-        path: "supabase/config.jsonc",
-      });
-      expect(configFileRefFromPath(path, "/work", undefined)).toEqual(DEFAULT_CONFIG_FILE);
-      expect(configFileName("supabase/config.json")).toBe("config.json");
-    }).pipe(Effect.provide(BunPath.layer), Effect.runSync));
+  it("maps a resolved config path to its format and keeps the absolute path", () => {
+    expect(configFileRefFromPath("/work/supabase/config.jsonc")).toEqual({
+      format: "json",
+      path: "/work/supabase/config.jsonc",
+    });
+    expect(configFileRefFromPath(undefined)).toEqual(DEFAULT_CONFIG_FILE);
+    expect(configFileName("supabase/config.json")).toBe("config.json");
+  });
 
-  it("names the config path with forward slashes on Windows", () =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      expect(configFileRefFromPath(path, "C:\\work", "C:\\work\\supabase\\config.toml")).toEqual({
-        format: "toml",
-        path: "supabase/config.toml",
-      });
-    }).pipe(Effect.provide(BunPath.layerWin32), Effect.runSync));
-
-  it("keeps TOML guidance text and gives JSON projects a JSON snippet", () => {
-    expect(enableLocalWebhooksSuggestion()).toBe(
+  it("keeps TOML guidance text for TOML projects and gives JSON projects, and projects without a config, a JSON snippet", () => {
+    expect(enableLocalWebhooksSuggestion(toml)).toBe(
       "Add the following to supabase/config.toml and retry:\n\n[experimental.webhooks]\nenabled = true",
     );
     expect(enableLocalWebhooksSuggestion(json)).toContain(
       '{\n  "experimental": {\n    "webhooks": {\n      "enabled": true',
     );
-    expect(schemaPathsTransitionWarning()).toContain("[db.migrations].schema_paths");
+    expect(enableLocalWebhooksSuggestion()).toContain(
+      "Add the following to supabase/config.jsonc and retry:",
+    );
+    expect(schemaPathsTransitionWarning(toml)).toContain("[db.migrations].schema_paths");
     expect(schemaPathsTransitionWarning(json)).toContain(
       "`experimental.pgdelta.enabled` to `false`",
     );

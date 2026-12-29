@@ -8,7 +8,7 @@ import type { ServiceEndpoint } from "../src/services/Recipe.ts";
 const address = <E>(endpoint: Effect.Effect<ServiceEndpoint, E>) =>
   endpoint.pipe(
     Effect.flatMap((value) =>
-      value.kind === "tcp" && value.host !== undefined
+      value.host !== undefined
         ? Effect.succeed({ host: value.host, port: value.port })
         : Effect.fail(new ProxyError({ message: "Service endpoint is not TCP" })),
     ),

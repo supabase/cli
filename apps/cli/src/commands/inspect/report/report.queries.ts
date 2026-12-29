@@ -3,7 +3,10 @@ import { blockingSpec } from "../db/blocking/blocking.query.ts";
 import { callsSpec } from "../db/calls/calls.query.ts";
 import { dbStatsSpec } from "../db/db-stats/db-stats.query.ts";
 import { indexStatsSpec } from "../db/index-stats/index-stats.query.ts";
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../db/inspect-schemas.ts";
+import {
+  MANAGED_SCHEMA_PATTERNS,
+  sqlTextArray,
+} from "../../../command-internal/supabase-managed.ts";
 import { locksSpec } from "../db/locks/locks.query.ts";
 import { longRunningQueriesSpec } from "../db/long-running-queries/long-running-queries.query.ts";
 import { outliersSpec } from "../db/outliers/outliers.query.ts";
@@ -69,12 +72,9 @@ export const REPORT_QUERIES: ReadonlyArray<ReportQuery> = [
   { fileName: "xid_age", sql: xidAgeSpec.sql },
 ];
 
-/**
- * The `$1` substitution value: the internal schemas escaped into `LIKE` patterns
- * and rendered as a Postgres `text[]` literal.
- */
+/** The `$1` substitution value: the internal schemas as an escaped `text[]` expression. */
 export function reportIgnoreSchemas(): string {
-  return `'{${likeEscapeSchema(INTERNAL_SCHEMAS).join(",")}}'::text[]`;
+  return sqlTextArray(MANAGED_SCHEMA_PATTERNS);
 }
 
 /**

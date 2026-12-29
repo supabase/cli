@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 
@@ -14,11 +15,22 @@ import { stdinLayer } from "../../../shared/runtime/stdin.layer.ts";
 import { storagePermissions } from "../../../command-internal/storage-permissions.ts";
 import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-runtime.layer.ts";
 import { seedBuckets } from "./buckets.handler.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 export type BucketsFlags = TargetFlagValues;
 
 export const bucketsCommand = Command.make("buckets").pipe(
+  withSearchHints({
+    intents: [
+      "create storage buckets from my config file",
+      "set up file storage buckets declared in config",
+      "populate storage buckets defined in config.toml",
+    ],
+    keywords: ["storage", "bucket"],
+  }),
+  withSidebar({ title: "Seed storage buckets from config file" }),
   Command.withDescription("Seed buckets declared in storage.buckets."),
   Command.withShortDescription("Seed buckets declared in storage.buckets"),
   withPermissions(storagePermissions([])),
@@ -32,4 +44,5 @@ export const bucketsCommand = Command.make("buckets").pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags({}),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact("destructive"),
 );

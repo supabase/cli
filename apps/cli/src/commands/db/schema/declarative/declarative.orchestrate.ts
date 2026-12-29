@@ -30,6 +30,8 @@ export interface DeclarativeRunContext {
   readonly noCache: boolean;
   readonly debug: boolean;
   readonly strictCoverage: boolean;
+  /** Fail the plan when a routine body is invalid or could not be validated. Sync only. */
+  readonly strictFunctionBodies: boolean;
   readonly dnsResolver: "native" | "https";
   readonly linkedProjectRef?: string;
 }
@@ -102,6 +104,7 @@ export const diffDeclarativeToMigrations = Effect.fn("DeclarativeSchema.plan")(f
       formatOptions: run.formatOptions,
       debug: run.debug,
       strictCoverage: run.strictCoverage,
+      strictFunctionBodies: run.strictFunctionBodies,
       files,
       noCache: run.noCache,
       toml,

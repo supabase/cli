@@ -1,4 +1,4 @@
-import { findCliProjectPaths } from "@supabase/config/effect";
+import { findCliProjectPaths } from "@supabase/config/effect/io";
 import { Effect, Layer, Option } from "effect";
 import { RuntimeInfo } from "../runtime/runtime-info.service.ts";
 import { loadCliProjectEnvFiles, readShellEnvironment } from "./cli-config-env.ts";

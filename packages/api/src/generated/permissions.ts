@@ -241,6 +241,7 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
   "v1-get-project-claim-token": { fga: [["project_admin_read"]] },
   "v1-create-project-claim-token": { fga: [["organization_admin_write", "project_admin_write"]] },
   "v1-delete-project-claim-token": { fga: [["organization_admin_write", "project_admin_write"]] },
+  "v1-exchange-project-token": { fga: [] },
   "v1-get-performance-advisors": { fga: [["advisors_read"]], oauthScope: "database:read" },
   "v1-get-security-advisors": { fga: [["advisors_read"]], oauthScope: "database:read" },
   "v1-get-project-logs-all": { fga: [["analytics_logs_read"]], oauthScope: "analytics:read" },
@@ -250,6 +251,10 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
   "v1-get-project-usage-request-count": { fga: [["analytics_usage_read"]] },
   "v1-get-project-function-combined-stats": { fga: [["analytics_usage_read"]] },
   "v1-scrape-project-metrics": { fga: [["analytics_logs_read"]], oauthScope: "analytics:read" },
+  "v1-scrape-project-metrics-legacy": {
+    fga: [["analytics_logs_read"]],
+    oauthScope: "analytics:read",
+  },
   "v1-create-login-role": { fga: [["database_write"]], oauthScope: "database:write" },
   "v1-delete-login-roles": { fga: [["database_write"]], oauthScope: "database:write" },
   "v1-list-migration-history": { fga: [["database_migrations_read"]], oauthScope: "database:read" },
@@ -337,6 +342,26 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     fga: [["organization_projects_read"]],
     oauthScope: "projects:read",
   },
+  "v2-restart-warehouse-replication": {
+    fga: [["project_admin_write", "database_write"]],
+    oauthScope: "database:write",
+  },
+  "v2-add-warehouse-replication": {
+    fga: [["project_admin_write", "database_write"]],
+    oauthScope: "database:write",
+  },
+  "v2-remove-warehouse-replication": {
+    fga: [["project_admin_write", "database_write"]],
+    oauthScope: "database:write",
+  },
+  "v2-resync-warehouse-replication": {
+    fga: [["project_admin_write", "database_write"]],
+    oauthScope: "database:write",
+  },
+  "v2-get-warehouse-capacity": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-ingestion-stats": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-storage-stats": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-query-stats": { fga: [["database_read"]], oauthScope: "database:read" },
   "v2-disable-warehouse": {
     fga: [["project_admin_write", "database_write"]],
     oauthScope: "database:write",
@@ -351,6 +376,15 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     oauthScope: "database:write",
   },
   "v2-get-warehouse-setup": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-status": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-connection": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-list-warehouse-tables": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-table": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-table-layout": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-update-warehouse-table-layout": {
+    fga: [["project_admin_write", "database_write"]],
+    oauthScope: "database:write",
+  },
   "v2-list-log-drains": { fga: [["analytics_config_read"]], oauthScope: "analytics_config:read" },
   "v2-create-log-drain": {
     fga: [["analytics_config_write"]],
@@ -366,6 +400,7 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
   },
   "v2-run-project-advisors": { fga: [["advisors_read"]] },
   "v2-download-project-backup": { fga: [["backups_write"]], oauthScope: "database:write" },
+  "v2-project-get-downloadable-backups": { fga: [["backups_read"]], oauthScope: "database:read" },
   "v2-create-a-branch": {
     fga: [["branching_development_create"], ["branching_production_create"]],
     oauthScope: "environment:write",
@@ -407,7 +442,42 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     oauthScope: "edge_functions:write",
   },
   "v2-deploy-a-compute-instance": { fga: [["workers_write"]], oauthScope: "edge_functions:write" },
+  "v2-projects-database-cloneable-backups": {
+    fga: [["backups_read"]],
+    oauthScope: "database:read",
+  },
+  "v2-projects-database-clone-status": { fga: [["backups_read"]], oauthScope: "database:read" },
+  "v2-get-trace": { fga: [["analytics_logs_read"]] },
+  "v2-list-environment-variables": {
+    fga: [["environment_variables_read"]],
+    oauthScope: "environment:read",
+  },
+  "v2-set-environment-variable": {
+    fga: [["environment_variables_write"]],
+    oauthScope: "environment:write",
+  },
+  "v2-delete-environment-variable": {
+    fga: [["environment_variables_write"]],
+    oauthScope: "environment:write",
+  },
+  "v2-list-environment-secrets": {
+    fga: [["environment_secrets_read"]],
+    oauthScope: "secrets:read",
+  },
+  "v2-set-environment-secret": {
+    fga: [["environment_secrets_write"]],
+    oauthScope: "secrets:write",
+  },
+  "v2-delete-environment-secret": {
+    fga: [["environment_secrets_write"]],
+    oauthScope: "secrets:write",
+  },
+  "v2-deploy-environment": {
+    fga: [["branching_development_write"], ["branching_production_write"]],
+    oauthScope: "environment:write",
+  },
   "v2-list-organization-roles": { fga: [["members_read"]], oauthScope: "organizations:read" },
+  "v2-list-organization-invitations": { fga: [["members_read"]], oauthScope: "organizations:read" },
   "v2-create-organization-invitations": {
     fga: [["members_write"]],
     oauthScope: "organizations:write",
@@ -437,6 +507,20 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     fga: [["organization_admin_read"]],
     oauthScope: "organizations:read",
   },
+  "v2-get-organization-billing-subscription": {
+    fga: [["billing_read"]],
+    oauthScope: "organizations:read",
+  },
+  "v2-list-organization-invoices": { fga: [["billing_read"]], oauthScope: "organizations:read" },
+  "v2-get-organization-usage-meter": {
+    fga: [["billing_read"], ["organization_admin_read", "analytics_usage_read"]],
+    oauthScope: "organizations:read",
+  },
+  "v2-list-organization-usage-meter-top-projects": {
+    fga: [["billing_read"], ["organization_admin_read", "analytics_usage_read"]],
+    oauthScope: "organizations:read",
+  },
+  "v2-get-usage-meter-catalog": { fga: [] },
   "v2-projects-ref-webhooks-endpoints-get": { fga: [] },
   "v2-projects-ref-webhooks-endpoints-post": { fga: [] },
   "v2-projects-ref-webhooks-endpoints-delete": { fga: [] },

@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
+import { Effect, Exit, FileSystem, Option, Path } from "effect";
 import { systemError } from "effect/PlatformError";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the current process's own uid/gid make the chown calls below harmless no-ops.
 import { userInfo } from "node:os";
@@ -88,7 +88,7 @@ describe("acquireNativeRuntimeRoot", () => {
 
         const failure = yield* acquireNativeRuntimeRoot().pipe(
           Effect.flip,
-          Effect.provide(Layer.succeed(NativeRuntimeRootBase, base)),
+          Effect.provideService(NativeRuntimeRootBase, base),
         );
         expect(failure.message).toContain("is a symlink");
         expect(yield* fs.readLink(root)).toBe(outside);
@@ -113,7 +113,7 @@ describe("acquireNativeRuntimeRoot", () => {
 
           const failure = yield* acquireNativeRuntimeRoot().pipe(
             Effect.flip,
-            Effect.provide(Layer.succeed(NativeRuntimeRootBase, base)),
+            Effect.provideService(NativeRuntimeRootBase, base),
           );
           expect(failure.message).toContain("writable by group or others");
           expect((yield* fs.stat(root)).mode & 0o777).toBe(0o707);
@@ -133,7 +133,7 @@ describe("acquireNativeRuntimeRoot", () => {
 
         const failure = yield* acquireNativeRuntimeRoot().pipe(
           Effect.flip,
-          Effect.provide(Layer.succeed(NativeRuntimeRootBase, base)),
+          Effect.provideService(NativeRuntimeRootBase, base),
         );
         expect(failure.message).toContain("writable by group or others without the sticky bit");
         expect(yield* fs.exists(nativeRuntimeRootPath(path, base, process.getuid?.() ?? 0))).toBe(

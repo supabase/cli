@@ -13,13 +13,13 @@ const AnalyticsLogResponse = Schema.Struct({
   message: Schema.String,
 });
 
-class AnalyticsFlowError extends Schema.TaggedError<AnalyticsFlowError>()(
-  "WholeStack.AnalyticsFlowError",
-  {
-    operation: Schema.String,
-    cause: Schema.Unknown,
-  },
-) {}
+class AnalyticsFlowError extends Schema.TaggedError<
+  AnalyticsFlowError,
+  { readonly brand: unique symbol }
+>()("WholeStack.AnalyticsFlowError", {
+  operation: Schema.String,
+  cause: Schema.Unknown,
+}) {}
 
 // Analytics can drop connections or answer 5xx while it restarts; these failures clear on retry.
 const transientOperations = new Set(["request", "post-unavailable", "query-unavailable"]);

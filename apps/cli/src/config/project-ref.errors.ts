@@ -8,6 +8,7 @@ import {
 
 export class ProjectRefNotLinkedError extends Data.TaggedError("ProjectRefNotLinkedError")<{
   readonly message: string;
+  readonly suggestion?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.projectNotLinked;

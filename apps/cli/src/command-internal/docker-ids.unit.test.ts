@@ -6,6 +6,7 @@ import { withConfigEnv } from "../../tests/helpers/command-mocks.ts";
 import {
   CLI_PROJECT_LABEL,
   cliProjectFilterValue,
+  localDbNetworkAlias,
   serviceContainerIds,
   localNetworkId,
 } from "./docker-ids.ts";
@@ -35,6 +36,15 @@ describe("serviceContainerIds", () => {
   it("sanitizes the project id the same way as localDbContainerId", () => {
     const ids = serviceContainerIds("My App!!");
     expect(ids[0]).toBe("supabase_kong_My_App_");
+  });
+});
+
+describe("localDbNetworkAlias", () => {
+  it("maps _ and . to - and keeps case and a trailing -", () => {
+    expect([localDbNetworkAlias("my_app.v2"), localDbNetworkAlias("My App!")]).toEqual([
+      "db-my-app-v2",
+      "db-My-App-",
+    ]);
   });
 });
 

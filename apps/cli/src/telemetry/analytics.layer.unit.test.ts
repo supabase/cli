@@ -59,6 +59,27 @@ describe("collectEnvSignals", () => {
     });
   });
 
+  it.each([
+    ["1", "true"],
+    ["TRUE", "true"],
+    ["0", "false"],
+    ["yes", "invalid"],
+  ])("records SUPABASE_EXPERIMENTAL_STACK_ENABLED=%j as %j", (value, expected) => {
+    expect(readEnvSignals({ SUPABASE_EXPERIMENTAL_STACK_ENABLED: value })).toEqual({
+      SUPABASE_EXPERIMENTAL_STACK_ENABLED: expected,
+    });
+  });
+
+  it("records the deprecated SUPABASE_EXPERIMENTAL_STACK name", () => {
+    expect(readEnvSignals({ SUPABASE_EXPERIMENTAL_STACK: "1" })).toEqual({
+      SUPABASE_EXPERIMENTAL_STACK: "true",
+    });
+  });
+
+  it("skips an empty SUPABASE_EXPERIMENTAL_STACK_ENABLED", () => {
+    expect(readEnvSignals({ SUPABASE_EXPERIMENTAL_STACK_ENABLED: "" })).toBeUndefined();
+  });
+
   it("caps value-key strings at MaxEnvSignalValueLength chars", () => {
     const long = "a".repeat(MaxEnvSignalValueLength + 50);
     const signals = readEnvSignals({ AI_AGENT: long });

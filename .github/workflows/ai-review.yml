@@ -19,7 +19,7 @@ on:
   # A `/ai-review` comment on a pull request starts a review. The resolve job checks who
   # commented, and the one job that can write to the pull request runs code from the default
   # branch only, never from the pull request.
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   issue_comment:
     types:
       - created
@@ -145,9 +145,9 @@ jobs:
         if: steps.guidance-support.outputs.available == 'true'
         continue-on-error: true
         timeout-minutes: 2
-        uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
-          version: 2026.11.6
+          version: 2026.12.14
           install_args: node bun pnpm
 
       - name: Install locked collector dependencies
@@ -199,7 +199,7 @@ jobs:
         id: guidance-artifact
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-guidance
           path: |
@@ -220,8 +220,8 @@ jobs:
     # Security-critical: this job checks out the PR's own head commit as untrusted review subject
     # matter only — nothing it executes may come from that checkout. Prompts, the findings schema,
     # and the validation script are all read from a separate trusted default-branch checkout
-    # (`path: trusted` below). The job holds no write permissions, a read-only Claude tool
-    # allowlist (no write/edit tools, no Bash), and no secrets beyond ANTHROPIC_API_KEY.
+    # (`path: trusted` below). The job holds no write permissions and no secrets beyond
+    # ANTHROPIC_API_KEY, which Claude never holds (see "Start Anthropic proxy").
     permissions:
       contents: read
       pull-requests: read
@@ -258,7 +258,7 @@ jobs:
         if: needs.docs-guidance.outputs.artifact_id != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.docs-guidance.outputs.artifact_id }}
           merge-multiple: true
@@ -290,10 +290,9 @@ jobs:
       # behavior mid-rollout. Installed from the trusted checkout with npm config isolation so a
       # PR-supplied `.npmrc` in the untrusted `pr` checkout can never redirect this install to a
       # hostile registry.
-      # 2.1.280 is the first release that accepts claude-opus-5-5. The CLI is installed on its
-      # own, not through the repository's lockfile, so nothing in the pull request's checkout
-      # can change what gets installed.
-      # jactionlint ignore=adhoc-packages
+      # The CLI is installed on its own, not through the repository's lockfile, so nothing in the
+      # pull request's checkout can change what gets installed.
+      # arbitre ignore=adhoc-packages
       - name: Install Claude Code CLI
         working-directory: trusted
         run: |
@@ -305,36 +304,78 @@ jobs:
           npm install -g \
             --userconfig "${RUNNER_TEMP}/ai-review-npmrc-user" \
             --globalconfig "${RUNNER_TEMP}/ai-review-npmrc-global" \
-            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.280
+            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.354
 
-      # Security-critical invariant: PR code is only ever read by `claude`, in the `pr`-cwd
-      # subshell below — no other command in this job, including any `bun` call, runs with a cwd
-      # inside `pr`. `bun` auto-loads `bunfig.toml` (arbitrary `preload` code) and `.env` from its
-      # cwd, so a `pr`-cwd `bun` call would let a PR-authored `bunfig.toml` execute in a step
-      # holding `ANTHROPIC_API_KEY`. `claude` is a standalone binary unaffected by `bunfig.toml`;
-      # `--bare` disables hooks/MCP/CLAUDE.md, and `--strict-mcp-config` guards against a future
-      # CLI regression.
-      - name: Run Claude review
+      # Claude reads untrusted PR content, so the key stays in this proxy and Claude runs in a
+      # container that cannot see it.
+      - name: Start Anthropic proxy
         working-directory: trusted
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
+          read -r -t 10 < <(exec bun -e '
+            Bun.serve({
+              hostname: "127.0.0.1",
+              port: 8787,
+              idleTimeout: 0,
+              fetch(req) {
+                const { pathname, search } = new URL(req.url);
+                if (req.method !== "POST" || !["/v1/messages", "/v1/messages/count_tokens"].includes(pathname)) {
+                  console.error("blocked", req.method, pathname);
+                  return new Response(null, { status: 403 });
+                }
+                const { method, headers, body, signal } = req;
+                headers.delete("host");
+                headers.set("x-api-key", process.env.ANTHROPIC_API_KEY);
+                return fetch("https://api.anthropic.com" + pathname + search, {
+                  method,
+                  headers,
+                  body,
+                  signal,
+                  decompress: false,
+                  redirect: "manual",
+                  timeout: false,
+                });
+              },
+            });
+            console.log("ready");
+          ' 2> "$RUNNER_TEMP/anthropic-proxy.log") || { cat "$RUNNER_TEMP/anthropic-proxy.log"; exit 1; }
+
+      # Security-critical invariant: PR code is only ever read by `claude`, inside the container
+      # below — no other command in this job, including any `bun` call, runs with a cwd inside
+      # `pr`. `bun` auto-loads `bunfig.toml` (arbitrary `preload` code) and `.env` from its cwd, so
+      # a `pr`-cwd `bun` call would let a PR-authored `bunfig.toml` execute as the user running the
+      # Anthropic proxy. The container has no shell and no writable host path, and only its stdout
+      # is parsed. `--restricted` ignores the PR's settings, hooks and CLAUDE.md, and
+      # `--strict-mcp-config` its MCP servers. `--bare` is avoided because it also drops
+      # Grep and Glob.
+      - name: Run Claude review
+        working-directory: trusted
+        run: |
           # GitHub launches this with `bash -e`; the retry loop below inspects
           # exit codes manually (a non-zero `claude` is expected and retried),
-          # so errexit must be OFF — otherwise the failing subshell aborts the
+          # so errexit must be OFF — otherwise the failing command aborts the
           # step before cli_exit/is_error are checked and the retry never runs.
           set +e -uo pipefail
           success=false
           for attempt in 1 2; do
-            (
-              cd "$GITHUB_WORKSPACE/pr" &&
-              claude --bare --strict-mcp-config -p "$(cat "$GITHUB_WORKSPACE/trusted/.github/ai-review/claude-review-prompt.md")" \
-                --model "$CLAUDE_MODEL" \
-                --output-format json \
-                --json-schema "$(jq -c 'del(.["$schema"])' "$GITHUB_WORKSPACE/trusted/.github/ai-review/findings.schema.json")" \
-                --allowedTools "Read,Grep,Glob" \
-                --max-turns 200
-            ) > /tmp/ai-review/claude-raw.json
+            docker run --rm --network host --cap-drop ALL --security-opt no-new-privileges \
+              -v "$(command -v claude):/claude:ro" \
+              -v "$GITHUB_WORKSPACE/pr:/pr:ro" -w /pr \
+              -v /tmp/ai-review:/tmp/ai-review:ro \
+              -e ANTHROPIC_API_KEY=held-by-the-proxy \
+              -e ANTHROPIC_BASE_URL=http://127.0.0.1:8787 \
+              -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+              gcr.io/distroless/base-debian13:nonroot@sha256:90ec1ffea069bc956aefca8e868eaf22db7126950e25fc63913c07a5c518ec75 \
+              /claude --restricted --strict-mcp-config \
+              -p "$(cat .github/ai-review/claude-review-prompt.md)" \
+              --model "$CLAUDE_MODEL" \
+              --output-format json \
+              --json-schema "$(jq -c 'del(.["$schema"])' .github/ai-review/findings.schema.json)" \
+              --tools "Read,Grep,Glob" \
+              --add-dir /tmp/ai-review \
+              --max-turns 200 \
+              --max-budget-usd 10 > /tmp/ai-review/claude-raw.json
             cli_exit=$?
 
             # `--json-schema` makes the CLI populate `.structured_output` on a
@@ -360,6 +401,7 @@ jobs:
             echo "Claude review attempt $attempt failed (cli_exit=$cli_exit, is_error=$is_error, structured_output_null=$structured_output_is_null); retrying..." >&2
           done
           if [ "$success" != "true" ]; then
+            cat "$RUNNER_TEMP/anthropic-proxy.log" >&2
             echo "::error ::Claude review failed after 2 attempts." >&2
             exit 1
           fi
@@ -382,7 +424,7 @@ jobs:
 
       - name: Upload Claude findings
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claude-findings
           path: |
@@ -438,7 +480,7 @@ jobs:
         if: needs.docs-guidance.outputs.artifact_id != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.docs-guidance.outputs.artifact_id }}
           merge-multiple: true
@@ -466,7 +508,7 @@ jobs:
         # killing the job regardless of timeout-minutes). A dependabot.yml ignore entry for
         # openai/codex-action stops an automated bump from silently regressing this pin;
         # re-verify both issues are closed before ever re-bumping it.
-        uses: &codex-action-pin openai/codex-action@52fe01ec70a42f454c9d2ebd47598f9fd6893d56 # v1.11
+        uses: &codex-action-pin openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.11
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           prompt-file: .github/ai-review/codex-review-prompt.md
@@ -501,7 +543,7 @@ jobs:
 
       - name: Upload Codex findings
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codex-findings
           path: /tmp/ai-review/codex-findings.json
@@ -559,14 +601,14 @@ jobs:
 
       - name: Download Claude findings
         if: needs.claude-review.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: claude-findings
           path: ${{ runner.temp }}/claude-in
 
       - name: Download Codex findings
         if: needs.codex-review.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: codex-findings
           path: ${{ runner.temp }}/codex-in
@@ -576,7 +618,7 @@ jobs:
         if: needs.docs-guidance.outputs.artifact_id != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.docs-guidance.outputs.artifact_id }}
           merge-multiple: true
@@ -677,7 +719,7 @@ jobs:
 
       - name: Upload merged review
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: merged-review
           path: /tmp/ai-review/merged-review.json
@@ -686,7 +728,7 @@ jobs:
       # post-review anchors inline comments against this diff, not the pulls API diff, which
       # rejects PRs over 20,000 lines or 300 files.
       - name: Upload PR diff
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-diff
           path: /tmp/ai-review/pr.diff
@@ -733,7 +775,7 @@ jobs:
         if: needs.docs-guidance.outputs.artifact_id != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.docs-guidance.outputs.artifact_id }}
           merge-multiple: true
@@ -745,13 +787,13 @@ jobs:
         run: *guidance-fallback
 
       - name: Download merged review
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: merged-review
           path: /tmp/ai-review
 
       - name: Download PR diff
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pr-diff
           path: /tmp/ai-review

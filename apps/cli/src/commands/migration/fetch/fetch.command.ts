@@ -13,14 +13,24 @@ import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = targetFlags({ subject: "database", dbUrl: true });
 
 export type MigrationFetchFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const migrationFetchCommand = Command.make("fetch", config).pipe(
+  withSearchHints({
+    intents: [
+      "replace local migration files with the remote migration history",
+      "recover migration sql from the remote history table",
+      "rebuild my local migrations folder from the remote project",
+    ],
+    keywords: ["recover", "remote history"],
+  }),
   Command.withDescription("Fetch migration files from history table."),
   Command.withShortDescription("Fetch migration files from history table"),
   Command.withHandler((flags) =>
@@ -34,6 +44,7 @@ export const migrationFetchCommand = Command.make("fetch", config).pipe(
     consent: "none",
     consentExemptReason: "reads the remote migration history and writes only local migration files",
   }),
+  withImpact("destructive"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

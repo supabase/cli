@@ -2,7 +2,7 @@
 
 `supabase stack` manages local stacks with the new experimental runtime. It is unstable, its
 command interface may change, and it is excluded from the CLI compatibility promise. It is
-available when the `experimental.stack` feature flag is enabled and supports Docker, Podman, and
+available when the `experimental.stack.enabled` feature flag is enabled and supports Docker, Podman, and
 native runtimes.
 
 Native PostgreSQL requires passwords for every role except `supabase_admin`. Its local bootstrap
@@ -111,7 +111,16 @@ owner are unreachable. Plain `status` JSON `env` comes from saved bindings and c
 stopped or sleeping members, while `--env` requires a reachable owner and a running primary
 database.
 
-Starting a stopped stack whose `config.toml` moved an endpoint to a different port, or to and from
+`stack status` JSON (and plain `status` in stack mode) returns `listen_address`, the address the
+running owner bound (`[local] listen_address` or `SUPABASE_LOCAL_LISTEN_ADDRESS` when `start`
+launched it; `stack restart` of a stopped native stack binds `127.0.0.1`): `127.0.0.1` or
+`0.0.0.0` (always for Docker and Podman), or `null` when `owner` is `unavailable` or the address
+cannot be read. Like `owner`, it is read once, so a stack that stops while status runs
+can report its runtime default. A native stack at `0.0.0.0` listens on every interface for the
+API, Studio, database and pooler SQL ports only, and text output warns about it. Endpoint URLs
+stay on `127.0.0.1`.
+
+Starting a stopped stack whose project config moved an endpoint to a different port, or to and from
 automatic, applies that change instead of failing: text output prints one line per changed endpoint,
 for example `api: 54321 → 26199`, and JSON/stream-json output add an `endpoint_changes` array (each
 entry naming the endpoint, the `endpoints` keys it moved in `keys`, and its `from`/`to` port) to the
@@ -195,34 +204,49 @@ that does not exist yet.
 The flag selects a local stack, so combining it with `--remote` (or its deprecated aliases) is an
 error, and so is passing it while the legacy backend is selected; the variable is ignored there.
 Migration files and configuration always come from the current project directory. To run several
-stacks of one project at once, leave their ports out of `supabase/config.toml`: a port set there is
+stacks of one project at once, leave their ports out of the project config: a port set there is
 claimed by every stack of the project.
 
 ## Selecting the top-level commands
 
 The top-level `supabase start`, `supabase stop`, and `supabase status` commands use the legacy
-backend by default. To make them aliases of the corresponding `supabase stack` commands, add this
-to `supabase/config.toml`:
+backend by default. To route them to the corresponding `supabase stack` commands (`status` wraps `stack status`), set
+`experimental.stack.enabled` to `true` in `supabase/config.jsonc`:
 
-```toml
-[experimental]
-stack = true
+```jsonc
+{
+  "experimental": {
+    "stack": { "enabled": true },
+  },
+}
 ```
+
+In a project that uses `supabase/config.toml`, set `enabled = true` under `[experimental.stack]`
+instead. The older forms, `SUPABASE_EXPERIMENTAL_STACK=1|0` and `stack = true` directly under
+`[experimental]`, still work but are deprecated and print a warning on stderr. The new form wins
+when both are set.
 
 The selected backend determines accepted flags, help, and completion before the command is parsed.
 Set the flag to `false`, or remove it, to restore the legacy top-level commands. The explicit
 `supabase stack` namespace is available only when this flag is enabled. `supabase status` is routed
 the same way as `supabase start` and `supabase stop`.
 
+With the flag enabled, `supabase status` reports the linked project or branch, then runs
+`supabase stack status`. Text output starts with the `Linked Project:` block (or `Not linked.`)
+before the stack summary, and JSON or stream-JSON output adds a `linked_project` field, `null` when
+the project is not linked, and the error output carries it too. The link block describes the
+checkout (`--workdir`), not the stack `--stack` selects. `supabase status --env` prints exactly what `supabase stack status --env`
+prints, with no link block. `supabase stack status` itself never reports the linked project.
+
 Root help and root completion resolve the same feature flag from the environment or project
 configuration. Help and completion for `start`, `status`, and `stop` resolve the same backend as the
-command itself. If the project configuration cannot be read or parsed, or if `experimental.stack`
+command itself. If the project configuration cannot be read or parsed, or if `experimental.stack.enabled`
 has an invalid value, routing falls back to the legacy backend and the stack namespace remains
-unavailable. An invalid `SUPABASE_EXPERIMENTAL_STACK` value is still an error.
+unavailable. An invalid `SUPABASE_EXPERIMENTAL_STACK_ENABLED` value is still an error.
 
-For temporary selection, set `SUPABASE_EXPERIMENTAL_STACK=1` to select the new backend or
-`SUPABASE_EXPERIMENTAL_STACK=0` to select the legacy backend. This environment variable takes
-precedence over `experimental.stack`; an unset or empty value falls back to the file setting.
+For temporary selection, set `SUPABASE_EXPERIMENTAL_STACK_ENABLED=1` to select the new backend or
+`SUPABASE_EXPERIMENTAL_STACK_ENABLED=0` to select the legacy backend. This environment variable takes
+precedence over `experimental.stack.enabled`; an unset or empty value falls back to the file setting.
 Non-boolean values are rejected, including by `supabase link`, `supabase unlink` and `supabase
 projects delete`, which read or write the project link. The override is applied before reading the
 project configuration.
@@ -240,7 +264,7 @@ pins and slim-image overrides do not apply in stack mode. Linked versions remain
 a mismatch warning recommends `supabase link`, which updates services set to `linked` (the
 default) in the lock, while services pinned in `[local.services]` keep their version.
 
-`SUPABASE_EXPERIMENTAL_STACK=1 supabase init` writes `[experimental] stack = true` into the new
+`SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 supabase init` writes `"enabled": true` under `experimental.stack` in the new
 project config and omits the Docker-era default ports so the stack is not pinned to them.
 Without the environment variable, `init` still writes the established template with those ports
 and without the stack flag. Blank `supabase bootstrap` uses the same scaffold.
@@ -250,7 +274,7 @@ When the flag is on, local targets of the `db`, `migration`, `test db`, `gen typ
 stack runtime. The shadow runs the project's resolved database version, the OrioleDB build when
 `db.orioledb_version` is set, and its baseline cache is keyed by that version. Top-level
 `supabase pull` uses the same stack shadow as `db pull`. Targets selected with `--remote` stay on the Management API for engine selection.
-A `--remote=<url>` database URL that matches `config.toml` host and port is still rewritten like a published
+A `--remote=<url>` database URL that matches the project config's host and port is still rewritten like a published
 stack target for dump's tool container. Compose names (`supabase_db_*`, `supabase_network_*`,
 `db:5432`) are not used. The stack backend requires the in-process pg-delta engine;
 `--use-migra`, `--use-pgadmin`, `--use-pg-schema`, and `db pull --diff-engine migra` are
@@ -282,7 +306,7 @@ values in these files are skipped with a warning because the runtime supplies th
 `--output-format stream-json`, readiness emits a result containing the instance ID and URL,
 followed by live log events.
 
-`storage ls`/`cp`/`mv`/`rm` and `seed buckets` (including bucket seeding inside `db reset`) also consult `experimental.stack`, with the same `SUPABASE_EXPERIMENTAL_STACK`
+`storage ls`/`cp`/`mv`/`rm` and `seed buckets` (including bucket seeding inside `db reset`) also consult `experimental.stack.enabled`, with the same `SUPABASE_EXPERIMENTAL_STACK_ENABLED`
 env-precedence rule as `start`/`stop`/`status`. See
 [Storage and bucket seeding](#storage-and-bucket-seeding) below. Explicit `--remote`
 targeting for these commands is unaffected by the flag either way.
@@ -368,7 +392,7 @@ The backends own separate state and databases. Enabling the flag does not import
 or reuse the legacy database, and does not stop a running legacy stack. Normal project migrations
 and seed configuration are separate from importing legacy database data.
 
-The flag is local CLI configuration in `supabase/config.toml` or `supabase/config.json` and is
+The flag is local CLI configuration in `supabase/config.jsonc`, `supabase/config.json` or `supabase/config.toml` and is
 excluded from hosted project configuration. Routing applies the CLI's working-directory rules,
 including `--workdir` and `SUPABASE_WORKDIR`, and prefers JSON when both files exist.
 
@@ -389,6 +413,15 @@ Stack mode keeps its state under `SUPABASE_HOME` and never reads or writes `supa
 uploads live in `stacks/<stack-id>/uploads`, command scratch output (pgdelta debug bundles, Functions
 bundling) in `tmp`, the release-check cache in `cli-latest`, and service versions come from
 `supabase/supabase.lock`. See [Supabase home](supabase-home.md).
+
+pg-meta, Storage and Studio run with the Node old-space limit their artifact sets: 96, 128 and
+192 MiB. Override it with `heap_mb` (MiB, 64 to 65536) under `[experimental.stack.pgmeta]`,
+`[experimental.stack.storage]` or `[experimental.stack.studio]`, or with
+`SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB`, `SUPABASE_EXPERIMENTAL_STACK_STORAGE_HEAP_MB` or
+`SUPABASE_EXPERIMENTAL_STACK_STUDIO_HEAP_MB`; a value below the default can make the service run out
+of memory. Run `supabase stack stop` and then `supabase stack start` to apply a change. These tables
+do not turn the stack on: in a config file, set `enabled = true` in their parent
+`[experimental.stack]` table, since the boolean `experimental.stack = true` cannot hold them.
 
 ## Service versions
 
@@ -428,7 +461,10 @@ start --frozen` fails instead of resolving when the lock is missing or stale; it
 targets another project or branch than the lock observed (run `supabase stack update`), and when
 this CLI bundles a newer revision of a locked version. A lock that is malformed, does not match the
 format, or comes from a newer CLI always fails the start. The lock's JSON Schema is published at
-`https://supabase.com/schemas/supabase-lock/v1.json`. A database with initialized data keeps
+`https://supabase.com/schemas/supabase-lock/v1.json`, and every write sets `$schema` to that URL. A
+lock whose `$schema` is any other string, or absent, still reads, and takes the URL on its next
+write. CLI v2.122.x rejects a lock with that URL, so upgrade every CLI that reads the lock, CI
+included, to v3.0.0 or later before committing a rewritten one. A database with initialized data keeps
 its build: any change other than a new `-rN` revision of the same build (a different upstream build,
 release line or major) is refused. The refusal offers to keep the data by pinning the recorded build with
 `local.services.database.version` in your config file, setting `db.major_version` back when the major differs and removing any
@@ -472,7 +508,7 @@ with `destroy`.
 `supabase stack restart` reuses an existing stack's saved effective configuration. It stops and
 starts the same stack identity, preserving its data. Normal startup may still download missing
 artifacts using its current preparation policy. Select a stack with `--stack <name or id>`. The
-restart handler does not reload project configuration. Set `SUPABASE_EXPERIMENTAL_STACK=1` when
+restart handler does not reload project configuration. Set `SUPABASE_EXPERIMENTAL_STACK_ENABLED=1` when
 restarting by ID outside the project or with invalid project configuration, so feature routing does
 not depend on that configuration. Start selection and activation flags such as `--exclude` and
 `--eager` remain in the saved stack configuration; `--preparation` applies only to that invocation.
@@ -503,9 +539,9 @@ them. A directory on an unmounted drive counts as missing, so check with `--dry-
 
 ## Storage and bucket seeding
 
-The `experimental.stack` flag (with the usual `SUPABASE_EXPERIMENTAL_STACK=1|0` env
+The `experimental.stack.enabled` flag (with the usual `SUPABASE_EXPERIMENTAL_STACK_ENABLED=1|0` env
 precedence) routes several command families at once: the top-level `start`/`stop`/`status`
-aliases, the `stack` namespace itself, `db`/`migration`/`test`'s local targets (above), and
+commands, the `stack` namespace itself, `db`/`migration`/`test`'s local targets (above), and
 now `storage ls`/`cp`/`mv`/`rm` and `seed buckets` (including the bucket seeding step inside `db
 reset`). An explicit `--remote` target for `storage`/`seed` is
 unaffected by the flag either way.
@@ -516,7 +552,7 @@ observed HTTP binding plus `/storage/v1/...`, and the service-role JWT is the on
 with its credentials. The stack is located by the project root (workdir realpath) through the
 `@supabase/stack` API, which reads stack state under `SUPABASE_HOME`. A stack started with
 `[api.tls]` serves that endpoint over HTTPS, and Storage uses the certificate saved at start,
-not `config.toml`: a saved certificate with a self-signed root is the only trusted CA; a CA-issued
+not the project config: a saved certificate with a self-signed root is the only trusted CA; a CA-issued
 one is verified against Bun's default trust store and `NODE_EXTRA_CA_CERTS`.
 Neither `storage` nor `seed buckets` ever creates a stack; the legacy `[api]`
 port/external-URL/TLS fields, their `SUPABASE_API_*` overrides, `SUPABASE_AUTH_JWT_SECRET`/
@@ -564,3 +600,8 @@ a missing capability/endpoint, a gateway activation failure, or an invalid bucke
 
 **A local `db reset` and declarative reset** reapply the catalog, migrations, and seeds before
 resuming the saved composition. Bucket-seeding failures warn after the database reset succeeds.
+When the catalog, migration, or seed step fails or is interrupted while the database is running, the
+reset resumes the saved composition and still fails with the original error. When the services
+cannot be resumed, or wiping and restarting the database fails or is interrupted, it warns to run
+`supabase stack restart` and then `supabase db reset` again. If the stack was stopped from another
+terminal meanwhile, the reset does not warn.

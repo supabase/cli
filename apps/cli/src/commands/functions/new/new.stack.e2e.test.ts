@@ -1,6 +1,6 @@
 // Golden path for a stack-mode project: `functions new hello` scaffolds the template, `stack
 // start` boots it, and a real request proves Edge Runtime resolves the template's import map.
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -22,8 +22,8 @@ const SETUP_MARGIN_MS = 60_000;
 
 const minimalConfig = `project_id = "functions-new-stack-e2e"
 
-[experimental]
-stack = true
+[experimental.stack]
+enabled = true
 
 [api]
 enabled = true
@@ -57,7 +57,7 @@ const StartResultSchema = Schema.Struct({ id: Schema.String });
 const StackEnvSchema = Schema.Struct({ API_URL: Schema.String, PUBLISHABLE_KEY: Schema.String });
 const HelloResponseSchema = Schema.Struct({ message: Schema.String });
 
-const layer = Layer.mergeAll(BunServices.layer, FetchHttpClient.layer);
+const layer = Layer.mergeAll(Platform.layer, FetchHttpClient.layer);
 
 describe("functions new (stack e2e)", () => {
   for (const runtime of ["native", "docker"] as const) {
@@ -98,7 +98,7 @@ describe("functions new (stack e2e)", () => {
               : runSupabaseEffect(["stack", "destroy", "--stack", stackId, "--yes"], {
                   cwd: projectDir,
                   home: home.dir,
-                  env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+                  env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
                   exitTimeoutMs: CLEANUP_TIMEOUT_MS,
                 }).pipe(
                   Effect.orDie,
@@ -117,7 +117,7 @@ describe("functions new (stack e2e)", () => {
             {
               cwd: projectDir,
               home: home.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
               exitTimeoutMs: START_TIMEOUT_MS,
             },
           );
@@ -134,7 +134,7 @@ describe("functions new (stack e2e)", () => {
             {
               cwd: projectDir,
               home: home.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
               exitTimeoutMs: CLEANUP_TIMEOUT_MS,
             },
           );

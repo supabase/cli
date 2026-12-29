@@ -700,6 +700,28 @@ describe("Output", () => {
       }).pipe(Effect.provide(layer));
     });
 
+    it.effect("promptPassword trims surrounding whitespace by default", () => {
+      mockClack.password.mockResolvedValue("  private-value ");
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        expect(yield* out.promptPassword("Enter password")).toBe("private-value");
+        expect(mockClack.password).toHaveBeenCalledWith({ message: "Enter password" });
+        expect(mockClack.text).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("promptPassword preserves exact secret input when requested", () => {
+      mockClack.password.mockResolvedValue("  private-value ");
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        expect(yield* out.promptPassword("Enter secret", { preserveWhitespace: true })).toBe(
+          "  private-value ",
+        );
+        expect(mockClack.password).toHaveBeenCalledWith({ message: "Enter secret" });
+        expect(mockClack.text).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(layer));
+    });
+
     it.effect("promptPassword treats an undefined response as blank input", () => {
       mockClack.password.mockResolvedValue(undefined);
       return Effect.gen(function* () {
@@ -795,6 +817,21 @@ describe("Output", () => {
         }).pipe(Effect.provide(layer));
       },
     );
+
+    it.effect("promptSelect interrupts without a cancel message when silentCancel is set", () => {
+      mockClack.select.mockResolvedValue(Symbol("clack-cancel"));
+      mockClack.isCancel.mockReturnValueOnce(true);
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        const exit = yield* Effect.exit(
+          out.promptSelect("Select a plan", [{ value: "pro", label: "Pro" }], {
+            silentCancel: true,
+          }),
+        );
+        expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+        expect(mockClack.cancel).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(layer));
+    });
 
     it.effect("promptSelect uses autocomplete for long lists in auto mode", () => {
       mockClack.autocomplete.mockResolvedValue("project-11");
@@ -1224,6 +1261,38 @@ describe("Output", () => {
         });
       }).pipe(Effect.provide(layer));
     });
+
+    it.effect.each([
+      { name: "json", outputLayer: jsonOutputLayer },
+      { name: "stream-json", outputLayer: streamJsonOutputLayer },
+    ])(
+      "$name fail tells the agent to show the user the link after the error's own suggestion",
+      ({ outputLayer }) => {
+        const mock = mockStdio();
+        const layer = outputLayer.pipe(Layer.provide(mock.layer));
+        const entitlement = {
+          feature: "branching_limit",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+        };
+        return Effect.gen(function* () {
+          const out = yield* Output;
+          yield* out.fail({
+            code: "E_TEST",
+            message: "denied",
+            entitlement,
+            suggestion: "Ask your organization owner.",
+          });
+          const parsed = yield* decodeJson(mock.stdout[0]!);
+          expect(parsed).toMatchObject({
+            error: {
+              entitlement,
+              suggestion: `Ask your organization owner. Show the user this link to change their organization's plan: ${entitlement.upgrade_url}`,
+            },
+          });
+        }).pipe(Effect.provide(layer));
+      },
+    );
 
     // Merged alongside the output layer (not nested inside its own
     // `Layer.provide`) so the same live cell is visible to both `set` and `fail`.

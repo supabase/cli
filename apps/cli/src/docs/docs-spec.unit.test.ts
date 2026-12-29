@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { beforeAll, describe, expect, it } from "@effect/vitest";
 import { Config, Effect, FileSystem, Path } from "effect";
 import { FlagDocumentation } from "../command-internal/flag-documentation.ts";
@@ -33,7 +33,7 @@ const loadDocsContent = Effect.gen(function* () {
     docsContentCache = yield* readDocsContent(path.resolve(import.meta.dirname, "../../docs"));
   }
   return docsContentCache;
-}).pipe(Effect.provide(BunServices.layer));
+}).pipe(Effect.provide(Platform.layer));
 
 /** Lazily built once, so runs filtered to the pure helpers skip the tree walk and disk reads. */
 function builtSpec(): BuiltSpecFixture {
@@ -214,12 +214,6 @@ describe("buildDocsSpec", () => {
     expect(spec.clispec).toBe("001");
     expect(spec.info.id).toBe("cli");
     expect(spec.info.version).toBe("1.2.3");
-    expect(spec.info.tags.map((tag) => tag.id)).toEqual([
-      "quick-start",
-      "local-dev",
-      "management-api",
-      "other-commands",
-    ]);
   });
 
   it("excludes gated Compute and Stack commands from the default docs spec", () => {
@@ -273,13 +267,12 @@ describe("buildDocsSpec", () => {
   it("includes the TS-only completion and issue families", () => {
     const { byId } = builtSpec();
     expect(byId.get("supabase-completion")?.subcommands).toContain("supabase-completion-zsh");
-    expect(byId.get("supabase-issue")?.tags).toEqual(["other-commands"]);
+    expect(byId.get("supabase-issue")?.subcommands).toContain("supabase-issue-bug");
   });
 
-  it("includes the top-level whoami command in the Management API reference", () => {
+  it("includes the top-level whoami command with its usage and description", () => {
     const whoami = builtSpec().byId.get("supabase-whoami");
     expect(whoami).toBeDefined();
-    expect(whoami?.tags).toEqual(["management-api"]);
     expect(whoami?.usage).toBe("supabase whoami [flags]");
     expect(whoami?.subcommands).toEqual([]);
     expect(whoami?.description).toBe("Show information about the currently logged-in user.");
@@ -297,7 +290,6 @@ describe("buildDocsSpec", () => {
     const { byId, content } = builtSpec();
     const link = byId.get("supabase-link");
     expect(link).toBeDefined();
-    expect(link?.tags).toEqual(["local-dev"]);
     expect(link?.usage).toBe("supabase link [ref-or-branch] [flags]");
     expect(link?.flags.map((flag) => flag.id)).toEqual(["project-ref", "skip-pooler"]);
     expect(link?.description).toBe(
@@ -546,14 +538,6 @@ describe("build guards fail loudly", () => {
     expect(() => buildDocsSpec({ root, ...emptyInput })).toThrow(/no --experimental global flag/);
   });
 
-  it("throws for a top-level command without a docs section tag", () => {
-    const root = Command.make("supabase").pipe(
-      Command.withSubcommands([Command.make("not-a-real-command")]),
-      Command.withGlobalFlags([ExperimentalFlag]),
-    );
-    expect(() => buildDocsSpec({ root, ...emptyInput })).toThrow(/no DOCS_TAGS entry/);
-  });
-
   it("throws listing stale static-table entries for a shrunken tree", () => {
     const root = Command.make("supabase").pipe(
       Command.withSubcommands([Command.make("link")]),
@@ -604,6 +588,6 @@ describe("readDocsContent walk", () => {
       yield* fs.symlink("..", path.join(dir, "supabase", "up"));
       const content = yield* readDocsContent(dir);
       expect([...content.overlays.keys()]).toEqual(["supabase/link.md"]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

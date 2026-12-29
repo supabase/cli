@@ -26,6 +26,7 @@ import { parseDuration, resolveHealthTimeoutSeconds } from "../duration.ts";
 import { ramInBytes } from "../size-units.ts";
 import { parseUrl } from "../storage-url.ts";
 import { loadLocalProjectContext } from "../local-project-context.ts";
+import { containerLoopbackRejection } from "../stack-listen-address.ts";
 import { cliProjectFilterValue, localDbContainerId } from "../docker-ids.ts";
 import { isBitbucketPipeline } from "../bitbucket-pipeline.ts";
 import { dockerSupportsHealthStartInterval } from "../container-cli.ts";
@@ -35,7 +36,6 @@ import { buildLocalDbContainerInputs } from "./local-container-inputs.ts";
 import { removeContainer } from "./container-lifecycle.ts";
 import { awaitDockerHealthSettled } from "./health-check.ts";
 import { localDbState } from "./local-db-running.ts";
-import { warnIfPostgres14Deprecated } from "../db-image.ts";
 import { rollbackDatabaseStart } from "./rollback.ts";
 import { backupVolumeExistsError, startDatabase } from "./start-database.ts";
 
@@ -98,6 +98,9 @@ const startLocalDatabaseInScope = Effect.fn("DbBootstrap.startLocalDatabase")(fu
   // `preloadedContext`; that function returns the same context back verbatim.
   // `hostnameForValidation` here still feeds the discarded `resolveLocalConfigValues` call below.
   const { config, resolvedConfig, hostname: hostnameForValidation } = context;
+  // Docker publishes every port on every interface, so a loopback-only request cannot be met.
+  const loopback = containerLoopbackRejection(config.local?.listen_address);
+  if (loopback !== undefined) return yield* new DbConfigLoadError(loopback);
   const document = resolvedConfig.loaded.document ?? {};
 
   // Every duration config field is decoded in this same unconditional pass, before Docker is
@@ -120,7 +123,6 @@ const startLocalDatabaseInScope = Effect.fn("DbBootstrap.startLocalDatabase")(fu
   ) {
     yield* output.raw("WARN: no SMS provider is enabled. Disabling phone login\n", "stderr");
   }
-  yield* warnIfPostgres14Deprecated(config.db.major_version);
   const { timebox, inactivity_timeout: inactivityTimeout } = config.auth.sessions ?? {};
   if (timebox !== undefined) {
     yield* wrapDbConfigParse("auth.sessions.timebox", () => parseDuration(timebox));
@@ -232,6 +234,7 @@ const startLocalDatabaseInScope = Effect.fn("DbBootstrap.startLocalDatabase")(fu
     debug,
     undefined,
     context,
+    dbState.exists ? dbState.network : undefined,
   );
   const {
     context: { projectId, hostname },
@@ -280,6 +283,7 @@ const startLocalDatabaseInScope = Effect.fn("DbBootstrap.startLocalDatabase")(fu
     // Only the `db` container's own image, resolved lazily, right where it would be
     // resolved internally otherwise — no other service's image is pre-pulled here.
     resolvePostgresImage,
+    postgresMajorVersion: bootstrapConfig.postgresMajorVersion,
     dbHealthTimeoutSeconds: bootstrapConfig.dbHealthTimeoutSeconds,
     setup,
     webhooksEnabled: dbTomlValues.webhooksEnabled,

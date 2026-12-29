@@ -1,0 +1,21 @@
+diff --git a/wasm/index.js b/wasm/index.js
+index 5ba6abd05553a6de59ba5a24894dccb429a20556..f5f3303ad241472d842367b78352ca439a9822ea 100644
+--- a/wasm/index.js
++++ b/wasm/index.js
+@@ -71,6 +71,7 @@ export function formatSqlError(error, query, options = {}) {
+ }
+ // @ts-ignore
+ import PgQueryModule from './libpg-query.js';
++import libPgQueryWasmPath from './libpg-query.wasm' with { type: 'file' };
+ let wasmModule;
+ let compiledWasm;
+ let loading;
+@@ -98,7 +99,7 @@ function instantiate() {
+         while (!wasmModule && largeHeapYield)
+             await largeHeapYield;
+         if (!wasmModule) {
+-            wasmModule = compiledWasm ? createSync(compiledWasm) : await PgQueryModule();
++            wasmModule = compiledWasm ? createSync(compiledWasm) : await PgQueryModule({ locateFile: () => libPgQueryWasmPath });
+             compiledWasm = wasmModule.compiledWasm;
+         }
+     }).finally(() => { loading = undefined; });

@@ -28,20 +28,26 @@ const releaseFields = {
 };
 
 /** The requested release, or every revision of the upstream version, is not published. */
-export class ReleaseUnpublished extends Schema.TaggedError<ReleaseUnpublished>()(
-  "ReleaseUnpublished",
-  releaseFields,
-) {}
+export class ReleaseUnpublished extends Schema.TaggedError<
+  ReleaseUnpublished,
+  { readonly brand: unique symbol }
+>()("ReleaseUnpublished", releaseFields) {}
 
 /** A release host failed in a way a later attempt may resolve: transport, rate limit, or 5xx. */
-export class ReleaseTransient extends Schema.TaggedError<ReleaseTransient>()("ReleaseTransient", {
+export class ReleaseTransient extends Schema.TaggedError<
+  ReleaseTransient,
+  { readonly brand: unique symbol }
+>()("ReleaseTransient", {
   ...releaseFields,
   status: Schema.optionalKey(Schema.Int),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
 /** A published release is malformed or its bytes disagree with its own checksums or digest. */
-export class ReleaseIntegrity extends Schema.TaggedError<ReleaseIntegrity>()("ReleaseIntegrity", {
+export class ReleaseIntegrity extends Schema.TaggedError<
+  ReleaseIntegrity,
+  { readonly brand: unique symbol }
+>()("ReleaseIntegrity", {
   ...releaseFields,
   expected: Schema.optionalKey(Schema.String),
   actual: Schema.optionalKey(Schema.String),

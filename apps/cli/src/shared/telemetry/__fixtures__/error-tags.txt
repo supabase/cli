@@ -1,4 +1,10 @@
 AccessTokenRequiredError
+ApiCommandNetworkError
+ApiCommandOperationFailedError
+ApiCommandStatusError
+ApiCommandUnexpectedResponseError
+ApiCommandUsageError
+ApiCommandWaitTimeoutError
 ApiMaxRetriesError
 BackupListNetworkError
 BackupListUnexpectedStatusError
@@ -69,13 +75,14 @@ ComputeProjectNotFoundError
 ComputeRouteNotFoundError
 ComputeSourceEscapingLinkError
 ComputeSourceMissingError
-ComputeStacksValidationError
 ComputeUnavailableError
 ComputeUploadFailedError
 ConfigConvertAlreadyJsonError
 ConfigConvertFileChangedError
 ConfigConvertLoadConfigError
 ConfigConvertOutputFlagUnsupportedError
+ConfigConvertReasonWithoutTomlTargetError
+ConfigConvertTomlExistsError
 ConfigConvertUnsupportedError
 ConfigConvertWorkdirError
 ConfigConvertWriteError
@@ -198,6 +205,7 @@ DbSetupError
 DbStartFromBackupUnsupportedError
 DeclarativeApplyError
 DeclarativeCompatibilityError
+DeclarativeDestructiveChangesError
 DeclarativeDiffError
 DeclarativeMutuallyExclusiveFlagsError
 DeclarativeNoFilesGeneratedError
@@ -291,6 +299,8 @@ GenTypesUnexpectedStatusError
 GenTypesWorkdirError
 HealthCheckProbeError
 HealthCheckTimeoutError
+HelpSearchLimitError
+HelpSearchOutputFlagUnsupportedError
 HostPostgresClientError
 HostedMutationConsentRequiredError
 HostedMutationDeclinedError
@@ -315,6 +325,11 @@ InvalidProjectRefError
 InvalidRemoteProjectIdError
 InvalidSecretPairError
 InvalidServiceVersionTagError
+IssuesChecksUnavailableError
+IssuesFailOnError
+IssuesHealthAuthorizationError
+IssuesHealthUnsupportedError
+IssuesOutputFlagUnsupportedError
 KongReloadError
 LinkApiKeysNetworkError
 LinkAuthTokenError
@@ -335,6 +350,7 @@ LoginCryptoError
 LoginDecryptError
 LoginFailedError
 LoginMissingTokenError
+LoginRelaySessionError
 LoginSaveTokenError
 LoginVerificationError
 LogoutCancelledError
@@ -443,11 +459,12 @@ PullOutputFlagUnsupportedError
 PullUncommittedChangesError
 PullWorkdirError
 RemoteJwksError
+RemoteJwksKidCollisionError
 RemovedSurfaceError
 ResetLocalDbFailedError
 ResetLocalDbNotRunningError
-ResetReplicationSlotsError
 RestartServicesError
+SearchIndexLoadError
 SecretsEnvFileOpenError
 SecretsEnvFileParseError
 SecretsEnvNotSupportedError
@@ -468,6 +485,8 @@ ServeLocalDbNotRunningError
 ServiceVersionNotFoundError
 ServicesEnvNotSupportedError
 ShadowDbError
+SkillDisplayOutputFlagUnsupportedError
+SkillTopicNotFoundError
 SnippetsDownloadNetworkError
 SnippetsDownloadUnexpectedStatusError
 SnippetsEnvNotSupportedError
@@ -486,13 +505,11 @@ SsoAddAttributeMappingFileError
 SsoAddMetadataFileError
 SsoAddNetworkError
 SsoAddRequiredFlagError
-SsoAddSamlDisabledError
 SsoAddUnexpectedStatusError
 SsoFlagNeedsArgumentError
 SsoInvalidFlagValueError
 SsoInvalidUuidError
 SsoListNetworkError
-SsoListSamlDisabledError
 SsoListUnexpectedStatusError
 SsoMetadataUrlInvalidError
 SsoMetadataUrlNetworkError
@@ -525,6 +542,7 @@ StackStorageUnavailableError
 StartBackupVolumeExistsError
 StartConfigLoadError
 StartInvalidConfigError
+StartPostgresMajorMismatchError
 StartSnippetsDirectoryError
 StartWorkdirError
 StatusConfigLoadError
@@ -546,6 +564,7 @@ StopVolumePruneError
 StopWorkdirError
 StorageApiKeysNetworkError
 StorageAuthTokenError
+StorageBucketFileSizeLimitError
 StorageConfigError
 StorageCopyBetweenBucketsError
 StorageFileError
@@ -563,6 +582,7 @@ StorageUnsupportedMoveError
 StorageUnsupportedOperationError
 StorageUrlParseError
 StorageWorkdirError
+SurfaceExtractionError
 TarFieldOutOfRangeError
 TarPathTooLongError
 TargetEmptyValueError
@@ -578,6 +598,12 @@ TestDbRunError
 TestNewFileExistsError
 TestNewInvalidNameError
 TestNewWriteError
+TracesInvalidTraceIdError
+TracesMissingTraceIdError
+TracesNetworkError
+TracesNotFoundError
+TracesOutputFlagUnsupportedError
+TracesUnexpectedStatusError
 UnknownComputeExposureError
 UnknownComputeRuntimeError
 UnknownComputeSecretsScopeError

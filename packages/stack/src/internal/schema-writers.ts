@@ -62,15 +62,15 @@ export const compareUpstreamVersions = (a: string, b: string): number => {
 };
 
 /** A schema-owning service was selected at an older upstream than one that already migrated the database. */
-export class SchemaWriterDowngrade extends Schema.TaggedError<SchemaWriterDowngrade>()(
-  "SchemaWriterDowngrade",
-  {
-    message: Schema.String,
-    service: SchemaWriterService,
-    selected: Schema.String,
-    recorded: Schema.String,
-  },
-) {}
+export class SchemaWriterDowngrade extends Schema.TaggedError<
+  SchemaWriterDowngrade,
+  { readonly brand: unique symbol }
+>()("SchemaWriterDowngrade", {
+  message: Schema.String,
+  service: SchemaWriterService,
+  selected: Schema.String,
+  recorded: Schema.String,
+}) {}
 
 /** The failure to run `service` at `selected` against `writers`, or `undefined` when it may migrate. */
 export const schemaWriterDowngrade = (

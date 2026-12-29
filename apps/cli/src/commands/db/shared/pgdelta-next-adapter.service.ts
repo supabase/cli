@@ -100,6 +100,8 @@ export interface PgDeltaNextDeclarativePlanInput {
   readonly files: readonly PgDeltaNextSqlFile[];
   readonly allowDrops: boolean;
   readonly allowSameDatabaseIdentity?: boolean;
+  /** Escalate invalid or unvalidated routine bodies from warnings to load errors. */
+  readonly strictFunctionBodies?: boolean;
   readonly debug: boolean;
   readonly manifest?: PgDeltaNextExportManifest;
   readonly formatOptions?: string;

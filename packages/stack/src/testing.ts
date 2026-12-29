@@ -62,15 +62,14 @@ type Creation<K extends Kind> = Extract<StackEffect.ServiceCreationInput, { read
 
 /** A service kind to compose, optionally with a pin, config and endpoint overrides. */
 export type TestService<K extends Kind = Kind> = K extends Kind
-  ?
-      | K
-      | {
-          readonly service: K;
-          /** Defaults to the project lock's pin of the kind, then the compiled default. */
-          readonly pin?: ArtifactPin;
-          readonly config?: Partial<Creation<K>["config"]>;
-          readonly endpoints?: Creation<K>["endpoints"];
-        }
+  ? | K
+    | {
+        readonly service: K;
+        /** Defaults to the project lock's pin of the kind, then the compiled default. */
+        readonly pin?: ArtifactPin;
+        readonly config?: Partial<Creation<K>["config"]>;
+        readonly endpoints?: Creation<K>["endpoints"];
+      }
   : never;
 /** A test service with plain configuration values. */
 export type PlainTestService = Plain<TestService>;

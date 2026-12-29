@@ -1,10 +1,13 @@
 import { withAttemptCount } from "../internal/attempts.ts";
+import { reserveNativePort, type PortError } from "../Ports.ts";
 import { PgClient } from "@effect/sql-pg";
 import {
   Config,
   Context,
   Data,
   Effect,
+  Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -85,6 +88,7 @@ import {
   type SnapshotScope,
 } from "./DatabaseSnapshot.ts";
 import type { DockerHelperRegistry } from "../storage/DockerHelperRegistry.ts";
+import { planPreload } from "../internal/preload.ts";
 import {
   makeDockerDatabaseStorage,
   type DockerDatabaseStorage,
@@ -119,10 +123,67 @@ export const DatabaseConfig = Schema.Struct({
   settings: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
   ),
+  /** Libraries removed from the build's `shared_preload_libraries`; protected ones are ignored. */
+  excludedPreloadLibraries: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * `session` moves a shipped, non-excluded plpgsql_check from `shared_preload_libraries` to
+   * `session_preload_libraries`; absent or `shared` keeps the build's placement.
+   */
+  plpgsqlCheckPreload: Schema.optionalKey(Schema.Literals(["session", "shared"])),
 });
 
-// Health reconciles role passwords as supabase_admin, including after a configured password change.
-const NATIVE_HBA_RULES = "local all supabase_admin trust\nlocal all all scram-sha-256\n";
+/** supautils guards roles; the others back extensions the base schema or an OrioleDB build creates. */
+const PROTECTED_PRELOAD_LIBRARIES: ReadonlySet<string> = new Set([
+  "supautils",
+  "orioledb",
+  "pg_stat_statements",
+  "pgsodium",
+  "supabase_vault",
+]);
+/**
+ * Extensions that stop working once their library leaves `shared_preload_libraries`. An empty list
+ * means nothing breaks: the library loads on demand, backs no extension, or (pg_partman_bgw) only
+ * runs an optional worker. Unlisted libraries fall back to an extension of the same name.
+ */
+const PRELOAD_LIBRARY_EXTENSIONS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  plpgsql: [],
+  plpgsql_check: [],
+  auto_explain: [],
+  plan_filter: [],
+  pg_partman_bgw: [],
+};
+
+const excludedPreloadLibraries = (config: DatabaseConfig): ReadonlyArray<string> =>
+  (config.excludedPreloadLibraries ?? []).filter(
+    (library) => !PROTECTED_PRELOAD_LIBRARIES.has(library),
+  );
+
+const rewritesPreload = (config: DatabaseConfig): boolean =>
+  excludedPreloadLibraries(config).length > 0 || config.plpgsqlCheckPreload === "session";
+
+const planPreloadFor = (
+  probed: { readonly shared: string; readonly session: string },
+  config: DatabaseConfig,
+  extraShared: ReadonlyArray<string>,
+) =>
+  planPreload(
+    probed,
+    {
+      excluded: excludedPreloadLibraries(config),
+      plpgsqlCheckSession: config.plpgsqlCheckPreload === "session",
+    },
+    extraShared,
+  );
+
+// Health reconciles role passwords as supabase_admin over the socket, including after a configured
+// password change and before any TCP password is valid, so only the socket trusts that role. The
+// private loopback listener behind the SQL endpoint requires a password for every role.
+const NATIVE_HBA_RULES = [
+  "local all supabase_admin trust",
+  "local all all scram-sha-256",
+  "host all all 127.0.0.1/32 scram-sha-256",
+  "",
+].join("\n");
 
 export interface DatabaseConfig extends Schema.Schema.Type<typeof DatabaseConfig> {}
 
@@ -150,9 +211,16 @@ export interface DatabaseCreation extends Schema.Schema.Type<typeof DatabaseCrea
 
 export type DatabaseRuntime = "native" | "docker" | "podman";
 
-export type BackendEndpoint =
-  | { readonly kind: "unix"; readonly path: string; readonly port: 5432 }
-  | { readonly kind: "tcp"; readonly host: "127.0.0.1"; readonly port: number };
+export interface BackendEndpoint {
+  readonly host: "127.0.0.1";
+  readonly port: number;
+}
+
+/** Where health logs in: the loopback endpoint, or the socket directory for native PostgreSQL. */
+interface HealthEndpoint {
+  readonly host: string;
+  readonly port: number;
+}
 
 export class DatabaseError extends Data.TaggedError("DatabaseError")<{
   readonly operation: string;
@@ -172,6 +240,11 @@ export interface DatabaseOptions {
   readonly helpers?: DockerHelperRegistry;
   /** Shares one host-gateway probe across this host's container runtimes. */
   readonly hostGateway?: HostGateway;
+  /** Claims the native private port across this user's stacks until the ambient scope closes. */
+  readonly claimNativePort: (
+    key: string,
+    port: number,
+  ) => Effect.Effect<boolean, PortError, Scope.Scope>;
   /** The engine endpoint and identity the owner resolved once at startup; absent when native. */
   readonly engineTarget?: EngineTarget;
 }
@@ -281,8 +354,50 @@ export const reconcileContainerPassword = Effect.fn("Database.reconcileContainer
 );
 
 /** Idempotent readiness reconciliation, so a session also re-runs it as its probe. */
+/** Fails when an installed extension needs a library the exclusion removed from the preload list. */
+const preloadGuard = Effect.fn("Database.preloadGuard")(function* <E>(
+  client: PgClient.PgClient,
+  guarded: ReadonlyArray<string>,
+  connect: (database: string) => Layer.Layer<PgClient.PgClient, E>,
+) {
+  const installedIn = (database: PgClient.PgClient) =>
+    database.unsafe<{ readonly extname: string }>(
+      "SELECT extname FROM pg_extension WHERE extname = ANY($1)",
+      [guarded],
+    );
+  // template1 seeds every new database, so it counts; template0 never takes extensions.
+  const databases = yield* client.unsafe<{
+    readonly datname: string;
+    readonly datallowconn: boolean;
+  }>("SELECT datname, datallowconn FROM pg_database WHERE datname <> 'template0'");
+  yield* Effect.annotateCurrentSpan({ "preload_guard.database_count": databases.length });
+  const closed = databases.filter(({ datallowconn }) => !datallowconn);
+  if (closed.length > 0)
+    return yield* errorFor(
+      "bootstrap",
+      `Databases ${closed.map(({ datname }) => datname).join(", ")} do not allow connections, so their extensions cannot be checked against [local.services.database] exclude_preload_libraries; allow connections to them or remove the exclusions`,
+      "preload-excluded",
+    );
+  const installed = yield* Effect.forEach(databases, ({ datname }) =>
+    (datname === "postgres"
+      ? installedIn(client)
+      : Effect.scoped(
+          Layer.build(connect(datname)).pipe(
+            Effect.flatMap((other) => installedIn(Context.get(other, PgClient.PgClient))),
+          ),
+        )
+    ).pipe(Effect.map((rows) => rows.map((row) => `${row.extname} (${datname})`))),
+  );
+  if (installed.flat().length > 0)
+    return yield* errorFor(
+      "bootstrap",
+      `Extensions ${installed.flat().join(", ")} are installed but their libraries are excluded by [local.services.database] exclude_preload_libraries; remove them from that list or drop the extensions`,
+      "preload-excluded",
+    );
+});
+
 const health = Effect.fn("Database.health")(function* (
-  endpoint: BackendEndpoint,
+  endpoint: HealthEndpoint,
   config: DatabaseConfig,
   reconcile: Effect.Effect<void, ServiceError>,
   context: {
@@ -291,22 +406,25 @@ const health = Effect.fn("Database.health")(function* (
     readonly version: string;
     readonly runtime: DatabaseRuntime;
     readonly markInitialized?: Effect.Effect<void, ServiceError>;
+    /** Libraries the exclusion removed from this build's preload list. */
+    readonly removedPreload: ReadonlyArray<string>;
+    /** Set once this launch passes the installed-extension guard, so re-probes skip it. */
+    readonly preloadGuardPassed: Ref.Ref<boolean>;
   },
 ) {
-  const host = endpoint.kind === "unix" ? endpoint.path : endpoint.host;
+  const connect = (database: string) =>
+    PgClient.layer({
+      host: endpoint.host,
+      port: endpoint.port,
+      database,
+      username: "supabase_admin",
+      password: config.databasePassword,
+      connectTimeout: "2 seconds",
+      idleTimeout: "10 seconds",
+    });
   const probe = Effect.scoped(
     Effect.gen(function* () {
-      const layer = yield* Layer.build(
-        PgClient.layer({
-          host,
-          port: endpoint.port,
-          database: "postgres",
-          username: "supabase_admin",
-          password: config.databasePassword,
-          connectTimeout: "2 seconds",
-          idleTimeout: "10 seconds",
-        }),
-      );
+      const layer = yield* Layer.build(connect("postgres"));
       const client = Context.get(layer, PgClient.PgClient);
       yield* client.unsafe("SELECT 1");
     }),
@@ -319,31 +437,18 @@ const health = Effect.fn("Database.health")(function* (
     Effect.andThen(
       Effect.scoped(
         Effect.gen(function* () {
-          const layer = yield* Layer.build(
-            PgClient.layer({
-              host,
-              port: endpoint.port,
-              database: "postgres",
-              username: "supabase_admin",
-              password: config.databasePassword,
-              connectTimeout: "2 seconds",
-              idleTimeout: "10 seconds",
-            }),
-          );
+          const layer = yield* Layer.build(connect("postgres"));
           const client = Context.get(layer, PgClient.PgClient);
+          const guarded = context.removedPreload.flatMap(
+            (library) => PRELOAD_LIBRARY_EXTENSIONS[library] ?? [library],
+          );
+          if (guarded.length > 0 && !(yield* Ref.get(context.preloadGuardPassed))) {
+            yield* preloadGuard(client, guarded, connect);
+            yield* Ref.set(context.preloadGuardPassed, true);
+          }
           const session = makeDatabaseSessionFromSqlClient(client);
           const openInternal = Effect.gen(function* () {
-            const internalLayer = yield* Layer.build(
-              PgClient.layer({
-                host,
-                port: endpoint.port,
-                database: "_supabase",
-                username: "supabase_admin",
-                password: config.databasePassword,
-                connectTimeout: "2 seconds",
-                idleTimeout: "10 seconds",
-              }),
-            );
+            const internalLayer = yield* Layer.build(connect("_supabase"));
             return makeDatabaseSessionFromSqlClient(Context.get(internalLayer, PgClient.PgClient));
           }).pipe(
             Effect.mapError(
@@ -392,6 +497,10 @@ const health = Effect.fn("Database.health")(function* (
 
 const publishLogs = publishProcessLogs;
 
+const nativePortAttempts = 3;
+/** PostgreSQL's report that its loopback port was taken between reservation and bind. */
+const nativeBindFailure = /could not bind IPv4 address|address already in use/iu;
+
 const runtimeFromContainer = (process: ContainerProcess, discard: boolean): RuntimeSession =>
   runtimeSessionFromContainer(process, describePostgresExit, { discard });
 
@@ -439,52 +548,64 @@ const sharedPreload = Effect.fn("Database.sharedPreload")(function* (
   dataPath: string,
   settings: ReadonlyArray<string>,
   identity: NativeProcessIdentity,
+  config: DatabaseConfig,
+  withSupautils: boolean,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const probe = yield* spawnNativeProcess(
-    {
-      ...spec,
-      executable: `${artifact.root}/bin/postgres`,
-      args: [
-        ...((yield* fs.exists(`${dataPath}/PG_VERSION`))
-          ? spec.args
-          : [
-              "-D",
-              dataPath,
-              "-c",
-              `config_file=${artifact.root}/share/supabase-cli/config/postgresql.conf.template`,
-              ...settings,
-            ]),
-        "-C",
-        "shared_preload_libraries",
-      ],
-    },
-    defaultNativeProcessLauncher(),
-    identity,
-  );
-  const [stdout, stderr, code] = yield* Effect.all(
-    [
-      probe.stdout.pipe(Stream.decodeText, Stream.mkString),
-      probe.stderr.pipe(
-        Stream.decodeText,
-        Stream.runFold(
-          () => "",
-          (text, chunk) => (text + chunk).slice(-4096),
-        ),
-      ),
-      probe.exitCode,
-    ],
-    { concurrency: "unbounded" },
-  );
-  yield* Effect.annotateCurrentSpan("process.exit_code", Number(code));
-  if (code !== 0)
-    return yield* errorFor(
-      "exit",
-      `${describePostgresExit(Number(code))}: ${stderr.trim() || stdout.trim() || "PostgreSQL configuration probe failed"}`,
+  const initialized = yield* fs.exists(`${dataPath}/PG_VERSION`);
+  const probeSetting = Effect.fn("Database.probeSetting")(function* (setting: string) {
+    const probe = yield* spawnNativeProcess(
+      {
+        ...spec,
+        executable: `${artifact.root}/bin/postgres`,
+        args: [
+          ...(initialized
+            ? spec.args
+            : [
+                "-D",
+                dataPath,
+                "-c",
+                `config_file=${artifact.root}/share/supabase-cli/config/postgresql.conf.template`,
+                ...settings,
+              ]),
+          "-C",
+          setting,
+        ],
+      },
+      defaultNativeProcessLauncher(),
+      identity,
     );
-  const libraries = [stdout.trim(), "supautils"].filter((library) => library !== "").join(",");
-  return ["-c", `shared_preload_libraries=${libraries}`];
-}, Effect.scoped);
+    const [stdout, stderr, code] = yield* Effect.all(
+      [
+        probe.stdout.pipe(Stream.decodeText, Stream.mkString),
+        probe.stderr.pipe(
+          Stream.decodeText,
+          Stream.runFold(
+            () => "",
+            (text, chunk) => (text + chunk).slice(-4096),
+          ),
+        ),
+        probe.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+    yield* Effect.annotateCurrentSpan("process.exit_code", Number(code));
+    if (code !== 0)
+      return yield* errorFor(
+        "exit",
+        `${describePostgresExit(Number(code))}: ${stderr.trim() || stdout.trim() || "PostgreSQL configuration probe failed"}`,
+      );
+    return stdout;
+  }, Effect.scoped);
+  return planPreloadFor(
+    {
+      shared: yield* probeSetting("shared_preload_libraries"),
+      session: rewritesPreload(config) ? yield* probeSetting("session_preload_libraries") : "",
+    },
+    config,
+    withSupautils ? ["supautils"] : [],
+  );
+});
 
 const nativeProcess = (
   artifact: PreparedNativeArtifact,
@@ -492,10 +613,14 @@ const nativeProcess = (
   paths: {
     readonly dataPath: string;
     readonly socketPath: string;
+    /** Names both the loopback TCP listener and the socket file (`.s.PGSQL.<port>`). */
+    readonly port: number;
     readonly hbaPath: string;
     readonly rootKeyPath: string;
     readonly configPath: string | undefined;
   },
+  /** Frees the port's placeholder listener right before PostgreSQL binds it. */
+  releasePort: Effect.Effect<void>,
   settings: ReadonlyArray<string>,
   scope: Scope.Closeable,
   stackId: string,
@@ -505,7 +630,10 @@ const nativeProcess = (
   environment: Environment.NativeEnvironment,
   trustStore: Readonly<Record<string, string>>,
   fs: FileSystem.FileSystem,
-): Effect.Effect<NativeProcess, ServiceError> => {
+): Effect.Effect<
+  { readonly process: NativeProcess; readonly removedPreload: ReadonlyArray<string> },
+  ServiceError
+> => {
   const identity = { stackId, workloadId: instanceId };
   const spec = {
     executable: artifact.executable,
@@ -515,9 +643,9 @@ const nativeProcess = (
       "-D",
       paths.dataPath,
       "-p",
-      "5432",
+      String(paths.port),
       "-c",
-      "listen_addresses=",
+      "listen_addresses=127.0.0.1",
       "-c",
       `unix_socket_directories=${paths.socketPath}`,
       "-c",
@@ -540,10 +668,19 @@ const nativeProcess = (
     gracefulStopTimeout: "15 seconds",
   } satisfies NativeProcessSpec;
   return Effect.gen(function* () {
+    // Shadows keep the data directory's lists unless the config rewrites them.
     const preload =
-      paths.configPath === undefined
-        ? []
-        : yield* sharedPreload(artifact, spec, paths.dataPath, settings, identity).pipe(
+      paths.configPath === undefined && !rewritesPreload(config)
+        ? { args: [], removed: [] }
+        : yield* sharedPreload(
+            artifact,
+            spec,
+            paths.dataPath,
+            settings,
+            identity,
+            config,
+            paths.configPath !== undefined,
+          ).pipe(
             Effect.timeoutOrElse({
               duration: config.healthTimeoutMs ?? 60_000,
               orElse: () =>
@@ -552,11 +689,13 @@ const nativeProcess = (
                 ),
             }),
           );
-    return yield* spawnNativeProcess(
-      { ...spec, args: [...spec.args, ...preload] },
+    yield* releasePort;
+    const process = yield* spawnNativeProcess(
+      { ...spec, args: [...spec.args, ...preload.args] },
       defaultNativeProcessLauncher(),
       identity,
     );
+    return { process, removedPreload: preload.removed };
   }).pipe(
     Scope.provide(scope),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -674,7 +813,9 @@ export const makeDatabase = (
                 Effect.gen(function* () {
                   const [, stdout, stderr, code] = yield* Effect.all(
                     [
-                      Stream.empty.pipe(Stream.run(child.stdin)),
+                      // Ending stdin only sends EOF. The engine may already have closed its end
+                      // (Podman does), so a failed close changes nothing: the exit code decides.
+                      Stream.empty.pipe(Stream.run(child.stdin), Effect.ignore),
                       child.stdout.pipe(
                         Stream.decodeText,
                         Stream.runFold(
@@ -836,6 +977,32 @@ export const makeDatabase = (
       ) {
         yield* dataCommand(config.pin, ["chown", "100:101", "/var/lib/postgresql/data"]);
       }
+      // The image's config, any ALTER SYSTEM value in the data directory and the caller's settings,
+      // as the server reads them. Values travel as arguments, never through the shell script.
+      const probed = rewritesPreload(config)
+        ? (yield* dataCommand(config.pin, [
+            "su",
+            "-s",
+            "/usr/bin/sh",
+            "-c",
+            '"$0" "$@" -C shared_preload_libraries && "$0" "$@" -C session_preload_libraries',
+            // Without `--`, busybox su would parse the postgres arguments as its own options.
+            "--",
+            "postgres",
+            "/opt/postgres/bin/postgres",
+            "-D",
+            "/etc/postgresql",
+            "-c",
+            `data_directory=${
+              storage === undefined ? `${containerInstancePath}/data` : "/var/lib/postgresql/data"
+            }`,
+            ...settings,
+          ])).split("\n")
+        : undefined;
+      const preload =
+        probed === undefined
+          ? { args: [], removed: [] }
+          : planPreloadFor({ shared: probed[0] ?? "", session: probed[1] ?? "" }, config, []);
       const launched = selectedContainer
         .launch({
           image: image.image,
@@ -850,7 +1017,7 @@ export const makeDatabase = (
             POSTGRES_DB: "postgres",
             POSTGRES_PASSWORD: Redacted.value(config.databasePassword),
           },
-          args: ["-p", "5432", "-c", "listen_addresses=*", ...settings],
+          args: ["-p", "5432", "-c", "listen_addresses=*", ...settings, ...preload.args],
           mounts: [
             dataMount,
             {
@@ -880,7 +1047,10 @@ export const makeDatabase = (
             cause instanceof ServiceLaunchError ? cause : errorFor("launch", cause),
           ),
         );
-      return yield* launched.pipe(Scope.provide(context.scope));
+      return {
+        launched: yield* launched.pipe(Scope.provide(context.scope)),
+        removedPreload: preload.removed,
+      };
     });
 
     const launch = Effect.fn("Database.launch")(
@@ -980,7 +1150,8 @@ export const makeDatabase = (
             yield* fs
               .writeFileString(hbaPath, NATIVE_HBA_RULES, { mode: 0o600 })
               .pipe(Effect.mapError((cause) => errorFor("launch", cause)));
-            /* pg_cron's default TCP jobs can't reach this socket-only server; shadows keep that mode. */
+            /* Shadows keep pg_cron's default TCP mode, whose jobs reach the loopback listener but
+               fail its password check; its background workers need no connection. */
             const configPath =
               config.stopGraceSeconds === 0 ? undefined : path.join(socketPath, "postgresql.conf");
             if (configPath !== undefined) {
@@ -1030,36 +1201,103 @@ export const makeDatabase = (
                   environmentHome: environment.values.HOME,
                 }),
               );
-            const process = yield* nativeProcess(
-              artifact,
-              config,
-              { dataPath, socketPath, hbaPath, rootKeyPath, configPath },
-              settings,
-              launchScope,
-              String(options.stackId),
-              options.instanceId,
-              spawner,
-              stepDownUser,
-              environment,
-              yield* nativeTrustStore.pipe(
-                Effect.provideService(FileSystem.FileSystem, fs),
-                Effect.provideService(Path.Path, path),
-              ),
-              fs,
+            // The SQL endpoint's relay forwards to this loopback port. Each attempt's claim lives
+            // as long as its process, and the placeholder listener holds the port until
+            // PostgreSQL binds it; another process taking it in that window fails the bind, so
+            // the next attempt advances past it.
+            const portKey = `${options.instanceId}:${context.id}:postgres`;
+            const nativeTrust = yield* nativeTrustStore.pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
             );
-            const selectedEndpoint: BackendEndpoint = {
-              kind: "unix",
-              path: socketPath,
-              port: 5432,
-            };
-            yield* Ref.set(endpoint, selectedEndpoint);
-            const stderrTail = yield* Ref.make("");
-            const stderrDrained = yield* publishLogs(process, publish, context.scope, stderrTail);
-            const setup = health(selectedEndpoint, config, Effect.void, {
+            const startPostgres = Effect.fn("Database.startNative")(function* (
+              excluded: ReadonlySet<number>,
+            ) {
+              const attemptScope = yield* Scope.fork(launchScope, "sequential");
+              const claimScope = yield* Scope.fork(attemptScope, "sequential");
+              const portScope = yield* Scope.fork(attemptScope, "sequential");
+              const reservation = yield* reserveNativePort(portKey, {
+                excluded,
+                claim: (port) => options.claimNativePort(portKey, port),
+                claimScope,
+              }).pipe(
+                Scope.provide(portScope),
+                Effect.mapError((cause) => errorFor("launch", cause)),
+              );
+              const { process: native, removedPreload } = yield* nativeProcess(
+                artifact,
+                config,
+                { dataPath, socketPath, port: reservation.port, hbaPath, rootKeyPath, configPath },
+                Scope.close(portScope, Exit.void),
+                settings,
+                attemptScope,
+                String(options.stackId),
+                options.instanceId,
+                spawner,
+                stepDownUser,
+                environment,
+                nativeTrust,
+                fs,
+              );
+              const stderrTail = yield* Ref.make("");
+              const stderrDrained = yield* publishLogs(native, publish, context.scope, stderrTail);
+              return {
+                native,
+                removedPreload,
+                port: reservation.port,
+                scope: attemptScope,
+                stderrTail,
+                stderrDrained,
+              };
+            });
+            // PostgreSQL creates its socket file once the TCP listener is bound, so an exit
+            // before it appears with a bind error means the port was lost.
+            const lostPort = Effect.fn("Database.lostPort")(function* (
+              attempt: Effect.Success<ReturnType<typeof startPostgres>>,
+            ) {
+              const exitedFirst = yield* Effect.race(
+                Effect.exit(attempt.native.exitCode).pipe(Effect.as(true)),
+                fs.exists(path.join(socketPath, `.s.PGSQL.${attempt.port}`)).pipe(
+                  Effect.repeat({
+                    schedule: Schedule.spaced("25 millis"),
+                    until: (found) => found,
+                  }),
+                  Effect.as(false),
+                  Effect.orElseSucceed(() => false),
+                ),
+              ).pipe(
+                Effect.timeoutOrElse({
+                  duration: "10 seconds",
+                  orElse: () => Effect.succeed(false),
+                }),
+              );
+              if (!exitedFirst) return false;
+              yield* Fiber.await(attempt.stderrDrained).pipe(Effect.timeoutOption("1 second"));
+              return nativeBindFailure.test(yield* Ref.get(attempt.stderrTail));
+            });
+            let excluded: ReadonlySet<number> = new Set();
+            let started = yield* startPostgres(excluded);
+            for (
+              let attempt = 1;
+              attempt < nativePortAttempts && (yield* lostPort(started));
+              attempt++
+            ) {
+              excluded = new Set([...excluded, started.port]);
+              yield* Scope.close(started.scope, Exit.void);
+              started = yield* startPostgres(excluded);
+            }
+            const { native: process, removedPreload, port, stderrTail, stderrDrained } = started;
+            // Health logs in over the socket, where only supabase_admin is trusted; everything else
+            // reaches the database through the password-protected loopback endpoint.
+            const loopback: BackendEndpoint = { host: "127.0.0.1", port };
+            yield* Ref.set(endpoint, loopback);
+            const setup = health({ host: socketPath, port }, config, Effect.void, {
               fs,
               instanceRoot,
               version: config.pin.upstreamVersion,
               runtime: options.runtime,
+              removedPreload,
+              preloadGuardPassed: yield* Ref.make(false),
               markInitialized:
                 storage === undefined
                   ? undefined
@@ -1081,11 +1319,11 @@ export const makeDatabase = (
               ),
             } satisfies RuntimeSession;
           }
-          const launched = yield* openDatabaseContainer(context);
+          const { launched, removedPreload } = yield* openDatabaseContainer(context);
           const port = launched.ports[5432];
           if (port === undefined)
             return yield* errorFor("launch", "Container did not publish PostgreSQL");
-          const selectedEndpoint: BackendEndpoint = { kind: "tcp", host: "127.0.0.1", port };
+          const selectedEndpoint: BackendEndpoint = { host: "127.0.0.1", port };
           yield* Ref.set(endpoint, selectedEndpoint);
           yield* publishLogs(launched, publish, context.scope);
           const session = runtimeFromContainer(launched, config.stopGraceSeconds === 0);
@@ -1101,6 +1339,8 @@ export const makeDatabase = (
               instanceRoot,
               version: config.pin.upstreamVersion,
               runtime: options.runtime,
+              removedPreload,
+              preloadGuardPassed: yield* Ref.make(false),
               markInitialized:
                 storage === undefined
                   ? undefined
@@ -1194,10 +1434,9 @@ export const makeDatabase = (
               .restoreSnapshot(context.config.pin, key, scope)
               .pipe(Effect.mapError((cause) => errorFor("snapshot", cause))),
       endpoint: Ref.get(endpoint).pipe(
-        Effect.flatMap((value) =>
-          value === undefined
-            ? Effect.fail(databaseError("endpoint", "Database is not running"))
-            : Effect.succeed(value),
+        Effect.filterOrFail(
+          (value) => value !== undefined,
+          () => databaseError("endpoint", "Database is not running"),
         ),
       ),
       logs: PubSub.subscribe(logs),

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Data, Effect, Path, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -119,8 +119,7 @@ const remainingContainerIds = (projectId: string) =>
   }).pipe(Effect.scoped, Effect.timeout(DOCKER_INSPECT_TIMEOUT_MS));
 
 // `stop` never calls the Management API — it talks directly to the real local Docker stack
-// `start` creates. The suite needs a Docker daemon and no platform credentials; see the
-// tests section of apps/cli/AGENTS.md.
+// `start` creates. The suite needs a Docker daemon and no platform credentials.
 describe("supabase stop (e2e)", () => {
   it.live(
     "starts a real local stack, then stops it and removes its containers",
@@ -164,7 +163,7 @@ describe("supabase stop (e2e)", () => {
 
           expect(yield* remainingContainerIds(projectId)).toBe("");
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     STOP_TEST_TIMEOUT_MS,
   );
 
@@ -215,7 +214,7 @@ describe("supabase stop (e2e)", () => {
 
           expect(yield* remainingContainerIds(projectId)).toBe("");
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     STOP_TEST_TIMEOUT_MS,
   );
 });

@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -14,11 +15,20 @@ import { dbPush } from "./push.handler.ts";
 import { dbPushRuntimeLayer } from "./push.layers.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   includeAll: Flag.Boolean("include-all").pipe(
+    withFlagSearchHints({
+      intents: [
+        "apply migrations with older timestamps than the last one",
+        "push out-of-order migrations that were skipped",
+      ],
+      keywords: ["out-of-order", "older timestamp", "skipped"],
+    }),
     Flag.withDescription("Include all migrations not found in the migration history table."),
     Flag.withDefault(false),
   ),
@@ -35,6 +45,10 @@ const config = {
     Flag.withDefault(false),
   ),
   dryRun: Flag.Boolean("dry-run").pipe(
+    withFlagSearchHints({
+      intents: ["preview which migrations would be applied"],
+      keywords: ["dry run"],
+    }),
     Flag.withDescription(
       "Print the migrations that would be applied, but don't actually apply them.",
     ),
@@ -52,6 +66,14 @@ const config = {
 export type DbPushFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbPushCommand = Command.make("push", config).pipe(
+  withSearchHints({
+    intents: [
+      "apply my local migrations to the hosted project",
+      "send migrations, roles and seed data to the remote database",
+    ],
+    keywords: ["migrate", "apply", "vault secrets", "roles.sql"],
+  }),
+  withSidebar({ title: "Push migration to remote database" }),
   Command.withDescription(
     "Push new migrations to a database. Vault secrets from the config file are updated before migrations unless --skip-vault is set.",
   ),
@@ -63,26 +85,13 @@ export const dbPushCommand = Command.make("push", config).pipe(
     },
   ]),
   Command.withHandler((flags) =>
-    dbPush(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "include-all": flags.includeAll,
-          "include-roles": flags.includeRoles,
-          "include-seed": flags.includeSeed,
-          "skip-vault": flags.skipVault,
-          "dry-run": flags.dryRun,
-          // `password` is a credential — always reaches telemetry as `<redacted>`.
-          password: flags.password,
-        },
-        aliases: { p: "password" },
-      }),
-      withJsonErrorHandling,
-    ),
+    dbPush(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbPushRuntimeLayer),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact({ default: "destructive", when: [{ flag: "dry-run", impact: "read" }] }),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

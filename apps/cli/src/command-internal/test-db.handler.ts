@@ -24,7 +24,7 @@ import { Output } from "../shared/output/output.service.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import type { TestDbFlags } from "./test-db.command-handler.ts";
 import { TestDbEnablePgtapError, TestDbNoTestsError, TestDbRunError } from "./test-db.errors.ts";
-import { buildPgProveArgs, pgProveMajor } from "./test-db.pg-prove-args.ts";
+import { buildPgProveArgs, pgProveMajor, pgProveOptions } from "./test-db.pg-prove-args.ts";
 import { currentStackBackend } from "./stack-backend.ts";
 import {
   rewriteDumpHostForToolContainer,
@@ -40,6 +40,8 @@ const DISABLE_PGTAP = "drop extension if exists pgtap";
 // Compose pin: the config schema has no `[images]` override. Stack prove uses
 // catalog `pg_prove` instead. Re-verify `NO_TESTS_VERDICT` when bumping this tag.
 const PG_PROVE_IMAGE = "supabase/pg_prove:3.36";
+/** Ends the test backend when an interrupted run kills pg_prove; managed stacks are Postgres 15+. */
+const CLIENT_GONE_CHECK = "-c client_connection_check_interval=1000";
 /**
  * `pg_prove` exits 0 even when it finds nothing to run, so a typo'd path or a
  * misresolved bind can silently report success on zero tests. Detecting
@@ -143,6 +145,7 @@ export const testDb = Effect.fn("test.db")(function* (flags: TestDbFlags) {
       cwd: runtimeInfo.cwd,
       workdir: cliSettings.workdir,
       debug,
+      jobs: flags.jobs,
     });
 
     const backend = yield* currentStackBackend;
@@ -271,7 +274,7 @@ export const testDb = Effect.fn("test.db")(function* (flags: TestDbFlags) {
           return yield* managedStack.stack.commands
             .run(postgres.pgProve({ pin: managedStack.pin }), {
               args: args.cmd.slice(1),
-              env: runEnv,
+              env: { ...runEnv, PGOPTIONS: CLIENT_GONE_CHECK },
               pgProve: {
                 mounts: args.mounts,
                 ...(hostWorkingDir === undefined ? {} : { cwd: hostWorkingDir }),
@@ -300,7 +303,7 @@ export const testDb = Effect.fn("test.db")(function* (flags: TestDbFlags) {
               : path.extname(hostPath) !== ""
                 ? path.dirname(hostPath)
                 : hostPath;
-          const nativeArgs = ["pg_prove", "--ext", ".pg", "--ext", ".sql", "-r", ...args.hostPaths];
+          const nativeArgs = ["pg_prove", ...pgProveOptions(flags.jobs), ...args.hostPaths];
           if (debug) nativeArgs.push("--verbose");
           return yield* bundled.run({
             pin,

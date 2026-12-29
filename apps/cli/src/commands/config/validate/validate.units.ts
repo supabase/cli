@@ -5,6 +5,7 @@ import {
   cliConfigServiceVersionIssues,
   cliConfigSmsProviderIssues,
   cliConfigSmtpIssues,
+  cliConfigThirdPartyCustomIssues,
   type CliConfigTableRuleIssue,
 } from "@supabase/config/internal";
 
@@ -21,6 +22,7 @@ import {
   SMS_FIELD_ENTRIES,
   SMTP_FIELDS,
   smtpField,
+  THIRD_PARTY_CUSTOM_PATH,
 } from "../../../command-internal/config-check-auth-units.ts";
 import {
   countingUnit,
@@ -151,6 +153,22 @@ const externalTableUnits = (["client_id", "secret"] as const).map((field) =>
   }),
 );
 
+const thirdPartyCustomNameRule = syncUnit({
+  id: "auth.third_party.custom.name",
+  scope: THIRD_PARTY_CUSTOM_PATH,
+  kind: "value",
+  entries: (view) => view.keys(THIRD_PARTY_CUSTOM_PATH),
+  check: (_view, name) =>
+    cliConfigThirdPartyCustomIssues({ [name]: {} }).map((issue) =>
+      invalid(
+        [...THIRD_PARTY_CUSTOM_PATH, name],
+        issue.message,
+        "not a valid entry name",
+        "use lowercase letters, digits and underscores, starting with a letter, like keycloak_dev",
+      ),
+    ),
+});
+
 const serviceVersionRule = syncUnit({
   id: "local.services.version",
   scope: (service) => ["local", "services", service, "version"],
@@ -268,6 +286,7 @@ export const VALIDATE_ONLY_UNITS: ReadonlyArray<CliConfigCheckUnit> = [
   ...smtpTableUnits,
   smsTableRule,
   ...externalTableUnits,
+  thirdPartyCustomNameRule,
   serviceVersionRule,
   migrationCheckRuleUnit,
   migrationCheckExcludeShapeUnit,

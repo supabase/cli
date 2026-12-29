@@ -47,7 +47,7 @@ jobs:
           fi
           # semantic-release publishes a patch only for fix, perf, and revert.
           # A `!` before the colon would publish a major.
-          if printf '%s' "$PR_TITLE" | grep -Eq '^(fix|perf|revert)(\([^)]*\))?: '; then
+          if grep -Eq '^(fix|perf|revert)(\([^)]*\))?: ' <<<"$PR_TITLE"; then
             echo "Hotfix title '$PR_TITLE' publishes a patch release."
             exit 0
           fi

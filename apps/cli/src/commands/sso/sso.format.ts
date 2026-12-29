@@ -14,6 +14,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export interface SsoProviderView {
   readonly id: string;
   readonly saml?: {
+    readonly dedicated_scope?: boolean | null;
     readonly entity_id?: string;
     readonly metadata_url?: string;
     readonly metadata_xml?: string;
@@ -177,7 +178,11 @@ export function renderListProviders(items: ReadonlyArray<SsoProviderView>): stri
  * The optional sections are plain markdown, not run through Glamour, so their
  * styling differs from the table above.
  */
-export function renderSingleProvider(provider: SsoProviderView): string {
+export function renderSingleProvider(
+  provider: SsoProviderView,
+  ref: string,
+  projectHost: string,
+): string {
   const rows: Array<readonly [string, string]> = [
     ["IDENTITY PROVIDER ID", provider.id],
     ["TYPE", formatProtocol(provider.saml)],
@@ -188,6 +193,12 @@ export function renderSingleProvider(provider: SsoProviderView): string {
     // Backticks stripped — see LIST_HEADERS comment above.
     rows.push(["SAML 2.0 EntityID", formatEntityId(provider.saml)]);
     rows.push(["NAMEID FORMAT", formatNameIdFormat(provider.saml)]);
+    if (provider.saml.dedicated_scope === true) {
+      const urls = buildInfoPayload(ref, projectHost, provider.id);
+      rows.push(["DEDICATED SCOPE", "true"]);
+      rows.push(["SP ACS URL", urls.acs_url]);
+      rows.push(["SP ENTITY ID", urls.entity_id]);
+    }
   }
   rows.push(["CREATED AT (UTC)", formatSsoTimestamp(provider.created_at)]);
   // Both rows read provider.created_at, matching the shipped output.
@@ -230,16 +241,26 @@ export interface SsoInfoPayload {
   readonly relay_state: string;
 }
 
-export function buildInfoPayload(ref: string): SsoInfoPayload {
+/**
+ * The project's SAML URLs on the profile's `project_host`. With `providerId`, returns the URLs for
+ * a SAML provider created with a dedicated scope.
+ */
+export function buildInfoPayload(
+  ref: string,
+  projectHost: string,
+  providerId?: string,
+): SsoInfoPayload {
+  const projectUrl = `https://${ref}.${projectHost}`;
+  const base = `${projectUrl}/auth/v1/sso/${providerId === undefined ? "" : `${providerId}/`}saml`;
   return {
-    acs_url: `https://${ref}.supabase.co/auth/v1/sso/saml/acs`,
-    entity_id: `https://${ref}.supabase.co/auth/v1/sso/saml/metadata`,
-    relay_state: `https://${ref}.supabase.co`,
+    acs_url: `${base}/acs`,
+    entity_id: `${base}/metadata`,
+    relay_state: projectUrl,
   };
 }
 
-export function renderInfoMarkdown(ref: string): string {
-  const payload = buildInfoPayload(ref);
+export function renderInfoMarkdown(ref: string, projectHost: string): string {
+  const payload = buildInfoPayload(ref, projectHost);
   return renderGlamourTable(
     ["PROPERTY", "VALUE"],
     [

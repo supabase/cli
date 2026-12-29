@@ -32,6 +32,8 @@ interface OutputSelectBehavior {
    * signed token).
    */
   readonly stream?: "stdout" | "stderr";
+  /** Skips clack's "Operation cancelled." line when the picker is cancelled; the cancel still interrupts. */
+  readonly silentCancel?: boolean;
 }
 
 /**
@@ -59,7 +61,10 @@ interface OutputShape {
       initialValue?: string;
     },
   ) => Effect.Effect<string, NonInteractiveError>;
-  readonly promptPassword: (message: string) => Effect.Effect<string, NonInteractiveError>;
+  readonly promptPassword: (
+    message: string,
+    opts?: { readonly preserveWhitespace?: boolean },
+  ) => Effect.Effect<string, NonInteractiveError>;
   readonly promptConfirm: (
     message: string,
     opts?: { defaultValue?: boolean },

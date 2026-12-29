@@ -20,10 +20,22 @@
     "lint:actions:check": {
       "cache": false
     },
+    "policy:check": {
+      "cache": false
+    },
     "fmt:check": {
       "cache": false
     },
     "fmt:fix": {
+      "cache": false
+    },
+    "api-commands:check": {
+      "cache": false
+    },
+    "surface:check": {
+      "cache": false
+    },
+    "surface:generate": {
       "cache": false
     },
     "knip:check": {
@@ -44,6 +56,10 @@
       "cache": false,
       "passThroughEnv": ["*"]
     },
+    "supabase#types:check": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/cli-e2e/src/server/pg-mock.ts"]
+    },
     "supabase#build": {
       "cache": true,
       "dependsOn": ["supabase#schemas:generate"],
@@ -63,12 +79,24 @@
     },
     "@supabase/api#generate": {
       "cache": false,
-      "outputs": ["src/generated/**", "scripts/openapi-source.json"],
+      "outputs": [
+        "src/generated/**",
+        "scripts/openapi-upstream.json",
+        "scripts/openapi-source.json"
+      ],
       "env": ["SUPABASE_API_URL"]
     },
     "@supabase/stack#generate": {
       "cache": false,
       "outputs": ["src/functions/generated/**"]
+    },
+    "supabase#generate": {
+      "cache": false,
+      "outputs": [
+        "src/shared/compute/compute-stacks.generated.ts",
+        "src/shared/services/service-images-dockerfile.generated.ts",
+        "src/commands/skill/content/topic-bodies.generated.ts"
+      ]
     },
     "supabase#schemas:generate": {
       "cache": true,
@@ -81,6 +109,18 @@
         "$TURBO_ROOT$/packages/stack/src/**"
       ],
       "outputs": ["schemas/**"]
+    },
+    "supabase#api-commands:generate": {
+      "cache": true,
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!src/commands/api/generated*",
+        "$TURBO_ROOT$/mise.lock",
+        "$TURBO_ROOT$/.oxfmtrc.json",
+        "$TURBO_ROOT$/packages/api/src/generated/openapi.json",
+        "$TURBO_ROOT$/packages/api/src/generated/contracts.ts"
+      ],
+      "outputs": ["src/commands/api/generated.ts", "src/commands/api/generated.md"]
     },
     "supabase#test:live": {
       "cache": false,

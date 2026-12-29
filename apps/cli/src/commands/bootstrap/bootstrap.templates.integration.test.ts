@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -54,7 +54,7 @@ function setup(opts: { githubToken?: string; content?: string } = {}) {
     Layer.provide(httpLayer),
     Layer.provide(settings),
     Layer.provide(mockOutput().layer),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
   return { layer, requests };
 }
@@ -66,6 +66,7 @@ interface DownloadEntry {
 }
 
 function setupDownload(listings: Readonly<Record<string, ReadonlyArray<DownloadEntry>>>) {
+  const refs: Array<string | null> = [];
   const httpLayer = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request: HttpClientRequest.HttpClientRequest) => {
@@ -78,6 +79,7 @@ function setupDownload(listings: Readonly<Record<string, ReadonlyArray<DownloadE
           ),
         );
       }
+      refs.push(url.searchParams.get("ref"));
       const contentPath = decodeURIComponent(
         url.pathname.replace(/^\/repos\/[^/]+\/[^/]+\/contents\/?/, ""),
       );
@@ -97,12 +99,27 @@ function setupDownload(listings: Readonly<Record<string, ReadonlyArray<DownloadE
     Layer.provide(httpLayer),
     Layer.provide(mockCommandSettings({ workdir: "/" })),
     Layer.provide(mockOutput().layer),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
-  return { layer };
+  return { layer, refs };
 }
 
 describe("bootstrap template service", () => {
+  it.effect("decodes hosted requirements while preserving ordinary templates", () => {
+    const hosted = {
+      compute: "web",
+      migrations: true,
+      storage: [{ name: "uploads", public: false }],
+      readinessPath: "/health",
+    };
+    const sample = { ...SAMPLES.samples[0], name: "hosted-demo", hosted };
+    const s = setup({ content: JSON.stringify({ samples: [SAMPLES.samples[0], sample] }) });
+    return Effect.gen(function* () {
+      const service = yield* TemplateService;
+      expect(yield* service.listSamples).toEqual([SAMPLES.samples[0], sample]);
+    }).pipe(Effect.provide(s.layer));
+  });
+
   it.effect("lists samples with a bearer header when settings carry GITHUB_TOKEN", () => {
     const s = setup({ githubToken: "gh-tok" });
     return Effect.gen(function* () {
@@ -138,28 +155,45 @@ describe("bootstrap template service", () => {
     }).pipe(Effect.provide(s.layer));
   });
 
-  it.effect("downloads a template tree below its root into the target directory", () => {
-    const s = setupDownload({
-      "examples/app": [
-        { type: "file", path: "examples/app/a.txt", download_url: "https://files.test/a.txt" },
-        { type: "dir", path: "examples/app/sub" },
-      ],
-      "examples/app/sub": [
-        { type: "file", path: "examples/app/sub/b.txt", download_url: "https://files.test/b.txt" },
-      ],
-    });
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const targetDir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-bootstrap-tpl-dl-" });
-      const service = yield* TemplateService;
-      yield* service.download("https://github.com/o/r/tree/main/examples/app", targetDir);
-      expect(yield* fs.readFileString(path.join(targetDir, "a.txt"))).toBe("content of /a.txt");
-      expect(yield* fs.readFileString(path.join(targetDir, "sub", "b.txt"))).toBe(
-        "content of /b.txt",
-      );
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(s.layer, BunServices.layer)));
-  });
+  it.effect.each([
+    { ref: "main", trailingSlash: "" },
+    { ref: "a".repeat(40), trailingSlash: "" },
+    { ref: "a".repeat(40), trailingSlash: "/" },
+  ])(
+    "downloads root and nested files using ref $ref with trailing slash '$trailingSlash'",
+    ({ ref, trailingSlash }) => {
+      const s = setupDownload({
+        "examples/app": [
+          { type: "file", path: "examples/app/a.txt", download_url: "https://files.test/a.txt" },
+          { type: "dir", path: "examples/app/sub" },
+        ],
+        "examples/app/sub": [
+          {
+            type: "file",
+            path: "examples/app/sub/b.txt",
+            download_url: "https://files.test/b.txt",
+          },
+        ],
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const targetDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "supabase-bootstrap-tpl-dl-",
+        });
+        const service = yield* TemplateService;
+        yield* service.download(
+          `https://github.com/o/r/tree/${ref}/examples/app${trailingSlash}`,
+          targetDir,
+        );
+        expect(s.refs).toEqual([ref, ref]);
+        expect(yield* fs.readFileString(path.join(targetDir, "a.txt"))).toBe("content of /a.txt");
+        expect(yield* fs.readFileString(path.join(targetDir, "sub", "b.txt"))).toBe(
+          "content of /b.txt",
+        );
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(s.layer, Platform.layer)));
+    },
+  );
 
   it.effect("rejects a listing entry that escapes the target directory", () => {
     const s = setupDownload({
@@ -178,7 +212,7 @@ describe("bootstrap template service", () => {
       );
       expect(error).toBeInstanceOf(BootstrapTemplateDownloadError);
       expect(error.message).toContain("entry escapes target directory");
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(s.layer, BunServices.layer)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(s.layer, Platform.layer)));
   });
 
   it.effect("rejects a file entry with no download url", () => {
@@ -196,6 +230,6 @@ describe("bootstrap template service", () => {
       );
       expect(error).toBeInstanceOf(BootstrapTemplateDownloadError);
       expect(error.message).toContain("no download URL");
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(s.layer, BunServices.layer)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(s.layer, Platform.layer)));
   });
 });

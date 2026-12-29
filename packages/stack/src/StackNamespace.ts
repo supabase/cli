@@ -12,6 +12,8 @@ export { resolveStackDataRoot, stackDataRootLabel, stackLogsRoot } from "./names
 export { publish } from "./namespace/Publication.ts";
 export {
   ApiTls,
+  defaultListenAddress,
+  ListenAddress,
   SavedStack,
   StackCredentials,
   StackKeysInput,

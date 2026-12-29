@@ -187,4 +187,3 @@ order stays the same for every key.
 ## See Also
 
 - [CLI config loading](../../packages/config/docs/cli-config-loading.md)
-- [`apps/cli` agent rules](../../apps/cli/AGENTS.md)

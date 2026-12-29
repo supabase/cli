@@ -15,10 +15,9 @@
 import { Effect, Option, Result } from "effect";
 
 import { dockerfileServiceImage } from "../../../shared/services/dockerfile-images.ts";
-import { COMPOSE_PROJECT_LABEL } from "../../../command-internal/db-bootstrap/container-lifecycle.ts";
-import { CLI_PROJECT_LABEL } from "../../../command-internal/docker-ids.ts";
+import { dockerProjectLabels } from "../../../shared/functions/functions-docker.ts";
 import { DockerRun } from "../../../command-internal/docker-run.service.ts";
-import { INTERNAL_SCHEMAS } from "../../../command-internal/pg-dump.env.ts";
+import { MANAGED_SCHEMAS } from "../../../command-internal/supabase-managed.ts";
 import { DbDiffPgAdminError } from "./diff.errors.ts";
 
 // Trims the Unicode `White_Space` set; unlike JS `trim`, it
@@ -180,8 +179,8 @@ export function parsePgAdminDiffEntries(
     const groupName = entry.group_name ?? "";
     const sourceSchemaName = entry.source_schema_name ?? undefined;
     if (
-      INTERNAL_SCHEMAS.includes(groupName) ||
-      (sourceSchemaName !== undefined && INTERNAL_SCHEMAS.includes(sourceSchemaName))
+      MANAGED_SCHEMAS.includes(groupName) ||
+      (sourceSchemaName !== undefined && MANAGED_SCHEMAS.includes(sourceSchemaName))
     ) {
       continue;
     }
@@ -256,10 +255,7 @@ export const diffSchemaPgAdmin = Effect.fn("PgAdmin.diff")(function* (
   params: DiffSchemaPgAdminParams,
 ) {
   const docker = yield* DockerRun;
-  const labels = {
-    [CLI_PROJECT_LABEL]: params.projectId,
-    [COMPOSE_PROJECT_LABEL]: params.projectId,
-  };
+  const labels = dockerProjectLabels(params.projectId);
   const network = { _tag: "named" as const, name: params.networkId };
   const runs: ReadonlyArray<string | undefined> =
     params.schema.length === 0 ? [undefined] : params.schema;

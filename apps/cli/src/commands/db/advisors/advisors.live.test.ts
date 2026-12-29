@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { randomUUID } from "node:crypto";
 
 import { Cause, Effect, Exit, FileSystem, Option, Predicate, Schema } from "effect";
@@ -142,8 +142,8 @@ test("reports tables in a configured non-public exposed schema", ({
       const table = "unprotected";
       const target = Effect.gen(function* () {
         yield* fs.writeFileString(
-          `${workspace.path}/supabase/config.toml`,
-          `[api]\nschemas = ["public", "${schema}"]\n`,
+          `${workspace.path}/supabase/config.jsonc`,
+          `{ "api": { "schemas": ["public", "${schema}"] } }\n`,
         );
         yield* Effect.promise(() => queryLiveDb(project.dbUrl, `create schema ${schema}`));
         yield* Effect.promise(() =>
@@ -175,6 +175,6 @@ test("reports tables in a configured non-public exposed schema", ({
         targetError: Exit.isFailure(targetExit) ? Cause.squash(targetExit.cause) : undefined,
         cleanupErrors: Exit.isFailure(cleanupExit) ? [Cause.squash(cleanupExit.cause)] : [],
       };
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
     { signal },
   ).then(({ targetError, cleanupErrors }) => throwWithCleanup(targetError, cleanupErrors)));

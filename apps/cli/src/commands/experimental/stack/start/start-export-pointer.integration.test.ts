@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { CliOutput, Command } from "effect/cli";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
@@ -95,6 +95,7 @@ function makeDatabaseStack(sqlPort: number, credentials: StackCredentials): Stac
       get: () => Effect.succeed(databaseInstance),
       list: Effect.succeed([databaseInstance]),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: Effect.succeed(credentials) },
     composition: {
@@ -202,6 +203,7 @@ const runStatusEnv = (input: {
           projectHost: "supabase.co",
           poolerHost: "supabase.com",
           dashboardUrl: "https://supabase.com/dashboard",
+          profileSource: "builtin",
           accessToken: Option.none(),
           githubToken: Option.none(),
           projectId: Option.none(),
@@ -232,8 +234,8 @@ const runStatusEnv = (input: {
     yield* Command.runWith(testRoot, { version: "0.0.0-test" })(input.argv).pipe(
       Effect.provide(
         Layer.mergeAll(
-          BunServices.layer,
-          BunCrypto.layer,
+          Platform.layer,
+          Platform.cryptoLayer,
           CliOutput.layer(textCliOutputFormatter()),
           output.layer,
           analytics.layer,
@@ -250,7 +252,7 @@ const runStatusEnv = (input: {
     return yield* Schema.decodeEffect(
       Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
     )(output.rawChunks.map(({ text }) => text).join(""));
-  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 describe("stack start export pointer", () => {
   it.effect(

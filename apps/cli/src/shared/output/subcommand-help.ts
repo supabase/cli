@@ -19,6 +19,17 @@ export function commandForDoc(
   return current;
 }
 
+/**
+ * Keeps the help doc shape the CLI has always printed: inherited flags listed with the command's
+ * own (inherited first) rather than in an `INHERITED FLAGS` section, and no command-path fields.
+ */
+export function normalizeHelpDoc(doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc {
+  const { inheritedFlags, globalFlagsScope: _scope, commandPath: _path, ...rest } = doc;
+  return inheritedFlags === undefined
+    ? rest
+    : { ...rest, flags: [...inheritedFlags, ...doc.flags] };
+}
+
 /** Effect omits child annotations from help rows, so resolve their labels from the command tree. */
 export function withDeprecatedDescriptions(
   doc: HelpDoc.HelpDoc,

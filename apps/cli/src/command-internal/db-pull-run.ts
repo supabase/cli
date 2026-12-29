@@ -57,6 +57,7 @@ import {
 import { type PgDeltaContext, isPgDeltaDebugEnabled } from "./pgdelta.ts";
 import { prepareShadowSource } from "../commands/db/shared/shadow-source.ts";
 import { currentStackBackend, usesStackState } from "./stack-backend.ts";
+import { selectedStackFlags } from "./stack-target.ts";
 import { selectionForRequest } from "./stack-project-selection.ts";
 import { stackRejectNativeDockerDiffEngine } from "./stack-local-database.ts";
 import { stackPrepareShadowSource, stackWithShadowDatabase } from "./stack-shadow.ts";
@@ -328,7 +329,15 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
           path,
           path.join(cliSettings.workdir, "supabase", "migrations"),
         );
-        const sync = reconcileMigrations(remote, local, flagsForTarget(target));
+        const stackFlags =
+          target.kind === "local" && (yield* currentStackBackend).kind === "stack"
+            ? (yield* selectedStackFlags).trim()
+            : "";
+        const sync = reconcileMigrations(
+          remote,
+          local,
+          [flagsForTarget(target), stackFlags].filter((part) => part !== "").join(" "),
+        );
         if (sync.kind === "conflict") {
           return yield* new DbPullMigrationConflictError({
             message:

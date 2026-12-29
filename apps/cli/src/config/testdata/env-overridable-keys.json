@@ -167,5 +167,6 @@
   "auth.publishable_key",
   "auth.secret_key",
   "studio.openai_api_key",
-  "studio.api_url"
+  "studio.api_url",
+  "local.listen_address"
 ]

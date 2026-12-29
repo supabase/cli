@@ -1,11 +1,12 @@
-import { Effect } from "effect";
-import { Argument } from "effect/cli";
+import { Effect, type Option } from "effect";
+import { Argument, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withJsonErrorHandling } from "../shared/output/json-error-handling.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import { withCommandTelemetry } from "../telemetry/command-telemetry.ts";
+import { FlagDocumentation } from "./flag-documentation.ts";
 import type { TestDbNoTestsError, TestDbRunError } from "./test-db.errors.ts";
 import { targetFlags, type TargetFlagValuesWithDbUrl } from "./target/target-flags.ts";
 import { testDb } from "./test-db.handler.ts";
@@ -36,17 +37,31 @@ export const testDbConfig = {
     Argument.withDescription("Paths to test files or directories."),
     Argument.variadic(),
   ),
+  jobs: Flag.Int("jobs").pipe(
+    Flag.withAlias("j"),
+    Flag.filter(
+      (jobs) => jobs >= 1,
+      (jobs) => `Expected --jobs to be positive, got ${jobs}`,
+    ),
+    Flag.withDescription(
+      "Maximum number of test files to run in parallel. Use it only for independent test files. Files that change the same database objects, share fixture rows, or need a setup file to run first can fail when run in parallel.",
+    ),
+    Flag.annotate(FlagDocumentation, { defaultValue: "" }),
+    Flag.optional,
+  ),
   ...targetFlags({ subject: "database", dbUrl: true }),
 } as const;
 
 export interface TestDbFlags extends TargetFlagValuesWithDbUrl {
   readonly paths: ReadonlyArray<string>;
+  readonly jobs: Option.Option<number>;
 }
 
 /** The `test db` / `db test` handler: telemetry, run-failure routing and JSON error handling. */
 export function runTestDbCommand(flags: CliCommand.Command.Config.Infer<typeof testDbConfig>) {
   return testDb({
     paths: flags.paths,
+    jobs: flags.jobs,
     remote: flags.remote,
     dbUrl: flags.dbUrl,
     linked: flags.linked,

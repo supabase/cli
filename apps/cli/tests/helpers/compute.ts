@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { makeApiClient } from "@supabase/api/effect";
 import { Effect, FileSystem, Layer, Option, Path, Predicate, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -41,6 +41,7 @@ interface RecordedRequest {
    * analytics logs endpoint puts the whole SQL query here.
    */
   readonly urlParams: Readonly<Record<string, string>>;
+  readonly queryEntries: ReadonlyArray<readonly [string, string]>;
   /** The request body decoded as UTF-8 — meaningful for the JSON requests. */
   readonly body: string;
   /** Byte length of the body, which is what matters for the binary upload. */
@@ -124,16 +125,16 @@ function mockComputeHttp(routes: ComputeHttpRoutes) {
         ? request.body.body
         : new Uint8Array(0);
       const url = new URL(request.url);
+      const queryEntries = Array.from(
+        request.urlParams,
+        ([key, value]) =>
+          [key, Redacted.isRedacted(value) ? Redacted.value(value) : value] as const,
+      );
       requests.push({
         method: request.method,
         url: request.url,
-        // UrlParams is iterable over [key, value] pairs, not an array.
-        urlParams: Object.fromEntries(
-          Array.from(request.urlParams, ([key, value]) => [
-            key,
-            Redacted.isRedacted(value) ? Redacted.value(value) : value,
-          ]),
-        ),
+        urlParams: Object.fromEntries(queryEntries),
+        queryEntries,
         body: new TextDecoder().decode(bytes),
         byteLength: bytes.length,
       });
@@ -393,6 +394,7 @@ const testCliConfigLayer = (workdir: string, explicitWorkdir: boolean) =>
         projectHost: "supabase.co",
         poolerHost: "pooler.supabase.com",
         dashboardUrl: "https://supabase.com/dashboard",
+        profileSource: "builtin",
         accessToken: Option.some(Redacted.make("sbp_test")),
         projectId: Option.none(),
         workdir,
@@ -402,7 +404,7 @@ const testCliConfigLayer = (workdir: string, explicitWorkdir: boolean) =>
         apiMaxRetries: Option.none(),
       });
     }),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 
 /** The resolver, stubbed: `--project-ref` wins, else the linked project. */
 const testProjectRefLayer = (linked: boolean) => {
@@ -534,7 +536,7 @@ export function setupCompute(options: ComputeSetupOptions) {
           Layer.provide(tty),
           Layer.provide(commandTargetLayer.pipe(Layer.provide(out.layer))),
           Layer.provide(out.layer),
-          Layer.provide(BunServices.layer),
+          Layer.provide(Platform.layer),
         )
       : testProjectRefLayer(options.linked !== false);
   const linkedProjectCache =
@@ -566,7 +568,7 @@ export function setupCompute(options: ComputeSetupOptions) {
       Layer.succeed(TargetPolicy, { group: "hosted", consent: "no" }),
       Layer.succeed(CliArgs, { args: options.cliArgs ?? [] }),
       processControl.layer,
-      BunServices.layer,
+      Platform.layer,
     ),
   };
 }

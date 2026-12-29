@@ -19,6 +19,8 @@ import { telemetryStateLayer } from "../../../../telemetry/telemetry-state.layer
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { computeNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -46,12 +48,19 @@ const config = {
     Flag.optional,
   ),
   secretsScope: Flag.Literals("secrets-scope", COMPUTE_SECRETS_SCOPE).pipe(
+    withFlagSearchHints({
+      intents: ["limit which secrets my compute app can read", "hide secrets from a compute"],
+    }),
     Flag.withDescription(
       "Controls whether secrets are available, overriding `secrets_scope` in the project config file for this deploy. Falls back to the recorded value, then all.",
     ),
     Flag.optional,
   ),
   secretsScopeCustom: Flag.String("secrets-scope:custom").pipe(
+    withFlagSearchHints({
+      intents: ["let my compute app read only the secrets I name"],
+      keywords: ["allowlist", "secret names"],
+    }),
     Flag.map(parseSecretsScopeCustom),
     Flag.withMetavar("SECRET_NAMES"),
     Flag.withDescription(
@@ -95,6 +104,14 @@ const computeNewRuntimeLayer = Layer.mergeAll(
 );
 
 export const computeNewCommand = Command.make("new", config).pipe(
+  withSearchHints({
+    intents: [
+      "create a new compute app from a starter template",
+      "pick runtime, size and exposure for a new compute",
+      "create a compute directory with a Dockerfile, Node or Deno",
+    ],
+    keywords: ["scaffold", "starter", "runtime", "dockerfile"],
+  }),
   Command.withDescription(
     "Scaffold a compute directory from a runtime's starter files and record the choices in the project config file. Nothing is deployed.",
   ),
@@ -144,6 +161,7 @@ export const computeNewCommand = Command.make("new", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
   Command.validate(({ secretsScope, secretsScopeCustom }) =>
     Option.isSome(secretsScope) && Option.isSome(secretsScopeCustom)
       ? Effect.fail(

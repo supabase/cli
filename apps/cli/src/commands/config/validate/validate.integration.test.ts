@@ -1,8 +1,13 @@
+import {
+  configTestOutput as mockOutput,
+  configValidate,
+} from "../../../../tests/helpers/config-execution.ts";
 import { inspect } from "node:util";
 
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Predicate } from "effect";
+import { convertCliConfigJsoncToToml } from "@supabase/config/convert";
 
 import { pinnedConfigProvider } from "../../../../tests/helpers/config-env-pins.ts";
 import {
@@ -10,12 +15,12 @@ import {
   mockTelemetryStateTracked,
   useTempWorkdir,
 } from "../../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockProcessControl } from "../../../../tests/helpers/mocks.ts";
+import { mockProcessControl, mockStdin, mockTty } from "../../../../tests/helpers/mocks.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { CliEnvNameSource } from "../../../shared/config/cli-config-provider.layer.ts";
+import { initProject } from "../../../shared/init/project-init.ts";
 import { renderCliConfigTemplate } from "../../../shared/init/project-init.templates.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
-import { configValidate } from "./validate.handler.ts";
 
 const tempRoot = useTempWorkdir("supabase-config-validate-");
 
@@ -53,15 +58,26 @@ const validate = Effect.fnUntraced(function* (
     ),
     Layer.effect(ConfigProvider.ConfigProvider, pinnedConfigProvider(options.env)),
     Layer.succeed(CliEnvNameSource, () => Object.keys(options.env ?? {})),
-    BunServices.layer,
+    Platform.layer,
   );
   const outcome = yield* configValidate({ resolveEnv: options.resolveEnv === true }).pipe(
     Effect.provide(layer),
     Effect.result,
   );
+  // The text report names the config file by its absolute path; the temp dir is masked, and the
+  // separators after it normalized, so the expectations stay stable across runs and platforms.
+  const workdirPath = new RegExp(
+    `${tempRoot.current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^\\s"'\`]*`,
+    "g",
+  );
+  const masked = (text: string) =>
+    text.replaceAll(
+      workdirPath,
+      (match) => `<workdir>${match.slice(tempRoot.current.length).replaceAll("\\", "/")}`,
+    );
   return {
-    stdout: out.stdoutText,
-    stderr: out.stderrText,
+    stdout: masked(out.stdoutText),
+    stderr: masked(out.stderrText),
     failure: outcome._tag === "Failure" ? outcome.failure : undefined,
     failureTag:
       outcome._tag === "Failure" && Predicate.hasProperty(outcome.failure, "_tag")
@@ -125,18 +141,23 @@ const payloadOf = (result: { readonly successes: ReadonlyArray<{ readonly data?:
 describe("config validate integration", () => {
   it.effect("accepts the init template with no warnings", () =>
     Effect.gen(function* () {
-      const text = yield* validate(tomlFile(renderCliConfigTemplate("demo", false)));
+      const text = yield* validate(
+        tomlFile(convertCliConfigJsoncToToml(renderCliConfigTemplate("demo", false)).text),
+      );
       expect(text.failure).toBeUndefined();
       expect(text.stdout).toBe(
-        "✓ supabase/config.toml is valid\n  7 values come from env(); run with --resolve-env to check them\n",
+        "✓ <workdir>/supabase/config.toml is valid\n  7 values come from env(); run with --resolve-env to check them\n",
       );
       expect(text.stderr).toBe("");
       expect(text.exitCode).toBeUndefined();
       expect(text.flushed).toBe(true);
 
-      const json = yield* validate(tomlFile(renderCliConfigTemplate("demo", false)), {
-        format: "json",
-      });
+      const json = yield* validate(
+        tomlFile(convertCliConfigJsoncToToml(renderCliConfigTemplate("demo", false)).text),
+        {
+          format: "json",
+        },
+      );
       expect(payloadOf(json)).toEqual({
         schema_version: 1,
         valid: true,
@@ -149,14 +170,47 @@ describe("config validate integration", () => {
         errors: [],
         warnings: [],
       });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect("validates the config.jsonc written by init with no warnings", () =>
+    Effect.gen(function* () {
+      yield* initProject({
+        cwd: tempRoot.current,
+        force: false,
+        useOrioledb: false,
+        interactive: false,
+        yes: false,
+        withVscodeSettings: false,
+        withIntellijSettings: false,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            mockOutput({ format: "text", interactive: false }).layer,
+            mockTty(),
+            mockStdin(false),
+          ),
+        ),
+      );
+
+      const result = yield* validate({}, { format: "json" });
+
+      expect(result.failure).toBeUndefined();
+      expect(payloadOf(result)).toMatchObject({
+        valid: true,
+        file: "supabase/config.jsonc",
+        format: "jsonc",
+        errors: [],
+        warnings: [],
+      });
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("accepts JSON and JSONC configs", () =>
     Effect.gen(function* () {
       const json = yield* validate({ "supabase/config.json": '{ "project_id": "demo" }' });
-      expect(json.stdout).toBe("✓ supabase/config.json is valid\n");
-    }).pipe(Effect.provide(BunServices.layer)),
+      expect(json.stdout).toBe("✓ <workdir>/supabase/config.json is valid\n");
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("accepts a JSONC config with comments and trailing commas", () =>
@@ -164,8 +218,8 @@ describe("config validate integration", () => {
       const result = yield* validate({
         "supabase/config.jsonc": '{\n  // name\n  "project_id": "demo",\n}\n',
       });
-      expect(result.stdout).toBe("✓ supabase/config.jsonc is valid\n");
-    }).pipe(Effect.provide(BunServices.layer)),
+      expect(result.stdout).toBe("✓ <workdir>/supabase/config.jsonc is valid\n");
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports every problem of the spec config in one run and exits 1 quietly", () =>
@@ -177,33 +231,33 @@ describe("config validate integration", () => {
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toMatchInlineSnapshot(`
         "  ✗ api.prot  unknown key
-            supabase/config.toml:5:1
+            <workdir>/supabase/config.toml:5:1
             help: did you mean \`port\`?
 
           ✗ api.max_rows  expected a non-negative integer
-            supabase/config.toml:6:12
+            <workdir>/supabase/config.toml:6:12
 
           ✗ db.major_version  unsupported Postgres version
-            supabase/config.toml:9:17
-            help: use one of 14, 15, 17
+            <workdir>/supabase/config.toml:9:17
+            help: use one of 15, 17
 
           ✗ auth.external.github.client_id  required when auth.external.github.enabled = true
-            supabase/config.toml:11:2
+            <workdir>/supabase/config.toml:11:2
             help: set client_id, or set enabled = false
 
           ✗ auth.external.github.secret  required when auth.external.github.enabled = true
-            supabase/config.toml:11:2
+            <workdir>/supabase/config.toml:11:2
             help: set secret, or set enabled = false
 
           ✗ api.max_rows  expected a non-negative integer  [remote: staging]
-            supabase/config.toml:26:12
+            <workdir>/supabase/config.toml:26:12
 
-        ✗ 6 errors in supabase/config.toml
+        ✗ 6 errors in <workdir>/supabase/config.toml
           1 value comes from env() and 1 check was not run; run with --resolve-env to check them
           Checked remotes: staging
         "
       `);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports the spec config as a JSON payload", () =>
@@ -252,7 +306,7 @@ describe("config validate integration", () => {
               "column": 17,
               "end_column": 19,
               "end_line": 9,
-              "help": "use one of 14, 15, 17",
+              "help": "use one of 15, 17",
               "key": "db.major_version",
               "line": 9,
               "path": "db.major_version",
@@ -307,7 +361,7 @@ describe("config validate integration", () => {
           "warnings": [],
         }
       `);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports problems in a JSONC config", () =>
@@ -317,20 +371,20 @@ describe("config validate integration", () => {
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toMatchInlineSnapshot(`
         "  ✗ api.prot  unknown key
-            supabase/config.jsonc:5:5
+            <workdir>/supabase/config.jsonc:5:5
             help: did you mean \`port\`?
 
           ✗ api.max_rows  expected a non-negative integer
-            supabase/config.jsonc:6:17
+            <workdir>/supabase/config.jsonc:6:17
 
           ✗ db.major_version  unsupported Postgres version
-            supabase/config.jsonc:8:28
-            help: use one of 14, 15, 17
+            <workdir>/supabase/config.jsonc:8:28
+            help: use one of 15, 17
 
-        ✗ 3 errors in supabase/config.jsonc
+        ✗ 3 errors in <workdir>/supabase/config.jsonc
         "
       `);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps checking values and validations after a schema error", () =>
@@ -350,7 +404,7 @@ describe("config validate integration", () => {
       expect(result.stdout).toContain(
         "auth.captcha.secret  required when auth.captcha.enabled = true",
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports a removed key together with a typo and the rest", () =>
@@ -369,7 +423,7 @@ describe("config validate integration", () => {
         { code: "unknown_key", key: "api.prot" },
         { code: "invalid_value", key: "db.major_version" },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps validating the base when a remote has a structural error", () =>
@@ -384,7 +438,7 @@ describe("config validate integration", () => {
       expect(result.stdout).toContain("api.max_rows");
       expect(result.stdout).toContain("[remote: prod]");
       expect(result.stdout).not.toContain("[remote: prod]\n    supabase/config.toml:3");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports every bad remote project_id and still validates every remote block", () =>
@@ -406,7 +460,7 @@ describe("config validate integration", () => {
         { code: "remote_project_id", key: "remotes.b.project_id", remote: "b" },
         { code: "invalid_value", key: "remotes.c.api.max_rows", remote: "c" },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports a duplicate remote project_id against the later remote", () =>
@@ -418,7 +472,7 @@ describe("config validate integration", () => {
       );
 
       expect(result.stdout).toContain("project_id  same project_id as remotes.a  [remote: b]");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("still validates a duplicate remote and quotes a bracketed original", () =>
@@ -440,7 +494,7 @@ describe("config validate integration", () => {
         },
         { code: "invalid_value", remote: "b", key: "remotes.b.api.max_rows" },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("stops and says so when the env files cannot be read", () =>
@@ -459,7 +513,7 @@ describe("config validate integration", () => {
         stopped_at: "env_file",
       });
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([{ code: "env_file" }]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("stops after a syntax error and reports it as incomplete", () =>
@@ -479,7 +533,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(json) ?? {}, "errors")).toMatchObject([
         { code: "syntax", line: 2 },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("stops when config.json and config.jsonc both exist", () =>
@@ -504,7 +558,12 @@ describe("config validate integration", () => {
           help: "delete the file you don't use",
         },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+
+      const text = yield* validate({});
+      expect(text.stdout).toContain(
+        "<workdir>/supabase/config.json and <workdir>/supabase/config.jsonc both exist",
+      );
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("points at the schema declaration when the config schema is too new", () =>
@@ -513,9 +572,23 @@ describe("config validate integration", () => {
         tomlFile('#:schema https://supabase.com/schemas/config/v99.json\nproject_id = "demo"\n'),
       );
 
-      expect(result.stdout).toContain("supabase/config.toml:1:10");
+      expect(result.stdout).toContain("<workdir>/supabase/config.toml:1:10");
+      expect(result.stdout).toContain(
+        "<workdir>/supabase/config.toml declares config schema v99, but ",
+      );
       expect(result.stdout).toContain("Stopped after the schema version check.");
-    }).pipe(Effect.provide(BunServices.layer)),
+
+      const json = yield* validate(
+        tomlFile('#:schema https://supabase.com/schemas/config/v99.json\nproject_id = "demo"\n'),
+        { format: "json" },
+      );
+      expect(Reflect.get(payloadOf(json) ?? {}, "errors")).toMatchObject([
+        {
+          code: "schema_version",
+          reason: expect.stringMatching(/^supabase\/config\.toml declares config schema v99, but /),
+        },
+      ]);
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("treats a config.toml beside config.json as an error", () =>
@@ -537,7 +610,32 @@ describe("config validate integration", () => {
           help: "delete the file you don't use",
         },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+
+      const text = yield* validate({});
+      expect(text.stdout).toContain(
+        "<workdir>/supabase/config.toml  is not validated or used: <workdir>/supabase/config.json takes precedence",
+      );
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect(
+    "warns about a foreign schema reference, naming the file by absolute path in text",
+    () =>
+      Effect.gen(function* () {
+        const files = {
+          "supabase/config.json":
+            '{ "$schema": "https://example.com/other.json", "project_id": "demo" }',
+        };
+        const json = yield* validate(files, { format: "json" });
+        expect(Reflect.get(payloadOf(json) ?? {}, "warnings")).toMatchObject([
+          { code: "unrecognized_schema", file: "supabase/config.json" },
+        ]);
+
+        const text = yield* validate(files);
+        expect(text.stdout).toContain(
+          "<workdir>/supabase/config.json  the schema reference is not a Supabase config schema",
+        );
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("does not let an unset base reference hide a remote's own error", () =>
@@ -552,7 +650,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { code: "invalid_value", key: "remotes.prod.api.max_rows" },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("masks the siblings of an env() reference held in an array", () =>
@@ -566,7 +664,7 @@ describe("config validate integration", () => {
 
       expect(result.stdout).toContain("UNSET_SCHEMA is not set. It is used at 3:");
       expect(reportedTexts(result)).not.toContain("hunter2-do-not-print");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps an unknown key whose value is an unresolved env() reference", () =>
@@ -579,7 +677,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { code: "unknown_key", key: "api.prot" },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports a remotes key that is not a table, and a remote that is not a table", () =>
@@ -598,7 +696,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(entry) ?? {}, "errors")).toMatchObject([
         { code: "invalid_type", key: "remotes.staging", line: 3 },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("names the real env file and failure kind when a root .env cannot be parsed", () =>
@@ -614,7 +712,7 @@ describe("config validate integration", () => {
         { code: "env_file", file: ".env", reason: "could not be parsed" },
       ]);
       expect(reportedTexts(result)).not.toContain("bad-line-do-not-print");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("locates a key under a table whose name contains a dot", () =>
@@ -629,7 +727,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toContainEqual(
         expect.objectContaining({ code: "invalid_type", line: 7, column: 10 }),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("validates a remote block whose project_id is unusable", () =>
@@ -649,7 +747,7 @@ describe("config validate integration", () => {
         { remote: "c", key: "remotes.c.db.major_version" },
       ]);
       expect(Reflect.get(data, "warnings")).toEqual([]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps a cross-key error that reads no unresolved reference", () =>
@@ -664,7 +762,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { key: "auth.mfa.totp.enroll_enabled" },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps a cross-key error whose check does not read the unresolved gate", () =>
@@ -679,7 +777,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { key: "edge_runtime.deno_version" },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps a remote's own error when the base value is unknown", () =>
@@ -694,7 +792,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { key: "auth.site_url", remote: "prod" },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   const GATED_PRODUCERS: ReadonlyArray<{
@@ -833,7 +931,7 @@ describe("config validate integration", () => {
         expect(Reflect.get(payloadOf(open) ?? {}, "errors")).toContainEqual(
           expect.objectContaining({ key: error }),
         );
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("still reports a malformed literal remote project_id", () =>
@@ -846,7 +944,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { code: "remote_project_id", remote: "prod", line: 3 },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("scopes a removed-table rename hint to its remote", () =>
@@ -865,7 +963,7 @@ describe("config validate integration", () => {
           help: "rename [remotes.prod.inbucket] to [remotes.prod.local_smtp]",
         },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps a dotted remote name whole in a removed-table rename hint", () =>
@@ -884,7 +982,7 @@ describe("config validate integration", () => {
           help: 'rename [remotes."prod.eu".inbucket] to [remotes."prod.eu".local_smtp]',
         },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("quotes the empty choice of a codec enum", () =>
@@ -902,7 +1000,7 @@ describe("config validate integration", () => {
             'expected one of "", letters_digits, lower_upper_letters_digits, lower_upper_letters_digits_symbols',
         },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("does not warn about unset env() references under a disabled custom provider", () =>
@@ -917,7 +1015,7 @@ describe("config validate integration", () => {
       expect(payloadOf(result)).toMatchObject({ valid: true });
       expect(Reflect.get(payloadOf(result) ?? {}, "warnings")).toEqual([]);
       expect(Reflect.get(payloadOf(result) ?? {}, "deferred")).toEqual([]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports a remote's own error when it replaces an unset env() value with a table", () =>
@@ -932,7 +1030,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toContainEqual(
         expect.objectContaining({ remote: "prod", key: "remotes.prod.api.max_rows" }),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("locates a codec failure under a provider name that contains a dot", () =>
@@ -945,7 +1043,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toContainEqual(
         expect.objectContaining({ line: 3 }),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect.each(["email", "sms"])(
@@ -960,7 +1058,7 @@ describe("config validate integration", () => {
         expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
           { key: `auth.${provider}.enabled`, line: 3 },
         ]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports a present key with a bad value once, not also as missing", () =>
@@ -973,7 +1071,45 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { code: "invalid_value", key: "local.services.rest.version", line: 3 },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect("reports a custom issuer with a bad name or a relative issuer_url", () =>
+    Effect.gen(function* () {
+      const result = yield* validate(
+        tomlFile(
+          [
+            'project_id = "demo"',
+            "[auth.third_party.custom.key-cloak]",
+            "enabled = false",
+            "[auth.third_party.custom.KeyCloak]",
+            "enabled = false",
+            "[auth.third_party.custom.keycloak]",
+            "enabled = true",
+            'issuer_url = "keycloak.local/realms/demo"',
+            "",
+          ].join("\n"),
+        ),
+        { format: "json" },
+      );
+
+      expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
+        {
+          code: "invalid_value",
+          key: "auth.third_party.custom.key-cloak",
+          line: 2,
+          reason: "not a valid entry name",
+          help: "use lowercase letters, digits and underscores, starting with a letter, like keycloak_dev",
+        },
+        { code: "invalid_value", key: "auth.third_party.custom.KeyCloak", line: 4 },
+        {
+          code: "invalid_value",
+          key: "auth.third_party.custom.keycloak.issuer_url",
+          line: 8,
+          reason: "not an absolute http or https URL without credentials, a query or a fragment",
+        },
+      ]);
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("locates a remote without project_id inside that remote, not on the base key", () =>
@@ -986,7 +1122,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { code: "remote_project_id", remote: "prod", line: 2 },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("names the bigquery backend when a gcp key is missing", () =>
@@ -1002,7 +1138,7 @@ describe("config validate integration", () => {
       );
       expect(result.stdout).toContain('help: set gcp_project_id, or set backend = "postgres"');
       expect(result.stdout).toContain('help: set gcp_project_number, or set backend = "postgres"');
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("names auth.passkey.enabled as the switch for missing webauthn keys", () =>
@@ -1015,7 +1151,7 @@ describe("config validate integration", () => {
 
       expect(result.stdout).toContain("help: set rp_id, or set auth.passkey.enabled = false");
       expect(result.stdout).not.toContain("set enabled = false");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("locates keys in a TOML file that starts with a byte order mark", () =>
@@ -1028,7 +1164,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { key: "db.major_version", line: 3, column: 17, end_line: 3, end_column: 19 },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("does not treat an env() reference as a value of the wrong type", () =>
@@ -1038,8 +1174,8 @@ describe("config validate integration", () => {
       );
 
       expect(result.exitCode).toBeUndefined();
-      expect(result.stdout).toContain("✓ supabase/config.toml is valid");
-    }).pipe(Effect.provide(BunServices.layer)),
+      expect(result.stdout).toContain("✓ <workdir>/supabase/config.toml is valid");
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("says how many values and checks the env() references left unchecked", () =>
@@ -1053,7 +1189,7 @@ describe("config validate integration", () => {
       expect(result.stdout).toMatch(
         /\n  1 value comes from env\(\) and \d+ checks? w(as|ere) not run; run with --resolve-env to check them\n/,
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("lists the deferred checks and unknown values in the JSON payload", () =>
@@ -1071,7 +1207,7 @@ describe("config validate integration", () => {
         reason: "env",
         waits_on: ["auth.captcha.secret"],
       });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports a base error once, not again for every remote", () =>
@@ -1087,7 +1223,7 @@ describe("config validate integration", () => {
       expect(errors).toHaveLength(1);
       expect(errors).toMatchObject([{ key: "api.max_rows", line: 3 }]);
       expect(errors[0]).not.toHaveProperty("remote");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("locates a problem a remote causes in that remote", () =>
@@ -1102,7 +1238,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
         { remote: "a", key: "remotes.a.db.major_version", line: 5 },
       ]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   describe("--resolve-env", () => {
@@ -1119,8 +1255,52 @@ describe("config validate integration", () => {
           expect(result.stdout).toContain(
             "⚠ studio.openai_api_key  OPENAI is not set. It is used at 3:18, 5:17",
           );
-          expect(result.stdout).toContain("✓ supabase/config.toml is valid · 1 warning");
-        }).pipe(Effect.provide(BunServices.layer)),
+          expect(result.stdout).toContain("✓ <workdir>/supabase/config.toml is valid · 1 warning");
+        }).pipe(Effect.provide(Platform.layer)),
+    );
+
+    it.effect.each([
+      ["a missing file", {}, "run `supabase gen signing-key --append` to create it"],
+      [
+        "an invalid file",
+        { "supabase/keys.json": "{" },
+        "point signing_keys_path at a JSON array of JWKs, relative to the supabase/ directory",
+      ],
+    ] as const)("points the signing keys help at the fix for %s", ([, files, help]) =>
+      Effect.gen(function* () {
+        const result = yield* validate(
+          {
+            ...tomlFile('project_id = "demo"\n[auth]\nsigning_keys_path = "./keys.json"\n'),
+            ...files,
+          },
+          { format: "json" },
+        );
+
+        expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
+          { key: "auth.signing_keys_path", help },
+        ]);
+      }).pipe(Effect.provide(Platform.layer)),
+    );
+
+    it.effect("keeps the format help for a missing keys file a remote sets", () =>
+      Effect.gen(function* () {
+        const result = yield* validate(
+          {
+            ...tomlFile(
+              'project_id = "demo"\n[auth]\nsigning_keys_path = "./keys.json"\n[remotes.staging]\nproject_id = "abcdefghijklmnopqrst"\n[remotes.staging.auth]\nsigning_keys_path = "./staging.json"\n',
+            ),
+            "supabase/keys.json": "[]",
+          },
+          { format: "json" },
+        );
+
+        expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
+          {
+            key: "remotes.staging.auth.signing_keys_path",
+            help: "point signing_keys_path at a JSON array of JWKs, relative to the supabase/ directory",
+          },
+        ]);
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("warns, not errors, on an unset signing_keys_path nothing needs", () =>
@@ -1137,7 +1317,7 @@ describe("config validate integration", () => {
         expect(Reflect.get(payloadOf(result) ?? {}, "warnings")).toMatchObject([
           { key: "auth.signing_keys_path" },
         ]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("reports a variable set to an empty value", () =>
@@ -1150,7 +1330,7 @@ describe("config validate integration", () => {
         expect(Reflect.get(payloadOf(result) ?? {}, "warnings")).toMatchObject([
           { code: "env_empty", key: "studio.openai_api_key" },
         ]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("lets an empty shell variable mask a value in a .env file", () =>
@@ -1164,7 +1344,7 @@ describe("config validate integration", () => {
           { code: "env_empty" },
         ]);
         expect(reportedTexts(result)).not.toContain("from-file");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("accepts variables the shell and the selected .env.<name> file supply", () =>
@@ -1182,8 +1362,8 @@ describe("config validate integration", () => {
           },
         );
 
-        expect(result.stdout).toBe("✓ supabase/config.toml is valid\n");
-      }).pipe(Effect.provide(BunServices.layer)),
+        expect(result.stdout).toBe("✓ <workdir>/supabase/config.toml is valid\n");
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("makes an unset variable an error when a check needs it", () =>
@@ -1200,7 +1380,7 @@ describe("config validate integration", () => {
           { code: "env_unset", key: "auth.captcha.secret", line: 5 },
         ]);
         expect(Reflect.get(payloadOf(result) ?? {}, "deferred")).not.toEqual([]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("makes an unset variable an error when it feeds a number key", () =>
@@ -1214,7 +1394,7 @@ describe("config validate integration", () => {
         expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
           { code: "env_unset", key: "api.port" },
         ]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("checks a set value like a literal and never prints it", () =>
@@ -1227,19 +1407,22 @@ describe("config validate integration", () => {
         expect(result.exitCode).toBe(1);
         expect(result.stdout).toContain("api.port  expected");
         expect(reportedTexts(result)).not.toContain("hunter2-not-a-port");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("passes a fresh init project with warnings only", () =>
       Effect.gen(function* () {
-        const result = yield* validate(tomlFile(renderCliConfigTemplate("demo", false)), {
-          resolveEnv: true,
-          format: "json",
-        });
+        const result = yield* validate(
+          tomlFile(convertCliConfigJsoncToToml(renderCliConfigTemplate("demo", false)).text),
+          {
+            resolveEnv: true,
+            format: "json",
+          },
+        );
 
         expect(result.exitCode).toBeUndefined();
         expect(payloadOf(result)).toMatchObject({ valid: true, errors: [], deferred: [] });
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
   });
 
@@ -1256,7 +1439,7 @@ describe("config validate integration", () => {
         );
 
         leaks(result);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("masks a typo'd secret key and its neighbours", () =>
@@ -1279,7 +1462,7 @@ describe("config validate integration", () => {
           ),
         );
         leaks(text);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("masks a custom provider secret, db.vault and a multi-line secret", () =>
@@ -1293,7 +1476,7 @@ describe("config validate integration", () => {
         expect(result.stdout).toContain("auth.hook.send_email.secrets");
         leaks(result);
         expect(result.stdout).not.toContain("line2");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect(
@@ -1310,7 +1493,7 @@ describe("config validate integration", () => {
           expect(result.stdout).toContain("auth.hook.send_email.bogus");
           leaks(result);
           expect(result.stdout).not.toContain(padded.slice(0, 8));
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("masks the nested values of an inline table at a located value", () =>
@@ -1321,7 +1504,7 @@ describe("config validate integration", () => {
 
         expect(result.stdout).toContain("api.max_rows");
         leaks(result);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("masks the URL on the context and problem lines", () =>
@@ -1341,7 +1524,7 @@ describe("config validate integration", () => {
         expect(own.stdout).toContain("studio.api_url");
         expect(own.stdout).not.toContain("pass-secret");
         expect(own.stdout).not.toContain("tok-secret");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     const ADVERSARIAL: ReadonlyArray<readonly [string, Readonly<Record<string, string>>]> = [
@@ -1442,7 +1625,7 @@ describe("config validate integration", () => {
               expect(printed).not.toContain(marker);
             }
           }
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(Platform.layer)),
       );
     }
 
@@ -1454,7 +1637,7 @@ describe("config validate integration", () => {
 
         expect(result.stdout).toContain("db.major_version");
         leaks(result);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
 
     it.effect("does not print a configured value in any message", () =>
@@ -1467,7 +1650,7 @@ describe("config validate integration", () => {
         );
 
         leaks(result);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
   });
 
@@ -1480,7 +1663,7 @@ describe("config validate integration", () => {
       expect(result.failure).toMatchObject({ _tag: "ConfigValidateLoadError" });
       expect(result.failure?.message).toContain("file not found");
       expect(result.flushed).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects -o/--output in favour of --output-format", () =>
@@ -1493,7 +1676,7 @@ describe("config validate integration", () => {
           "the -o/--output flag is not supported by config validate; use --output-format json|stream-json instead.",
       });
       expect(result.stdout).toBe("");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("never reads the linked project ref", () =>
@@ -1506,8 +1689,8 @@ describe("config validate integration", () => {
       const result = yield* validate(tomlFile('project_id = "demo"\n'));
 
       expect(result.failure).toBeUndefined();
-      expect(result.stdout).toBe("✓ supabase/config.toml is valid\n");
-    }).pipe(Effect.provide(BunServices.layer)),
+      expect(result.stdout).toBe("✓ <workdir>/supabase/config.toml is valid\n");
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("fails a config.json whose top level is not an object", () =>
@@ -1523,7 +1706,7 @@ describe("config validate integration", () => {
           errors: [{ code: "syntax", reason: "the top level must be an object" }],
         });
       }
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("attributes a deprecated key to a remote whose name contains a dot", () =>
@@ -1542,7 +1725,7 @@ describe("config validate integration", () => {
           key: "remotes.prod.eu.auth.email.enable_signup",
         }),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("does not suggest --resolve-env for checks skipped over an invalid value", () =>
@@ -1559,7 +1742,7 @@ describe("config validate integration", () => {
       expect(deferred).toContainEqual(
         expect.objectContaining({ check: "api.port", reason: "invalid" }),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("defers requirement checks of an enabled custom provider whose values are unset", () =>
@@ -1576,7 +1759,7 @@ describe("config validate integration", () => {
         reason: "env",
         waits_on: ["auth.external.myidp.client_id", "auth.external.myidp.secret"],
       });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("reports an unparseable bucket file_size_limit and accepts valid sizes", () =>
@@ -1594,7 +1777,7 @@ describe("config validate integration", () => {
         { format: "json" },
       );
       expect(Reflect.get(payloadOf(good) ?? {}, "errors")).toEqual([]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("defers a bucket file_size_limit held in an unset env() reference", () =>
@@ -1612,6 +1795,6 @@ describe("config validate integration", () => {
         reason: "env",
         waits_on: ["storage.buckets.avatars.file_size_limit"],
       });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });

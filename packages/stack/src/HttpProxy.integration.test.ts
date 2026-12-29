@@ -13,7 +13,7 @@ import { captureLogs } from "../tests/logs.ts";
 import { ProxyError } from "./Proxy.ts";
 import { API_TLS_CHECK_PATH, makeHttpProxy, type HttpAccess, type HttpRoute } from "./HttpProxy.ts";
 import { externalAddress, onCi, runCommand } from "../tests/api-tls.ts";
-import { sharedRoutes } from "./host/Endpoints.ts";
+import { joinRoutes, sharedRoutes } from "./host/Endpoints.ts";
 
 const listen = (server: Server | NetServer, options?: { readonly beforeClose?: () => void }) =>
   Effect.acquireRelease(
@@ -1806,6 +1806,41 @@ it.live(
   },
 );
 
+it.live("drops both sides quietly when a client half-closes before the handshake", () => {
+  const logs: Array<string> = [];
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const upgradeReceived = yield* Deferred.make<void>();
+      const upstreamClosed = yield* Deferred.make<void>();
+      const silent = createTcpServer((connection) => {
+        connection.on("error", () => undefined);
+        connection.once("data", () => Deferred.doneUnsafe(upgradeReceived, Effect.void));
+        connection.once("close", () => Deferred.doneUnsafe(upstreamClosed, Effect.void));
+      });
+      const silentAddress = yield* listen(silent);
+      const accesses = yield* Queue.unbounded<HttpAccess>();
+      const proxy = yield* makeHttpProxy({
+        host: "127.0.0.1",
+        port: 0,
+        onAccess: (access) => Queue.offer(accesses, access),
+      });
+      yield* proxy.setRoutes([
+        { id: "silent", prefix: "/silent", target: Effect.succeed(silentAddress) },
+      ]);
+      const client = yield* rawClient(proxy.port, upgradeRequest("/silent"));
+      yield* Deferred.await(upgradeReceived).pipe(Effect.timeout("5 seconds"));
+
+      client.resume();
+      client.end();
+
+      yield* closed(client).pipe(Effect.timeout("5 seconds"));
+      yield* Deferred.await(upstreamClosed).pipe(Effect.timeout("5 seconds"));
+      expect(yield* Queue.take(accesses)).toMatchObject({ target: "/silent", status: 499 });
+      expect(logs).toEqual([]);
+    }),
+  ).pipe(Effect.provide(Layer.merge(NodeServices.layer, captureErrors(logs))));
+});
+
 it.live("records WebSocket upgrades at the handshake with the status sent to the client", () => {
   const logs: Array<string> = [];
   return Effect.scoped(
@@ -2160,6 +2195,42 @@ it.live("serves TLS to every peer and plain HTTP on the same port only from loop
         at(`evil.example:${proxy.port}`, "/api", "Upgrade: websocket", "Connection: Upgrade"),
       ])
         expect(yield* exchange(proxy.port, head), head).toMatch(/^HTTP\/1\.1 421 /u);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("answers 403 to a non-loopback peer on joined internal routes, and serves loopback", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const lan = yield* externalAddress;
+      const backend = yield* listen(
+        createServer((_incoming, outgoing) => outgoing.end("reached the service")),
+      );
+      const proxy = yield* makeHttpProxy({ host: "0.0.0.0", port: 0 });
+      yield* proxy.setRoutes([
+        ...(["pgmeta", "analytics", "pooler"] as const).flatMap((service) =>
+          (joinRoutes({ service }, "http") ?? []).map((route) => ({
+            ...route,
+            id: service,
+            gateway: true,
+            target: Effect.succeed(backend),
+          })),
+        ),
+        { id: "mcp", prefix: "/mcp", gateway: true, target: Effect.succeed(backend) },
+      ]);
+      const get = (path: string) =>
+        `GET ${path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`;
+
+      for (const path of ["/pg/query", "/analytics/v1/health", "/pooler/v2/tenants"]) {
+        expect(yield* exchange(proxy.port, get(path)), path).toContain("reached the service");
+        expect(yield* exchange(proxy.port, get(path), undefined, lan), path).toMatch(
+          /^HTTP\/1\.1 403 /u,
+        );
+        expect(yield* exchange(proxy.port, upgradeRequest(path), undefined, lan), path).toBe("");
+      }
+      expect(yield* exchange(proxy.port, get("/mcp"), undefined, lan)).toContain(
+        "reached the service",
+      );
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -2770,8 +2841,14 @@ it.live(
           });
         });
         expect(reply).toMatch(/^HTTP\/1\.1 421 /u);
-        /* Bytes after the reply reach a closed connection, which resets it. */
-        socket.write("still here");
+        // The first write after FIN can succeed locally. Keep sending until the peer's reset arrives.
+        const send = () => {
+          if (!socket.destroyed)
+            socket.write("still here", (error) => {
+              if (!error) send();
+            });
+        };
+        send();
         yield* closed(socket).pipe(Effect.timeout("10 seconds"));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),

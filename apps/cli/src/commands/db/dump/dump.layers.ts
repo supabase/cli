@@ -63,7 +63,7 @@ const dbConfig = dbConfigLayer.pipe(
   Layer.provide(debugLoggerLayer),
   // `IdentityStitch` is shared with the lazy platform-API factory and linked-project
   // cache, so it must be provided here too or the binary panics with a
-  // missing-service error (CLAUDE.md invariant 5).
+  // missing-service error.
   Layer.provide(identityStitchLayer),
 );
 

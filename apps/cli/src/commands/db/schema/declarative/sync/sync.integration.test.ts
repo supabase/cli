@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -9,6 +9,7 @@ import {
   Option,
   Path,
   Schema,
+  Stdio,
   Stream,
   Redacted,
 } from "effect";
@@ -36,6 +37,7 @@ import {
   mockContainerCliSpawner,
 } from "../../../../../../tests/helpers/local-reset.ts";
 import {
+  mockContextualAnalytics,
   mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
@@ -56,6 +58,7 @@ import {
   withEmptyConfigEnv,
 } from "../../../../../../tests/helpers/command-mocks.ts";
 import { CliArgs } from "../../../../../shared/cli/cli-args.service.ts";
+import type { OutputFormat } from "../../../../../shared/output/types.ts";
 import {
   DebugFlag,
   DnsResolverFlag,
@@ -84,8 +87,17 @@ import {
 } from "../../../shared/pgdelta-engine.service.ts";
 import { DeclarativeShadowDbError } from "../../../shared/pgdelta.errors.ts";
 import { DeclarativeSeam } from "../../../shared/pgdelta.seam.service.ts";
-import { DeclarativeNotEnabledError } from "../declarative.errors.ts";
-import type { DbSchemaDeclarativeSyncFlags } from "./sync.command.ts";
+import {
+  DeclarativeDestructiveChangesError,
+  DeclarativeNotEnabledError,
+} from "../declarative.errors.ts";
+import { StdoutClosedError } from "../../../../../shared/output/errors.ts";
+import { Output } from "../../../../../shared/output/output.service.ts";
+import { commandRuntimeLayer } from "../../../../../shared/runtime/command-runtime.layer.ts";
+import {
+  withDbSchemaDeclarativeSyncTelemetry,
+  type DbSchemaDeclarativeSyncFlags,
+} from "./sync.command.ts";
 import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
 import { selection } from "../../../../../../tests/helpers/pins.ts";
 
@@ -94,6 +106,7 @@ interface SetupOpts {
   args?: ReadonlyArray<string>;
   yes?: boolean;
   stdinIsTty?: boolean;
+  format?: OutputFormat;
   diffSql?: string;
   replannedDiffSql?: string;
   /**
@@ -117,6 +130,8 @@ interface SetupOpts {
   removals?: PgDeltaRemovalSummary;
   planErrors?: ReadonlyArray<PgDeltaEngineError>;
   stackBackend?: boolean;
+  /** With `stackBackend`, no stack is registered for the project. */
+  stackMissing?: boolean;
   /** `--stack`; the stack backend fixture only has the default stack. */
   stack?: string;
   /** Runs the real db-config resolver; `workdir` must be a real directory. */
@@ -128,7 +143,7 @@ const unusedSync = Effect.die("unused");
 const unusedSyncFn = () => unusedSync;
 const STACK_APPLY_PORT = 54329;
 
-function syncStackApi(workdir: string, port: number) {
+function syncStackApi(workdir: string, port: number, registered = true) {
   const database: DatabaseInstance = {
     id: "primary",
     service: "database",
@@ -178,6 +193,7 @@ function syncStackApi(workdir: string, port: number) {
           ? Effect.succeed(database)
           : Effect.fail(new StackError({ operation: "get", message: "unknown instance" })),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: unusedSync },
     composition: {
@@ -212,7 +228,9 @@ function syncStackApi(workdir: string, port: number) {
             lifetime: "detached" as const,
           },
           host: undefined,
-        }).pipe(Option.filter(() => !("name" in options) || options.name === undefined)),
+        }).pipe(
+          Option.filter(() => registered && (!("name" in options) || options.name === undefined)),
+        ),
       ),
     findDeleted: () => Effect.die("unused"),
   });
@@ -220,6 +238,7 @@ function syncStackApi(workdir: string, port: number) {
 
 function setup(workdir: string, opts: SetupOpts = {}) {
   const out = mockOutput({
+    format: opts.format,
     promptConfirmResponses: opts.promptConfirmResponses,
     promptSelectResponses: opts.promptSelectResponses,
     promptTextResponses: opts.promptTextResponses,
@@ -308,7 +327,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         ref: Option.none(),
         target,
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   const runtimeInfo = mockRuntimeInfo({ platform: "linux" });
   const processControl = mockProcessControl();
@@ -379,7 +398,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
                 ? undefined
                 : { ...opts.removals, extensions: remainingExtensions },
           };
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     }),
   );
   const recorder = recordingFileSystem();
@@ -422,12 +441,12 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(CommandPlatformApiFactory, {
       make: CommandPlatformApi.pipe(Effect.provide(platformApi.layer)),
     }),
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     recorder.layer,
-    // `child.layer` must be listed after `BunServices.layer` — `Layer.mergeAll` resolves a
-    // duplicate service tag to whichever layer is listed last, so this mock overrides Bun's
-    // real `ChildProcessSpawner` instead of the reverse.
+    // `child.layer` must be listed after `Platform.layer` — `Layer.mergeAll` resolves a
+    // duplicate service tag to whichever layer is listed last, so this mock overrides the real
+    // `NodeServices` `ChildProcessSpawner` instead of the reverse.
     child.layer,
     runtimeInfo,
     processControl.layer,
@@ -435,7 +454,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     dockerRun,
     shadowCacheDisabledLayer,
     ...(opts.stackBackend === true
-      ? [stackBackendLayer("stack"), syncStackApi(workdir, STACK_APPLY_PORT)]
+      ? [
+          stackBackendLayer("stack"),
+          syncStackApi(workdir, STACK_APPLY_PORT, opts.stackMissing !== true),
+        ]
       : []),
   );
   return {
@@ -450,6 +472,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     localPostgresImageChecks,
     declarativeExportCalls,
     planDebug,
+    processControl,
     get planCalls() {
       return planCalls;
     },
@@ -459,11 +482,14 @@ function setup(workdir: string, opts: SetupOpts = {}) {
 const flags = (over: Partial<DbSchemaDeclarativeSyncFlags> = {}): DbSchemaDeclarativeSyncFlags => ({
   noCache: over.noCache ?? false,
   strictCoverage: over.strictCoverage ?? false,
+  strictFunctionBodies: over.strictFunctionBodies ?? false,
   schema: over.schema ?? [],
   file: over.file ?? Option.none(),
   name: over.name ?? Option.none(),
   apply: over.apply ?? Option.none(),
   noApply: over.noApply ?? Option.none(),
+  failOnDestructive: over.failOnDestructive ?? false,
+  exitCode: over.exitCode ?? false,
 });
 
 const seedDeclarative = (workdir: string) =>
@@ -694,7 +720,9 @@ describe("db schema declarative sync integration", () => {
       expect(stripAnsi(s.out.stderrText)).toContain(
         "WARNING: found declarative schema files in supabase/database, but the default declarative directory is now supabase/schemas.",
       );
-      expect(stripAnsi(s.out.stderrText)).toContain('declarative_schema_path = "./database"');
+      expect(stripAnsi(s.out.stderrText)).toContain(
+        'Set `experimental.pgdelta.declarative_schema_path` to `"./database"` in supabase/config.jsonc',
+      );
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -969,6 +997,67 @@ describe("db schema declarative sync integration", () => {
     },
   );
 
+  it.effect.each([
+    {
+      mode: "--no-apply",
+      apply: Option.none<boolean>(),
+      noApply: Option.some(true),
+      stdinIsTty: false,
+    },
+    {
+      mode: "--apply",
+      apply: Option.some(true),
+      noApply: Option.none<boolean>(),
+      stdinIsTty: false,
+    },
+    {
+      mode: "interactive",
+      apply: Option.none<boolean>(),
+      noApply: Option.none<boolean>(),
+      stdinIsTty: true,
+    },
+  ])(
+    "--fail-on-destructive ($mode): refuses drops before any prompt and writes nothing",
+    ({ apply, noApply, stdinIsTty }) => {
+      const s = setup(tmp.current, {
+        experimental: true,
+        stdinIsTty,
+        diffSql: "ALTER TABLE a ADD COLUMN b int;\nDROP TABLE c;\n",
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* seedDeclarative(tmp.current);
+        const error = yield* dbSchemaDeclarativeSync(
+          flags({ apply, noApply, failOnDestructive: true }),
+        ).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(DeclarativeDestructiveChangesError);
+        expect(error).toMatchObject({ detail: expect.stringContaining("DROP TABLE c") });
+        expect(s.out.promptTextCalls).toEqual([]);
+        expect(s.out.promptConfirmCalls).toEqual([]);
+        expect(yield* fs.exists(path.join(tmp.current, "supabase", "migrations"))).toBe(false);
+        expect(s.dbExec).toEqual([]);
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
+
+  it.effect("--fail-on-destructive still writes a migration without drops", () => {
+    const s = setup(tmp.current, {
+      experimental: true,
+      diffSql: "ALTER TABLE a ADD COLUMN b int;\n",
+    });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* seedDeclarative(tmp.current);
+      yield* dbSchemaDeclarativeSync(
+        flags({ noApply: Option.some(true), failOnDestructive: true }),
+      );
+      const migrations = yield* fs.readDirectory(path.join(tmp.current, "supabase", "migrations"));
+      expect(migrations).toHaveLength(1);
+    }).pipe(Effect.provide(s.layer));
+  });
+
   it.effect("--apply: batches the migration and history through the native session", () => {
     const s = setup(tmp.current, {
       experimental: true,
@@ -1012,6 +1101,27 @@ describe("db schema declarative sync integration", () => {
       yield* dbSchemaDeclarativeSync(flags({ apply: Option.some(true) }));
       expect(s.dbConnectPorts).toContain(STACK_APPLY_PORT);
       expect(s.dbConnectPorts).not.toContain(54322);
+    }).pipe(Effect.provide(s.layer));
+  });
+
+  it.effect("--apply on the stack backend points a missing stack at supabase start", () => {
+    const s = setup(tmp.current, {
+      experimental: true,
+      diffSql: "ALTER TABLE a ADD COLUMN b int;\n",
+      stackBackend: true,
+      stackMissing: true,
+    });
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      const error = yield* dbSchemaDeclarativeSync(flags({ apply: Option.some(true) })).pipe(
+        Effect.flip,
+      );
+      expect(error).toMatchObject({
+        _tag: "DeclarativeApplyError",
+        message: "The local stack is not running.",
+        suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+      });
+      expect(s.dbConnectPorts).toEqual([]);
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -1249,7 +1359,7 @@ describe("db schema declarative sync integration", () => {
       );
       expect(error).toMatchObject({
         _tag: "DeclarativeCompatibilityError",
-        message: expect.stringContaining("[experimental.webhooks]\nenabled = true"),
+        message: expect.stringContaining('"webhooks": {\n      "enabled": true'),
       });
       expect(yield* fs.exists(path.join(tmp.current, "supabase", "migrations"))).toBe(false);
     }).pipe(Effect.provide(s.layer));
@@ -1377,6 +1487,175 @@ describe("db schema declarative sync integration", () => {
     }).pipe(Effect.provide(s.layer));
   });
 
+  it.effect.each([
+    { name: "alone", apply: Option.none<boolean>() },
+    { name: "with --apply", apply: Option.some(true) },
+  ])(
+    "--exit-code $name exits 2 on a diff, printing the SQL without prompting, writing or applying",
+    ({ apply }) => {
+      const s = setup(tmp.current, {
+        stdinIsTty: true,
+        diffSql: "ALTER TABLE a ADD COLUMN b int;\n",
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* seedDeclarative(tmp.current);
+        yield* dbSchemaDeclarativeSync(flags({ exitCode: true, apply }));
+        expect(s.processControl.exitCode).toBe(2);
+        expect(s.out.stderrText).toContain("ALTER TABLE a ADD COLUMN b int;");
+        expect(s.out.stderrText).toContain("Exiting 2: schema changes found (--exit-code).");
+        expect(s.out.promptTextCalls).toEqual([]);
+        expect(s.out.promptConfirmCalls).toEqual([]);
+        expect(yield* fs.exists(path.join(tmp.current, "supabase", "migrations"))).toBe(false);
+        expect(s.dbExec).toEqual([]);
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
+
+  it.effect("--exit-code with --fail-on-destructive refuses drops instead of exiting 2", () => {
+    const s = setup(tmp.current, { diffSql: "ALTER TABLE a ADD COLUMN b int;\nDROP TABLE c;\n" });
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      const error = yield* Effect.flip(
+        dbSchemaDeclarativeSync(flags({ exitCode: true, failOnDestructive: true })),
+      );
+      expect(error).toBeInstanceOf(DeclarativeDestructiveChangesError);
+      expect(error).toMatchObject({
+        suggestion: expect.stringContaining("without --fail-on-destructive and --exit-code"),
+      });
+      expect(s.processControl.exitCode).toBeUndefined();
+    }).pipe(Effect.provide(s.layer));
+  });
+
+  it.effect.each([
+    { diffSql: "", exitCode: undefined, changed: false, destructive: [] },
+    {
+      diffSql: "ALTER TABLE a ADD COLUMN b int;\nDROP TABLE c;\n",
+      exitCode: 2,
+      changed: true,
+      destructive: [expect.stringContaining("DROP TABLE c")],
+    },
+  ])(
+    "--exit-code with json output reports changed=$changed as a result",
+    ({ diffSql, exitCode, changed, destructive }) => {
+      const s = setup(tmp.current, { format: "json", diffSql });
+      return Effect.gen(function* () {
+        yield* seedDeclarative(tmp.current);
+        yield* dbSchemaDeclarativeSync(flags({ exitCode: true }));
+        expect(s.processControl.exitCode).toBe(exitCode);
+        expect(s.out.messages).toContainEqual(
+          expect.objectContaining({
+            type: "success",
+            data: { changed, sql: diffSql, destructive },
+          }),
+        );
+        expect(s.out.stderrText).not.toContain("Exiting 2");
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
+
+  it.effect("--exit-code keeps exit 2 when stdout closes before the json result", () => {
+    const s = setup(tmp.current, { format: "json", diffSql: "ALTER TABLE a ADD COLUMN b int;\n" });
+    const analytics = mockContextualAnalytics();
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      const merged = flags({ exitCode: true });
+      const exit = yield* dbSchemaDeclarativeSync(merged).pipe(
+        withDbSchemaDeclarativeSyncTelemetry(merged),
+        Effect.updateService(Output, (output) => ({
+          ...output,
+          success: () => Effect.die(new StdoutClosedError()),
+        })),
+        Effect.exit,
+      );
+      expect(Exit.isSuccess(exit)).toBe(true);
+      expect(s.processControl.exitCode).toBe(2);
+      expect(analytics.captured[0]?.properties.exit_code).toBe(2);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          s.layer,
+          analytics.layer,
+          commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
+            Layer.provide([Platform.layer, Platform.cryptoLayer]),
+          ),
+          Stdio.layerTest({ args: Effect.succeed(["db", "schema", "declarative", "sync"]) }),
+        ),
+      ),
+    );
+  });
+
+  it.effect("--exit-code drift is recorded as exit 2 by the real command wrapper", () => {
+    const s = setup(tmp.current, { diffSql: "ALTER TABLE a ADD COLUMN b int;\n" });
+    const analytics = mockContextualAnalytics();
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      const merged = flags({ exitCode: true });
+      yield* dbSchemaDeclarativeSync(merged).pipe(withDbSchemaDeclarativeSyncTelemetry(merged));
+      expect(analytics.captured[0]?.properties.exit_code).toBe(2);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          s.layer,
+          analytics.layer,
+          commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
+            Layer.provide([Platform.layer, Platform.cryptoLayer]),
+          ),
+          Stdio.layerTest({ args: Effect.succeed(["db", "schema", "declarative", "sync"]) }),
+        ),
+      ),
+    );
+  });
+
+  it.effect("--exit-code leaves the exit code unset when there is no diff", () => {
+    const s = setup(tmp.current, { diffSql: "" });
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      yield* dbSchemaDeclarativeSync(flags({ exitCode: true }));
+      expect(s.processControl.exitCode).toBeUndefined();
+      expect(s.out.stderrText).toContain("No schema changes found");
+    }).pipe(Effect.provide(s.layer));
+  });
+
+  it.effect("--exit-code refuses to bootstrap or reset even with --yes", () => {
+    const s = setup(tmp.current, { stdinIsTty: true, yes: true });
+    return Effect.gen(function* () {
+      yield* seedMigration(tmp.current);
+      const error = yield* Effect.flip(dbSchemaDeclarativeSync(flags({ exitCode: true })));
+      expect(error).toMatchObject({
+        message: expect.stringContaining("no declarative schema found"),
+      });
+      expect(s.declarativeExportCalls).toEqual([]);
+      expect(localResetRemovedContainers(s.child.spawned)).toEqual([]);
+    }).pipe(Effect.provide(s.layer));
+  });
+
+  it.effect.each([
+    {
+      name: "a load failure",
+      opts: { planErrors: [uuidLoadError()] },
+      seed: seedUuidDeclarative,
+    },
+    {
+      name: "a legacy export",
+      opts: {
+        diffSql: 'DROP EXTENSION "uuid-ossp";\n',
+        removals: { extensions: ["uuid-ossp"], extensionIntents: [] },
+      },
+      seed: seedDeclarative,
+    },
+  ])("--exit-code refuses $name in a TTY instead of offering a repair", ({ opts, seed }) => {
+    const s = setup(tmp.current, { stdinIsTty: true, ...opts });
+    return Effect.gen(function* () {
+      yield* seed(tmp.current);
+      const error = yield* Effect.flip(dbSchemaDeclarativeSync(flags({ exitCode: true })));
+      expect(error).toMatchObject({ _tag: "DeclarativeCompatibilityError" });
+      expect(s.out.promptSelectCalls).toEqual([]);
+      expect(s.processControl.exitCode).toBeUndefined();
+    }).pipe(Effect.provide(s.layer));
+  });
+
   it.effect("suppresses the compatibility warning when a next export manifest is present", () => {
     const s = setup(tmp.current, {
       experimental: true,
@@ -1473,11 +1752,12 @@ describe("db schema declarative sync integration", () => {
         dbSchemaDeclarativeSync(flags({ apply: Option.some(true) })),
       );
       expect(error).toMatchObject({
-        message: "supabase start is not running.",
+        message: "The local stack is not running.",
+        suggestion: `Run \`supabase start\` in ${tmp.current}.`,
       });
       expect(
         s.out.rawChunks.some((c) =>
-          c.text.includes("Database reset also failed: supabase start is not running."),
+          c.text.includes("Database reset also failed: The local stack is not running."),
         ),
       ).toBe(true);
       expect(localResetRemovedContainers(s.child.spawned)).toEqual([]);
@@ -1616,7 +1896,7 @@ describe("db schema declarative sync permissions through the real resolver", () 
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide([BunServices.layer, BunCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });

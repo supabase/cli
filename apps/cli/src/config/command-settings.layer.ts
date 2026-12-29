@@ -1,4 +1,4 @@
-import { findCliProjectRoot } from "@supabase/config/effect";
+import { findCliProjectRoot } from "@supabase/config/effect/io";
 import {
   Config,
   ConfigProvider,
@@ -15,11 +15,13 @@ import { lastExplicitLongFlagValue } from "../shared/cli/flag-groups.ts";
 import { CLI_VERSION } from "../shared/cli/version.ts";
 import { ProfileFlag, WorkdirFlag } from "../command-internal/global-flags.ts";
 import {
-  loadProfile,
+  loadProfileFrom,
   type LoadedProfile,
   type ProfileLoadError,
+  type ProfileSource,
 } from "../command-internal/profile-load.ts";
 import { DebugLogger, type DebugLoggerShape } from "../shared/output/debug-logger.service.ts";
+import { Output } from "../shared/output/output.service.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { CliEnvNames } from "./cli-config-keys.ts";
 import { CommandSettings } from "./command-settings.service.ts";
@@ -29,6 +31,7 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
+import { DEFAULT_PROFILE } from "../command-internal/profile.ts";
 
 /** A `SUPABASE_API_MAX_RETRIES` that is not a non-negative integer, rejected before any API request. */
 export class ApiMaxRetriesError extends Data.TaggedError("ApiMaxRetriesError")<{
@@ -38,6 +41,33 @@ export class ApiMaxRetriesError extends Data.TaggedError("ApiMaxRetriesError")<{
     return actionability.invalidConfig;
   }
 }
+
+/** `SUPABASE_API_URL` is read only by `packages/api` tooling; commands take the profile's `api_url`. */
+const API_URL_ENV_WARNING =
+  "SUPABASE_API_URL has no effect on CLI commands. To use another API, set SUPABASE_PROFILE to a " +
+  "profile file.";
+
+// Settings can load more than once in a command. Keying on the command's `Output` prints each
+// warning once per command, and a new command (or test) with its own `Output` starts fresh.
+const printedWarnings = new WeakMap<object, Set<string>>();
+
+/**
+ * Prints a settings warning once per command. Writes to stderr in every output mode, so warnings
+ * never mix into a command's stdout payload.
+ */
+export const warnOnce = (
+  output: { readonly raw: (text: string, stream?: "stdout" | "stderr") => Effect.Effect<void> },
+  message: string,
+) => {
+  let printed = printedWarnings.get(output);
+  if (printed === undefined) {
+    printed = new Set();
+    printedWarnings.set(output, printed);
+  }
+  if (printed.has(message)) return Effect.void;
+  printed.add(message);
+  return output.raw(`WARN: ${message}\n`, "stderr");
+};
 
 function unknownMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -58,20 +88,21 @@ function resolveProfile(
 ): Effect.Effect<LoadedProfile, ProfileLoadError> {
   return Effect.gen(function* () {
     let token: string;
-    if (explicitFlagValue !== undefined || flagValue !== "supabase") {
+    let source: ProfileSource;
+    if (explicitFlagValue !== undefined || flagValue !== DEFAULT_PROFILE) {
       const flag = explicitFlagValue ?? flagValue;
       yield* debugLogger.debug(`Loading profile from flag: ${flag}`);
       token = flag;
+      source = { kind: "flag" };
     } else if (Option.isSome(envValue) && envValue.value.length > 0) {
-      // Debug output can't distinguish an env value from an explicitly set flag; both log
-      // the same message.
-      yield* debugLogger.debug(`Loading profile from flag: ${envValue.value}`);
+      yield* debugLogger.debug(`Loading profile from SUPABASE_PROFILE: ${envValue.value}`);
       token = envValue.value;
+      source = { kind: "env" };
     } else {
       const filePath = profilePath;
       const content = yield* fs.readFileString(filePath).pipe(
         Effect.tap(() => debugLogger.debug(`Loading profile from file: ${filePath}`)),
-        Effect.map(Option.some),
+        Effect.asSome,
         Effect.catch((error) =>
           debugLogger
             .debug(
@@ -83,15 +114,16 @@ function resolveProfile(
         ),
       );
       token = Option.match(content, {
-        onNone: () => "supabase",
+        onNone: () => DEFAULT_PROFILE,
         onSome: (value) => {
           const trimmed = value.trim();
-          return trimmed.length === 0 ? "supabase" : trimmed;
+          return trimmed.length === 0 ? DEFAULT_PROFILE : trimmed;
         },
       });
+      source = { kind: "file", path: filePath };
     }
 
-    return yield* loadProfile(token, fs);
+    return yield* loadProfileFrom(token, fs, source);
   }).pipe(Effect.withSpan("CommandSettings.resolveProfile"));
 }
 
@@ -156,6 +188,8 @@ export const commandSettingsLayer = Layer.unwrap(
           projectHost,
           poolerHost,
           dashboardUrl,
+          source: profileSource,
+          warnings: profileWarnings,
         } = yield* resolveProfile(
           profileFlag,
           explicitProfileFlag,
@@ -164,6 +198,15 @@ export const commandSettingsLayer = Layer.unwrap(
           path.join(resolvedSupabaseHome, "profile"),
           debugLogger,
         );
+
+        const apiUrlEnvValue = yield* read(Config.option(Config.String("SUPABASE_API_URL")));
+        const output = yield* Effect.serviceOption(Output);
+        if (Option.isSome(output)) {
+          for (const warning of profileWarnings) yield* warnOnce(output.value, warning);
+          if (Option.exists(apiUrlEnvValue, (value) => value.length > 0)) {
+            yield* warnOnce(output.value, API_URL_ENV_WARNING);
+          }
+        }
 
         const rawGithubToken = yield* read(Config.option(Config.String("GITHUB_TOKEN")));
         const githubToken = Option.filter(rawGithubToken, (value) => value.length > 0).pipe(
@@ -197,7 +240,7 @@ export const commandSettingsLayer = Layer.unwrap(
             onNone: () => Effect.succeed(Option.none<number>()),
             onSome: (value) =>
               /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
-                ? Effect.succeed(Option.some(Number(value)))
+                ? Effect.succeedSome(Number(value))
                 : Effect.fail(
                     new ApiMaxRetriesError({
                       message: `invalid SUPABASE_API_MAX_RETRIES "${value}": expected a non-negative integer`,
@@ -221,6 +264,7 @@ export const commandSettingsLayer = Layer.unwrap(
           projectHost,
           poolerHost,
           dashboardUrl,
+          profileSource,
           accessToken,
           githubToken,
           projectId,

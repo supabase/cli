@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../db/inspect-schemas.ts";
+import {
+  MANAGED_SCHEMA_PATTERNS,
+  sqlTextArray,
+} from "../../../command-internal/supabase-managed.ts";
 import { REPORT_QUERIES, reportIgnoreSchemas, wrapReportQuery } from "./report.queries.ts";
 
 describe("wrapReportQuery", () => {
@@ -29,11 +32,9 @@ describe("wrapReportQuery", () => {
 });
 
 describe("reportIgnoreSchemas", () => {
-  it("renders the internal schemas as an escaped text[] literal", () => {
-    const expected = `'{${likeEscapeSchema(INTERNAL_SCHEMAS).join(",")}}'::text[]`;
-    expect(reportIgnoreSchemas()).toBe(expected);
-    // The wildcard schema patterns are LIKE-escaped (underscore → \_, * → %).
-    expect(reportIgnoreSchemas()).toContain("pg\\_%");
+  it("renders the internal schemas as a text[] that keeps the LIKE escapes", () => {
+    expect(reportIgnoreSchemas()).toBe(sqlTextArray(MANAGED_SCHEMA_PATTERNS));
+    expect(reportIgnoreSchemas()).toContain(String.raw`E'pg\\_%'`);
   });
 });
 

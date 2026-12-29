@@ -410,6 +410,8 @@ export function buildGotrueEnv(input: BuildGotrueEnvInput): Record<string, strin
     GOTRUE_MFA_TOTP_VERIFY_ENABLED: String(input.mfa.totp.verify_enabled),
     GOTRUE_MFA_WEB_AUTHN_ENROLL_ENABLED: String(input.mfa.web_authn.enroll_enabled),
     GOTRUE_MFA_WEB_AUTHN_VERIFY_ENABLED: String(input.mfa.web_authn.verify_enabled),
+    GOTRUE_MFA_RECOVERY_CODES_ENROLL_ENABLED: String(input.mfa.recovery_codes.enroll_enabled),
+    GOTRUE_MFA_RECOVERY_CODES_VERIFY_ENABLED: String(input.mfa.recovery_codes.verify_enabled),
     GOTRUE_MFA_MAX_ENROLLED_FACTORS: String(input.mfa.max_enrolled_factors),
 
     GOTRUE_RATE_LIMIT_ANONYMOUS_USERS: String(input.rateLimit.anonymous_users),
@@ -425,8 +427,8 @@ export function buildGotrueEnv(input: BuildGotrueEnvInput): Record<string, strin
   env["GOTRUE_JWT_KEYS"] = JSON.stringify(signingKeys.map(orderGotrueSigningKey));
   // TODO: deprecate HS256 when it's no longer supported.
   // TODO: remove VALIDMETHODS after a while to avoid breaking changes.
-  env["GOTRUE_JWT_VALIDMETHODS"] = "HS256,RS256,ES256";
-  env["GOTRUE_JWT_VALID_METHODS"] = "HS256,RS256,ES256";
+  env["GOTRUE_JWT_VALIDMETHODS"] = "HS256,RS256,ES256,ES384,ES512";
+  env["GOTRUE_JWT_VALID_METHODS"] = "HS256,RS256,ES256,ES384,ES512";
 
   // SMTP, else Mailpit fallback.
   if (input.smtp !== undefined) {

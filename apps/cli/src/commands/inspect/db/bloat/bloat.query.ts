@@ -1,5 +1,5 @@
 import { inspectText, type InspectQuerySpec } from "../inspect-query.ts";
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../../command-internal/supabase-managed.ts";
 
 const SQL = `WITH constants AS (
   SELECT current_setting('block_size')::numeric AS bs, 23 AS hdr, 4 AS ma
@@ -67,7 +67,7 @@ ORDER BY raw_waste DESC, bloat DESC`;
 export const bloatSpec: InspectQuerySpec = {
   name: "bloat",
   sql: SQL,
-  params: () => [likeEscapeSchema(INTERNAL_SCHEMAS)],
+  params: () => [MANAGED_SCHEMA_PATTERNS],
   headers: ["Type", "Name", "Bloat", "Waste"],
   project: (row) => [
     inspectText(row["type"]),

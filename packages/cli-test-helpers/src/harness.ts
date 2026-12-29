@@ -1,4 +1,4 @@
-import { BunFileSystem, BunPath } from "@effect/platform-bun";
+import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 import { tmpdir, platform as osPlatform } from "node:os";
@@ -12,7 +12,7 @@ export interface CLIResult {
 }
 
 export interface HarnessOptions {
-  /** Replay server base URL, set as SUPABASE_API_URL in the subprocess */
+  /** Replay server base URL, written to a temporary profile file passed through `SUPABASE_PROFILE` */
   apiUrl: string;
   /** Access token injected as SUPABASE_ACCESS_TOKEN */
   accessToken: string;
@@ -38,12 +38,15 @@ export interface TempDir {
   [Symbol.asyncDispose](): Promise<void>;
 }
 
-class MissingCliBuildError extends Schema.TaggedError<MissingCliBuildError>()(
-  "MissingCliBuildError",
-  { message: Schema.String },
-) {}
+class MissingCliBuildError extends Schema.TaggedError<
+  MissingCliBuildError,
+  { readonly brand: unique symbol }
+>()("MissingCliBuildError", { message: Schema.String }) {}
 
-class SubprocessError extends Schema.TaggedError<SubprocessError>()("SubprocessError", {
+class SubprocessError extends Schema.TaggedError<
+  SubprocessError,
+  { readonly brand: unique symbol }
+>()("SubprocessError", {
   cause: Schema.Defect(),
 }) {}
 
@@ -62,7 +65,7 @@ function runHarness<A>(
         SubprocessError: (error) => Effect.die(error.cause),
         PlatformError: (error) => Effect.die(error.cause ?? error),
       }),
-      Effect.provide(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)),
+      Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
     ),
   );
 }

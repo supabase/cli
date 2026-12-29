@@ -161,7 +161,7 @@ export const feedbackAdd = Effect.fn("feedback.add")(function* (args: FeedbackAd
       })
       .pipe(settleFeedbackTask(sending));
 
-    // `-o json` takes priority over `--output-format` (CLI Agent Guide invariant 6):
+    // `-o json` takes priority over `--output-format`:
     // stdout carries the machine payload only. `pretty` (or unset) falls through.
     if (Option.getOrUndefined(outputFlag) === "json") {
       yield* output.raw(encodeSortedJson({ delete_token: deleteToken }));

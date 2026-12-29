@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { DateTime, Effect, Exit, FileSystem, Layer, Option, Path, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -38,6 +38,8 @@ function mockCliSettings(opts: {
   userAgent?: string;
   profile?: string;
   projectHost?: string;
+  dashboardUrl?: string;
+  profileSource?: "builtin" | "file";
   apiMaxRetries?: number;
 }) {
   return Layer.succeed(CommandSettings, {
@@ -49,7 +51,8 @@ function mockCliSettings(opts: {
     apiUrl: opts.apiUrl ?? "https://api.supabase.com",
     projectHost: opts.projectHost ?? "supabase.co",
     poolerHost: "supabase.com",
-    dashboardUrl: "https://supabase.com/dashboard",
+    dashboardUrl: opts.dashboardUrl ?? "https://supabase.com/dashboard",
+    profileSource: opts.profileSource ?? "builtin",
     accessToken:
       opts.accessToken === undefined ? Option.none() : Option.some(Redacted.make(opts.accessToken)),
     projectId: Option.none(),
@@ -174,7 +177,7 @@ function withBaseDeps(
         isCi: opts.isCi,
       }),
     ),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
   );
   return <ROut, E, RIn>(layer: Layer.Layer<ROut, E, RIn>) =>
     layer.pipe(
@@ -262,6 +265,69 @@ describe("commandPlatformApiLayer", () => {
         expect(errorJson).toContain("Access token not provided");
       }
     });
+  });
+
+  it.effect("stamps the active profile and its dashboard on the missing-token error", () => {
+    const http = captureRequests();
+    const layer = commandPlatformApiLayer.pipe(
+      Layer.provide(
+        mockCliSettings({
+          profile: "acme",
+          dashboardUrl: "https://dash.acme.dev",
+          profileSource: "file",
+        }),
+      ),
+      Layer.provide(mockCredentials(Option.none())),
+      Layer.provide(http.layer),
+      withBaseDeps(),
+    );
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Effect.gen(function* () {
+          const api = yield* CommandPlatformApi;
+          return yield* api.v1.listAllProjects();
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(error).toMatchObject({
+        _tag: "AccessTokenRequiredError",
+        profile: "acme",
+        dashboardUrl: "https://dash.acme.dev",
+        profileSource: "file",
+      });
+    });
+  });
+
+  it.effect("reads the stored token once while building the API", () => {
+    const http = captureRequests();
+    let reads = 0;
+    const credentials = Layer.succeed(CommandCredentials, {
+      getAccessToken: Effect.sync(() =>
+        reads++ === 0 ? Option.some(Redacted.make(VALID_TOKEN)) : Option.none(),
+      ),
+      saveAccessToken: () => Effect.void,
+      deleteAccessToken: Effect.void,
+      deleteAllProjectCredentials: Effect.void,
+      deleteProjectCredential: () => Effect.succeed(false),
+    });
+    const layer = commandPlatformApiLayer.pipe(
+      Layer.provide(
+        mockCliSettings({
+          profile: "acme",
+          dashboardUrl: "https://dash.acme.dev",
+          profileSource: "file",
+        }),
+      ),
+      Layer.provide(credentials),
+      Layer.provide(http.layer),
+      withBaseDeps(),
+    );
+    return Effect.gen(function* () {
+      const api = yield* CommandPlatformApi;
+      yield* api.v1.listAllProjects();
+      expect(reads).toBe(1);
+      expect(http.requests).toHaveLength(1);
+      expect(http.requests[0]?.headers.authorization).toBe(`Bearer ${VALID_TOKEN}`);
+    }).pipe(Effect.provide(layer));
   });
 
   it.effect("fails with the invalid-token error when the env token is malformed", () => {
@@ -380,7 +446,7 @@ describe("commandPlatformApiLayer", () => {
       const output = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
       expect(output).toContain("Supabase CLI ");
       expect(output).toContain("Using profile: supabase-staging (supabase.red)\n");
-      expect(output.match(/Using access token from env var\.\.\.\n/g)).toHaveLength(2);
+      expect(output.match(/Using access token from env var\.\.\.\n/g)).toHaveLength(1);
       expect(output).toMatch(
         /\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2} HTTP GET: https:\/\/api\.supabase\.green\/v1\/projects\n/,
       );
@@ -409,7 +475,7 @@ describe("commandPlatformApiLayer", () => {
       expect(telemetry.distinct_id).toBe("user-123");
       expect(telemetry.enabled).toBe(true);
       expect(telemetry.schema_version).toBe(1);
-    }).pipe(Effect.provide([layer, BunServices.layer]));
+    }).pipe(Effect.provide([layer, Platform.layer]));
   });
 
   it.effect("does not stitch identity from X-Gotrue-Id responses in CI", () => {
@@ -431,7 +497,7 @@ describe("commandPlatformApiLayer", () => {
       expect(analytics.aliases).toEqual([]);
       expect(analytics.identifies).toEqual([]);
       expect((yield* readTelemetryConfig(configDir)).distinct_id).toBeUndefined();
-    }).pipe(Effect.provide([layer, BunServices.layer]));
+    }).pipe(Effect.provide([layer, Platform.layer]));
   });
 
   it.effect("does not stitch identity in a first-run non-TTY runtime", () => {
@@ -454,7 +520,7 @@ describe("commandPlatformApiLayer", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       expect(yield* fs.exists(path.join(configDir, "telemetry.json"))).toBe(false);
-    }).pipe(Effect.provide([layer, BunServices.layer]));
+    }).pipe(Effect.provide([layer, Platform.layer]));
   });
 
   it.effect("stitches identity in a first-run TTY runtime", () => {
@@ -475,7 +541,7 @@ describe("commandPlatformApiLayer", () => {
       expect(analytics.aliases).toEqual([{ distinctId: "user-123", alias: "device-123" }]);
       expect(analytics.identifies).toEqual([]);
       expect((yield* readTelemetryConfig(configDir)).distinct_id).toBe("user-123");
-    }).pipe(Effect.provide([layer, BunServices.layer]));
+    }).pipe(Effect.provide([layer, Platform.layer]));
   });
 
   it.effect("does not stitch identity when a distinct_id is already known", () => {
@@ -497,7 +563,7 @@ describe("commandPlatformApiLayer", () => {
       expect(analytics.aliases).toEqual([]);
       expect(analytics.identifies).toEqual([]);
       expect((yield* readTelemetryConfig(configDir)).distinct_id).toBe("existing-user");
-    }).pipe(Effect.provide([layer, BunServices.layer]));
+    }).pipe(Effect.provide([layer, Platform.layer]));
   });
 
   it.effect("does not stitch identity when legacy telemetry state is disabled", () => {
@@ -521,7 +587,7 @@ describe("commandPlatformApiLayer", () => {
       const telemetry = yield* readTelemetryConfig(configDir);
       expect(telemetry.enabled).toBe(false);
       expect(telemetry.distinct_id).toBeUndefined();
-    }).pipe(Effect.provide([layer, BunServices.layer]));
+    }).pipe(Effect.provide([layer, Platform.layer]));
   });
 });
 

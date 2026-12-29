@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Data, Effect, FileSystem, Path } from "effect";
 
@@ -33,9 +33,12 @@ describe("config pull CLI surface", () => {
       // reached the handler prints this exact load error — a vacuously-green regression (e.g.
       // the binary failing to start) wouldn't.
       expect(combined).toContain(
-        "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.",
+        "failed to read supabase/config.toml, config.json or config.jsonc in ",
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      expect(combined).toContain(
+        " or any parent directory: file not found. Run `supabase init` to create one.",
+      );
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.live("reads a piped confirmation through the production command layer", () =>
@@ -97,11 +100,9 @@ describe("config pull CLI surface", () => {
       );
 
       expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
-      expect(stderr).toContain(
-        `Apply 1 change(s) to ${path.join("supabase", "config.toml")}? [Y/n] n\n`,
-      );
+      expect(stderr).toContain(`Apply 1 change(s) to ${configPath}? [Y/n] n\n`);
       expect(stdout).toContain("not written (declined)");
       expect(yield* fs.readFileString(configPath)).toBe(before);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

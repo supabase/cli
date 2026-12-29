@@ -79,8 +79,11 @@ export interface BenchOptions {
 
 const DEFAULT_RUNS = 10;
 const DEFAULT_WARMUP = 2;
-/** The one variable a `stack: true` workload sets on its launches; it opens stack mode. */
-const STACK_FLAG = "SUPABASE_EXPERIMENTAL_STACK";
+/**
+ * Variables a `stack: true` workload sets on its launches to open stack mode. Binaries built before
+ * the `_ENABLED` name read only the bare one, and newer binaries prefer `_ENABLED` without warning.
+ */
+const STACK_FLAGS = { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1", SUPABASE_EXPERIMENTAL_STACK: "1" };
 
 const DEFAULT_COMMANDS: ReadonlyArray<ReadonlyArray<string>> = [["--version"], ["--help"]];
 
@@ -227,10 +230,10 @@ export function buildRunPlan(runs: number, warmup: number): ReadonlyArray<Planne
   return plan;
 }
 
-export class WorkloadValidationError extends Schema.TaggedError<WorkloadValidationError>()(
-  "WorkloadValidationError",
-  { problems: Schema.Array(Schema.String) },
-) {
+export class WorkloadValidationError extends Schema.TaggedError<
+  WorkloadValidationError,
+  { readonly brand: unique symbol }
+>()("WorkloadValidationError", { problems: Schema.Array(Schema.String) }) {
   override get message(): string {
     return this.problems.join("\n");
   }
@@ -336,7 +339,7 @@ const baseLaunchEnv = (
   SUPABASE_TELEMETRY_DISABLED: "1",
   SUPABASE_NO_KEYRING: "1",
   ...(options.updateCheck ? {} : { SUPABASE_NO_UPDATE_NOTIFIER: "1" }),
-  ...(workload.stack === true ? { [STACK_FLAG]: "1" } : {}),
+  ...(workload.stack === true ? STACK_FLAGS : {}),
   ...(options.apiUrl === undefined
     ? {}
     : { SUPABASE_PROFILE: profilePath, SUPABASE_ACCESS_TOKEN: BENCH_ACCESS_TOKEN }),

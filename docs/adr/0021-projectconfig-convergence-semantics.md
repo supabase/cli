@@ -165,7 +165,7 @@ type accepts any `EffectiveConfig`, and a full `CliConfig` is one):
 - `auth.email.smtp` decodes to `{enabled: false}` when the raw file never declares `[auth.email.smtp]`
   at all (`Schema.optionalKey` on the field itself, but `enabled` inside it carries its own default).
   The push mapper instead gates the ENTIRE smtp subset on raw presence (`!presence.smtp ||
-smtpConfig === undefined` skips it, `auth.sync.ts:1020-1024`) — a decoded document cannot distinguish
+  smtpConfig === undefined` skips it, `auth.sync.ts:1020-1024`) — a decoded document cannot distinguish
   "the file never mentioned SMTP" from "the file wrote `enabled = false`" once decode has run, because
   both read back identically.
 - The one field this could plausibly break today, `rate_limit.email_sent`, does not currently diverge:
@@ -373,7 +373,7 @@ future reader hitting one of those citations understands its status without re-d
 - The flip side of convergence: this package's registry/sentinel semantics must track the _real_ push
   mapper's behavior, not an independent guess at it. Today the registry rows are mined from the
   existing push-direction `*.sync.ts` helpers under `apps/cli/src/legacy/commands/config/push/
-config-sync/` rather than derived from a push mapper this package owns; a push-mapper implementation
+  config-sync/` rather than derived from a push mapper this package owns; a push-mapper implementation
   that both directions share is the tracked follow-up (CLI-2230's own `inverse`/push-mapper note in
   `registry-row.ts`) and, until it lands, a change to the legacy push pipeline's behavior can silently
   desync this package's prediction from what push actually does.

@@ -27,6 +27,7 @@ export const functionsLocalConfigLoader: FunctionsLocalConfigLoader = {
         projectRoot,
         context.resolvedConfig.loaded.document,
         context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
+        context.resolvedConfig.loaded.appliedRemote,
       ).pipe(Effect.mapError(toError));
       return {
         loaded: { config: context.config, document: context.resolvedConfig.loaded.document },

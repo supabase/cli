@@ -1,0 +1,112 @@
+{
+  "revision": "a1eaa03a98a0af899e8f07dc947de770e17e89df",
+  "argv": [
+    "db",
+    "advisors",
+    "--agent=no",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "json/all": {
+      "exitCode": 0,
+      "stdout": "{\"results\":[{\"name\":\"rls_disabled_in_public\",\"title\":\"RLS disabled\",\"level\":\"ERROR\",\"facing\":\"EXTERNAL\",\"categories\":[\"SECURITY\"],\"description\":\"Fixture description\",\"detail\":\"Fixture detail\",\"remediation\":\"https://example.invalid/docs\",\"cacheKey\":\"fixture\"}],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"results\":[],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\nNo issues found\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/threshold": {
+      "exitCode": 1,
+      "stdout": "{\"results\":[{\"name\":\"rls_disabled_in_public\",\"title\":\"RLS disabled\",\"level\":\"ERROR\",\"facing\":\"EXTERNAL\",\"categories\":[\"SECURITY\"],\"description\":\"Fixture description\",\"detail\":\"Fixture detail\",\"remediation\":\"https://example.invalid/docs\",\"cacheKey\":\"fixture\"}],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DbAdvisorsPerformanceStatusError\",\"message\":\"unexpected performance advisors status 403: {\\\"message\\\":\\\"fixture denied\\\"}\"}}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/all": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"results\":[{\"name\":\"rls_disabled_in_public\",\"title\":\"RLS disabled\",\"level\":\"ERROR\",\"facing\":\"EXTERNAL\",\"categories\":[\"SECURITY\"],\"description\":\"Fixture description\",\"detail\":\"Fixture detail\",\"remediation\":\"https://example.invalid/docs\",\"cacheKey\":\"fixture\"}],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-14T19:58:42.264Z\"}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"results\":[],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-14T19:58:42.375Z\"}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\nNo issues found\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/threshold": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"result\",\"data\":{\"results\":[{\"name\":\"rls_disabled_in_public\",\"title\":\"RLS disabled\",\"level\":\"ERROR\",\"facing\":\"EXTERNAL\",\"categories\":[\"SECURITY\"],\"description\":\"Fixture description\",\"detail\":\"Fixture detail\",\"remediation\":\"https://example.invalid/docs\",\"cacheKey\":\"fixture\"}],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-14T19:58:42.494Z\"}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DbAdvisorsPerformanceStatusError\",\"message\":\"unexpected performance advisors status 403: {\\\"message\\\":\\\"fixture denied\\\"}\"},\"timestamp\":\"2026-12-14T19:58:42.608Z\"}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/details": {
+      "exitCode": 0,
+      "stdout": "{\"results\":[{\"name\":\"rls_disabled_in_public\",\"title\":\"RLS disabled\",\"level\":\"ERROR\",\"facing\":\"EXTERNAL\",\"categories\":null,\"description\":\"Fixture description\",\"detail\":\"Fixture detail\",\"remediation\":\"https://example.invalid/docs\",\"metadata\":{\"name\":\"example\",\"schema\":\"public\",\"type\":\"table\"},\"cacheKey\":\"fixture\"}],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/details": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"results\":[{\"name\":\"rls_disabled_in_public\",\"title\":\"RLS disabled\",\"level\":\"ERROR\",\"facing\":\"EXTERNAL\",\"categories\":null,\"description\":\"Fixture description\",\"detail\":\"Fixture detail\",\"remediation\":\"https://example.invalid/docs\",\"metadata\":{\"name\":\"example\",\"schema\":\"public\",\"type\":\"table\"},\"cacheKey\":\"fixture\"}],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-14T21:01:30.364Z\"}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
@@ -38,15 +38,12 @@ const recordingPosthogClient = (events: unknown[]) =>
     }),
   );
 
-const captureWithProcessEnv = (env: Record<string, string>) =>
+const captureWithProcessEnv = (env: Record<string, string>, stdoutIsTty = false) =>
   Effect.gen(function* () {
     const events: unknown[] = [];
     const layer = analyticsLayer.pipe(
       Layer.provide(
         Layer.succeed(CliSettings, {
-          apiUrl: "https://api.supabase.com",
-          dashboardUrl: "https://supabase.com/dashboard",
-          projectHost: "supabase.co",
           telemetryPosthogHost: "https://project-telemetry.invalid",
           telemetryPosthogKey: Option.none(),
           accessToken: Option.none(),
@@ -59,8 +56,8 @@ const captureWithProcessEnv = (env: Record<string, string>) =>
         }),
       ),
       Layer.provide(mockRuntimeInfo({ homeDir: tempRoot.current, cwd: tempRoot.current })),
-      Layer.provide(mockTty({ stdoutIsTty: false })),
-      Layer.provide([BunServices.layer, BunCrypto.layer]),
+      Layer.provide(mockTty({ stdoutIsTty })),
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
       Layer.provide(Layer.succeed(HttpClient.HttpClient, recordingPosthogClient(events))),
       Layer.provide(
         processEnvLayer({
@@ -86,9 +83,6 @@ describe("analytics destination", () => {
       }),
     );
     const settings = Layer.succeed(CliSettings, {
-      apiUrl: "https://api.supabase.com",
-      dashboardUrl: "https://supabase.com/dashboard",
-      projectHost: "supabase.co",
       telemetryPosthogHost: "https://project-telemetry.invalid",
       telemetryPosthogKey: Option.some("project-key"),
       accessToken: Option.none(),
@@ -103,7 +97,7 @@ describe("analytics destination", () => {
       Layer.provide(settings),
       Layer.provide(mockRuntimeInfo({ homeDir: tempRoot.current })),
       Layer.provide(mockTty({ stdoutIsTty: false })),
-      Layer.provide([BunServices.layer, BunCrypto.layer]),
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
       Layer.provide(Layer.succeed(HttpClient.HttpClient, recordingClient)),
     );
     return Effect.gen(function* () {
@@ -129,9 +123,6 @@ describe("analytics destination", () => {
     const events: unknown[] = [];
     const recordingClient = recordingPosthogClient(events);
     const settings = Layer.succeed(CliSettings, {
-      apiUrl: "https://api.supabase.com",
-      dashboardUrl: "https://supabase.com/dashboard",
-      projectHost: "supabase.co",
       telemetryPosthogHost: "https://project-telemetry.invalid",
       telemetryPosthogKey: Option.none(),
       accessToken: Option.none(),
@@ -146,7 +137,7 @@ describe("analytics destination", () => {
       Layer.provide(settings),
       Layer.provide(mockRuntimeInfo({ homeDir: tempRoot.current, cwd: tempRoot.current })),
       Layer.provide(mockTty({ stdoutIsTty: false })),
-      Layer.provide([BunServices.layer, BunCrypto.layer]),
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
       Layer.provide(Layer.succeed(HttpClient.HttpClient, recordingClient)),
     );
     return Effect.gen(function* () {
@@ -171,7 +162,7 @@ describe("analytics destination", () => {
         }),
       ]);
     }).pipe(
-      Effect.provide([BunServices.layer, BunCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
         ConfigProvider.fromEnvRecord({
@@ -202,6 +193,18 @@ describe("analytics base properties", () => {
       expect(captured.map(({ event }) => event)).toEqual(["base_properties_test"]);
       expect(captured[0]?.properties).toMatchObject({ is_eval: false, is_agent: false });
       expect(captured[0]?.properties).not.toHaveProperty("agent_name");
+    }),
+  );
+});
+
+describe("analytics first interactive run", () => {
+  it.live("sends nothing in the run that shows the notice, then sends on the next run", () =>
+    Effect.gen(function* () {
+      const firstRun = yield* captureWithProcessEnv({}, true);
+      expect(firstRun).toEqual([]);
+
+      const nextRun = yield* captureWithProcessEnv({}, true);
+      expect(nextRun.map(({ event }) => event)).toEqual(["base_properties_test"]);
     }),
   );
 });

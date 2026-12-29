@@ -14,7 +14,9 @@ import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { spawnContainerCli } from "../../../command-internal/container-cli.ts";
 import {
+  appendLinkedProjectSuggestion,
   isIPv6ConnectivityErrorCause,
+  startLocalStackSuggestion,
   SUGGEST_LINKED_PROJECT,
 } from "../../../command-internal/connect-errors.ts";
 import { isDockerDaemonUnreachable } from "../../../command-internal/docker-suggest.ts";
@@ -57,6 +59,7 @@ import {
   GEN_TYPES_LANGUAGE_FLAG_NAMES,
   GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES,
   GEN_TYPES_LANGUAGES,
+  isExperimentalLanguage,
   languageOptionValues,
 } from "./types.languages.ts";
 import {
@@ -267,7 +270,7 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
         Effect.catchTags({
           CliConfigParseError: (cause) =>
             new GenTypesParseConfigError({
-              message: describeConfigParseError(cliSettings.workdir, cause),
+              message: describeConfigParseError(cause),
             }),
           DuplicateRemoteProjectIdError: (cause) =>
             new GenTypesParseConfigError({ message: cause.message }),
@@ -409,6 +412,12 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
     for (const name of types.missingSchemas) {
       yield* output.raw(
         `${yellow(`Warning: schema ${yield* quoteJsonString(name)} is missing from the generated types: it does not exist, the connecting role cannot use it, or its name starts with pg_.`)}\n`,
+        "stderr",
+      );
+    }
+    if (isExperimentalLanguage(lang)) {
+      yield* output.raw(
+        `${yellow(`Warning: --lang ${lang} is experimental. Its output format may change in any release.`)}\n`,
         "stderr",
       );
     }
@@ -563,7 +572,7 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
           Effect.catch(mapProjectDatabaseHostError),
           Effect.as(Option.none<Effect.Success<ReturnType<typeof lookupPreviewBranch>>>()),
           Effect.catchIf(isProjectNotFound, () =>
-            lookupPreviewBranch(projectRef).pipe(Effect.map(Option.some)),
+            lookupPreviewBranch(projectRef).pipe(Effect.asSome),
           ),
         );
         if (Option.isSome(branch)) {
@@ -629,9 +638,10 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
           const message = stderr.trim();
           const suggestion = linkedCheckout ? SUGGEST_LINKED_PROJECT : undefined;
           if (message.toLowerCase().includes("no such container")) {
+            const start = startLocalStackSuggestion(cliSettings.workdir);
             return yield* new GenTypesLocalDbNotRunningError({
-              message: "supabase start is not running.",
-              suggestion,
+              message: "The local stack is not running.",
+              suggestion: linkedCheckout ? appendLinkedProjectSuggestion(start) : start,
             });
           }
           return yield* new GenTypesLocalDbInspectError({
@@ -734,11 +744,9 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
       const config = yield* readDbConfig(fs, path, cliSettings.workdir);
       const projectId = config.projectId;
 
-      // Only forces v9 compat from the rest-version file's image tag when the database's
-      // major version is > 14, so older databases aren't forced into v9 mode. A stack runs
-      // the PostgREST release it locked, so it has no pin file to consult.
+      // A stack runs the PostgREST release it locked, so it has no pin file to consult.
       const restVersion =
-        backend.kind === "legacy" && config.majorVersion > 14
+        backend.kind === "legacy"
           ? (yield* legacyState
               .read(cliSettings.workdir, "restVersion")
               .pipe(Effect.orElseSucceed(() => ""))).trim()

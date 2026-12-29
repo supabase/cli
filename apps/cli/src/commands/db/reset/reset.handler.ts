@@ -19,6 +19,7 @@ import { resetLocalDatabase } from "../../../command-internal/db-bootstrap/reset
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { checkDbConfig, loadProjectEnvValues } from "../../../command-internal/db-config.read.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
+import { dropUserSchemas } from "../../../command-internal/drop-objects.ts";
 import {
   experimentalSchemaPathsIgnoredWarning,
   ignoresExperimentalSchemaPaths,
@@ -31,7 +32,6 @@ import { getPendingSeeds, seedData } from "../../../command-internal/seed-ops.ts
 import { upsertVaultSecrets } from "../../../command-internal/vault.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
-import { dropUserSchemas } from "../shared/drop-schemas.ts";
 import type { DbResetFlags } from "./reset.command.ts";
 import {
   DbResetApplyError,
@@ -247,7 +247,7 @@ export const dbReset = Effect.fn("db.reset")(function* (flags: DbResetFlags) {
       Effect.gen(function* () {
         const session = yield* dbConn.connect(cfg.conn, { isLocal: false, dnsResolver });
         // Reset everything: drop user schemas → upsert vault → migrate + seed.
-        yield* dropUserSchemas(session, applyError);
+        yield* dropUserSchemas(session, { target, isLocal: cfg.isLocal, mapError: applyError });
         yield* upsertVaultSecrets(session, vaultSecrets);
 
         if (useSchemaFiles) {

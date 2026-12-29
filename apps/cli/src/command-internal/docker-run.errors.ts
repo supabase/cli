@@ -21,6 +21,11 @@ export class DockerRunError extends Data.TaggedError("DockerRunError")<{
    * `message` text.
    */
   readonly daemonDown: boolean;
+  /**
+   * Set on a `pull` failure when every registry candidate confirmed the image does not exist
+   * (manifest unknown), as opposed to a network, auth, rate-limit, or daemon failure.
+   */
+  readonly imageNotFound?: boolean;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     if (this.reason === "spawn" || this.daemonDown) {

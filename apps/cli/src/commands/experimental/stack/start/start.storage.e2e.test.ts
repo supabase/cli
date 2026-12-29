@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Data, Effect, Exit, FileSystem, Path, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -17,8 +17,8 @@ const nativeSupported =
 
 const projectConfig = `project_id = "stack-storage-e2e"
 
-[experimental]
-stack = true
+[experimental.stack]
+enabled = true
 
 [api]
 enabled = true
@@ -105,7 +105,7 @@ describe("stack start Storage behind the API gateway (compiled e2e)", () => {
             runSupabaseEffect(args, {
               cwd: project.dir,
               home: home.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
               exitTimeoutMs,
             });
 
@@ -202,7 +202,7 @@ describe("stack start Storage behind the API gateway (compiled e2e)", () => {
           expect(yield* s3Call("read", () => s3.file("resumable.txt").text())).toBe(
             "resumable upload",
           );
-        }).pipe(Effect.scoped, Effect.provide([BunServices.layer, FetchHttpClient.layer])),
+        }).pipe(Effect.scoped, Effect.provide([Platform.layer, FetchHttpClient.layer])),
       { timeout: COMMAND_TIMEOUT_MS + 2 * CLEANUP_TIMEOUT_MS },
     );
   }

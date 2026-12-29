@@ -5,10 +5,6 @@ import { resolvePosthogConfig } from "../telemetry/posthog-config.ts";
 import { CliSettings } from "./cli-settings.service.ts";
 import { CliProjectContext } from "./cli-project-context.service.ts";
 
-const SUPABASE_API_URL = "https://api.supabase.com";
-const SUPABASE_DASHBOARD_URL = "https://supabase.com/dashboard";
-const SUPABASE_PROJECT_HOST = "supabase.co";
-
 const makeCliSettings = Effect.gen(function* () {
   const path = yield* Path.Path;
   const runtimeInfo = yield* RuntimeInfo;
@@ -26,15 +22,6 @@ const makeCliSettings = Effect.gen(function* () {
   const supabaseHome = yield* read(Config.option(Config.String("SUPABASE_HOME")));
 
   return CliSettings.of({
-    apiUrl: yield* read(
-      Config.String("SUPABASE_API_URL").pipe(Config.withDefault(SUPABASE_API_URL)),
-    ),
-    dashboardUrl: yield* read(
-      Config.String("SUPABASE_DASHBOARD_URL").pipe(Config.withDefault(SUPABASE_DASHBOARD_URL)),
-    ),
-    projectHost: yield* read(
-      Config.String("SUPABASE_PROJECT_HOST").pipe(Config.withDefault(SUPABASE_PROJECT_HOST)),
-    ),
     telemetryPosthogHost: posthogConfig.host,
     telemetryPosthogKey: posthogConfig.key,
     accessToken: Option.map(

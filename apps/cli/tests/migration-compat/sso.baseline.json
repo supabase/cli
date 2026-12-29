@@ -1,0 +1,819 @@
+{
+  "revision": "4f1c07dddc336f024d7ab41f862e166fc87bb63d",
+  "argv": ["sso"],
+  "cases": {
+    "info/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"acs_url\":\"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\",\"entity_id\":\"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\",\"relay_state\":\"https://abcdefghijklmnopqrst.supabase.co\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"acs_url\": \"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\",\n  \"entity_id\": \"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\",\n  \"relay_state\": \"https://abcdefghijklmnopqrst.supabase.co\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/json/yaml": {
+      "exitCode": 0,
+      "stdout": "acs_url: https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\nentity_id: https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\nrelay_state: https://abcdefghijklmnopqrst.supabase.co\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/json/toml": {
+      "exitCode": 0,
+      "stdout": "acs_url = \"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\"\nentity_id = \"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\"\nrelay_state = \"https://abcdefghijklmnopqrst.supabase.co\"\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/json/env": {
+      "exitCode": 0,
+      "stdout": "ACS_URL=\"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\"\nENTITY_ID=\"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\"\nRELAY_STATE=\"https://abcdefghijklmnopqrst.supabase.co\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"acs_url\":\"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\",\"entity_id\":\"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\",\"relay_state\":\"https://abcdefghijklmnopqrst.supabase.co\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T18:25:35.769Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"acs_url\": \"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\",\n  \"entity_id\": \"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\",\n  \"relay_state\": \"https://abcdefghijklmnopqrst.supabase.co\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "acs_url: https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\nentity_id: https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\nrelay_state: https://abcdefghijklmnopqrst.supabase.co\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "acs_url = \"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\"\nentity_id = \"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\"\nrelay_state = \"https://abcdefghijklmnopqrst.supabase.co\"\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/stream-json/env": {
+      "exitCode": 0,
+      "stdout": "ACS_URL=\"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs\"\nENTITY_ID=\"https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata\"\nRELAY_STATE=\"https://abcdefghijklmnopqrst.supabase.co\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "info/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   PROPERTY                     | VALUE                                                              \n  ------------------------------|--------------------------------------------------------------------\n   Single sign-on URL (ACS URL) | https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/acs      \n   Audience URI (SP Entity ID)  | https://abcdefghijklmnopqrst.supabase.co/auth/v1/sso/saml/metadata \n   Default Relay State          | https://abcdefghijklmnopqrst.supabase.co                           \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "list/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"providers\":[{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"}}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SsoListUnexpectedStatusError\",\"message\":\"unexpected error listing identity providers: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SsoListUnexpectedStatusError\",\"message\":\"unexpected error listing identity providers: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"providers\": [\n    {\n      \"created_at\": \"2023-03-28T13:50:14.464Z\",\n      \"domains\": [\n        {\n          \"domain\": \"example.com\"\n        }\n      ],\n      \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n      \"saml\": {\n        \"entity_id\": \"https://example.com\",\n        \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n      },\n      \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n    }\n  ]\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/yaml": {
+      "exitCode": 0,
+      "stdout": "providers:\n    - createdat: \"2023-03-28T13:50:14.464Z\"\n      domains:\n        - createdat: null\n          domain: example.com\n          updatedat: null\n      id: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\n      saml:\n        attributemapping: null\n        dedicatedscope: null\n        entityid: https://example.com\n        metadataurl: null\n        metadataxml: <EntityDescriptor/>\n        nameidformat: null\n      updatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/toml": {
+      "exitCode": 0,
+      "stdout": "[[providers]]\n  CreatedAt = \"2023-03-28T13:50:14.464Z\"\n  Id = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\n  UpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n  [[providers.Domains]]\n    Domain = \"example.com\"\n  [providers.Saml]\n    EntityId = \"https://example.com\"\n    MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/env": {
+      "exitCode": 0,
+      "stdout": "PROVIDERS=\"\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"providers\":[{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"}}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T18:25:37.074Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SsoListUnexpectedStatusError\",\"message\":\"unexpected error listing identity providers: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:37.171Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SsoListUnexpectedStatusError\",\"message\":\"unexpected error listing identity providers: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:37.273Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"providers\": [\n    {\n      \"created_at\": \"2023-03-28T13:50:14.464Z\",\n      \"domains\": [\n        {\n          \"domain\": \"example.com\"\n        }\n      ],\n      \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n      \"saml\": {\n        \"entity_id\": \"https://example.com\",\n        \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n      },\n      \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n    }\n  ]\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "providers:\n    - createdat: \"2023-03-28T13:50:14.464Z\"\n      domains:\n        - createdat: null\n          domain: example.com\n          updatedat: null\n      id: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\n      saml:\n        attributemapping: null\n        dedicatedscope: null\n        entityid: https://example.com\n        metadataurl: null\n        metadataxml: <EntityDescriptor/>\n        nameidformat: null\n      updatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "[[providers]]\n  CreatedAt = \"2023-03-28T13:50:14.464Z\"\n  Id = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\n  UpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n  [[providers.Domains]]\n    Domain = \"example.com\"\n  [providers.Saml]\n    EntityId = \"https://example.com\"\n    MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/stream-json/env": {
+      "exitCode": 0,
+      "stdout": "PROVIDERS=\"\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   TYPE     | IDENTITY PROVIDER ID                 | DOMAINS     | SAML 2.0 EntityID   | CREATED AT (UTC)    | UPDATED AT (UTC)    \n  ----------|--------------------------------------|-------------|---------------------|---------------------|---------------------\n   SAML 2.0 | 0b0d48f6-878b-4190-88d7-2ca33ed800bc | example.com | https://example.com | 2023-03-28 13:50:14 | 2023-03-28 13:50:14 \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SsoShowUnexpectedStatusError\",\"message\":\"Unexpected error fetching identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SsoShowUnexpectedStatusError\",\"message\":\"Unexpected error fetching identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2023-03-28T13:50:14.464Z\",\n  \"domains\": [\n    {\n      \"domain\": \"example.com\"\n    }\n  ],\n  \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n  \"saml\": {\n    \"entity_id\": \"https://example.com\",\n    \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n  },\n  \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"2023-03-28T13:50:14.464Z\"\ndomains:\n    - createdat: null\n      domain: example.com\n      updatedat: null\nid: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\nsaml:\n    attributemapping: null\n    dedicatedscope: null\n    entityid: https://example.com\n    metadataurl: null\n    metadataxml: <EntityDescriptor/>\n    nameidformat: null\nupdatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"2023-03-28T13:50:14.464Z\"\nId = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\nUpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n[[Domains]]\n  Domain = \"example.com\"\n\n[Saml]\n  EntityId = \"https://example.com\"\n  MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SsoShowEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/metadata": {
+      "exitCode": 0,
+      "stdout": "<EntityDescriptor/>\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/metadata-env": {
+      "exitCode": 0,
+      "stdout": "<EntityDescriptor/>\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T18:25:38.792Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SsoShowUnexpectedStatusError\",\"message\":\"Unexpected error fetching identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:38.890Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SsoShowUnexpectedStatusError\",\"message\":\"Unexpected error fetching identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:38.990Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2023-03-28T13:50:14.464Z\",\n  \"domains\": [\n    {\n      \"domain\": \"example.com\"\n    }\n  ],\n  \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n  \"saml\": {\n    \"entity_id\": \"https://example.com\",\n    \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n  },\n  \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"2023-03-28T13:50:14.464Z\"\ndomains:\n    - createdat: null\n      domain: example.com\n      updatedat: null\nid: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\nsaml:\n    attributemapping: null\n    dedicatedscope: null\n    entityid: https://example.com\n    metadataurl: null\n    metadataxml: <EntityDescriptor/>\n    nameidformat: null\nupdatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"2023-03-28T13:50:14.464Z\"\nId = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\nUpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n[[Domains]]\n  Domain = \"example.com\"\n\n[Saml]\n  EntityId = \"https://example.com\"\n  MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SsoShowEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-21T18:25:39.393Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/metadata": {
+      "exitCode": 0,
+      "stdout": "<EntityDescriptor/>\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/stream-json/metadata-env": {
+      "exitCode": 0,
+      "stdout": "<EntityDescriptor/>\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   PROPERTY             | VALUE                                \n  ----------------------|--------------------------------------\n   IDENTITY PROVIDER ID | 0b0d48f6-878b-4190-88d7-2ca33ed800bc \n   TYPE                 | SAML 2.0                             \n   DOMAINS              | example.com                          \n   SAML 2.0 METADATA    | FILE                                 \n   SAML 2.0 EntityID    | https://example.com                  \n   NAMEID FORMAT        | -                                    \n   CREATED AT (UTC)     | 2023-03-28 13:50:14                  \n   UPDATED AT (UTC)     | 2023-03-28 13:50:14                  \n\n## SAML 2.0 Metadata XML\n```xml\n  \n  <EntityDescriptor/>\n```\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"},\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SsoAddUnexpectedStatusError\",\"message\":\"Unexpected error adding identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SsoAddUnexpectedStatusError\",\"message\":\"Unexpected error adding identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2023-03-28T13:50:14.464Z\",\n  \"domains\": [\n    {\n      \"domain\": \"example.com\"\n    }\n  ],\n  \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n  \"saml\": {\n    \"entity_id\": \"https://example.com\",\n    \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n  },\n  \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/json/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"2023-03-28T13:50:14.464Z\"\ndomains:\n    - createdat: null\n      domain: example.com\n      updatedat: null\nid: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\nsaml:\n    attributemapping: null\n    dedicatedscope: null\n    entityid: https://example.com\n    metadataurl: null\n    metadataxml: <EntityDescriptor/>\n    nameidformat: null\nupdatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/json/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"2023-03-28T13:50:14.464Z\"\nId = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\nUpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n[[Domains]]\n  Domain = \"example.com\"\n\n[Saml]\n  EntityId = \"https://example.com\"\n  MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/json/env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"},\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T18:25:40.506Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SsoAddUnexpectedStatusError\",\"message\":\"Unexpected error adding identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:40.603Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SsoAddUnexpectedStatusError\",\"message\":\"Unexpected error adding identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:40.706Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2023-03-28T13:50:14.464Z\",\n  \"domains\": [\n    {\n      \"domain\": \"example.com\"\n    }\n  ],\n  \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n  \"saml\": {\n    \"entity_id\": \"https://example.com\",\n    \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n  },\n  \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"2023-03-28T13:50:14.464Z\"\ndomains:\n    - createdat: null\n      domain: example.com\n      updatedat: null\nid: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\nsaml:\n    attributemapping: null\n    dedicatedscope: null\n    entityid: https://example.com\n    metadataurl: null\n    metadataxml: <EntityDescriptor/>\n    nameidformat: null\nupdatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"2023-03-28T13:50:14.464Z\"\nId = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\nUpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n[[Domains]]\n  Domain = \"example.com\"\n\n[Saml]\n  EntityId = \"https://example.com\"\n  MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/stream-json/env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   PROPERTY             | VALUE                                \n  ----------------------|--------------------------------------\n   IDENTITY PROVIDER ID | 0b0d48f6-878b-4190-88d7-2ca33ed800bc \n   TYPE                 | SAML 2.0                             \n   DOMAINS              | example.com                          \n   SAML 2.0 METADATA    | FILE                                 \n   SAML 2.0 EntityID    | https://example.com                  \n   NAMEID FORMAT        | -                                    \n   CREATED AT (UTC)     | 2023-03-28 13:50:14                  \n   UPDATED AT (UTC)     | 2023-03-28 13:50:14                  \n\n## SAML 2.0 Metadata XML\n```xml\n  \n  <EntityDescriptor/>\n```\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/text/no-consent": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmation required: Add an SSO provider (target: project abcdefghijklmnopqrst). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "update/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"},\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SsoUpdateUnexpectedStatusError\",\"message\":\"unexpected error fetching identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SsoUpdateUnexpectedStatusError\",\"message\":\"unexpected error fetching identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2023-03-28T13:50:14.464Z\",\n  \"domains\": [\n    {\n      \"domain\": \"example.com\"\n    }\n  ],\n  \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n  \"saml\": {\n    \"entity_id\": \"https://example.com\",\n    \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n  },\n  \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"2023-03-28T13:50:14.464Z\"\ndomains:\n    - createdat: null\n      domain: example.com\n      updatedat: null\nid: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\nsaml:\n    attributemapping: null\n    dedicatedscope: null\n    entityid: https://example.com\n    metadataurl: null\n    metadataxml: <EntityDescriptor/>\n    nameidformat: null\nupdatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"2023-03-28T13:50:14.464Z\"\nId = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\nUpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n[[Domains]]\n  Domain = \"example.com\"\n\n[Saml]\n  EntityId = \"https://example.com\"\n  MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"},\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T18:25:42.153Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SsoUpdateUnexpectedStatusError\",\"message\":\"unexpected error fetching identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:42.251Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SsoUpdateUnexpectedStatusError\",\"message\":\"unexpected error fetching identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:42.353Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2023-03-28T13:50:14.464Z\",\n  \"domains\": [\n    {\n      \"domain\": \"example.com\"\n    }\n  ],\n  \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n  \"saml\": {\n    \"entity_id\": \"https://example.com\",\n    \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n  },\n  \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"2023-03-28T13:50:14.464Z\"\ndomains:\n    - createdat: null\n      domain: example.com\n      updatedat: null\nid: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\nsaml:\n    attributemapping: null\n    dedicatedscope: null\n    entityid: https://example.com\n    metadataurl: null\n    metadataxml: <EntityDescriptor/>\n    nameidformat: null\nupdatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"2023-03-28T13:50:14.464Z\"\nId = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\nUpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n[[Domains]]\n  Domain = \"example.com\"\n\n[Saml]\n  EntityId = \"https://example.com\"\n  MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   PROPERTY             | VALUE                                \n  ----------------------|--------------------------------------\n   IDENTITY PROVIDER ID | 0b0d48f6-878b-4190-88d7-2ca33ed800bc \n   TYPE                 | SAML 2.0                             \n   DOMAINS              | example.com                          \n   SAML 2.0 METADATA    | FILE                                 \n   SAML 2.0 EntityID    | https://example.com                  \n   NAMEID FORMAT        | -                                    \n   CREATED AT (UTC)     | 2023-03-28 13:50:14                  \n   UPDATED AT (UTC)     | 2023-03-28 13:50:14                  \n\n## SAML 2.0 Metadata XML\n```xml\n  \n  <EntityDescriptor/>\n```\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/text/no-consent": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmation required: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc (target: project abcdefghijklmnopqrst). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SsoRemoveUnexpectedStatusError\",\"message\":\"Unexpected error removing identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SsoRemoveUnexpectedStatusError\",\"message\":\"Unexpected error removing identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2023-03-28T13:50:14.464Z\",\n  \"domains\": [\n    {\n      \"domain\": \"example.com\"\n    }\n  ],\n  \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n  \"saml\": {\n    \"entity_id\": \"https://example.com\",\n    \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n  },\n  \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/json/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"2023-03-28T13:50:14.464Z\"\ndomains:\n    - createdat: null\n      domain: example.com\n      updatedat: null\nid: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\nsaml:\n    attributemapping: null\n    dedicatedscope: null\n    entityid: https://example.com\n    metadataurl: null\n    metadataxml: <EntityDescriptor/>\n    nameidformat: null\nupdatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/json/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"2023-03-28T13:50:14.464Z\"\nId = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\nUpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n[[Domains]]\n  Domain = \"example.com\"\n\n[Saml]\n  EntityId = \"https://example.com\"\n  MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/json/env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\"domains\":[{\"domain\":\"example.com\"}],\"created_at\":\"2023-03-28T13:50:14.464Z\",\"updated_at\":\"2023-03-28T13:50:14.464Z\",\"saml\":{\"entity_id\":\"https://example.com\",\"metadata_xml\":\"<EntityDescriptor/>\"},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T18:25:43.783Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SsoRemoveUnexpectedStatusError\",\"message\":\"Unexpected error removing identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:43.882Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SsoRemoveUnexpectedStatusError\",\"message\":\"Unexpected error removing identity provider: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T18:25:43.980Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2023-03-28T13:50:14.464Z\",\n  \"domains\": [\n    {\n      \"domain\": \"example.com\"\n    }\n  ],\n  \"id\": \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\",\n  \"saml\": {\n    \"entity_id\": \"https://example.com\",\n    \"metadata_xml\": \"\\u003cEntityDescriptor/\\u003e\"\n  },\n  \"updated_at\": \"2023-03-28T13:50:14.464Z\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"2023-03-28T13:50:14.464Z\"\ndomains:\n    - createdat: null\n      domain: example.com\n      updatedat: null\nid: 0b0d48f6-878b-4190-88d7-2ca33ed800bc\nsaml:\n    attributemapping: null\n    dedicatedscope: null\n    entityid: https://example.com\n    metadataurl: null\n    metadataxml: <EntityDescriptor/>\n    nameidformat: null\nupdatedat: \"2023-03-28T13:50:14.464Z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"2023-03-28T13:50:14.464Z\"\nId = \"0b0d48f6-878b-4190-88d7-2ca33ed800bc\"\nUpdatedAt = \"2023-03-28T13:50:14.464Z\"\n\n[[Domains]]\n  Domain = \"example.com\"\n\n[Saml]\n  EntityId = \"https://example.com\"\n  MetadataXml = \"<EntityDescriptor/>\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/stream-json/env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n  \n   PROPERTY             | VALUE                                \n  ----------------------|--------------------------------------\n   IDENTITY PROVIDER ID | 0b0d48f6-878b-4190-88d7-2ca33ed800bc \n   TYPE                 | SAML 2.0                             \n   DOMAINS              | example.com                          \n   SAML 2.0 METADATA    | FILE                                 \n   SAML 2.0 EntityID    | https://example.com                  \n   NAMEID FORMAT        | -                                    \n   CREATED AT (UTC)     | 2023-03-28 13:50:14                  \n   UPDATED AT (UTC)     | 2023-03-28 13:50:14                  \n\n## SAML 2.0 Metadata XML\n```xml\n  \n  <EntityDescriptor/>\n```\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/text/no-consent": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmation required: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc (target: project abcdefghijklmnopqrst). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    }
+  }
+}

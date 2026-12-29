@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Cause, Clock, DateTime, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
@@ -7,6 +7,8 @@ import type { Command, Param, Primitive } from "effect/cli";
 import type { PlatformError } from "effect/PlatformError";
 import process from "node:process";
 import { deprecatedShortDescription } from "../command-internal/command-access-policy.ts";
+import { CompletionsFlag, OutputFlag } from "../command-internal/global-flags.ts";
+import { outputFlagValues } from "../command-internal/output-flag-policy.ts";
 import { outputFormatsForCommand } from "../command-internal/output-formats.ts";
 import { unwrapParam } from "../command-internal/param-introspection.ts";
 import { REMOTE_FLAG_NAME } from "../command-internal/target/remote-vocabulary.ts";
@@ -69,6 +71,7 @@ export interface FlagDescriptor {
   readonly primitiveTag: string;
   /** The valid value set for a `primitiveTag === "Choice"` flag; `undefined` for every other tag. */
   readonly choiceKeys: ReadonlyArray<string> | undefined;
+  readonly outputFlagValues?: ReadonlyArray<string>;
 }
 
 export interface CommandPathResolution {
@@ -178,6 +181,7 @@ export function collectInScopeFlags(
 ): ReadonlyArray<FlagDescriptor> {
   const finalCommand = commandChain[commandChain.length - 1] ?? root;
   const ancestors = commandChain.slice(0, -1);
+  const outputValues = Option.getOrUndefined(outputFlagValues(finalCommand));
 
   const globalFlagParamsOf = (command: Command.Command.Any): ReadonlyArray<Param.AnyFlag> =>
     internalCommand(command).globalFlags.map((entry) => entry.flag);
@@ -193,7 +197,7 @@ export function collectInScopeFlags(
     // `--log-level error` poisons the rest of the completion line.
     GlobalFlag.LogLevel.flag,
     GlobalFlag.Wizard.flag,
-    GlobalFlag.Completions.flag,
+    CompletionsFlag.flag,
     // `--version` only applies to the root command; it isn't inherited by subcommands.
     ...(commandChain.length === 1 ? [GlobalFlag.Version.flag] : []),
     ...internalCommand(finalCommand).config.flags,
@@ -203,7 +207,14 @@ export function collectInScopeFlags(
     const byName = new Map<string, FlagDescriptor>();
     for (const param of params) {
       const descriptor = flagDescriptorFromParam(param);
-      if (descriptor !== undefined) byName.set(descriptor.name, descriptor);
+      if (descriptor !== undefined) {
+        byName.set(
+          descriptor.name,
+          param === OutputFlag.flag && outputValues !== undefined
+            ? { ...descriptor, outputFlagValues: outputValues }
+            : descriptor,
+        );
+      }
     }
     return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
   };
@@ -629,12 +640,16 @@ function isValidRfc3339(value: string): boolean {
 }
 
 /**
- * `db reset`'s `--sql-paths` stores each repeated occurrence verbatim, unlike every other
- * variadic string flag in this tree, which CSV-splits each occurrence. Kept as a small
- * exclusion set rather than an inclusion table, since the inclusion side is much longer.
+ * `db reset`'s `--sql-paths` and `db lint`'s `--ignore` store each repeated occurrence
+ * verbatim, unlike every other variadic string flag in this tree, which CSV-splits each
+ * occurrence. Kept as a small exclusion set rather than an inclusion table, since the inclusion
+ * side is much longer.
  * Key = `<matched command path>:<flag name>`.
  */
-const COMPLETION_NON_CSV_VARIADIC_FLAGS: ReadonlySet<string> = new Set(["db reset:sql-paths"]);
+const COMPLETION_NON_CSV_VARIADIC_FLAGS: ReadonlySet<string> = new Set([
+  "db reset:sql-paths",
+  "db lint:ignore",
+]);
 
 /**
  * Validates a CSV-per-occurrence variadic flag's value with `parseStringSliceFlag`, reused
@@ -696,7 +711,7 @@ function isValidFlagValue(
       return parseBoolLiteral(value) !== undefined;
     case "Choice":
       if (flag.name === "output") {
-        return outputFormatsForCommand(matchedPath).includes(value);
+        return (flag.outputFlagValues ?? outputFormatsForCommand(matchedPath)).includes(value);
       }
       return flag.choiceKeys !== undefined && flag.choiceKeys.includes(value);
     case "Int":
@@ -807,8 +822,18 @@ function findUnresolvedFlagToken(
 
 function flagValueCompletion(
   matchedPath: ReadonlyArray<string>,
-  flagName: string | undefined,
+  flag: FlagDescriptor | undefined,
+  prefix: string,
 ): CompletionResult {
+  if (flag?.outputFlagValues !== undefined) {
+    return {
+      candidates: flag.outputFlagValues
+        .filter((value) => value.startsWith(prefix))
+        .map((name) => ({ name, description: undefined })),
+      directive: CompletionDirective.NoFileComp,
+    };
+  }
+  const flagName = flag?.name;
   if (flagName === REMOTE_FLAG_NAME) {
     return { candidates: [], directive: CompletionDirective.NoFileComp };
   }
@@ -821,40 +846,6 @@ function flagValueCompletion(
     };
   }
   return { candidates: [], directive: CompletionDirective.Default };
-}
-
-/**
- * `help <args>` completes as if `<args>` were being typed directly, so `help db d` offers
- * `db`'s own subcommands (`diff`, `dump`) filtered by `d`. An unresolved leftover positional
- * returns no candidates only when nothing beyond `help` resolved at all (e.g. `help bogus`);
- * a leftover under any resolved command still lists that command's subcommands.
- */
-function helpArgumentCandidates(
-  root: Command.Command.Any,
-  argsAfterHelp: ReadonlyArray<string>,
-  toComplete: string,
-): CompletionResult {
-  const { matchedPath, leftoverArgs, commandChain } = resolveCommandPath(root, argsAfterHelp);
-  if (matchedPath.length === 0 && leftoverArgs.length > 0) {
-    return { candidates: [], directive: CompletionDirective.NoFileComp };
-  }
-
-  const resolved = commandChain[commandChain.length - 1] ?? root;
-  const visibleSubcommands = flattenSubcommands(resolved).filter((sub) => !sub.unlisted);
-  const candidates: Array<CompletionCandidate> = visibleSubcommands.map((sub) => ({
-    name: sub.name,
-    description: deprecatedShortDescription(sub) ?? sub.shortDescription ?? sub.description,
-  }));
-  // `help` is included when nothing after it resolved, since it's one of root's own subcommands.
-  if (matchedPath.length === 0) {
-    candidates.push({ name: "help", description: "Help about any command" });
-  }
-  candidates.sort((a, b) => a.name.localeCompare(b.name));
-
-  return {
-    candidates: candidates.filter((candidate) => candidate.name.startsWith(toComplete)),
-    directive: CompletionDirective.NoFileComp,
-  };
 }
 
 /**
@@ -874,10 +865,9 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
   }
 
   // A bare `-` or empty string doesn't count as a genuine leftover positional, even though
-  // `resolveCommandPath` keeps it in `leftoverArgs` for other purposes. `help` is exempted
-  // since `helpArgumentCandidates` handles its own leftover-positional case separately.
+  // `resolveCommandPath` keeps it in `leftoverArgs` for other purposes.
   const rootLeftoverPositionals = leftoverArgs.filter((arg) => arg !== "" && !arg.startsWith("-"));
-  if (isAtRoot && trimmedArgs[0] !== "help" && rootLeftoverPositionals.length > 0) {
+  if (isAtRoot && rootLeftoverPositionals.length > 0) {
     // Resolving to root itself with a leftover positional is treated as an unknown command; a
     // leftover positional under any other resolved command is not an error.
     return { candidates: [], directive: CompletionDirective.Default };
@@ -901,6 +891,19 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
   // Once a genuine `--` terminator has appeared, flag-name/flag-value completion never runs
   // again for the rest of the request.
   const hasFlagTerminator = hasUnconsumedFlagTerminator(trimmedArgs, inScopeFlags);
+
+  // Short equals forms return only the value; shell adapters restore the flag when needed.
+  if (
+    !hasFlagTerminator &&
+    toCompleteIsFlag &&
+    toCompleteEqualsIndex !== -1 &&
+    !toComplete.startsWith("--")
+  ) {
+    const cluster = resolveShortFlagCluster(toComplete, inScopeFlags);
+    if (cluster?.flag.outputFlagValues !== undefined && cluster.attachedValue !== undefined) {
+      return flagValueCompletion(matchedPath, cluster.flag, cluster.attachedValue);
+    }
+  }
 
   // Case 1: flag-NAME completion.
   if (!hasFlagTerminator && toCompleteIsFlag && toCompleteEqualsIndex === -1) {
@@ -926,7 +929,11 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
         toComplete.slice(0, toCompleteEqualsIndex),
         inScopeFlags,
       );
-      return flagValueCompletion(matchedPath, resolved?.name);
+      return flagValueCompletion(
+        matchedPath,
+        resolved,
+        toComplete.slice(toCompleteEqualsIndex + 1),
+      );
     }
     const precedingToken = trimmedArgs[trimmedArgs.length - 1];
     if (
@@ -943,13 +950,13 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
         return { candidates: [], directive: CompletionDirective.Default };
       }
       if (!resolved.isBoolean) {
-        return flagValueCompletion(matchedPath, resolved.name);
+        return flagValueCompletion(matchedPath, resolved, toComplete);
       }
       if (
         resolved.name === REMOTE_FLAG_NAME &&
         remoteTakesWord(remoteLeaf, trimmedArgs, toComplete)
       ) {
-        return flagValueCompletion(matchedPath, resolved.name);
+        return flagValueCompletion(matchedPath, resolved, toComplete);
       }
       // A resolved boolean precedingToken falls through to Case 3, since it never
       // consumed a value.
@@ -959,12 +966,6 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
   // Case 3: subcommand-name + required-flag (bare noun) completion.
   const candidates: Array<CompletionCandidate> = [];
   let directive: number = CompletionDirective.Default;
-
-  // A `help ...` request is resolved separately, since `help` isn't a real command node
-  // in this tree.
-  if (isAtRoot && trimmedArgs[0] === "help") {
-    return helpArgumentCandidates(finalCommand, trimmedArgs.slice(1), toComplete);
-  }
 
   // Any flag or extra positional token before this position suppresses subcommand-name
   // completion entirely, leaving the directive at Default.
@@ -976,14 +977,6 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
         name: sub.name,
         description: deprecatedShortDescription(sub) ?? sub.shortDescription ?? sub.description,
       }));
-      // `help` isn't a real command node in this tree; synthesize it as a candidate, but
-      // only at root, not recursively on descendants.
-      if (isAtRoot) {
-        subcommandCandidates.push({ name: "help", description: "Help about any command" });
-      }
-      // Sorted alphabetically so the synthetic "help" entry lands in its correct position
-      // at root; a no-op everywhere else, since subcommands are already declared in order.
-      subcommandCandidates.sort((a, b) => a.name.localeCompare(b.name));
       for (const candidate of subcommandCandidates) {
         if (candidate.name.startsWith(toComplete)) {
           candidates.push(candidate);
@@ -1148,8 +1141,8 @@ const completeAnalyticsLayer = (mode: ProjectStateMode) =>
     ),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(cliConfigProviderLayer),
-    Layer.provide(BunServices.layer),
-    Layer.provideMerge(BunCrypto.layerSecureRandom),
+    Layer.provide(Platform.layer),
+    Layer.provideMerge(Platform.secureRandomLayer),
   );
 
 /**

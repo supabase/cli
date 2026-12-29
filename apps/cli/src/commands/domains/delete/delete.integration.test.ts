@@ -20,7 +20,12 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { domainsDelete } from "./delete.handler.ts";
+import { domainsDeleteDelivery, type DomainsDeleteFlags } from "./delete.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -32,6 +37,11 @@ interface SetupOpts {
   readonly status?: number;
   readonly network?: "fail";
 }
+
+const domainsDelete = (flags: DomainsDeleteFlags) =>
+  CommandExecutor.use((executor) => executor.run(domainsDeleteDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["domains", "delete"])]),
+  );
 
 const tempRoot = useTempWorkdir("supabase-domains-delete-int-");
 
@@ -91,8 +101,8 @@ describe("domains delete integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* domainsDelete(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("Deleted custom hostname config successfully.");
+      const result = yield* decodeJson(out.stdoutText);
+      expect(result).toEqual({ message: "Deleted custom hostname config successfully." });
     }).pipe(Effect.provide(layer));
   });
 
@@ -100,7 +110,7 @@ describe("domains delete integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* domainsDelete(baseFlags);
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 

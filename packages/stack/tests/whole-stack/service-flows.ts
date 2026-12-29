@@ -232,7 +232,13 @@ export const exerciseMetadataAndPooler = Effect.fn("WholeStack.exerciseMetadataA
       const studioRequest = HttpClientRequest.setHeader(
         "authorization",
         `Bearer ${token}`,
-      )(HttpClientRequest.get(`${studioUrl}/api/platform/pg-meta/default/tables`));
+      )(
+        HttpClientRequest.post(`${studioUrl}/api/platform/pg-meta/default/query`).pipe(
+          HttpClientRequest.bodyJsonUnsafe({
+            query: "select table_name from information_schema.tables where table_schema = 'public'",
+          }),
+        ),
+      );
       const studio = yield* execute(studioRequest);
       const studioBody = yield* studio.text;
       if (studio.status >= 400 || !studioBody.includes("whole_stack_items"))

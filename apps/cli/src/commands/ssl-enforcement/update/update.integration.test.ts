@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { type V1GetSslEnforcementConfigOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
@@ -22,7 +22,23 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { sslEnforcementUpdate } from "./update.handler.ts";
+import { sslEnforcementUpdateDelivery, type SslEnforcementUpdateFlags } from "./update.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const sslEnforcementUpdate = (flags: SslEnforcementUpdateFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(sslEnforcementUpdateDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["ssl-enforcement", "update"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -421,9 +437,7 @@ describe("ssl-enforcement update integration", () => {
         enableDbSslEnforcement: true,
         disableDbSslEnforcement: false,
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
         currentConfig: { database: true },
         appliedSuccessfully: true,
       });
@@ -439,9 +453,9 @@ describe("ssl-enforcement update integration", () => {
         enableDbSslEnforcement: true,
         disableDbSslEnforcement: false,
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ currentConfig: { database: true } });
+      expect(out.events.filter((event) => event.type === "result")).toMatchObject([
+        { data: { currentConfig: { database: true } } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -516,7 +530,7 @@ describe("ssl-enforcement update integration", () => {
         disableDbSslEnforcement: false,
       }).pipe(Effect.provide(layer));
       expect(api.requests[0]?.url).toContain(`/v1/projects/${fileRef}/`);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("fails with ProjectRefNotLinkedError when no ref source matches off-TTY", () =>
@@ -545,7 +559,7 @@ describe("ssl-enforcement update integration", () => {
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain("ProjectRefNotLinkedError");
       }
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("fails with InvalidProjectRefError when the resolved ref is malformed", () => {

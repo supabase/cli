@@ -1,4 +1,6 @@
 import { Layer } from "effect";
+import { httpClientLayer } from "../../auth/http-debug.layer.ts";
+import { linkedProjectCacheLayer } from "../../telemetry/linked-project-cache.layer.ts";
 
 import { commandCredentialsLayer } from "../../auth/command-credentials.layer.ts";
 import { commandPlatformApiFactoryLayer } from "../../auth/command-platform-api-factory.layer.ts";
@@ -17,6 +19,13 @@ const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 const credentials = commandCredentialsLayer.pipe(
   Layer.provide(cliSettings),
   Layer.provide(debugLoggerLayer),
+);
+
+export const inspectLinkedProjectCache = linkedProjectCacheLayer.pipe(
+  Layer.provide(credentials),
+  Layer.provide(cliSettings),
+  Layer.provide(httpClientLayer.pipe(Layer.provide(debugLoggerLayer))),
+  Layer.provide(identityStitchLayer),
 );
 
 const platformApiFactory = commandPlatformApiFactoryLayer.pipe(

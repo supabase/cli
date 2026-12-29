@@ -33,7 +33,6 @@ import {
   BranchesPrimaryNotFoundError,
 } from "../branches.errors.ts";
 import { renderBranchGetTable, toStandardEnvs } from "../branches.format.ts";
-import { projectHost } from "../../../command-internal/profile.ts";
 import { promptBranchId } from "../branches.prompt.ts";
 import {
   BRANCH_PROJECT_REF_PATTERN,
@@ -117,7 +116,6 @@ export const branchesGet = Effect.fn("branches.get")(function* (flags: BranchesG
     };
 
     const outputFlagFormat = Option.getOrUndefined(outputFlag);
-    const wantsEnvMap = outputFlagFormat !== undefined && outputFlagFormat !== "pretty";
     const wantsTsStructured = output.format === "json" || output.format === "stream-json";
 
     if (
@@ -141,7 +139,7 @@ export const branchesGet = Effect.fn("branches.get")(function* (flags: BranchesG
       });
     }
 
-    const host = projectHost(cliSettings.profile);
+    const host = cliSettings.projectHost;
     const projected = toStandardEnvs(detail, primary, keys, host);
     if (projected.poolerWarning !== undefined && output.format === "text") {
       yield* output.raw(
@@ -173,8 +171,6 @@ export const branchesGet = Effect.fn("branches.get")(function* (flags: BranchesG
       return;
     }
 
-    // Unreachable in practice: wantsEnvMap is already true by this point.
-    void wantsEnvMap;
     yield* output.raw(encodeSortedJson(envMap));
   }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)), Effect.ensuring(telemetryState.flush));
 });

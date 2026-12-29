@@ -4,9 +4,10 @@ import * as NetAddress from "effect/net/NetAddress";
 import * as Net from "node:net";
 import { PortError } from "./Ports.ts";
 
-export type BackendAddress =
-  | { readonly host: string; readonly port: number }
-  | { readonly path: string };
+export interface BackendAddress {
+  readonly host: string;
+  readonly port: number;
+}
 
 export class ProxyError extends Data.TaggedError("ProxyError")<{
   readonly message: string;

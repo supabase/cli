@@ -389,15 +389,41 @@ const sessionReady = (state: LifecycleState, id: string): boolean => {
  */
 const isBreakerOpen = (breaker: BreakerState): boolean => breaker.openUntil !== undefined;
 
+/** The service a waiter on `id` is blocked on: its first unready prerequisite, or `id` itself. */
+export const blockingService = (state: LifecycleState, id: string): string => {
+  for (const prerequisite of state.graph.prerequisiteClosure.get(id) ?? []) {
+    const prerequisiteState = state.services.get(prerequisite);
+    if (prerequisiteState === undefined || !isReady(prerequisiteState.phase)) return prerequisite;
+  }
+  return id;
+};
+
+/**
+ * A service's phase as a short name plus its launch generation, `undefined` when the service is
+ * unknown. A new launch stage, a readiness change or a new generation counts as a new phase.
+ */
+export const phaseOf = (
+  state: LifecycleState,
+  id: string,
+): { readonly name: string; readonly generation: number | undefined } | undefined => {
+  const phase = state.services.get(id)?.phase;
+  if (phase === undefined) return undefined;
+  const name = Phase.$match(phase, {
+    Stopped: () => "stopped",
+    Starting: (p) => p.stage,
+    Running: (p) => (p.ready ? "ready" : "health check"),
+    Stopping: () => "stopping",
+    Failed: () => "failed",
+  });
+  return { name, generation: generationOf(phase) };
+};
+
 /** Names what a pending waiter is still blocked on, for a budget-expiry error. */
 export const blockingStage = (state: LifecycleState, id: string): string => {
   const service = state.services.get(id);
   if (service === undefined) return `${id} is unknown`;
-  for (const prerequisite of state.graph.prerequisiteClosure.get(id) ?? []) {
-    const prerequisiteState = state.services.get(prerequisite);
-    if (prerequisiteState === undefined || !isReady(prerequisiteState.phase))
-      return `prerequisite ${prerequisite}`;
-  }
+  const blocker = blockingService(state, id);
+  if (blocker !== id) return `prerequisite ${blocker}`;
   if (service.phase._tag === "Starting") return `${id} to finish ${service.phase.stage}`;
   if (service.phase._tag !== "Running") return `${id} to start`;
   if (!service.phase.ready) return `${id} to become healthy`;

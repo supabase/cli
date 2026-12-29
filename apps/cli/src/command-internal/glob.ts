@@ -102,7 +102,7 @@ export const walkSqlFiles = (
       const absChild = `${dir}/${name}`;
       const relChild = relativePrefix.length === 0 ? name : `${relativePrefix}/${name}`;
       const isSymlink = yield* fs.readLink(absChild).pipe(
-        Effect.map(() => true),
+        Effect.as(true),
         Effect.orElseSucceed(() => false),
       );
       if (isSymlink) continue;

@@ -9,10 +9,10 @@ import { defaultArtifactSelection } from "@supabase/stack/defaults";
 import { Effect, Result, Schema } from "effect";
 
 /** A `[db]` config asks for a database release the experimental stack cannot run. */
-export class StackArtifactSelectionError extends Schema.TaggedError<StackArtifactSelectionError>()(
-  "StackArtifactSelectionError",
-  { message: Schema.String },
-) {}
+export class StackArtifactSelectionError extends Schema.TaggedError<
+  StackArtifactSelectionError,
+  { readonly brand: unique symbol }
+>()("StackArtifactSelectionError", { message: Schema.String }) {}
 
 type DatabaseSettings = {
   readonly major_version: number;

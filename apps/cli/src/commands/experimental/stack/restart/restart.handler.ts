@@ -9,18 +9,22 @@ import {
   mapTargetError,
   missingStackAdvice,
   rejectStackOutput,
+  sharedMemorySuggestion,
   StackApi,
   StackTargetResolver,
 } from "../../../../command-internal/stack-target.ts";
+import { wideListenAddressWarning } from "../../../../command-internal/stack-listen-address.ts";
 import { StackCommandRestartError } from "./restart.errors.ts";
 import type { StackRestartFlags } from "./restart.command.ts";
 
 const runtimeError = (cause: StackError) => {
   const detail = failedOutcomesDetail(cause);
+  const suggestion = sharedMemorySuggestion(`${cause.message}\n${detail ?? ""}`);
   return new StackCommandRestartError({
     reason: "stack",
     message: cause.message,
     ...(detail === undefined ? {} : { detail }),
+    ...(suggestion === undefined ? {} : { suggestion }),
     cause,
   });
 };
@@ -84,6 +88,13 @@ export const stackRestart = Effect.fn("experimental.stack.restart")(function* (
       wake_enabled: wakeEnabled,
     }));
     yield* Effect.annotateCurrentSpan({ "stack.service_count": services.length });
+    // `target.id` is set, so the target carries the saved runtime.
+    const warning =
+      target.runtime === undefined
+        ? undefined
+        : yield* wideListenAddressWarning(stack, target.runtime).pipe(
+            Effect.mapError(runtimeError),
+          );
     if (output.format === "text") {
       yield* output.raw(`Stack ${stack.id} restarted using its saved configuration.\n`);
       for (const service of services)
@@ -91,6 +102,7 @@ export const stackRestart = Effect.fn("experimental.stack.restart")(function* (
           `  ${service.service}: ${service.lifecycle}, health ${service.health ?? "unavailable"}\n`,
         );
     } else yield* output.success("", { id: stack.id, services });
+    if (warning !== undefined) yield* output.warn(warning);
     return services;
   }).pipe(Effect.ensuring(telemetry.flush));
 });

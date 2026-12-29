@@ -41,7 +41,7 @@ it.effect("requires the selected HTTP port on a successful native endpoint bind 
   Effect.sync(() => {
     const readinessOutput = makeSpec().nativeReadinessOutput;
     const endpoints: ReadonlyMap<string, ServiceEndpoint> = new Map([
-      ["http", { kind: "tcp" as const, host: "127.0.0.1", port: 4000 }],
+      ["http", { host: "127.0.0.1", port: 4000 }],
     ]);
 
     expect(

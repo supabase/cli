@@ -7,8 +7,9 @@ import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { StackApi } from "./stack-api.ts";
 import { initializeStackDatabase } from "./stack-bootstrap.ts";
 import { stackProjectRuntime } from "./stack-local-database.ts";
+import { stackPreloadOptions, stackPreloadConflict } from "./stack-config.ts";
 import { selectStackRuntime, type StackRuntime } from "./stack-runtime.ts";
-import { StackEnvSelection } from "./stack-target.ts";
+import { sharedMemorySuggestion, StackEnvSelection } from "./stack-target.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
 import { toPostgresURL } from "./postgres-url.ts";
 import {
@@ -16,7 +17,7 @@ import {
   ShadowDbError,
   type ShadowSetupInput,
 } from "./db-bootstrap/shadow-database.ts";
-import type { SetupDatabaseOptions } from "./db-bootstrap/db-setup.ts";
+import { resolveSetupWebhooksEnabled, type SetupDatabaseOptions } from "./db-bootstrap/db-setup.ts";
 import { listLocalMigrationPaths } from "./migration-history.ts";
 import { applyMigrations } from "./migration-apply.ts";
 import { stackShadowCacheEntry, stackShadowCacheRoles } from "./stack-shadow-cache.ts";
@@ -42,10 +43,15 @@ interface ShadowOptions {
   readonly bypassCache?: boolean;
 }
 
-const shadowError = (cause: { readonly message: string }) =>
-  cause instanceof ShadowDbError
-    ? cause
-    : new ShadowDbError({ message: cause.message, reason: "database" });
+const shadowError = (cause: { readonly message: string }) => {
+  if (cause instanceof ShadowDbError) return cause;
+  const suggestion = sharedMemorySuggestion(cause.message);
+  return new ShadowDbError({
+    message: cause.message,
+    reason: "database",
+    ...(suggestion === undefined ? {} : { suggestion }),
+  });
+};
 
 const causeMessage = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
@@ -101,6 +107,17 @@ const initialize = Effect.fn("StackShadow.initialize")(function* (
       Object.entries(input.db.settings ?? {}).filter(([, value]) => value !== undefined),
     ),
   ).pipe(Effect.mapError(shadowError));
+  const preloadOptions = stackPreloadOptions(input.context?.config);
+  // Checked before any database exists, so a conflicting shadow is never started or cached.
+  const preloadConflict = stackPreloadConflict(
+    preloadOptions.excludedPreloadLibraries,
+    resolveSetupWebhooksEnabled(opts.webhooks, input.setup.webhooksEnabled),
+  );
+  if (preloadConflict !== undefined)
+    return yield* new ShadowDbError({
+      message: preloadConflict,
+      reason: "container_configuration",
+    });
   const createDatabase = () =>
     stack.services.create({
       service: "database",
@@ -114,6 +131,7 @@ const initialize = Effect.fn("StackShadow.initialize")(function* (
         stopGraceSeconds: 0,
         ...(input.rootKey === undefined ? {} : { rootKey: Redacted.make(input.rootKey) }),
         settings: dbSettings,
+        ...preloadOptions,
       },
       endpoints: { sql: { port: opts.port ?? "auto" } },
     });

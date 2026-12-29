@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -129,7 +129,7 @@ function mockResolver(
               target: input.target,
             } satisfies ResolvedDbConnection);
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 }
 
@@ -393,7 +393,7 @@ function setup(opts: SetupOpts = {}) {
     }),
     mockCredentials(opts.accessTokenInvalid === true, opts.accessToken),
     platformApi.factoryLayer,
-    BunServices.layer,
+    Platform.layer,
   );
   return {
     layer,
@@ -531,7 +531,7 @@ describe("db query integration", () => {
       const { layer, out } = setup({ result: SELECT_RESULT, workdir: dir });
       yield* dbQuery(flags({ file: Option.some("q.sql") })).pipe(Effect.provide(layer));
       expect(out.stdoutText).toContain("alice");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -620,6 +620,15 @@ describe("db query integration", () => {
       }).pipe(Effect.provide(layer));
     });
   }
+
+  it.effect("defaults to table output for a human without -o", () => {
+    const { layer, out } = setup({ result: SELECT_RESULT, agent: "no" });
+    return Effect.gen(function* () {
+      yield* dbQuery(flags({ sql: Option.some("select 1") }));
+      expect(out.stdoutText).toContain("│ id │ name  │");
+      expect(out.stdoutText).toContain("alice");
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("renders plain JSON (no envelope) for a human with -o json", () => {
     const { layer, out } = setup({ result: SELECT_RESULT, agent: "no", outputFlag: "json" });

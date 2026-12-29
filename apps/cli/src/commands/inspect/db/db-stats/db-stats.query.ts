@@ -1,5 +1,5 @@
 import { inspectText, type InspectQuerySpec } from "../inspect-query.ts";
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../../command-internal/supabase-managed.ts";
 
 const SQL = `WITH total_objects AS (
   SELECT c.relkind, pg_size_pretty(SUM(pg_relation_size(c.oid))) AS size
@@ -68,7 +68,7 @@ SELECT
 export const dbStatsSpec: InspectQuerySpec = {
   name: "db-stats",
   sql: SQL,
-  params: (cfg) => [likeEscapeSchema(INTERNAL_SCHEMAS), cfg.conn.database],
+  params: (cfg) => [MANAGED_SCHEMA_PATTERNS, cfg.conn.database],
   headers: [
     "Name",
     "Database Size",

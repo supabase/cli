@@ -1,23 +1,13 @@
-import { Effect, Option } from "effect";
-
+import { Effect } from "effect";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
+import { CommandProject } from "../../../command-internal/command-project.service.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
-import { OutputFlag } from "../../../command-internal/global-flags.ts";
-import { Output } from "../../../shared/output/output.service.ts";
-import {
-  encodeEnv,
-  encodeSortedJson,
-  encodeToml,
-  encodeYaml,
-} from "../../../command-internal/output.encoders.ts";
 import { mapHttpError } from "../../../command-internal/http-errors.ts";
 import {
   NetworkRestrictionsGetNetworkError,
   NetworkRestrictionsGetUnexpectedStatusError,
 } from "../network-restrictions.errors.ts";
-import { printNetworkRestrictionsStatus } from "../network-restrictions.format.ts";
 import type { NetworkRestrictionsGetFlags } from "./get.command.ts";
 
 // Note the *semicolon* in the status template — `; received: ` (vs the colon
@@ -32,57 +22,20 @@ const mapGetError = mapHttpError({
 export const networkRestrictionsGet = Effect.fn("network-restrictions.get")(function* (
   flags: NetworkRestrictionsGetFlags,
 ) {
-  const output = yield* Output;
-  const outputFlag = yield* OutputFlag;
+  const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
+  const ref = yield* resolveProjectTarget(flags);
 
-  yield* Effect.gen(function* () {
-    const ref = yield* resolveProjectTarget(flags);
-
-    yield* Effect.gen(function* () {
-      const fetching =
-        output.format === "text"
-          ? yield* output.task("Fetching network restrictions...")
-          : undefined;
-      const response = yield* api.v1.getNetworkRestrictions({ ref }).pipe(
-        Effect.tapError(() => fetching?.fail() ?? Effect.void),
-        Effect.catch(mapGetError),
-      );
-      yield* fetching?.clear ?? Effect.void;
-
-      const outputFlagFormat = Option.getOrUndefined(outputFlag);
-
-      if (outputFlagFormat === "json") {
-        yield* output.raw(encodeSortedJson(response));
-        return;
-      }
-      if (outputFlagFormat === "yaml") {
-        yield* output.raw(encodeYaml(response));
-        return;
-      }
-      if (outputFlagFormat === "toml") {
-        yield* output.raw(encodeToml(response) + "\n");
-        return;
-      }
-      if (outputFlagFormat === "env") {
-        yield* output.raw(encodeEnv(response) + "\n");
-        return;
-      }
-
-      if (output.format === "json" || output.format === "stream-json") {
-        yield* output.success("", response);
-        return;
-      }
-
-      yield* output.raw(
-        printNetworkRestrictionsStatus({
-          v4: response.config.dbAllowedCidrs,
-          v6: response.config.dbAllowedCidrsV6,
-          applied: response.status === "applied",
-        }),
-      );
-    }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
-  }).pipe(Effect.ensuring(telemetryState.flush));
+  yield* CommandProject.use((project) => project.register(ref));
+  const response = yield* ux
+    .task("Fetching network restrictions...", api.v1.getNetworkRestrictions({ ref }))
+    .pipe(Effect.catch(mapGetError));
+  return {
+    output: { ...response, message: "" as const },
+    hookData: {
+      v4: response.config.dbAllowedCidrs,
+      v6: response.config.dbAllowedCidrsV6,
+      applied: response.status === "applied",
+    },
+  };
 });

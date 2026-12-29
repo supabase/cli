@@ -34,9 +34,7 @@ const readRemoteSeeds = (session: DbSession) =>
       for (const row of rows) applied.set(String(row["path"]), String(row["hash"]));
       return applied;
     }),
-    Effect.catch((error: DbExecError) =>
-      isUndefinedTable(error) ? Effect.succeed(new Map<string, string>()) : Effect.fail(error),
-    ),
+    Effect.catchIf(isUndefinedTable, () => Effect.succeed(new Map<string, string>())),
   );
 
 const isUndefinedTable = (error: DbExecError): boolean =>

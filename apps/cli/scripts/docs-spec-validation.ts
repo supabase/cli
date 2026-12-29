@@ -59,7 +59,10 @@ const Spec = Schema.Struct({
   ),
 });
 
-class InvalidDocsSpec extends Schema.TaggedError<InvalidDocsSpec>()("InvalidDocsSpec", {
+class InvalidDocsSpec extends Schema.TaggedError<
+  InvalidDocsSpec,
+  { readonly brand: unique symbol }
+>()("InvalidDocsSpec", {
   message: Schema.String,
 }) {}
 

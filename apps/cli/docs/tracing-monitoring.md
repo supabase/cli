@@ -231,7 +231,7 @@ GROUP BY cmd ORDER BY users DESC LIMIT 40
 Caveats:
 
 - Telemetry records the command path and the flags set on the command line, with values redacted
-  unless the flag is boolean, a choice, or listed in the command's `safeFlags` (see
+  unless the flag is boolean, a choice, or annotated with `RecordTelemetryValue` (see
   [analytics.md](analytics.md)); positional arguments and free-form values are not recorded, so
   `bench` and the TypeScript target only approximate real use.
 - `device_id` counts machines, not people, short-lived CI runners inflate it, and a large share of
@@ -303,7 +303,7 @@ described above:
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `setup`, `teardown`                  | Lists of CLI arguments run untimed with the build under test. `teardown` always runs, even after a failure or timeout. |
 | `setupScope`                         | `run` (default) repeats setup and teardown for every launch; `block` starts one stack per block of two launches.       |
-| `stack`                              | Sets `SUPABASE_EXPERIMENTAL_STACK=1` on every launch of the workload, the only variable a workload can set.            |
+| `stack`                              | Sets `SUPABASE_EXPERIMENTAL_STACK_ENABLED=1` on every launch of the workload, the only variable a workload can set.    |
 | `runtime`                            | `docker` or `native`. A stack workload must pass the same `--runtime` to every `stack start`.                          |
 | `fixture`                            | A directory under `apps/cli/bench/fixtures/` copied into the project's `supabase/` directory after `init`.             |
 | `fixtureAfterSetup`                  | Like `fixture`, but copied after `setup`, so the launch finds changes that setup has not applied. Not for `block`.     |

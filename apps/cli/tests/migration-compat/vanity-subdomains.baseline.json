@@ -1,0 +1,819 @@
+{
+  "revision": "258be9c205f5a48f6b357b6fcf0a983f41e1378d",
+  "argv": ["vanity-subdomains"],
+  "cases": {
+    "get/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"custom-domain-used\",\"custom_domain\":\"example.com\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"VanitySubdomainsGetUnexpectedStatusError\",\"message\":\"unexpected vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"VanitySubdomainsGetUnexpectedStatusError\",\"message\":\"unexpected vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/unset": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"not-used\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"custom-domain-used\",\"custom_domain\":\"example.com\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_domain\": \"example.com\",\n  \"status\": \"custom-domain-used\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customdomain: example.com\nstatus: custom-domain-used\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomDomain = \"example.com\"\nStatus = \"custom-domain-used\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_DOMAIN=\"example.com\"\nSTATUS=\"custom-domain-used\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"custom-domain-used\",\"custom_domain\":\"example.com\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:58:36.313Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"VanitySubdomainsGetUnexpectedStatusError\",\"message\":\"unexpected vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:58:36.476Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"VanitySubdomainsGetUnexpectedStatusError\",\"message\":\"unexpected vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:58:36.608Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-21T16:58:36.711Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-21T16:58:36.832Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/unset": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"not-used\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:58:36.951Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"custom-domain-used\",\"custom_domain\":\"example.com\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:58:37.082Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_domain\": \"example.com\",\n  \"status\": \"custom-domain-used\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customdomain: example.com\nstatus: custom-domain-used\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomDomain = \"example.com\"\nStatus = \"custom-domain-used\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_DOMAIN=\"example.com\"\nSTATUS=\"custom-domain-used\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/ok": {
+      "exitCode": 0,
+      "stdout": "Status: custom-domain-used\nVanity subdomain: example.com\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/standalone-yaml": {
+      "exitCode": 0,
+      "stdout": "customdomain: example.com\nstatus: custom-domain-used\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/standalone-denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected vanity subdomain status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"available\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"VanitySubdomainsCheckUnexpectedStatusError\",\"message\":\"unexpected check vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"VanitySubdomainsCheckUnexpectedStatusError\",\"message\":\"unexpected check vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "check-availability/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "check-availability/json/missing": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DesiredSubdomainRequiredError\",\"message\":\"required flag(s) \\\"desired-subdomain\\\" not set\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "check-availability/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"available\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"available\": false\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "available: false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "Available = false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "AVAILABLE=\"false\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"available\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:58:39.615Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"VanitySubdomainsCheckUnexpectedStatusError\",\"message\":\"unexpected check vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:58:39.769Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"VanitySubdomainsCheckUnexpectedStatusError\",\"message\":\"unexpected check vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:58:39.920Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-21T16:58:40.030Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "check-availability/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-21T16:58:40.162Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "check-availability/stream-json/missing": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DesiredSubdomainRequiredError\",\"message\":\"required flag(s) \\\"desired-subdomain\\\" not set\"},\"timestamp\":\"2026-12-21T16:58:40.308Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "check-availability/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"available\":false,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:58:40.494Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"available\": false\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "available: false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "Available = false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "AVAILABLE=\"false\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "check-availability/text/ok": {
+      "exitCode": 0,
+      "stdout": "Subdomain example.com available: false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/check-availability",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"custom_domain\":\"example.com\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/no-consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Activate vanity subdomain example.com (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "activate/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"VanitySubdomainsActivateUnexpectedStatusError\",\"message\":\"unexpected activate vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"VanitySubdomainsActivateUnexpectedStatusError\",\"message\":\"unexpected activate vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "activate/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "activate/json/missing": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DesiredSubdomainRequiredError\",\"message\":\"required flag(s) \\\"desired-subdomain\\\" not set\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "activate/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"custom_domain\":\"example.com\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_domain\": \"example.com\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customdomain: example.com\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomDomain = \"example.com\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_DOMAIN=\"example.com\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"custom_domain\":\"example.com\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:58:42.851Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/no-consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Activate vanity subdomain example.com (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-21T16:58:42.982Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "activate/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"VanitySubdomainsActivateUnexpectedStatusError\",\"message\":\"unexpected activate vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:58:43.122Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"VanitySubdomainsActivateUnexpectedStatusError\",\"message\":\"unexpected activate vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:58:43.240Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-21T16:58:43.340Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "activate/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-21T16:58:43.448Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "activate/stream-json/missing": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DesiredSubdomainRequiredError\",\"message\":\"required flag(s) \\\"desired-subdomain\\\" not set\"},\"timestamp\":\"2026-12-21T16:58:43.567Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "activate/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"custom_domain\":\"example.com\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:58:43.686Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_domain\": \"example.com\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customdomain: example.com\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomDomain = \"example.com\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_DOMAIN=\"example.com\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/ok": {
+      "exitCode": 0,
+      "stdout": "Activated vanity subdomain at example.com\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate vanity subdomain example.com on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/vanity-subdomain/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/no-consent": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmation required: Activate vanity subdomain example.com (target: project abcdefghijklmnopqrst). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "delete/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"Deleted vanity subdomain successfully.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/no-consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Delete the vanity subdomain (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "delete/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"VanitySubdomainsDeleteUnexpectedStatusError\",\"message\":\"unexpected delete vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"VanitySubdomainsDeleteUnexpectedStatusError\",\"message\":\"unexpected delete vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"Deleted vanity subdomain successfully.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:58:46.234Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/no-consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Delete the vanity subdomain (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-21T16:58:46.360Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "delete/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"VanitySubdomainsDeleteUnexpectedStatusError\",\"message\":\"unexpected delete vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:58:46.480Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"VanitySubdomainsDeleteUnexpectedStatusError\",\"message\":\"unexpected delete vanity subdomain status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:58:46.605Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-21T16:58:46.709Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-21T16:58:46.813Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/ok": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/no-consent": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmation required: Delete the vanity subdomain (target: project abcdefghijklmnopqrst). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "delete/text/standalone-json": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the vanity subdomain on project abcdefghijklmnopqrst\nDeleted vanity subdomain successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/vanity-subdomain",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

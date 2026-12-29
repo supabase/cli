@@ -1,0 +1,16 @@
+{
+  "revision": "1968188c04144e4464190b33a3ec06ed21f7a804",
+  "argv": [
+    "--workdir",
+    "<workdir>",
+    "migration"
+  ],
+  "cases": {
+    "squash/json/merge-two": {
+      "exitCode": 0,
+      "stdout": "{\"squashedInto\":\"supabase/migrations/20240102000000_two.sql\",\"removed\":[\"supabase/migrations/20240101000000_one.sql\"],\"removeFailures\":[],\"alreadyEarliest\":false,\"isLocal\":false,\"baselinedVersion\":\"20240102000000\",\"message\":\"Migrations squashed\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Squash local migrations and update the remote migration history table on custom Postgres (<socket>:5432)\nInitialising schema...\nSeeding globals from roles.sql...\nApplying migration 20240101000000_one.sql...\nApplying migration 20240102000000_two.sql...\nSquashed local migrations to supabase/migrations/20240102000000_two.sql\nBaselining migration history to 20240102000000\n",
+      "requests": []
+    }
+  }
+}

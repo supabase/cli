@@ -1,18 +1,5 @@
 import { bold } from "./colors.ts";
-import { sortMigrationPathsByVersion } from "./migration-history.ts";
-
-/**
- * Local migration filenames are `<digits>_<name>.sql`; callers guarantee every path in
- * `localMigrations` matches, so the version capture group is always present.
- */
-const MIGRATE_FILE_PATTERN = /^([0-9]+)_(.*)\.sql$/u;
-
-/** Last path segment of `path`. */
-const baseName = (path: string): string => {
-  const normalized = path.replace(/[/\\]+$/u, "");
-  const slash = Math.max(normalized.lastIndexOf("/"), normalized.lastIndexOf("\\"));
-  return slash === -1 ? normalized : normalized.slice(slash + 1);
-};
+import { migrationVersionFromPath, sortMigrationPathsByVersion } from "./migration-history.ts";
 
 /**
  * The exact error strings so the
@@ -55,9 +42,7 @@ export function findPendingMigrations(
   let j = 0;
   while (i < remoteMigrations.length && j < sortedLocal.length) {
     const remote = remoteMigrations[i]!;
-    const filename = baseName(sortedLocal[j]!);
-    // Callers guarantee a match, so the capture group is present.
-    const local = MIGRATE_FILE_PATTERN.exec(filename)![1]!;
+    const local = migrationVersionFromPath(sortedLocal[j]!);
     if (remote === local) {
       i++;
       j++;

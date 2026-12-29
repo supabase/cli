@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import {
   ConfigProvider,
   Context,
@@ -23,6 +23,10 @@ import type {
   StackCredentials,
 } from "@supabase/stack/effect";
 
+import {
+  CommandProject,
+  commandProjectLayer,
+} from "../../src/command-internal/command-project.service.ts";
 import { CliArgs } from "../../src/shared/cli/cli-args.service.ts";
 import { commandRuntimeLayer } from "../../src/shared/runtime/command-runtime.layer.ts";
 import { CommandPlatformApi } from "../../src/auth/command-platform-api.service.ts";
@@ -122,6 +126,15 @@ export interface SetupStorageStackApiOptions {
   /** The certificate the stack saved at its last start with `api.tls`; its API serves HTTPS. */
   readonly apiTlsCert?: string;
 }
+
+/** Direct handler tests omit the executor, so complete the registered project's cache here. */
+export const withStorageProjectCompletion =
+  <F, A, E, R>(handler: (flags: F) => Effect.Effect<A, E, R>) =>
+  (flags: F) =>
+    Effect.gen(function* () {
+      const project = yield* CommandProject;
+      return yield* handler(flags).pipe(Effect.ensuring(project.drain));
+    }).pipe(Effect.provide(commandProjectLayer));
 
 const STORAGE_STACK_ID = "e".repeat(64);
 export const STORAGE_TEST_JWT_SECRET = "storage-test-jwt-secret-with-at-least-32-chars";
@@ -281,6 +294,7 @@ export function buildStorageStackApi(
         id === database.id ? Effect.succeed(database) : Effect.succeed(storage),
       list: Effect.succeed(storageEnabled ? [database, storage] : [database]),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: {
       get: Effect.succeed(
         options.apiTlsCert === undefined ? undefined : { cert: options.apiTlsCert },
@@ -425,6 +439,7 @@ export const storageTestBranch = (name: string): Record<string, unknown> => ({
   name,
   project_ref: STORAGE_TEST_BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -476,9 +491,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
       }),
     ),
   );
-  const workdirFiles = Layer.effectDiscard(writeWorkdirFiles).pipe(
-    Layer.provide(BunServices.layer),
-  );
+  const workdirFiles = Layer.effectDiscard(writeWorkdirFiles).pipe(Layer.provide(Platform.layer));
 
   const out = mockOutput({
     format: opts.format ?? "text",
@@ -507,7 +520,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
           : Effect.succeed({ ref: projectRefRef, source: "file" as const, matchesLinkedRef: true }),
     resolveForLink: () =>
       opts.linkedFails === true ? Effect.fail(notLinked()) : Effect.succeed(projectRefRef),
-    resolveOptional: () => Effect.succeed(Option.some(projectRefRef)),
+    resolveOptional: () => Effect.succeedSome(projectRefRef),
     // An explicit `--project-ref` flag takes precedence and short-circuits before
     // `linkedFails`, so a test can resolve a ref even for an "unlinked" workdir.
     promptProjectRef: () => Effect.succeed(projectRefRef),
@@ -552,8 +565,8 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
       ? linkedCache.layer
       : realLinkedProjectCache({ httpClient: recorded.httpClientLayer, cliSettings }),
     cliSettings,
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     cliConfigValuesTestLayer,
     projectRefLayer,
     recorded === undefined
@@ -577,7 +590,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
     opts.commandPath === undefined
       ? Layer.empty
       : commandRuntimeLayer(opts.commandPath).pipe(
-          Layer.provide([BunServices.layer, BunCrypto.layer]),
+          Layer.provide([Platform.layer, Platform.cryptoLayer]),
         ),
     unusedStackServices,
     stackApi.layer,

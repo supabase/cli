@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, FileSystem, Layer, Path, Ref } from "effect";
 import { schemaWritersFile } from "../src/internal/schema-writers.ts";
 import { makeDatabaseSnapshots } from "../src/services/DatabaseSnapshot.ts";
@@ -65,4 +65,4 @@ const program = Effect.scoped(
   ),
 );
 
-await Effect.runPromise(program);
+NodeRuntime.runMain(program);

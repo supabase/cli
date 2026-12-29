@@ -1,98 +1,11 @@
 import type { PgConnInput } from "./db-connection.service.ts";
+import { DATA_DUMP_EXCLUDED_SCHEMAS, MANAGED_SCHEMAS, RESERVED_ROLES } from "./supabase-managed.ts";
 
 /**
- * Pure pg_dump environment builders — no Effect or service dependencies, so the schema/role/
- * config lists and the dry-run expansion stay unit-testable in isolation. Shared by `db dump`,
+ * Pure pg_dump environment builders — no Effect or service dependencies, so the config list and
+ * the dry-run expansion stay unit-testable in isolation. Shared by `db dump`,
  * `db pull`'s initial-migra schema dump, and `migration squash`'s before/after/full dumps.
  */
-
-/** Schemas excluded from a schema dump. */
-export const INTERNAL_SCHEMAS: ReadonlyArray<string> = [
-  "information_schema",
-  "pg_*", // Wildcard pattern follows pg_dump
-  // Initialised by supabase/postgres image and owned by postgres role
-  "_analytics",
-  "_realtime",
-  "_supavisor",
-  "auth",
-  "etl",
-  "extensions",
-  "pgbouncer",
-  "realtime",
-  "storage",
-  "supabase_functions",
-  "supabase_migrations",
-  // Owned by extensions
-  "cron",
-  "dbdev",
-  "graphql",
-  "graphql_public",
-  "net",
-  "pgmq",
-  "pgsodium",
-  "pgsodium_masks",
-  "pgtle",
-  "repack",
-  "tiger",
-  "tiger_data",
-  "timescaledb_*",
-  "_timescaledb_*",
-  "topology",
-  "vault",
-];
-
-/** Schemas excluded from a data dump. */
-export const EXCLUDED_SCHEMAS: ReadonlyArray<string> = [
-  "information_schema",
-  "pg_*", // Wildcard pattern follows pg_dump
-  // Owned by extensions
-  // "cron",
-  "graphql",
-  "graphql_public",
-  // "net",
-  // "pgmq",
-  "pgsodium",
-  "pgsodium_masks",
-  "pgtle",
-  "repack",
-  "tiger",
-  "tiger_data",
-  "timescaledb_*",
-  "_timescaledb_*",
-  "topology",
-  "vault",
-  // Managed by Supabase
-  // "auth",
-  "etl",
-  "extensions",
-  "pgbouncer",
-  "realtime",
-  // "storage",
-  // "supabase_functions",
-  "supabase_migrations",
-  // TODO: Remove in a few version in favor of _supabase internal db
-  "_analytics",
-  "_realtime",
-  "_supavisor",
-];
-
-/** Roles preserved verbatim by a role dump. */
-export const RESERVED_ROLES: ReadonlyArray<string> = [
-  "anon",
-  "authenticated",
-  "authenticator",
-  "cli_login_.*",
-  "dashboard_user",
-  "pgbouncer",
-  "postgres",
-  "service_role",
-  "supabase_.*",
-  // Managed by extensions
-  "pgsodium_keyholder",
-  "pgsodium_keyiduser",
-  "pgsodium_keymaker",
-  "pgtle_admin",
-];
 
 /** Config settings preserved verbatim by a role dump. */
 export const ALLOWED_CONFIGS: ReadonlyArray<string> = [
@@ -168,7 +81,7 @@ export function buildSchemaDumpEnv(conn: PgConnInput, opt: DumpOptions): Record<
     // Must append flag because empty string results in error.
     env["EXTRA_FLAGS"] = `--schema=${opt.schema.join("|")}`;
   } else {
-    env["EXCLUDED_SCHEMAS"] = INTERNAL_SCHEMAS.join("|");
+    env["EXCLUDED_SCHEMAS"] = MANAGED_SCHEMAS.join("|");
   }
   if (!opt.keepComments) {
     env["EXTRA_SED"] = "/^--/d";
@@ -183,7 +96,7 @@ export function buildDataDumpEnv(conn: PgConnInput, opt: DumpOptions): Record<st
     env["INCLUDED_SCHEMAS"] = opt.schema.join("|");
   } else {
     env["INCLUDED_SCHEMAS"] = "*";
-    env["EXCLUDED_SCHEMAS"] = EXCLUDED_SCHEMAS.join("|");
+    env["EXCLUDED_SCHEMAS"] = DATA_DUMP_EXCLUDED_SCHEMAS.join("|");
   }
   const extraFlags: Array<string> = [];
   if (opt.columnInsert) {

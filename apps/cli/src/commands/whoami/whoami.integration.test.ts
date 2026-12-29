@@ -1,13 +1,14 @@
 import type { V1GetProfileOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto } from "@effect/platform-bun";
-import { Cause, Effect, Exit, Layer, Option, Schema, Stdio } from "effect";
+import * as Platform from "../../shared/runtime/platform.ts";
+import { Cause, Context, Effect, Exit, Layer, Option, Schema, Stdio } from "effect";
+import { OutputFlagPolicy } from "../../command-internal/output-flag-policy.ts";
 
 import { GLOBAL_OUTPUT_FORMATS } from "../../command-internal/global-flags.ts";
 import { InvalidOutputFormatError } from "../../command-internal/output-formats.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { ErrorActionabilityId } from "../../shared/telemetry/error-actionability.ts";
-import { mockOutput } from "../../../tests/helpers/mocks.ts";
+import { mockContextualAnalytics, mockOutput } from "../../../tests/helpers/mocks.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
 import {
   buildTestRuntime,
@@ -21,8 +22,16 @@ import {
   WhoamiOutputFlagUnsupportedError,
   WhoamiUnexpectedStatusError,
 } from "./whoami.errors.ts";
-import { whoamiHandler } from "./whoami.command.ts";
-import { whoami } from "./whoami.handler.ts";
+import { whoamiCommand, whoamiExecution, type WhoamiFlags } from "./whoami.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+const whoami = (flags: WhoamiFlags) =>
+  CommandExecutor.use((executor) => executor.run(whoamiExecution, flags, Layer.empty)).pipe(
+    Effect.provideService(
+      OutputFlagPolicy,
+      Option.getOrThrow(Context.getOption(whoamiCommand.annotations, OutputFlagPolicy)),
+    ),
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["whoami"])]),
+  );
 
 type Profile = typeof V1GetProfileOutput.Type;
 
@@ -50,14 +59,16 @@ function setup(opts: SetupOpts = {}) {
     network: opts.network,
   });
   const telemetry = opts.trackTelemetry ? mockTelemetryStateTracked() : undefined;
+  const analytics = mockContextualAnalytics();
   const layer = buildTestRuntime({
     out,
     api,
+    analytics,
     cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
     outputFlag: opts.outputFlag === undefined ? Option.none() : Option.some(opts.outputFlag),
     ...(telemetry === undefined ? {} : { telemetry: telemetry.layer }),
   });
-  return { layer, out, api, telemetry };
+  return { layer, out, api, telemetry, analytics };
 }
 
 function findError(exit: Exit.Exit<unknown, unknown>): unknown {
@@ -106,6 +117,28 @@ describe("whoami integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("reports a profile without a primary email as null in JSON and - in the table", () => {
+    const noEmail = { ...SAMPLE_PROFILE, primary_email: null };
+    const json = setup({ format: "json", response: noEmail });
+    const text = setup({ response: noEmail });
+    return Effect.gen(function* () {
+      yield* whoami({}).pipe(Effect.provide(json.layer));
+      yield* whoami({}).pipe(Effect.provide(text.layer));
+
+      const payload: unknown = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+        json.out.stdoutText,
+      );
+      expect(payload).toEqual({
+        id: SAMPLE_PROFILE.gotrue_id,
+        email: null,
+        username: SAMPLE_PROFILE.username,
+      });
+      expect(text.out.stdoutText.split("\n")).toContain(
+        "   5a5c1690-8f6f-4b95-b76c-97b80a8868fc | cli-owner | -     ",
+      );
+    });
+  });
+
   it.effect("emits the bare CLI identity contract for --output-format stream-json", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
@@ -125,6 +158,34 @@ describe("whoami integration", () => {
       expect(data).not.toHaveProperty("message");
       expect(data).not.toHaveProperty("gotrue_id");
       expect(data).not.toHaveProperty("primary_email");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("shows a placeholder in text mode when the account has no email", () => {
+    const { layer, out } = setup({ response: { ...SAMPLE_PROFILE, primary_email: null } });
+    return Effect.gen(function* () {
+      yield* whoami({});
+      expect(out.stdoutText.split("\n")).toContain(
+        "   5a5c1690-8f6f-4b95-b76c-97b80a8868fc | cli-owner | -     ",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("emits a null email in json mode when the account has no email", () => {
+    const { layer, out } = setup({
+      format: "json",
+      response: { ...SAMPLE_PROFILE, primary_email: null },
+    });
+    return Effect.gen(function* () {
+      yield* whoami({});
+      const payload: unknown = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+        out.stdoutText,
+      );
+      expect(payload).toEqual({
+        id: SAMPLE_PROFILE.gotrue_id,
+        email: null,
+        username: SAMPLE_PROFILE.username,
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -221,17 +282,23 @@ describe("whoami integration", () => {
 
   it.effect("routes -o table/csv through the command's unsupported-output error", () => {
     const run = (outputFlag: "table" | "csv") => {
-      const { layer, api } = setup({ outputFlag });
+      const { layer, api, analytics } = setup({ outputFlag });
       return Effect.gen(function* () {
-        const error = findError(yield* whoamiHandler({}).pipe(Effect.exit));
+        const error = findError(yield* whoami({}).pipe(Effect.exit));
         expect(error).toBeInstanceOf(WhoamiOutputFlagUnsupportedError);
         expect(error).not.toBeInstanceOf(InvalidOutputFormatError);
         expect(api.requests).toHaveLength(0);
+        expect(analytics.captured).toEqual([
+          expect.objectContaining({
+            event: "cli_command_executed",
+            properties: expect.objectContaining({ exit_code: 1 }),
+          }),
+        ]);
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
             layer,
-            commandRuntimeLayer(["whoami"]).pipe(Layer.provide(BunCrypto.layer)),
+            commandRuntimeLayer(["whoami"]).pipe(Layer.provide(Platform.cryptoLayer)),
             Stdio.layerTest({ args: Effect.succeed(["whoami", "-o", outputFlag]) }),
           ),
         ),

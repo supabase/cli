@@ -1,0 +1,70 @@
+{
+  "revision": "1968188c04144e4464190b33a3ec06ed21f7a804",
+  "argv": [
+    "--workdir",
+    "<workdir>",
+    "migration"
+  ],
+  "cases": {
+    "list/json/success": {
+      "exitCode": 0,
+      "stdout": "{\"migrations\":[{\"local\":\"20240101000000\",\"remote\":\"\",\"time\":\"2024-01-01 00:00:00\"},{\"local\":\"\",\"remote\":\"20240102000000\",\"time\":\"2024-01-02 00:00:00\"}],\"message\":\"Migrations listed\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "list/stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"migrations\":[{\"local\":\"20240101000000\",\"remote\":\"\",\"time\":\"2024-01-01 00:00:00\"},{\"local\":\"\",\"remote\":\"20240102000000\",\"time\":\"2024-01-02 00:00:00\"}],\"message\":\"Migrations listed\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-07T21:24:40.825Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "repair/json/success": {
+      "exitCode": 0,
+      "stdout": "{\"versions\":[\"20240101000000\"],\"status\":\"applied\",\"repairAll\":false,\"message\":\"Migration history repaired\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Mark 1 migration as applied on custom Postgres (<socket>:5432)\nRepaired migration history: [20240101000000] => applied\n",
+      "requests": []
+    },
+    "repair/stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"versions\":[\"20240101000000\"],\"status\":\"applied\",\"repairAll\":false,\"message\":\"Migration history repaired\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-07T21:24:43.035Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Mark 1 migration as applied on custom Postgres (<socket>:5432)\nRepaired migration history: [20240101000000] => applied\n",
+      "requests": []
+    },
+    "squash/json/success": {
+      "exitCode": 0,
+      "stdout": "{\"squashedInto\":\"supabase/migrations/20240101000000_one.sql\",\"removed\":[],\"removeFailures\":[],\"alreadyEarliest\":true,\"isLocal\":false,\"baselinedVersion\":\"20240101000000\",\"message\":\"Migrations squashed\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Squash local migrations and update the remote migration history table on custom Postgres (<socket>:5432)\nsupabase/migrations/20240101000000_one.sql is already the earliest migration.\nBaselining migration history to 20240101000000\n",
+      "requests": []
+    },
+    "squash/stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"squashedInto\":\"supabase/migrations/20240101000000_one.sql\",\"removed\":[],\"removeFailures\":[],\"alreadyEarliest\":true,\"isLocal\":false,\"baselinedVersion\":\"20240101000000\",\"message\":\"Migrations squashed\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-07T21:24:45.335Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Squash local migrations and update the remote migration history table on custom Postgres (<socket>:5432)\nsupabase/migrations/20240101000000_one.sql is already the earliest migration.\nBaselining migration history to 20240101000000\n",
+      "requests": []
+    },
+    "up/json/success": {
+      "exitCode": 0,
+      "stdout": "{\"applied\":[\"<workdir>/supabase/migrations/20240101000000_one.sql\"],\"message\":\"Migrations applied\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Apply 1 migration on custom Postgres (<socket>:5432)\nApplying migration 20240101000000_one.sql...\n",
+      "requests": []
+    },
+    "up/stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"applied\":[\"<workdir>/supabase/migrations/20240101000000_one.sql\"],\"message\":\"Migrations applied\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-07T21:24:47.463Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Apply 1 migration on custom Postgres (<socket>:5432)\nApplying migration 20240101000000_one.sql...\n",
+      "requests": []
+    },
+    "down/json/success": {
+      "exitCode": 0,
+      "stdout": "{\"version\":\"20240101000000\",\"last\":1,\"message\":\"Migrations reverted\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the database to version 20240101000000 on custom Postgres (<socket>:5432)\nResetting database to version: 20240101000000\nApplying migration 20240101000000_one.sql...\nno files matched pattern: supabase/seed.sql\n",
+      "requests": []
+    },
+    "down/stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"log\",\"level\":\"warn\",\"message\":\"no files matched pattern: supabase/seed.sql\",\"timestamp\":\"2026-12-07T21:24:49.755Z\"}\n{\"type\":\"result\",\"data\":{\"version\":\"20240101000000\",\"last\":1,\"message\":\"Migrations reverted\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-07T21:24:49.756Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the database to version 20240101000000 on custom Postgres (<socket>:5432)\nResetting database to version: 20240101000000\nApplying migration 20240101000000_one.sql...\n",
+      "requests": []
+    }
+  }
+}

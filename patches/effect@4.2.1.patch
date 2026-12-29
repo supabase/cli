@@ -1,0 +1,36 @@
+diff --git a/dist/Channel.js b/dist/Channel.js
+index b723a8f..1f4cd5c 100644
+--- a/dist/Channel.js
++++ b/dist/Channel.js
+@@ -3506,7 +3506,9 @@ export const unwrapUpstreamFailure = cause => hasUpstreamFailure(cause) ? Cause.
+  *
+  * @internal
+  */
+-export const restoreUpstreamFailure = effect => Effect.catchCause(effect, cause => Effect.failCause(unwrapUpstreamFailure(cause)));
++// Failure handlers are skipped in an interrupted fiber, so unwrap outside the
++// interruptible region or the encoded upstream failure leaks as a defect.
++export const restoreUpstreamFailure = effect => Effect.uninterruptibleMask(restore => Effect.catchCause(restore(effect), cause => Effect.failCause(unwrapUpstreamFailure(cause))));
+ /**
+  * Constructs a `Channel` from a scoped effect that will result in a
+  * `Channel` if successful.
+diff --git a/dist/cli/Param.js b/dist/cli/Param.js
+index d5315d4..76872bd 100644
+--- a/dist/cli/Param.js
++++ b/dist/cli/Param.js
+@@ -1519,14 +1519,8 @@ const parseFlag = /*#__PURE__*/Effect.fnUntraced(function* (name, primitiveType,
+       option: name
+     });
+   }
+-  if (providedValues.length > 1) {
+-    return yield* new CliError.InvalidValue({
+-      option: name,
+-      value: `${providedValues.length} occurrences`,
+-      expected: "at most 1 value",
+-      kind: "flag"
+-    });
+-  }
++  // Keeps 4.0's behaviour for a repeated single-value flag (first occurrence is used);
++  // 4.1 rejects it, which would break existing invocations.
+   const arg = providedValues[0];
+   const value = yield* Effect.mapError(primitiveType.parse(arg), error => new CliError.InvalidValue({
+     option: name,

@@ -5,7 +5,10 @@ import {
   statusCodeActionability,
 } from "../../shared/telemetry/error-actionability.ts";
 
-export class LogsInputError extends Schema.TaggedError<LogsInputError>()("LogsInputError", {
+export class LogsInputError extends Schema.TaggedError<
+  LogsInputError,
+  { readonly brand: unique symbol }
+>()("LogsInputError", {
   message: Schema.String,
 }) {
   get [ErrorActionabilityId]() {
@@ -13,7 +16,10 @@ export class LogsInputError extends Schema.TaggedError<LogsInputError>()("LogsIn
   }
 }
 
-export class LogsApiError extends Schema.TaggedError<LogsApiError>()("LogsApiError", {
+export class LogsApiError extends Schema.TaggedError<
+  LogsApiError,
+  { readonly brand: unique symbol }
+>()("LogsApiError", {
   message: Schema.String,
   status: Schema.Finite,
   reason: Schema.optionalKey(Schema.Literals(["response", "query"])),
@@ -28,13 +34,13 @@ export class LogsApiError extends Schema.TaggedError<LogsApiError>()("LogsApiErr
   }
 }
 
-export class LogsClipboardError extends Schema.TaggedError<LogsClipboardError>()(
-  "LogsClipboardError",
-  {
-    reason: Schema.Literals(["unavailable", "failed", "timeout"]),
-    message: Schema.String,
-  },
-) {
+export class LogsClipboardError extends Schema.TaggedError<
+  LogsClipboardError,
+  { readonly brand: unique symbol }
+>()("LogsClipboardError", {
+  reason: Schema.Literals(["unavailable", "failed", "timeout"]),
+  message: Schema.String,
+}) {
   get [ErrorActionabilityId]() {
     return this.reason === "unavailable"
       ? actionability.toolNotInstalled

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Effect, Layer } from "effect";
 import { Command } from "effect/cli";
 import { mockAnalytics, mockOutput } from "../../../../tests/helpers/mocks.ts";
@@ -48,8 +48,8 @@ describe("completion zsh", () => {
       const layer = Layer.mergeAll(
         out.layer,
         mockAnalytics().layer,
-        BunServices.layer,
-        BunCrypto.layer,
+        Platform.layer,
+        Platform.cryptoLayer,
         processControlLayer,
       );
       return Effect.gen(function* () {
@@ -65,8 +65,8 @@ describe("completion zsh", () => {
     const layer = Layer.mergeAll(
       out.layer,
       analytics.layer,
-      BunServices.layer,
-      BunCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       processControlLayer,
     );
     return Effect.gen(function* () {

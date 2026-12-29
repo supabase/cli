@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, it } from "@effect/vitest";
 import {
   ConfigProvider,
@@ -237,6 +237,10 @@ function mockDockerSpawner() {
           stderr: Stream.fromIterable(stderr.map((line) => encoder.encode(`${line}\n`))),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(exitCode),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -309,8 +313,8 @@ describe("start container env precedence goldens", () => {
           unusedStackServices,
           cliConfigValuesTestLayer,
           Layer.succeed(ConfigEnvPins, fixture.shellEnv ?? {}),
-          BunServices.layer,
-          BunCrypto.layer,
+          Platform.layer,
+          Platform.cryptoLayer,
           out.layer,
           mockCommandSettings({ workdir }),
           mockTelemetryStateTracked().layer,
@@ -391,7 +395,7 @@ describe("start container env precedence goldens", () => {
         yield* Effect.promise(() =>
           ctx.expect(goldenText).toMatchFileSnapshot(`${GOLDEN_DIR}/${fixture.golden}.json`),
         );
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
   }
 });

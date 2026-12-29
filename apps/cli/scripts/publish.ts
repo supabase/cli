@@ -1,10 +1,16 @@
 import { $ } from "bun";
+import { createHash } from "node:crypto";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
-import { Console, Data, Effect, Fiber, FileSystem, Layer, Path, Predicate } from "effect";
+import { Console, Data, Effect, Fiber, FileSystem, Layer, Path, Predicate, Schedule } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import { waitUntilInstallable } from "./npm-registry.ts";
+import {
+  classifyPublishFailure,
+  type PackageVersion,
+  verifyPublishedIntegrity,
+  waitUntilInstallable,
+} from "./npm-registry.ts";
 import { isPublishableNpmTag, PUBLISHABLE_NPM_TAGS_HINT } from "./release-channels.ts";
 
 const PLATFORM_PACKAGES = [
@@ -44,8 +50,6 @@ class RegistryProbeFailed extends Data.TaggedError("RegistryProbeFailed")<{
 const step = <A>(run: () => PromiseLike<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => new PublishStepFailed({ cause }) });
 
-// Used as both a pre-flight skip check and post-failure reconciliation, since a publish can
-// fail with E403 when the registry CDN cache lags behind an already-succeeded publish.
 const isAlreadyPublished = Effect.fnUntraced(function* (
   registryUrl: string,
   name: string,
@@ -60,10 +64,24 @@ const isAlreadyPublished = Effect.fnUntraced(function* (
   });
 });
 
-type PublishResult = "published" | "skipped";
+const capturedOutput = (cause: unknown, stream: "stdout" | "stderr") =>
+  Predicate.hasProperty(cause, stream) ? String(cause[stream]) : "";
 
-// Skips a version already on the registry — checked before publishing and again after a
-// publish-time conflict — and lets any other failure propagate.
+const failureKind = (error: PublishStepFailed) =>
+  classifyPublishFailure(
+    `${capturedOutput(error.cause, "stdout")}\n${capturedOutput(error.cause, "stderr")}`,
+  );
+
+// npm can answer 5xx after it has already accepted the upload; the retry then reports the version
+// as already on the registry, which the caller verifies by checksum.
+const PUBLISH_RETRY = Schedule.max([Schedule.exponential("10 seconds"), Schedule.recurs(4)]);
+
+/* "skipped": the version was already readable before this run published it, which includes a
+   fresh dispatch that rebuilt different bytes on purpose (see docs/release-process.md).
+   "reconciled": this run's publish failed but npm holds the version, possibly from an earlier
+   attempt's upload, so the caller must verify its checksum. Other failures propagate. */
+type PublishResult = "published" | "skipped" | "reconciled";
+
 const publishPackage = Effect.fnUntraced(function* (opts: {
   registryUrl: string;
   name: string;
@@ -85,19 +103,64 @@ const publishPackage = Effect.fnUntraced(function* (opts: {
       cwd,
     ),
   ).pipe(
+    Effect.tapError((error) =>
+      failureKind(error) === "transient"
+        ? Console.log(`  ${label} hit a transient registry error.`)
+        : Effect.void,
+    ),
+    Effect.retry({ schedule: PUBLISH_RETRY, while: (error) => failureKind(error) === "transient" }),
     Effect.andThen(Console.log(`  ${label} published.`)),
     Effect.as<PublishResult>("published"),
     Effect.catchTag("PublishStepFailed", (error) =>
       Effect.gen(function* () {
+        if (failureKind(error) === "already-on-registry") {
+          yield* Console.log(`  [skip] npm reports ${label} is already on the registry.`);
+          return "reconciled" satisfies PublishResult;
+        }
         if (yield* isAlreadyPublished(registryUrl, name, version)) {
-          yield* Console.log(
-            `  [skip] ${label} reported a conflict but is now present on the registry; treating as success.`,
-          );
-          return "skipped" satisfies PublishResult;
+          yield* Console.log(`  [skip] ${label} failed to publish but is now on the registry.`);
+          return "reconciled" satisfies PublishResult;
         }
         return yield* error;
       }),
     ),
+  );
+});
+
+// Packs the way `pnpm publish` does, so the integrity is comparable with the registry's.
+const localIntegrity = Effect.fnUntraced(function* (cwd: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-publish-verify-" });
+  yield* step(() => $`pnpm pack --pack-destination ${dir}`.cwd(cwd).quiet());
+  const [tarball] = (yield* fs.readDirectory(dir)).filter((file) => file.endsWith(".tgz"));
+  if (tarball === undefined) {
+    return yield* new PublishStepFailed({
+      cause: new Error(`pnpm pack wrote no tarball in ${cwd}`),
+    });
+  }
+  const bytes = yield* fs.readFile(path.join(dir, tarball));
+  return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+}, Effect.scoped);
+
+/* A re-run must not accept a version an earlier attempt published from different bytes. Call once
+   the packages are installable: npm hides a staged version from reads until then. */
+const verifyReconciled = Effect.fnUntraced(function* (
+  registryUrl: string,
+  reconciled: ReadonlyArray<PackageVersion & { readonly cwd: string }>,
+) {
+  // Concurrent so the per-package read budgets overlap instead of adding up inside the job timeout.
+  yield* Effect.forEach(
+    reconciled,
+    Effect.fnUntraced(function* (pkg) {
+      yield* verifyPublishedIntegrity({
+        registryUrl,
+        pkg,
+        localIntegrity: yield* localIntegrity(pkg.cwd),
+      });
+      yield* Console.log(`  ${pkg.name}@${pkg.version} on the registry matches this build.`);
+    }),
+    { concurrency: 4, discard: true },
   );
 });
 
@@ -143,18 +206,20 @@ const main = Effect.gen(function* () {
     }
   }
 
+  const platforms = PLATFORM_PACKAGES.map((pkg) => ({
+    name: `@supabase/${pkg}`,
+    version: umbrellaVersion,
+    cwd: path.join(root, "packages", pkg),
+  }));
+
   yield* Console.log("Publishing platform packages...");
   /* Detached so a failed job fails the run without cancelling its siblings; callers observe
      completion with Fiber.joinAll. */
   const platformResults = yield* Fiber.joinAll(
-    yield* Effect.forEach(PLATFORM_PACKAGES, (pkg) =>
-      publishPackage({
-        registryUrl,
-        name: `@supabase/${pkg}`,
-        version: umbrellaVersion,
-        cwd: path.join(root, "packages", pkg),
-        extraFlags: ["--access", "public"],
-      }).pipe(Effect.forkDetach({ startImmediately: true })),
+    yield* Effect.forEach(platforms, (pkg) =>
+      publishPackage({ registryUrl, ...pkg, extraFlags: ["--access", "public"] }).pipe(
+        Effect.forkDetach({ startImmediately: true }),
+      ),
     ),
   );
 
@@ -164,12 +229,13 @@ const main = Effect.gen(function* () {
     yield* Console.log("\nWaiting for platform packages to become installable...");
     yield* waitUntilInstallable({
       registryUrl,
-      packages: PLATFORM_PACKAGES.map((pkg) => ({
-        name: `@supabase/${pkg}`,
-        version: umbrellaVersion,
-      })),
+      packages: platforms,
       onInstallable: ({ name, version }) => Console.log(`  ${name}@${version} is installable.`),
     });
+    yield* verifyReconciled(
+      registryUrl,
+      platforms.filter((_, index) => platformResults[index] === "reconciled"),
+    );
   }
 
   yield* Console.log("\nBuilding umbrella package shim...");
@@ -187,19 +253,32 @@ const main = Effect.gen(function* () {
     version: umbrellaVersion,
     cwd: cliDir,
   });
+  if (!dryRun && umbrellaResult === "reconciled") {
+    const umbrella = { name: umbrellaName, version: umbrellaVersion, cwd: cliDir };
+    yield* waitUntilInstallable({
+      registryUrl,
+      packages: [umbrella],
+      onInstallable: () => Effect.void,
+    });
+    yield* verifyReconciled(registryUrl, [umbrella]);
+  }
 
   const results = [...platformResults, umbrellaResult];
   const publishedCount = results.filter((r) => r === "published").length;
   const skippedCount = results.filter((r) => r === "skipped").length;
+  const reconciledCount = results.filter((r) => r === "reconciled").length;
 
-  yield* Console.log(`\nPublished: ${publishedCount}, Skipped: ${skippedCount}.`);
+  yield* Console.log(
+    `\nPublished: ${publishedCount}, Skipped: ${skippedCount}, Reconciled: ${reconciledCount}.`,
+  );
 
-  // All-skipped is ambiguous: it may mean a downstream-only retry (bytes already on npm) or that
-  // today's commits silently didn't ship a new version. Warn loudly so a human can decide whether
-  // to re-cut via workflow_dispatch.
+  // Nothing published is ambiguous: it may mean a downstream-only retry (bytes already on npm), an
+  // earlier attempt of this release that npm accepted (reconciled), or today's commits silently
+  // not shipping a new version. Warn loudly so a human can decide whether to re-cut.
   if (publishedCount === 0) {
     yield* Console.warn(
-      `\n[warn] No packages were published — every package was already on the registry at ${umbrellaVersion}.\n` +
+      `\n[warn] No packages were published by this run — every package was already on the registry at ${umbrellaVersion},\n` +
+        `       possibly from an earlier attempt of this release.\n` +
         `       If today's commits were expected to ship, the version did not advance.\n` +
         `       Re-cut as a fresh version via the Release workflow (workflow_dispatch).`,
     );

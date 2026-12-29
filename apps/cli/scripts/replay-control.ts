@@ -8,10 +8,10 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-export class ReplayControlError extends Schema.TaggedError<ReplayControlError>()(
-  "ReplayControlError",
-  { step: Schema.String, message: Schema.String },
-) {}
+export class ReplayControlError extends Schema.TaggedError<
+  ReplayControlError,
+  { readonly brand: unique symbol }
+>()("ReplayControlError", { step: Schema.String, message: Schema.String }) {}
 
 export interface ControlCall {
   readonly method: "DELETE" | "POST";

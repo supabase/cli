@@ -11,8 +11,10 @@ import { managementApiRuntimeLayer } from "../../../../command-internal/manageme
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { computeList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -21,6 +23,13 @@ const config = {
 export type ComputeListFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const computeListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see which compute apps the project has",
+      "check which compute is deployed and which is only in config",
+    ],
+    keywords: ["deployed", "apps", "inventory"],
+  }),
   Command.withDescription(
     "List this project's compute, deployed or not: the union of the project config file's entries and what the Compute API reports.",
   ),
@@ -46,4 +55,5 @@ export const computeListCommand = Command.make("list", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

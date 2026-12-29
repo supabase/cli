@@ -134,6 +134,12 @@ exists with the wrong bytes fails the sync immediately — that's corruption, no
 GitHub is the primary mirror — but a host that can only reach S3 would otherwise fail
 verification with no fallback.
 
+It also waits, bounded, for the pin's `upstreamImage` tag at its source registry: a slim release
+can publish minutes before that tag reaches Docker Hub, and a bump pinning it would fail every
+image pull in CI. Only the source is checked, because `mirror-template-images.yml` backfills the
+ECR and GHCR copies of a third-party image only after the bump lands, and the CLI falls back to
+the source when a mirror lacks the tag.
+
 ### Hotfix and upgrade pickup
 
 The catalog PRs below keep the catalog, and so legacy mode and the `bundled` pins, current. In
@@ -215,9 +221,9 @@ the manual invocation below. The fallback, if the push or PR step fails, is a do
 by `apps/cli/scripts/render-service-dockerfile.ts` — the release itself is already committed by
 then, so a failure here means "open the pull request by hand", not "republish".
 
-Each opened or rewritten PR is approved by `supabase-oss` and set to auto-merge by
-`bot-pr-auto-merge.yml`, which handles every Dependabot and release-app PR against `develop`, so a green PR enters
-the merge queue without a human review. `supabase-oss` co-owns the bot-updated files in
+Each opened or rewritten PR is approved by `supabase-oss` and set to auto-merge by the hourly
+`bot-pr-auto-merge.yml` sweep, which handles routine Dependabot and release-app PRs (`slim-bump/*`, `slim-hotfix/*`) against `develop`, so a green PR
+enters the merge queue without a human review. A push by anyone other than the bot removes the approval and auto-merge. To hold a bot PR, add the `do not merge` label, mark it draft, or dismiss `supabase-oss`'s approval: the sweep then withdraws its approval, auto-merge and queue entry and never re-approves (turning off auto-merge alone is not a hold). `supabase-oss` co-owns the bot-updated files in
 `.github/CODEOWNERS` because the app cannot approve its own PR. The approval token lives in the
 `auto-approve` environment, which only deploys from the default branch, so a workflow on any other
 branch cannot approve with it.

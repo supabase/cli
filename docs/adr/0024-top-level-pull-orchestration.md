@@ -89,7 +89,7 @@ its existing standalone-command emission stays only in that command's own top-le
   `skipFinishedLine`), which suppresses the internal "Update remote migration history table?"
   prompt for a caller whose own confirmation already covers it.
 - `migration fetch`: `runMigrationFetch(input)`, taking an explicit `{ flags, target,
-assumeYes? }` rather than deriving its target from raw CLI args (`resolveDbTargetFlags`),
+  assumeYes? }` rather than deriving its target from raw CLI args (`resolveDbTargetFlags`),
   which an in-process caller has no argv to feed. `assumeYes` is required here, not cosmetic:
   `migrationConfirm` prompts regardless of `output.format` with a 10-minute stdin timeout —
   without an override, `pull --output-format json` on a TTY would hang waiting for input no
@@ -172,7 +172,7 @@ change to an existing array.
   orchestrate here until one is built.
 - **`--declarative` passthrough for the db step.** `pull`'s own db-step invocation always runs in
   migration mode; a user who wants a declarative pull from a linked project still runs `db pull
---declarative` directly. Adding a passthrough flag is a small, independent follow-up, not part of
+  --declarative` directly. Adding a passthrough flag is a small, independent follow-up, not part of
   this design.
 - **Real db/functions dry-run previews.** Both steps get a qualitative confirmation line (Decision
   4), not a computed diff — neither has preview machinery of its own to build on, and building one

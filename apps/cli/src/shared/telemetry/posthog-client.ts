@@ -10,15 +10,19 @@ import {
 import { PostHog, type PostHogOptions } from "posthog-node";
 
 const EXIT_DELAY_CAP_MS = 2_000;
+const FLAG_REQUEST_TIMEOUT_MS = 2_000;
 
 type PostHogFetch = NonNullable<PostHogOptions["fetch"]>;
 type PostHogFetchOptions = Parameters<PostHogFetch>[1];
 type PostHogFetchResponse = Awaited<ReturnType<PostHogFetch>>;
 
+// The SDK's capture sender requires a `results` object in a successful reply.
+const DELIVERED_BODY = `{"results":{}}`;
+
 const delivered: PostHogFetchResponse = {
   status: 200,
-  text: () => Promise.resolve(""),
-  json: () => Promise.resolve({}),
+  text: () => Promise.resolve(DELIVERED_BODY),
+  json: () => new Response(DELIVERED_BODY).json(),
 };
 
 function toPostHogResponse(
@@ -81,6 +85,8 @@ export const scopedPosthogClient = Effect.fnUntraced(function* (apiKey: string, 
         flushAt: 1,
         flushInterval: 0,
         requestTimeout: EXIT_DELAY_CAP_MS,
+        featureFlagsRequestTimeoutMs: FLAG_REQUEST_TIMEOUT_MS,
+        featureFlagsRequestMaxRetries: 0,
         fetch: (url, options) =>
           posthogFetch(url, {
             ...options,
@@ -89,6 +95,8 @@ export const scopedPosthogClient = Effect.fnUntraced(function* (apiKey: string, 
               : shutdown.signal,
           }),
       });
+      // Without a listener the SDK prints batches lost to replies it cannot read.
+      client.on("error", () => {});
       return { client, shutdown };
     }),
     ({ client, shutdown }) =>

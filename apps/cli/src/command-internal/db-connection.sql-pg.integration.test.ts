@@ -6,16 +6,40 @@
  */
 import * as net from "node:net";
 import * as tls from "node:tls";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Duration, Effect, FileSystem, Layer, Path } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Sink,
+  Stdio,
+} from "effect";
+import { CliOutput, Command } from "effect/cli";
 
 import {
   KONG_LOCAL_TLS_CERT,
   KONG_LOCAL_TLS_KEY,
 } from "../commands/start/templates/kong-local-tls.ts";
-import { mockOutput } from "../../tests/helpers/mocks.ts";
+import {
+  mockAnalytics,
+  mockOutput,
+  mockProcessControl,
+  mockRuntimeInfo,
+  mockTelemetryRuntime,
+  mockTty,
+  processEnvLayer,
+} from "../../tests/helpers/mocks.ts";
+import { rootCommand } from "../cli/root.ts";
+import { CliArgs } from "../shared/cli/cli-args.service.ts";
+import { legacyProjectStateLayer } from "../shared/config/legacy-project-state.layer.ts";
+import { textCliOutputFormatter } from "../shared/output/text-formatter.ts";
 import { SUGGEST_ENV_VAR, SUGGEST_LOCAL_STACK } from "./connect-errors.ts";
+import { parseConnectionString } from "./db-config.parse.ts";
 import type { DbConnectError, DbExecError } from "./db-connection.errors.ts";
 import { type DbSession, type PgConnInput, DbConnection } from "./db-connection.service.ts";
 import { acquirePgPool, dbConnectionLayer, PgBatchQuery } from "./db-connection.sql-pg.layer.ts";
@@ -58,7 +82,7 @@ const connectFailure = (
         Effect.mapError(() => new Error("expected the connection to fail")),
         Effect.orDie,
       );
-  }).pipe(Effect.provide(dbConnectionLayer.pipe(Layer.provide(BunServices.layer))));
+  }).pipe(Effect.provide(dbConnectionLayer.pipe(Layer.provide(Platform.layer))));
 
 /** A TCP port that is guaranteed closed: bind an ephemeral port, then release it. */
 const acquireClosedPort = (): Effect.Effect<number> =>
@@ -147,6 +171,20 @@ const PARSE_COMPLETE = wireMessage("1", Buffer.alloc(0));
 const BIND_COMPLETE = wireMessage("2", Buffer.alloc(0));
 const NO_DATA = wireMessage("n", Buffer.alloc(0));
 const EMPTY_QUERY = wireMessage("I", Buffer.alloc(0));
+/* One int4 column named `x` (RowDescription) holding `1` (DataRow), as `select 1 as x` returns. */
+const ROW_DESCRIPTION_X = (() => {
+  const body = Buffer.alloc(2 + 2 + 18);
+  body.writeInt16BE(1, 0);
+  body.write("x\0", 2, "utf8");
+  body.writeInt32BE(0, 4);
+  body.writeInt16BE(0, 8);
+  body.writeInt32BE(23, 10);
+  body.writeInt16BE(4, 14);
+  body.writeInt32BE(-1, 16);
+  body.writeInt16BE(0, 20);
+  return wireMessage("T", body);
+})();
+const DATA_ROW_ONE = wireMessage("D", Buffer.from([0, 1, 0, 0, 0, 1, 0x31]));
 
 /**
  * A fake Postgres server that completes an auth-less startup handshake, answers every
@@ -158,19 +196,25 @@ const EMPTY_QUERY = wireMessage("I", Buffer.alloc(0));
  * followed by a 28000 rejection (`pg_hba` with only `hostnossl` entries), or `S` with a real
  * handshake followed by a successful startup (a server that accepts TLS). `rejectPlaintext`
  * answers a plaintext startup with 28000 too (`pg_hba` with no entry for the client at all).
+ * `returnsRow` answers every extended-protocol batch with one row, `x = 1`.
  */
 const fakeStartupServer = (
   sslReply: "N" | "S-then-hangup" | "hangup" | "S-then-28000" | "S-then-ok" = "N",
-  { rejectPlaintext = false }: { readonly rejectPlaintext?: boolean } = {},
+  {
+    rejectPlaintext = false,
+    returnsRow = false,
+  }: { readonly rejectPlaintext?: boolean; readonly returnsRow?: boolean } = {},
 ): Effect.Effect<{
   readonly port: number;
   readonly close: () => void;
   readonly sawSslRequest: () => boolean;
   readonly connectionCount: () => number;
+  readonly startupParams: () => Record<string, string>;
 }> =>
   Effect.callback((resume) => {
     let sawSslRequest = false;
     let connectionCount = 0;
+    let startupParams: Record<string, string> = {};
     const server = net.createServer((socket) => {
       connectionCount += 1;
       let sawStartup = false;
@@ -232,6 +276,10 @@ const fakeStartupServer = (
               return;
             } else {
               sawStartup = true;
+              const fields = pending.toString("utf8", 8, length - 1).split("\0");
+              startupParams = {};
+              for (let i = 0; i + 1 < fields.length; i += 2)
+                startupParams[fields[i] ?? ""] = fields[i + 1] ?? "";
               socket.write(Buffer.concat([AUTHENTICATION_OK, READY_FOR_QUERY]));
             }
             pending = pending.subarray(length);
@@ -244,6 +292,27 @@ const fakeStartupServer = (
           pending = pending.subarray(length + 1);
           if (type === "Q") {
             socket.write(Buffer.concat([commandComplete("SELECT 1"), READY_FOR_QUERY]));
+          } else if (type === "S") {
+            socket.write(
+              Buffer.concat(
+                returnsRow
+                  ? [
+                      PARSE_COMPLETE,
+                      BIND_COMPLETE,
+                      ROW_DESCRIPTION_X,
+                      DATA_ROW_ONE,
+                      commandComplete("SELECT 1"),
+                      READY_FOR_QUERY,
+                    ]
+                  : [
+                      PARSE_COMPLETE,
+                      BIND_COMPLETE,
+                      NO_DATA,
+                      commandComplete("SELECT 0"),
+                      READY_FOR_QUERY,
+                    ],
+              ),
+            );
           }
         }
       });
@@ -260,6 +329,7 @@ const fakeStartupServer = (
           close: () => server.close(),
           sawSslRequest: () => sawSslRequest,
           connectionCount: () => connectionCount,
+          startupParams: () => startupParams,
         }),
       );
     });
@@ -632,7 +702,7 @@ describe("dbConnectionLayer exec failures", () => {
               Effect.orDie,
             );
         }).pipe(
-          Effect.provide(dbConnectionLayer.pipe(Layer.provide(BunServices.layer))),
+          Effect.provide(dbConnectionLayer.pipe(Layer.provide(Platform.layer))),
           Effect.ensuring(Effect.sync(server.close)),
         );
         expect(error._tag).toBe("DbExecError");
@@ -678,7 +748,7 @@ describe("dbConnectionLayer extended batches", () => {
       return yield* use(session);
     }).pipe(
       Effect.scoped,
-      Effect.provide(dbConnectionLayer.pipe(Layer.provide(BunServices.layer))),
+      Effect.provide(dbConnectionLayer.pipe(Layer.provide(Platform.layer))),
       Effect.ensuring(Effect.sync(server.close)),
     );
 
@@ -878,7 +948,7 @@ describe("dbConnectionLayer extended batches", () => {
         client.release(new Error("done"));
       }).pipe(
         Effect.scoped,
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
         Effect.ensuring(Effect.sync(server.close)),
       );
     }),
@@ -937,11 +1007,87 @@ describe("acquirePgPool", () => {
           expect(pool.ending).toBe(false);
           expect(pool.ended).toBe(false);
           yield* Effect.tryPromise(() => pool.query("select 1"));
-        }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+        }).pipe(Effect.scoped, Effect.provide(Platform.layer));
 
         expect(acquired?.ending).toBe(true);
         expect(acquired?.ended).toBe(true);
       }).pipe(Effect.ensuring(Effect.sync(server.close)));
+    }),
+  );
+
+  it.live("names the session from PGAPPNAME when the connection sets no name", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* acquirePgPool(
+        {
+          host: "127.0.0.1",
+          port: server.port,
+          user: "postgres",
+          password: "postgres",
+          database: "postgres",
+          sslmode: "disable",
+        },
+        { isLocal: true, dnsResolver: "native" },
+      ).pipe(
+        Effect.scoped,
+        Effect.provide([
+          Platform.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "my-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.startupParams().application_name).toBe("my-probe");
+    }),
+  );
+
+  it.live("names the session from the connection string over PGAPPNAME", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* Effect.gen(function* () {
+        const parsed = yield* parseConnectionString(
+          `postgres://postgres:postgres@127.0.0.1:${server.port}/postgres?sslmode=disable&application_name=url-probe`,
+          (name) => (name === "PGAPPNAME" ? "env-probe" : undefined),
+        );
+        if (parsed === undefined) return expect.unreachable("the URL should parse");
+        yield* acquirePgPool(parsed, { isLocal: true, dnsResolver: "native" }).pipe(Effect.scoped);
+      }).pipe(
+        Effect.provide([
+          Platform.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "env-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.startupParams().application_name).toBe("url-probe");
+    }),
+  );
+
+  it.live("names the raw query session from PGAPPNAME too", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* Effect.gen(function* () {
+        const conn = yield* DbConnection;
+        const session = yield* conn.connect(
+          {
+            host: "127.0.0.1",
+            port: server.port,
+            user: "postgres",
+            password: "postgres",
+            database: "postgres",
+            sslmode: "disable",
+          },
+          { isLocal: true, dnsResolver: "native" },
+        );
+        yield* session.queryRaw("select 1");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide([
+          dbConnectionLayer.pipe(Layer.provide(Platform.layer)),
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "raw-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.connectionCount()).toBe(2);
+      expect(server.startupParams().application_name).toBe("raw-probe");
     }),
   );
 });
@@ -979,7 +1125,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
         yield* Effect.tryPromise(() => pool.query("select 1"));
       }).pipe(
         Effect.scoped,
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
         Effect.ensuring(Effect.sync(server.close)),
       );
       expect(server.sawSslRequest()).toBe(false);
@@ -1007,7 +1153,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
           yield* Effect.tryPromise(() => pool.query("select 1"));
         }).pipe(
           Effect.scoped,
-          Effect.provide(BunServices.layer),
+          Effect.provide(Platform.layer),
           Effect.ensuring(Effect.sync(server.close)),
         );
         expect(server.sawSslRequest()).toBe(false);
@@ -1035,7 +1181,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
           yield* Effect.tryPromise(() => pool.query("select 1"));
         }).pipe(
           Effect.scoped,
-          Effect.provide(BunServices.layer),
+          Effect.provide(Platform.layer),
           Effect.ensuring(Effect.sync(server.close)),
         );
         expect(server.sawSslRequest()).toBe(false);
@@ -1061,7 +1207,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
           yield* Effect.tryPromise(() => pool.query("select 1"));
         }).pipe(
           Effect.scoped,
-          Effect.provide(BunServices.layer),
+          Effect.provide(Platform.layer),
           Effect.ensuring(Effect.sync(server.close)),
         );
         expect(server.sawSslRequest()).toBe(false);
@@ -1119,7 +1265,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
         yield* Effect.tryPromise(() => pool.query("select 1"));
       }).pipe(
         Effect.scoped,
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
         Effect.ensuring(Effect.sync(server.close)),
       );
       expect(server.sawSslRequest()).toBe(false);
@@ -1152,7 +1298,7 @@ describe("a non-local plaintext-only target follows libpq sslmode semantics", ()
       );
       yield* Effect.tryPromise(() => pool.query("select 1"));
       return out.messages.filter((message) => message.type === "warn").map((m) => m.message);
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(BunServices.layer, out.layer)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Platform.layer, out.layer)));
   };
 
   it.live("tries TLS, then connects in plaintext with a warning when sslmode is unset", () =>
@@ -1311,5 +1457,57 @@ describe("a non-local plaintext-only target follows libpq sslmode semantics", ()
       expect(server.sawSslRequest()).toBe(false);
       expect(warnings).toEqual([]);
     }),
+  );
+
+  it.live("keeps the warning off stdout for `db query -o json`", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-query-o-json-" });
+      const server = yield* fakeStartupServer("N", { returnsRow: true });
+      const stdout: Array<string> = [];
+      const stderr: Array<string> = [];
+      const capture = (chunks: Array<string>) =>
+        Sink.forEach((chunk: string | Uint8Array) =>
+          Effect.sync(() => {
+            chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+          }),
+        );
+      const args = [
+        "db",
+        "query",
+        "select 1 as x",
+        "--read-only",
+        `--remote=postgres://postgres:postgres@127.0.0.1:${server.port}/postgres`,
+        "-o",
+        "json",
+        "--agent",
+        "no",
+        "--workdir",
+        home,
+      ];
+      yield* Command.runWith(rootCommand, { version: "0.0.0-test" })(args).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            CliOutput.layer(textCliOutputFormatter()),
+            Layer.succeed(CliArgs, { args }),
+            Platform.layer,
+            Platform.cryptoLayer,
+            legacyProjectStateLayer.pipe(Layer.provide([Platform.layer, Platform.cryptoLayer])),
+            mockRuntimeInfo(),
+            mockAnalytics().layer,
+            mockTelemetryRuntime({ configDir: home }),
+            mockTty(),
+            mockProcessControl().layer,
+            /* A non-loopback stack host keeps a 54320/54322 listen port from reading as the local stack. */
+            processEnvLayer({ SUPABASE_HOME: home, SUPABASE_SERVICES_HOSTNAME: "stack.invalid" }),
+            Stdio.layerTest({ stdout: () => capture(stdout), stderr: () => capture(stderr) }),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.sawSslRequest()).toBe(true);
+      expect(JSON.parse(stdout.join(""))).toEqual([{ x: 1 }]);
+      expect(stderr.join("")).toContain(TLS_FALLBACK_WARNING);
+    }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });

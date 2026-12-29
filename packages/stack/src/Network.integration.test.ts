@@ -42,11 +42,13 @@ const makeTestNetwork = (options: {
   readonly runtime: Network.NetworkRuntime;
   readonly state: StackNamespace.Interface;
   readonly onAccess?: HttpAccessSink | undefined;
+  readonly listenAddress?: StackNamespace.ListenAddress | undefined;
 }) =>
   Layer.build(
     Network.layer({
       stackId: options.stackId,
       runtime: options.runtime,
+      ...(options.listenAddress === undefined ? {} : { listenAddress: options.listenAddress }),
       ...(options.onAccess === undefined ? {} : { onAccess: options.onAccess }),
     }).pipe(Layer.provide(Layer.succeed(StackNamespace.Service, options.state))),
   ).pipe(Effect.map((context) => Context.get(context, Network.Service)));
@@ -787,6 +789,7 @@ const emailTemplates = (
   runtime: Network.NetworkRuntime,
   onAccess?: HttpAccessSink,
   apiTls?: NonNullable<StackNamespace.SavedStack["apiTls"]>,
+  listenAddress?: StackNamespace.ListenAddress,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -832,7 +835,7 @@ const emailTemplates = (
         yield* Effect.addFinalizer(() => network.releaseStack.pipe(Effect.ignore));
         return { namespace, port: binding.port };
       });
-    const network = yield* makeTestNetwork({ stackId, runtime, state, onAccess });
+    const network = yield* makeTestNetwork({ stackId, runtime, state, onAccess, listenAddress });
     const { namespace, port } = yield* serve(network);
     return {
       root,
@@ -1047,7 +1050,7 @@ it.live("never serves a link or directory escaping the root, or a FIFO, at a tem
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-/* The open-and-verify step on POSIX; Windows checks its handle through `bun:ffi` instead. */
+/* Creating symlinks on Windows needs a privilege CI runners lack. */
 it.live.skipIf(process.platform === "win32")(
   "refuses a resolved template path whose final file was swapped for a link",
   () =>
@@ -1351,71 +1354,119 @@ const localTls = Effect.gen(function* () {
   };
 });
 
-for (const runtime of ["docker", "native"] as const)
-  it.live(`serves the ${runtime} API over TLS and runtimes plain HTTP on the same port`, () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const tls = yield* localTls;
-        const { port, namespace } = yield* emailTemplates(runtime, undefined, tls);
-        const host = yield* namespace.address("http", "host");
-        const inside = yield* namespace.address("http", "runtime");
-        expect(host).toMatchObject({ host: "127.0.0.1", port, scheme: "https" });
-        expect(inside).toMatchObject({
-          host: runtime === "native" ? "127.0.0.1" : DOCKER_HOST_ALIAS,
-          port,
-        });
-        expect(inside.scheme).toBeUndefined();
-
-        const get = (path: string, ...lines: Array<string>) => [
-          `GET ${path} HTTP/1.1`,
-          ...lines,
-          "Connection: close",
-        ];
-        const at = `Host: host.supabase.internal:${port}`;
-        const secure = yield* rawHead(port, get("/auth/v1/health", `Host: localhost:${port}`), {
-          ca: tls.cert,
-        });
-        expect(secure).toMatch(/^HTTP\/1\.1 200 /u);
-        expect(secure).toContain("backend");
-        expect(
-          yield* rawHead(port, get(invite, `Host: localhost:${port}`), { ca: tls.cert }),
-        ).toMatch(/^HTTP\/1\.1 404 /u);
-
-        expect(yield* rawHead(port, get("/auth/v1/health", at))).toMatch(/^HTTP\/1\.1 200 /u);
-        expect(yield* rawHead(port, get(invite, at))).toContain("invite marker");
-        /* A function forwarding a browser's headers to the runtime URL keeps working. */
-        expect(
-          yield* rawHead(
+for (const { runtime, listenAddress } of [
+  { runtime: "docker", listenAddress: undefined },
+  { runtime: "native", listenAddress: undefined },
+  { runtime: "native", listenAddress: "0.0.0.0" },
+] as const)
+  it.live(
+    `serves the ${runtime} API over TLS and runtimes plain HTTP on the same port${listenAddress === undefined ? "" : ` listening on ${listenAddress}`}`,
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const tls = yield* localTls;
+          const { port, namespace } = yield* emailTemplates(runtime, undefined, tls, listenAddress);
+          const host = yield* namespace.address("http", "host");
+          const inside = yield* namespace.address("http", "runtime");
+          expect(host).toMatchObject({ host: "127.0.0.1", port, scheme: "https" });
+          expect(inside).toMatchObject({
+            host: runtime === "native" ? "127.0.0.1" : DOCKER_HOST_ALIAS,
             port,
-            get(
-              "/auth/v1/health",
-              at,
-              "Origin: http://localhost:3000",
-              "Sec-Fetch-Site: cross-site",
-            ),
-          ),
-        ).toMatch(/^HTTP\/1\.1 200 /u);
-        for (const head of [`Host: evil.example:${port}`, "Host: 127.0.0.1"])
-          expect(yield* rawHead(port, get("/auth/v1/health", head)), head).toMatch(
-            /^HTTP\/1\.1 421 /u,
-          );
-        /* Plain HTTP is for loopback only, even from this host's own LAN address. */
-        const lan = yield* externalAddress;
-        if (runtime === "docker") {
+          });
+          expect(inside.scheme).toBeUndefined();
+
+          const get = (path: string, ...lines: Array<string>) => [
+            `GET ${path} HTTP/1.1`,
+            ...lines,
+            "Connection: close",
+          ];
+          const at = `Host: host.supabase.internal:${port}`;
+          const secure = yield* rawHead(port, get("/auth/v1/health", `Host: localhost:${port}`), {
+            ca: tls.cert,
+          });
+          expect(secure).toMatch(/^HTTP\/1\.1 200 /u);
+          expect(secure).toContain("backend");
           expect(
-            yield* rawHead(port, get("/auth/v1/health", at), { host: lan }).pipe(
-              Effect.orElseSucceed(() => ""),
-            ),
-          ).toBe("");
+            yield* rawHead(port, get(invite, `Host: localhost:${port}`), { ca: tls.cert }),
+          ).toMatch(/^HTTP\/1\.1 404 /u);
+
+          expect(yield* rawHead(port, get("/auth/v1/health", at))).toMatch(/^HTTP\/1\.1 200 /u);
+          expect(yield* rawHead(port, get(invite, at))).toContain("invite marker");
+          /* A function forwarding a browser's headers to the runtime URL keeps working. */
           expect(
-            yield* rawHead(port, get("/auth/v1/health", `Host: localhost:${port}`), {
-              host: lan,
-              ca: tls.cert,
-            }),
+            yield* rawHead(
+              port,
+              get(
+                "/auth/v1/health",
+                at,
+                "Origin: http://localhost:3000",
+                "Sec-Fetch-Site: cross-site",
+              ),
+            ),
           ).toMatch(/^HTTP\/1\.1 200 /u);
-        } else yield* Effect.flip(rawHead(port, get("/auth/v1/health", at), { host: lan }));
-      }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+          for (const head of [`Host: evil.example:${port}`, "Host: 127.0.0.1"])
+            expect(yield* rawHead(port, get("/auth/v1/health", head)), head).toMatch(
+              /^HTTP\/1\.1 421 /u,
+            );
+          /* Plain HTTP is for loopback only, even from this host's own LAN address. */
+          const lan = yield* externalAddress;
+          if (runtime === "docker" || listenAddress === "0.0.0.0") {
+            expect(
+              yield* rawHead(port, get("/auth/v1/health", at), { host: lan }).pipe(
+                Effect.orElseSucceed(() => ""),
+              ),
+            ).toBe("");
+            expect(
+              yield* rawHead(port, get("/auth/v1/health", `Host: localhost:${port}`), {
+                host: lan,
+                ca: tls.cert,
+              }),
+            ).toMatch(/^HTTP\/1\.1 200 /u);
+          } else yield* Effect.flip(rawHead(port, get("/auth/v1/health", at), { host: lan }));
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+for (const listenAddress of ["127.0.0.1", "0.0.0.0"] as const)
+  it.live(
+    `binds a native stack's shared API and public endpoints on ${listenAddress}, and its other endpoints on loopback`,
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const lan = yield* externalAddress;
+          const { port, network } = yield* emailTemplates(
+            "native",
+            undefined,
+            undefined,
+            listenAddress,
+          );
+          const target = yield* backend;
+          const sql = yield* network.register({
+            id: "db",
+            endpoints: {
+              sql: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp", public: true },
+              rpc: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp" },
+            },
+          });
+          yield* sql.bind;
+          const dedicated = (yield* sql.address("sql", "host")).port;
+          const internal = (yield* sql.address("rpc", "host")).port;
+
+          /* Loopback reaches all three; the LAN address reaches the shared API listener and the public
+           endpoint when every interface listens, and never the dedicated endpoint that is not public. */
+          expect(yield* raw(port, `GET ${invite} HTTP/1.1`)).toMatch(/^HTTP\/1\.1 200 /u);
+          expect(yield* raw(dedicated, "GET /sql HTTP/1.1")).toContain("backend:/sql");
+          expect(yield* raw(internal, "GET /rpc HTTP/1.1")).toContain("backend:/rpc");
+          yield* Effect.flip(raw(internal, "GET /rpc HTTP/1.1", lan));
+          if (listenAddress === "0.0.0.0") {
+            expect(yield* raw(port, `GET ${invite} HTTP/1.1`, lan)).toContain("invite marker");
+            expect(yield* raw(dedicated, "GET /sql HTTP/1.1", lan)).toContain("backend:/sql");
+          } else {
+            yield* Effect.flip(raw(port, `GET ${invite} HTTP/1.1`, lan));
+            yield* Effect.flip(raw(dedicated, "GET /sql HTTP/1.1", lan));
+          }
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   );
 
 it.live("keeps every listener, URL and scheme of the API without TLS", () =>

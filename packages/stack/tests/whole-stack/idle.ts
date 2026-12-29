@@ -16,7 +16,10 @@ import {
 import { subscribeRealtime } from "./websocket.ts";
 import { killWorkload } from "./workloads.ts";
 
-class IdleProbeError extends Schema.TaggedError<IdleProbeError>()("IdleProbeError", {
+class IdleProbeError extends Schema.TaggedError<
+  IdleProbeError,
+  { readonly brand: unique symbol }
+>()("IdleProbeError", {
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Unknown),
 }) {}

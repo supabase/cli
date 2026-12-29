@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { toCliConfigJsonSchema } from "../src/base.ts";
-import { toProjectConfigJsonSchema } from "../src/project-config/project-schema.ts";
-import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "../src/schema-metadata.ts";
+import { toCliConfigJsonSchema } from "../src/core/lib/cli-config/base.ts";
+import { toProjectConfigJsonSchema } from "../src/core/lib/project-config/project-schema.ts";
+import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "../src/shared/schema-metadata.ts";
 import { withSchemaMetadata } from "./json-schema-postprocess.ts";
 
 // Regression coverage for `dist/schema.json` and `dist/project-schema.json`, built in

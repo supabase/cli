@@ -42,6 +42,17 @@ const configError = (cause: unknown) =>
 const isImageNotFoundMessage = (message: string): boolean =>
   /no such image/iu.test(message) || /image not known/iu.test(message);
 
+/**
+ * Detects a registry's confirmed "no such tag" pull answer: `manifest unknown` (ECR, GHCR, Docker
+ * Hub, Podman), Docker's `manifest for <image> not found`, or the containerd image store's
+ * `failed to resolve reference "<ref>": <ref>: not found`. Network, auth, rate-limit, and daemon
+ * failures use other wording, so they never match.
+ */
+const isPullNotFoundMessage = (message: string): boolean =>
+  /manifest unknown/iu.test(message) ||
+  /manifest for \S+ not found/iu.test(message) ||
+  /failed to resolve reference "([^"]+)": \1: not found/iu.test(message);
+
 const concat = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
   const total = chunks.reduce((size, chunk) => size + chunk.length, 0);
   const bytes = new Uint8Array(total);
@@ -169,6 +180,7 @@ export function makeDockerImageResolver(
       }
 
       const failures: Array<string> = [];
+      const missingCandidates = new Set<string>();
       for (const [candidateIndex, candidate] of candidates.entries()) {
         // `deadline` is opt-in — only the e2e helper passes one. Remaining time is re-split
         // across the candidates left after each one, so a fast failure's unused share carries
@@ -224,6 +236,11 @@ export function makeDockerImageResolver(
                 ? pulled.stderr
                 : `docker pull exited with code ${pulled.exitCode}`;
             failures.push(`${candidate} attempt ${attempt}: ${message}`);
+            // A registry that confirms the tag does not exist won't publish it within the backoff.
+            if (isPullNotFoundMessage(message)) {
+              missingCandidates.add(candidate);
+              break;
+            }
             if (attemptIndex === DOCKER_PULL_RETRY_DELAYS_MS.length) {
               break;
             }
@@ -262,6 +279,7 @@ export function makeDockerImageResolver(
         message: `failed to pull docker image from all registries: ${failures.join("; ")}`,
         reason: "pull",
         daemonDown: failures.some(isDockerDaemonUnreachable),
+        imageNotFound: missingCandidates.size === candidates.length,
       });
     });
 }

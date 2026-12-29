@@ -13,6 +13,7 @@ import {
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import {
   setupStorage,
+  withStorageProjectCompletion,
   STORAGE_TEST_JWT_SECRET,
   storageConsentApi,
   storageConsentServices,
@@ -20,9 +21,10 @@ import {
 } from "../../../../tests/helpers/storage.ts";
 import { VALID_REF, useTempWorkdir, withEnvVar } from "../../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
-import { storageMv } from "./mv.handler.ts";
+import { storageMv as handler } from "./mv.handler.ts";
 import type { StorageMvFlags } from "./mv.command.ts";
 
+const storageMv = withStorageProjectCompletion(handler);
 const MOVE = "/storage/v1/object/move";
 const LIST = (bucket: string) => `/storage/v1/object/list/${bucket}`;
 const REVEALED_API_KEYS = `GET https://api.supabase.com/v1/projects/${VALID_REF}/api-keys?reveal=true`;
@@ -275,11 +277,12 @@ describe("storage mv", () => {
       ).pipe(Effect.provide(layer), Effect.exit);
       expect(Exit.isSuccess(exit)).toBe(true);
       const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["message"]).toBe("Successfully moved");
+      expect(success).toBeUndefined();
+      expect(Exit.isSuccess(exit) && exit.value.output).toEqual({ message: "" });
     });
   });
 
-  it.effect("targets the linked project's Storage host and flushes telemetry", () => {
+  it.effect("targets the linked project's Storage host without flushing telemetry", () => {
     const { layer, requests, telemetry, linkedCache } = setupStorage(tmp.current, {
       // No `--local`, so the linked path resolves the ref + service-role key.
       yes: true,
@@ -291,7 +294,7 @@ describe("storage mv", () => {
       ).pipe(Effect.provide(layer), Effect.exit);
       expect(Exit.isSuccess(exit)).toBe(true);
       expect(requests.some((r) => r.url.startsWith(`https://${VALID_REF}.supabase.co`))).toBe(true);
-      expect(telemetry.flushed).toBe(true);
+      expect(telemetry.flushed).toBe(false);
       expect(linkedCache.cached).toBe(true);
       expect(linkedCache.cachedRef).toBe(VALID_REF);
     });
@@ -372,8 +375,8 @@ describe("storage mv", () => {
         ).pipe(Effect.provide(layer), Effect.exit);
         expect(Exit.isSuccess(exit)).toBe(true);
         const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data?.["message"]).toBe("");
-        expect(success?.data?.["moved"]).toBe(1);
+        expect(success).toBeUndefined();
+        expect(Exit.isSuccess(exit) && exit.value.output).toEqual({ message: "", moved: 1 });
       });
     },
   );
@@ -406,7 +409,7 @@ describe("storage mv", () => {
         (r) => r.url.includes(MOVE) && sourceKeyOf(r.body) === "abstract.pdf",
       );
       expect(perObject?.url.startsWith(`https://${VALID_REF}.supabase.co`)).toBe(true);
-      expect(telemetry.flushed).toBe(true);
+      expect(telemetry.flushed).toBe(false);
       expect(linkedCache.cached).toBe(true);
     });
   });

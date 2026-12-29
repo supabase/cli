@@ -1,0 +1,42 @@
+{
+  "revision": "7cfd8db34b4fd7714f205ebb85a636c0d37b6332",
+  "argv": ["orgs", "list", "--output-format", "stream-json", "-o", "<format>"],
+  "cases": {
+    "populated/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"id\": \"fixture-org\",\n    \"name\": \"Fixture Org\",\n    \"slug\": \"fixture-org\"\n  }\n]\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "empty/json": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "populated/toml": {
+      "exitCode": 0,
+      "stdout": "[[organizations]]\n  Id = \"fixture-org\"\n  Name = \"Fixture Org\"\n  Slug = \"fixture-org\"\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "empty/toml": {
+      "exitCode": 0,
+      "stdout": "organizations = []\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "populated/yaml": {
+      "exitCode": 0,
+      "stdout": "- id: fixture-org\n  name: Fixture Org\n  slug: fixture-org\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "empty/yaml": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    }
+  }
+}

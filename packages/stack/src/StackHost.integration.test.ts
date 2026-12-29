@@ -16,6 +16,7 @@ import {
   Stream,
 } from "effect";
 import { Rpc, RpcClient, RpcGroup, RpcSerialization } from "effect/rpc";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClient from "effect/http/HttpClient";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- integration observes exact listener closure.
@@ -814,6 +815,54 @@ it.live("withdraws a command waiting for its prerequisite", () =>
       yield* Deferred.await(cancelled).pipe(Effect.timeout("5 seconds"));
       yield* Deferred.succeed(allow, undefined);
       expect((yield* client.status({ id: mail.id })).lifecycle).toBe("stopped");
+      yield* shutdownOwner(runtime.access, false);
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+    ),
+  ),
+);
+
+it.live("disables Bun's fetch idle timeout only for streaming owner calls", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, state, saved } = yield* disconnectFixture("stack-host-idle-timeout-");
+      const owner = yield* ownerFor({
+        saved,
+        state,
+        root: `${root}/data`,
+        cacheRoot: testArtifactCacheRoot,
+      });
+      const { runtime } = yield* inProcessRuntime(owner, state, root);
+      yield* Effect.addFinalizer(() => runtime.shutdown(false).pipe(Effect.ignore));
+      const idleTimeoutDisabled: Array<boolean> = [];
+      const recordingFetch = (input: string | URL | Request, init?: RequestInit) => {
+        idleTimeoutDisabled.push(init !== undefined && "timeout" in init && init.timeout === false);
+        return fetch(input, init);
+      };
+      const client = yield* ownerClient(runtime.access).pipe(
+        Effect.provide(
+          FetchHttpClient.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                FetchHttpClient.Fetch,
+                Object.assign(recordingFetch, { preconnect: fetch.preconnect }),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      const mail = yield* client.createService({
+        service: "mail",
+        pin: selection.mail,
+        config: {},
+        endpoints: { http: { port: "auto" } },
+      });
+      yield* client.followStatus({ id: mail.id }).pipe(Stream.take(1), Stream.runDrain);
+
+      expect(idleTimeoutDisabled).toEqual([false, true]);
       yield* shutdownOwner(runtime.access, false);
     }),
   ).pipe(

@@ -1,17 +1,32 @@
 import { Option, Predicate } from "effect";
 import type { CliError, Command, HelpDoc, Param } from "effect/cli";
+import {
+  type ConfigFileRef,
+  experimentalOptInAdvice,
+} from "../../command-internal/config-advice.ts";
 import { unwrapParam, unwrapToSingleParam } from "../../command-internal/param-introspection.ts";
 import { REMOTE_FLAG_NAME } from "../../command-internal/target/remote-vocabulary.ts";
 import { isRemoteFlag } from "../../command-internal/target/target-flags.ts";
 import { readTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { commandInternals } from "../../docs/docs-introspection.ts";
+import type { ExperimentalFeature } from "../config/experimental-feature.ts";
 import { formatInvalidValueMessage } from "./invalid-value-message.ts";
 
 export interface CliErrorSuggestionContext {
   readonly rootCommand: Command.Command.Any;
   readonly args: ReadonlyArray<string>;
-  /** The root the stack opt-in would select; set only while the legacy backend is active. */
-  readonly stackRootCommand?: Command.Command.Any;
+  /** Roots that add commands behind an experimental setting that is currently off. */
+  readonly optInRoots?: ReadonlyArray<OptInRoot>;
+  /** The project's config file, so opt-in advice names it; absent when there is no project yet. */
+  readonly configFile?: ConfigFileRef;
+}
+
+export interface OptInRoot {
+  /** The root with the experimental setting on. */
+  readonly root: Command.Command.Any;
+  readonly feature: ExperimentalFeature;
+  /** Shell variables, as `NAME=value`, that hold the feature off. */
+  readonly shellOverrides?: ReadonlyArray<string>;
 }
 
 export interface FormattedCliError {
@@ -95,7 +110,7 @@ function commandFlagsFor(command: Command.Command.Any): ReadonlyArray<CommandFla
   });
 }
 
-function findCommand(
+export function findCommand(
   root: Command.Command.Any,
   pathWithoutRoot: ReadonlyArray<string>,
 ): Command.Command.Any | undefined {
@@ -326,12 +341,33 @@ function buildStackOptInHint(
   error: CliError.UnrecognizedOption,
   context: CliErrorSuggestionContext,
 ): string | undefined {
-  if (!context.stackRootCommand || !error.command) return undefined;
-  const command = findCommand(context.stackRootCommand, error.command.slice(1));
+  const optIn = context.optInRoots?.find(({ feature }) => feature === "stack");
+  if (!optIn || !error.command) return undefined;
+  const command = findCommand(optIn.root, error.command.slice(1));
   if (!command || !commandFlagsFor(command).some((flag) => flagMatchesOption(flag, error.option))) {
     return undefined;
   }
-  return `${optionToken(error.option)} needs the stack backend. Set SUPABASE_EXPERIMENTAL_STACK=1, or set stack = true under [experimental] in your project config and leave SUPABASE_EXPERIMENTAL_STACK unset.`;
+  return `${optionToken(error.option)} needs the stack backend. ${experimentalOptInAdvice(optIn.feature, context.configFile, optIn.shellOverrides)}`;
+}
+
+/** Names the setting when the unknown subcommand exists once an experimental feature is on. */
+function buildExperimentalOptInHint(
+  error: CliError.UnknownSubcommand,
+  context: CliErrorSuggestionContext,
+): string | undefined {
+  const parent = error.parent?.slice(1) ?? [];
+  for (const optIn of context.optInRoots ?? []) {
+    const group = findCommand(optIn.root, parent);
+    const exists = group?.subcommands.some((subcommands) =>
+      subcommands.commands.some(
+        (command) => command.name === error.subcommand || command.alias === error.subcommand,
+      ),
+    );
+    if (exists) {
+      return `\`${error.subcommand}\` is experimental and not enabled. ${experimentalOptInAdvice(optIn.feature, context.configFile, optIn.shellOverrides)}`;
+    }
+  }
+  return undefined;
 }
 
 function buildSubcommandFlagHint(
@@ -420,6 +456,20 @@ export function formatCliErrorsForDisplay(
     ) {
       changed = true;
       continue;
+    }
+
+    if (Predicate.isTagged(error, "UnknownSubcommand") && context) {
+      const hint = buildExperimentalOptInHint(error, context);
+      if (hint) {
+        changed = true;
+        formatted.push({
+          _tag: error._tag,
+          message: `${error.message.split("\n\n")[0]}\n\n  Hint: ${hint}`,
+          source: error,
+          changed: true,
+        });
+        continue;
+      }
     }
 
     if (Predicate.isTagged(error, "InvalidValue")) {

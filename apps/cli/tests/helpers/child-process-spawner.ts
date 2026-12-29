@@ -81,6 +81,10 @@ export function mockChildProcessSpawner(
             stderr: Stream.fromIterable(stderrBytes),
             all: Stream.empty,
             exitCode: Deferred.await(exitDeferred),
+            exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+              _tag: "Exited" as const,
+              code,
+            })),
             isRunning: Effect.sync(() => running),
             stdin: Sink.drain,
             kill: (killOpts) =>
@@ -150,6 +154,10 @@ export function containerEngineSpawner(engines: {
             : Stream.make(encoder.encode("Cannot connect to the engine")),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(running ? 0 : 1)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(running ? 0 : 1),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,

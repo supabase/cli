@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Cause, Effect } from "effect";
 
-import { rootCommand } from "./root.ts";
+import { rootCommand, rootCommandForFeatures } from "./root.ts";
 import { StackRoutingError } from "../command-internal/stack-backend.ts";
 import {
   CompletionDirective,
@@ -230,13 +230,6 @@ describe("respondToComplete", () => {
         expect.arrayContaining(["--debug", "--dns-resolver"]),
       );
     });
-
-    it("does not apply the unmatched-root check to a genuine `help ...` request", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "d"]);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["diff", "dump"]),
-      );
-    });
   });
 
   describe("required-flag short-circuit", () => {
@@ -456,47 +449,28 @@ describe("respondToComplete", () => {
     );
   });
 
-  describe("help's own ValidArgsFunction resolves a second command path from root (CLI-1965 review)", () => {
-    it("completes root subcommand names after `help`", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "d"]);
-      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["db", "domains"]),
-      );
-    });
-
-    it("completes a resolved subcommand's own children after `help <command>`", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "d"]);
-      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["diff", "dump"]),
-      );
-    });
-
-    it("returns no candidates for a leaf command with no subcommands of its own", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "dump", "s"]);
-      expect(result).toEqual({ candidates: [], directive: CompletionDirective.NoFileComp });
-    });
-
-    it("returns no candidates for an unresolved token directly under root", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "bogus", "d"]);
-      expect(result).toEqual({ candidates: [], directive: CompletionDirective.NoFileComp });
-    });
-
-    it("still lists a resolved non-root command's subcommands past an unresolved token", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "bogus", "d"]);
-      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["diff", "dump"]),
-      );
-    });
-
-    it("includes the synthetic `help` candidate itself when resolved back to root", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "h"]);
+  describe("help completes as the command group it is", () => {
+    it("offers search, and only search, after help", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "help", ""]);
       expect(result).toEqual({
-        candidates: [{ name: "help", description: "Help about any command" }],
+        candidates: [{ name: "search", description: "Find the command for a task" }],
         directive: CompletionDirective.NoFileComp,
       });
+    });
+
+    it("offers no command path after help, since help db is not a command", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "d"]);
+      expect(result?.candidates).toEqual([]);
+    });
+
+    it("offers help at root with its own description", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "he"]);
+      expect(result?.candidates).toEqual([{ name: "help", description: "Get help with commands" }]);
+    });
+
+    it("completes the flags of help search", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "help", "search", "--li"]);
+      expect(result?.candidates.map((c) => c.name)).toEqual(["--limit"]);
     });
   });
 
@@ -528,15 +502,78 @@ describe("respondToComplete", () => {
     });
   });
 
+  describe("registered legacy output completion", () => {
+    it.each([
+      { words: ["--output", ""], names: ["json", "table", "csv"] },
+      { words: ["-o", "c"], names: ["csv"] },
+      { words: ["--output=t"], names: ["table"] },
+      { words: ["-o=j"], names: ["json"] },
+      { words: ["-o=c"], names: ["csv"] },
+      { words: ["--output", "y"], names: [] },
+    ])("completes db query $words", ({ words, names }) => {
+      const result = respondToComplete(rootCommand, ["__complete", "db", "query", ...words]);
+      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
+      expect(result?.candidates.map((c) => c.name)).toEqual(names);
+    });
+
+    it("does not offer an attached short output value without equals", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "db", "query", "-oc"]);
+      expect(result?.candidates).toEqual([]);
+    });
+
+    it.each([["-o", ""], ["--output=j"]])("does not suggest whoami values for %s", (...words) => {
+      expect(respondToComplete(rootCommand, ["__complete", "whoami", ...words])).toEqual({
+        candidates: [],
+        directive: CompletionDirective.NoFileComp,
+      });
+    });
+
+    it("does not suggest legacy output formats for logs sources", () => {
+      expect(respondToComplete(rootCommand, ["__complete", "logs", "sources", "-o", ""])).toEqual({
+        candidates: [],
+        directive: CompletionDirective.NoFileComp,
+      });
+    });
+
+    it("rejects a finished whoami -o value without changing --output-format", () => {
+      expect(
+        respondToComplete(rootCommand, ["__complete", "whoami", "-o", "json", "--deb"]),
+      ).toEqual({
+        candidates: [],
+        directive: CompletionDirective.Default,
+      });
+      const result = respondToComplete(rootCommand, [
+        "__complete",
+        "whoami",
+        "--output-format",
+        "json",
+        "--deb",
+      ]);
+      expect(result?.candidates.map((c) => c.name)).toContain("--debug");
+    });
+
+    it("leaves undeclared output value completion unchanged", () => {
+      expect(respondToComplete(rootCommand, ["__complete", "--output", "j"])).toEqual({
+        candidates: [],
+        directive: CompletionDirective.Default,
+      });
+    });
+  });
+
   describe("--output's choice values are validated per-command, not the widened global union (CLI-1965 review)", () => {
     it.each([
+      { path: ["issues"], format: "json" },
+      { path: ["issues"], format: "yaml" },
       { path: ["logs"], format: "table" },
       { path: ["logs"], format: "csv" },
       { path: ["logs", "sources"], format: "table" },
       { path: ["logs", "sources"], format: "csv" },
       { path: ["logs"], format: "env" },
+      { path: ["warehouse", "status"], format: "json" },
+      { path: ["warehouse", "tables", "layout", "update"], format: "yaml" },
     ])("rejects $path -o $format with a valid output-format control", ({ path, format }) => {
-      const control = respondToComplete(rootCommand, [
+      const root = rootCommandForFeatures({ apiFeatures: ["warehouse"] });
+      const control = respondToComplete(root, [
         "__complete",
         ...path,
         "--output-format",
@@ -544,7 +581,7 @@ describe("respondToComplete", () => {
         "--rem",
       ]);
       expect(control?.candidates.map((candidate) => candidate.name)).toContain("--remote=");
-      const result = respondToComplete(rootCommand, ["__complete", ...path, "-o", format, "--rem"]);
+      const result = respondToComplete(root, ["__complete", ...path, "-o", format, "--rem"]);
       expect(result).toEqual({ candidates: [], directive: CompletionDirective.Default });
     });
 
@@ -895,6 +932,18 @@ describe("respondToComplete", () => {
         expect.arrayContaining(["--debug", "--dns-resolver"]),
       );
     });
+
+    it("does not apply CSV validation to db lint --ignore (each occurrence is one rule)", () => {
+      const result = respondToComplete(rootCommand, [
+        "__complete",
+        "db",
+        "lint",
+        "--ignore",
+        '42P01:"x"',
+        "--fail",
+      ]);
+      expect(result?.candidates.map((c) => c.name)).toContain("--fail-on");
+    });
   });
 
   describe("an attached-value shorthand cluster is validated even when the owning flag is boolean (CLI-1965 review)", () => {
@@ -972,14 +1021,6 @@ describe("respondToComplete", () => {
       const result = respondToComplete(rootCommand, ["__complete", "db", "-", "dump", "--da"]);
       expect(result?.directive).toBe(CompletionDirective.NoFileComp);
       expect(result?.candidates.map((c) => c.name)).toContain("--data-only");
-    });
-
-    it("still resolves help's own second command-path lookup past a bare `-`", () => {
-      const result = respondToComplete(rootCommand, ["__complete", "help", "db", "-", "d"]);
-      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
-      expect(result?.candidates.map((c) => c.name)).toEqual(
-        expect.arrayContaining(["diff", "dump"]),
-      );
     });
   });
 
@@ -1295,7 +1336,7 @@ describe("tryComplete", () => {
           routingFailure: Cause.fail(
             new StackRoutingError({
               message:
-                'Invalid SUPABASE_EXPERIMENTAL_STACK="yes" (sets experimental.stack): expected true or false.',
+                'Invalid SUPABASE_EXPERIMENTAL_STACK_ENABLED="yes" (sets experimental.stack.enabled): expected true or false.',
             }),
           ),
         });
@@ -1303,10 +1344,10 @@ describe("tryComplete", () => {
         expect(stdoutWrites).toEqual([]);
         expect(stderrWrites).toHaveLength(1);
         expect(stderrWrites[0]).toContain(
-          'Invalid SUPABASE_EXPERIMENTAL_STACK="yes" (sets experimental.stack): expected true or false.',
+          'Invalid SUPABASE_EXPERIMENTAL_STACK_ENABLED="yes" (sets experimental.stack.enabled): expected true or false.',
         );
         expect(stderrWrites[0]).toContain(
-          "Suggestion: Set SUPABASE_EXPERIMENTAL_STACK=1 to enable stack commands, or 0 to use legacy start/stop/status.",
+          "Suggestion: Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 to enable stack commands, or 0 to use legacy start/stop/status.",
         );
         expect(exits).toEqual([1]);
       }),

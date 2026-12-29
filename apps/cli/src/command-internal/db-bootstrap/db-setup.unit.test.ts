@@ -1,6 +1,6 @@
 import type { CliConfig } from "@supabase/config";
 import { CliConfigSchema } from "@supabase/config";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { afterEach, vi } from "vitest";
 import {
@@ -39,12 +39,8 @@ const decodeConfig = Schema.decodeUnknownSync(CliConfigSchema);
  * Fingerprints unique to each transcribed SQL constant, with no trailing `;` (`splitAndTrim`
  * strips it before `session.exec` sees it).
  *
- * `GLOBALS`/`REVOKE_PRIVILEGES` are checked as substrings, since each is embedded in
- * a larger executed block. `SCHEMA_14` is checked with `.endsWith` instead: a substring check
- * would also match 14.sql's unrelated `graphql_public` schema statement.
+ * `REVOKE_PRIVILEGES` is checked as a substring, since it is embedded in a larger executed block.
  */
-const GLOBALS_FINGERPRINT = "CREATE ROLE anon";
-const SCHEMA_14_FINGERPRINT_SUFFIX = "CREATE SCHEMA IF NOT EXISTS graphql";
 const REVOKE_PRIVILEGES_FINGERPRINT =
   "revoke execute on functions from anon, authenticated, service_role";
 const PG_NET_CREATE_FINGERPRINT = "create extension if not exists pg_net schema extensions";
@@ -115,6 +111,10 @@ function mockAlwaysCachedSpawner(): ChildProcessSpawner.ChildProcessSpawner["Ser
         stderr: Stream.empty,
         all: Stream.empty,
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -221,7 +221,7 @@ const run = (
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        BunServices.layer,
+        Platform.layer,
         out.layer,
         docker.layer,
         mockRuntimeInfo({ platform: "darwin" }),
@@ -235,42 +235,23 @@ describe("startSetupLocalDatabase", () => {
     vi.unstubAllEnvs();
   });
 
-  describe("PG <= 14 vs PG >= 15 schema branch", () => {
-    it.effect("PG14: execs globals + the PG14 initial schema, runs no one-shot docker jobs", () => {
+  describe("schema initialisation", () => {
+    it.effect("initialises the schema through one one-shot docker job per enabled service", () => {
       return Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const workdir = yield* makeWorkdir();
-        const { session, calls } = fakeSession();
-        const out = mockOutput();
-        const docker = mockDockerRun();
-        yield* run(baseInput(workdir, session, { majorVersion: 14 }), out, docker);
-        const execSql = calls.filter((c) => c.kind === "exec").map((c) => c.sql);
-        expect(execSql.some((sql) => sql.includes(GLOBALS_FINGERPRINT))).toBe(true);
-        expect(execSql.some((sql) => sql.endsWith(SCHEMA_14_FINGERPRINT_SUFFIX))).toBe(true);
-        expect(docker.runs.length).toBe(0);
-        yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
-    });
-
-    it.effect("PG15+: runs one-shot docker jobs, execs no schema SQL at all", () => {
-      return Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const workdir = yield* makeWorkdir();
-        const { session, calls } = fakeSession();
+        const { session } = fakeSession();
         const out = mockOutput();
         const docker = mockDockerRun();
         yield* run(baseInput(workdir, session, { majorVersion: 17 }), out, docker);
-        const execSql = calls.filter((c) => c.kind === "exec").map((c) => c.sql);
-        expect(execSql.some((sql) => sql.includes(GLOBALS_FINGERPRINT))).toBe(false);
-        expect(execSql.some((sql) => sql.endsWith(SCHEMA_14_FINGERPRINT_SUFFIX))).toBe(false);
         // Default config: realtime, storage, and auth are all enabled.
         expect(docker.runs.length).toBe(3);
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
   });
 
-  describe("PG15+ one-shot job gating", () => {
+  describe("one-shot job gating", () => {
     it.effect("gates each job independently on its own service's enabled flag", () => {
       return Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -290,7 +271,7 @@ describe("startSetupLocalDatabase", () => {
         expect(images).toContain("public.ecr.aws/supabase/gotrue:v2.170.0");
         expect(images).not.toContain("public.ecr.aws/supabase/storage-api:v1.0.0");
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("runs nothing when all three services are disabled", () => {
@@ -308,7 +289,7 @@ describe("startSetupLocalDatabase", () => {
         yield* run(baseInput(workdir, session, { majorVersion: 15, config }), out, docker);
         expect(docker.runs.length).toBe(0);
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect(
@@ -342,7 +323,7 @@ describe("startSetupLocalDatabase", () => {
           expect(docker.runs[1]?.cmd).toEqual(["node", "dist/scripts/migrate-call.js"]);
           expect(docker.runs[2]?.cmd).toEqual(["gotrue", "migrate"]);
           yield* fs.remove(workdir, { recursive: true, force: true });
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -363,11 +344,11 @@ describe("startSetupLocalDatabase", () => {
         for (const job of docker.runs) {
           expect(job.labels).toEqual({
             "com.supabase.cli.project": "labeled-proj",
-            "com.docker.compose.project": "labeled-proj",
+            "com.docker.compose.project": "supabase_labeled-proj",
           });
         }
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect(
@@ -399,7 +380,7 @@ describe("startSetupLocalDatabase", () => {
           expect(job.env["API_JWT_JWKS"]).toBe('{"keys":["stub"]}');
           expect(job.network).toEqual({ _tag: "named", name: "supabase_network_proj" });
           yield* fs.remove(workdir, { recursive: true, force: true });
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -434,7 +415,7 @@ describe("startSetupLocalDatabase", () => {
             "super-secret-jwt-token-with-at-least-32-characters-long",
           );
           yield* fs.remove(workdir, { recursive: true, force: true });
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -465,7 +446,7 @@ describe("startSetupLocalDatabase", () => {
           const job = docker.runs[0]!;
           expect(job.env["GOTRUE_SITE_URL"]).toBe("http://env-overridden-value.example");
           yield* fs.remove(workdir, { recursive: true, force: true });
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -489,7 +470,7 @@ describe("startSetupLocalDatabase", () => {
         expect(docker.runs.length).toBe(2);
         expect(docker.captureOptsCalls).toEqual([{ teeStderr: true }, { teeStderr: true }]);
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("without --debug, one-shot jobs run with teeStderr off", () => {
@@ -508,7 +489,7 @@ describe("startSetupLocalDatabase", () => {
         expect(docker.runs.length).toBe(1);
         expect(docker.captureOptsCalls).toEqual([{ teeStderr: false }]);
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("a non-zero exit from a one-shot job fails the whole pipeline", () => {
@@ -527,7 +508,7 @@ describe("startSetupLocalDatabase", () => {
         expect(error).toBeInstanceOf(DbSetupError);
         expect(error.message).toBe("error running container: exit 1");
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
   });
 
@@ -540,11 +521,11 @@ describe("startSetupLocalDatabase", () => {
         const { session, calls } = fakeSession();
         const out = mockOutput();
         const docker = mockDockerRun();
-        yield* run(baseInput(workdir, session, { majorVersion: 14 }), out, docker);
+        yield* run(baseInput(workdir, session, { majorVersion: 17 }), out, docker);
         const execSql = calls.filter((c) => c.kind === "exec").map((c) => c.sql);
         expect(execSql.some((sql) => sql.includes(REVOKE_PRIVILEGES_FINGERPRINT))).toBe(false);
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("auto_expose_new_tables = false execs the revoke SQL", () => {
@@ -555,11 +536,11 @@ describe("startSetupLocalDatabase", () => {
         const { session, calls } = fakeSession();
         const out = mockOutput();
         const docker = mockDockerRun();
-        yield* run(baseInput(workdir, session, { majorVersion: 14 }), out, docker);
+        yield* run(baseInput(workdir, session, { majorVersion: 17 }), out, docker);
         const execSql = calls.filter((c) => c.kind === "exec").map((c) => c.sql);
         expect(execSql.some((sql) => sql.includes(REVOKE_PRIVILEGES_FINGERPRINT))).toBe(true);
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect(
@@ -571,11 +552,11 @@ describe("startSetupLocalDatabase", () => {
           const { session, calls } = fakeSession();
           const out = mockOutput();
           const docker = mockDockerRun();
-          yield* run(baseInput(workdir, session, { majorVersion: 14 }), out, docker);
+          yield* run(baseInput(workdir, session, { majorVersion: 17 }), out, docker);
           const execSql = calls.filter((c) => c.kind === "exec").map((c) => c.sql);
           expect(execSql.some((sql) => sql.includes(REVOKE_PRIVILEGES_FINGERPRINT))).toBe(false);
           yield* fs.remove(workdir, { recursive: true, force: true });
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
   });
@@ -594,7 +575,7 @@ describe("startSetupLocalDatabase", () => {
         const { session, calls } = fakeSession();
         const out = mockOutput();
         const docker = mockDockerRun();
-        yield* run(baseInput(workdir, session, { majorVersion: 14 }), out, docker);
+        yield* run(baseInput(workdir, session, { majorVersion: 17 }), out, docker);
         const vaultCallIndex = calls.findIndex(
           (c) => c.kind === "query" && c.sql.includes("vault.create_secret"),
         );
@@ -606,7 +587,7 @@ describe("startSetupLocalDatabase", () => {
         expect(vaultCallIndex).toBeLessThan(rolesCallIndex);
         expect(out.rawChunks.map((c) => c.text)).toContain("Seeding globals from roles.sql...\n");
         yield* fs.remove(workdir, { recursive: true, force: true });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect(
@@ -618,14 +599,14 @@ describe("startSetupLocalDatabase", () => {
           const { session, calls } = fakeSession();
           const out = mockOutput();
           const docker = mockDockerRun();
-          yield* run(baseInput(workdir, session, { majorVersion: 14 }), out, docker);
+          yield* run(baseInput(workdir, session, { majorVersion: 17 }), out, docker);
           expect(out.rawChunks.map((c) => c.text)).toContain("Seeding globals from roles.sql...\n");
           const rolesCallIndex = calls.findIndex(
             (c) => c.kind === "exec" && c.sql.includes("custom_role"),
           );
           expect(rolesCallIndex).toBe(-1);
           yield* fs.remove(workdir, { recursive: true, force: true });
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
   });
@@ -634,7 +615,6 @@ describe("startSetupLocalDatabase", () => {
 describe("resolveDbSetupPrelude", () => {
   const run = (
     setup: {
-      readonly majorVersion: number;
       readonly realtimeEnabledForSetup: boolean;
       readonly jwks: Effect.Effect<string, Error>;
     },
@@ -644,12 +624,9 @@ describe("resolveDbSetupPrelude", () => {
       Effect.provide(out.layer),
     );
 
-  it.effect('prints "Initialising schema..." to stderr exactly once, for either PG branch', () => {
+  it.effect('prints "Initialising schema..." to stderr exactly once', () => {
     const out = mockOutput();
-    return run(
-      { majorVersion: 17, realtimeEnabledForSetup: false, jwks: Effect.succeed("") },
-      out,
-    ).pipe(
+    return run({ realtimeEnabledForSetup: false, jwks: Effect.succeed("") }, out).pipe(
       Effect.map(() => {
         const banner = out.rawChunks.filter((c) => c.text === "Initialising schema...\n");
         expect(banner.length).toBe(1);
@@ -663,7 +640,6 @@ describe("resolveDbSetupPrelude", () => {
     const jwksFailure = new Error("jwks discovery failed");
     return run(
       {
-        majorVersion: 15,
         realtimeEnabledForSetup: true,
         jwks: Effect.fail(jwksFailure),
       },
@@ -675,21 +651,6 @@ describe("resolveDbSetupPrelude", () => {
         const banner = out.rawChunks.filter((c) => c.text === "Initialising schema...\n");
         expect(banner.length).toBe(1);
         expect(banner[0]?.stream).toBe("stderr");
-      }),
-    );
-  });
-
-  it.effect("does not resolve JWKS on PG <= 14 even with realtime enabled", () => {
-    const out = mockOutput();
-    let jwksCalled = false;
-    const jwks = Effect.sync(() => {
-      jwksCalled = true;
-      return "unused";
-    });
-    return run({ majorVersion: 14, realtimeEnabledForSetup: true, jwks }, out).pipe(
-      Effect.map((resolved) => {
-        expect(jwksCalled).toBe(false);
-        expect(resolved.jwks).toBe("");
       }),
     );
   });
@@ -759,7 +720,7 @@ describe("runDatabaseWebhooksSetup", () => {
           dbUrl: "postgresql://postgres:postgres@127.0.0.1:5432/postgres",
           enabled,
         });
-      }).pipe(Effect.provide(Layer.mergeAll(dbConnection, BunServices.layer))),
+      }).pipe(Effect.provide(Layer.mergeAll(dbConnection, Platform.layer))),
     };
   };
 
@@ -884,7 +845,7 @@ describe("ensureStackWebhookSchema", () => {
         });
       yield* Effect.all([ensure("first"), ensure("second")], { concurrency: "unbounded" });
       expect(database.creators).toHaveLength(1);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.live("releases the lock and reports no creation when the template fails", () =>
@@ -925,7 +886,7 @@ describe("ensureStackWebhookSchema", () => {
       const span = spans.find(({ name }) => name === "DbSetup.ensureStackWebhookSchema");
       expect(span).toBeDefined();
       expect(span?.attributes.has("db.webhook_schema.created")).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -944,7 +905,7 @@ describe("startInitCurrentBranch", () => {
         expect(content).toBe("main");
       });
       yield* fixtureFs.remove(workdir, { recursive: true, force: true });
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("leaves an existing _current_branch file untouched", () => {
@@ -966,6 +927,6 @@ describe("startInitCurrentBranch", () => {
         expect(content).toBe("feature-x");
       });
       yield* fixtureFs.remove(workdir, { recursive: true, force: true });
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 });

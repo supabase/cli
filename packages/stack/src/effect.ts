@@ -45,7 +45,14 @@ import { failureKind, isStackFailureKind, type StackFailureKind } from "./Failur
 import type { ArtifactSelection } from "./Artifacts.ts";
 import { collectDataConflicts } from "./internal/data-conflicts.ts";
 import { initializedDatabaseIds } from "./internal/database-reuse.ts";
-import { failureMessage, rpcClientFailureMessage } from "./internal/failure-message.ts";
+import {
+  failureMessage,
+  lostOwnerDetail,
+  type LostOwnerLease,
+  ownerLogTailBytes,
+  ownerLogTailLines,
+  rpcClientFailureMessage,
+} from "./internal/failure-message.ts";
 import * as StackNamespace from "./StackNamespace.ts";
 import { engineUnreachable, resolveEngineTarget } from "./runtime/Container.ts";
 import { leftBehindStackIds, reclaimDeletedStack, reclaimStack } from "./Sweep.ts";
@@ -92,7 +99,6 @@ export { holdExclusiveLock } from "./StackNamespace.ts";
 /** Whether a lock acquisition failure means another holder kept the lock for the whole budget. */
 export { isLockBusy } from "./StackNamespace.ts";
 export {
-  HOSTED_LOCK_SCHEMA_URL,
   Lock,
   LOCK_SCHEMA_URL,
   LockInvalidError,
@@ -115,7 +121,8 @@ export type {
   SupabaseCompositionOptions,
 } from "./composition/Supabase.ts";
 export { StackIdSchema as StackId } from "./identity/StackId.ts";
-export type { SavedStack } from "./StackNamespace.ts";
+export type { ListenAddress, SavedStack } from "./StackNamespace.ts";
+export { defaultListenAddress } from "./StackNamespace.ts";
 export type { StackCredentials, StackKeysInput };
 export type { EndpointPortChange, Observation } from "./Rpc.ts";
 export type { LogPosition, LogRecord, StackLogRecord };
@@ -149,18 +156,73 @@ export interface CreateOptions extends StackLocations {
    * interrupted launch leaves no registration behind. Session stacks always do this.
    */
   readonly startOwner?: boolean;
+  /**
+   * The address the owner this call launches binds its listeners to: `127.0.0.1` (the native
+   * default) or every interface with `0.0.0.0`. It lives as long as that owner and is never
+   * saved: once the owner stops, a later launch without an address binds the runtime default.
+   * Without a launched owner (a detached stack created without `startOwner`) it has no effect.
+   * Container engines always bind every interface, so `127.0.0.1` for them fails; `0.0.0.0`
+   * changes nothing.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
 }
 /** Opens a previously registered stack. */
-export interface OpenOptions extends StackLocations {
+export type OpenOptions = StackLocations & {
   readonly id: string;
-  readonly startOwner?: boolean;
   /**
    * Endpoint intents a spawned owner re-plans against the saved state before it binds the saved
    * endpoints, applying a changed endpoint's port instead of keeping the saved one. Only a freshly
    * spawned owner acts on this; an already-running owner is unaffected.
    */
   readonly requestedCreations?: ReadonlyArray<CatalogServiceCreationInput>;
-}
+} & (
+    | { readonly startOwner?: false; readonly listenAddress?: never }
+    | {
+        readonly startOwner: true;
+        /**
+         * Requires `startOwner`. An owner this open launches binds it for as long as it runs and
+         * never saves it, so a later launch without an address binds the runtime default (as a
+         * restart does). Attaching to a running owner that listens on a different address fails:
+         * stop the stack first. See {@link CreateOptions.listenAddress}.
+         */
+        readonly listenAddress?: StackNamespace.ListenAddress;
+      }
+  );
+
+/** A container engine's owner always binds every interface, which a loopback-only request cannot get. */
+const loopbackOnEngine = (
+  runtime: SavedStack["runtime"],
+  requested: StackNamespace.ListenAddress | undefined,
+) => runtime !== "native" && requested === "127.0.0.1";
+
+const engineListenAddressMessage =
+  "Listening on 127.0.0.1 only is not supported for Docker or Podman stacks, which always listen on every interface";
+
+const ownsAccess = (holder: StackNamespace.LeaseHolder | undefined, access: HostAccess): boolean =>
+  holder?.role === "owner" &&
+  holder.pid === access.endpoint.pid &&
+  holder.port === access.endpoint.port &&
+  holder.secret === access.secret;
+
+/** An owner from an earlier release published no address and bound its runtime's default. */
+const boundAddress = (
+  listenAddress: StackNamespace.ListenAddress | undefined,
+  runtime: SavedStack["runtime"],
+) => listenAddress ?? StackNamespace.defaultListenAddress(runtime);
+
+/**
+ * The address the stack's live owner binds, from the holder it published; undefined when no owner
+ * holds the lease.
+ */
+const liveListenAddress = (
+  state: StackNamespace.Interface,
+  stack: Pick<SavedStack, "id" | "runtime">,
+) =>
+  Effect.gen(function* () {
+    if (!(yield* state.leased(stack.id))) return undefined;
+    const holder = yield* state.readHolder(stack.id);
+    return holder?.role === "owner" ? boundAddress(holder.listenAddress, stack.runtime) : undefined;
+  });
 
 /** No owner serves the stack: nothing holds its lease, or a sweeper is cleaning it up. */
 const ownerAbsent = hasReason("not-running", "sweeping");
@@ -172,14 +234,19 @@ const knownOutcomeKind = <O extends { readonly kind?: string }>({ kind, ...outco
   isStackFailureKind(kind) ? { ...outcome, kind } : outcome;
 
 /** An explicit `kind` wins; otherwise the cause's typed chain is classified. */
-const failure = (operation: string, cause: unknown, kind?: StackFailureKind): StackError => {
+const failure = (
+  operation: string,
+  cause: unknown,
+  kind?: StackFailureKind,
+  ownerDetail?: string,
+): StackError => {
   if (Schema.is(StackError)(cause)) return cause;
   const conflict = findConflict(cause);
   const classified = kind ?? failureKind(cause);
   return new StackError({
     operation,
     message: Schema.is(RpcClientError)(cause)
-      ? `Owner response unavailable; the request outcome is uncertain: ${rpcClientFailureMessage(cause)}`
+      ? `Owner response unavailable; the request outcome is uncertain: ${rpcClientFailureMessage(cause)}${ownerDetail === undefined ? "" : `; ${ownerDetail}`}`
       : failureMessage(cause),
     ...(ownerAbsent(cause) || stackGone(cause)
       ? { reason: "owner-unavailable" as const }
@@ -300,6 +367,14 @@ export interface Stack {
   readonly credentials: {
     readonly get: Effect.Effect<StackCredentials | undefined, StackError>;
   };
+  /**
+   * The address the running owner's listeners bind, `0.0.0.0` once a native stack listens on every
+   * interface. It belongs to the owner and is never saved: with no owner running it is the
+   * address a launch without one would bind, the runtime default.
+   */
+  readonly listenAddress: {
+    readonly get: Effect.Effect<StackNamespace.ListenAddress, StackError>;
+  };
   /** The certificate the API port serves HTTPS with since the last start, for host clients. */
   readonly apiTls: {
     readonly get: Effect.Effect<{ readonly cert: string } | undefined, StackError>;
@@ -371,6 +446,17 @@ const ownerGone = (cause: unknown) =>
       Predicate.hasProperty(cause.reason.cause.response, "status") &&
       cause.reason.cause.response.status === 401));
 
+/**
+ * A connection lost before the response headers (`TransportError`) or during the body read
+ * (`DecodeError`); the HTTP RPC protocol reports frame-parse failures as `RpcClientDefect`.
+ */
+const lostMidCall = (cause: unknown) =>
+  Schema.is(RpcClientError)(cause) &&
+  !ownerGone(cause) &&
+  cause.reason._tag === "HttpError" &&
+  Predicate.hasProperty(cause.reason, "kind") &&
+  (cause.reason.kind === "TransportError" || cause.reason.kind === "DecodeError");
+
 interface Connection {
   readonly access: HostAccess;
   readonly rpc: Client;
@@ -380,6 +466,28 @@ interface Connection {
   /** Replaced by a newer connection; closes once its last user finishes. */
   retired: boolean;
 }
+/** Reads the owner log tail as the spawner reports it on startup failure; empty when unreadable. */
+const ownerLogTail = Effect.fn("Stack.ownerLogTail")(function* (log: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const size = Number((yield* fs.stat(log)).size);
+      const offset = Math.max(0, size - ownerLogTailBytes);
+      const file = yield* fs.open(log, { flag: "r" });
+      yield* file.seek(BigInt(offset), "start");
+      const bytes = Option.getOrElse(yield* file.readAlloc(size - offset), () => new Uint8Array(0));
+      return ownerLogTailLines(bytes);
+    }),
+  ).pipe(Effect.orElseSucceed(() => ""));
+});
+
+const sameLease = (before: LostOwnerLease, after: LostOwnerLease) =>
+  before._tag === "Replaced"
+    ? after._tag === "Replaced" &&
+      after.role === before.role &&
+      after.holderPid === before.holderPid
+    : after._tag === before._tag;
+
 /** `launch` starts an owner when none is live; `attach` requires a live one. */
 type Reach = "launch" | "attach";
 
@@ -451,13 +559,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
   const stillOwned = ({ access }: Connection) =>
     Effect.gen(function* () {
       if (!(yield* state.leased(saved.id))) return false;
-      const holder = yield* state.readHolder(saved.id);
-      return (
-        holder?.role === "owner" &&
-        holder.pid === access.endpoint.pid &&
-        holder.port === access.endpoint.port &&
-        holder.secret === access.secret
-      );
+      return ownsAccess(yield* state.readHolder(saved.id), access);
     });
   const connection = (reach: Reach) =>
     Effect.gen(function* () {
@@ -514,18 +616,66 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
   const dropIfGone = (connection: Connection) => (cause: unknown) =>
     ownerGone(cause) ? invalidate(connection) : Effect.void;
   if (seed.access !== undefined) yield* Ref.set(cached, yield* connectTo(seed.access));
-  const invoke = <A, E, R>(run: (rpc: Client) => Effect.Effect<A, E, R>, reach: Reach) =>
+  const leaseOf = (access: HostAccess) =>
+    Effect.gen(function* () {
+      if (!(yield* state.leased(saved.id))) return { _tag: "Released" } as const;
+      const holder = yield* state.readHolder(saved.id);
+      if (holder === undefined) return { _tag: "Unpublished" } as const;
+      return ownsAccess(holder, access)
+        ? ({ _tag: "Held" } as const)
+        : ({ _tag: "Replaced", role: holder.role, holderPid: holder.pid } as const);
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.succeed({ _tag: "Unknown", reason: failureMessage(cause) } as const),
+      ),
+    );
+  const observeLostOwner = Effect.fn("Stack.observeLostOwner")(function* (access: HostAccess) {
+    const pid = access.endpoint.pid;
+    const lease: LostOwnerLease = yield* leaseOf(access);
+    const log = state.ownerLog(saved.id);
+    // A starting owner retracts the previous holder record and then truncates the log, all while
+    // holding the lease, so an unchanged lease around the read ties the tail to this owner.
+    const tail =
+      lease._tag === "Unknown" ||
+      lease._tag === "Unpublished" ||
+      (lease._tag === "Replaced" && lease.role === "owner")
+        ? ""
+        : yield* ownerLogTail(log).pipe(Effect.provideService(FileSystem.FileSystem, fs));
+    const logTail = tail.length > 0 && sameLease(lease, yield* leaseOf(access)) ? tail : "";
+    yield* Effect.annotateCurrentSpan({ "stack.owner.pid": pid, "stack.owner.lease": lease._tag });
+    return lostOwnerDetail({ pid, lease, log, logTail });
+  });
+  const invoke = <A, E, R>(
+    run: (rpc: Client) => Effect.Effect<A, E, R>,
+    reach: Reach,
+    reached?: Ref.Ref<HostAccess | undefined>,
+  ) =>
     Effect.scoped(
       Effect.gen(function* () {
         const current = yield* borrow(reach);
+        if (reached !== undefined) yield* Ref.set(reached, current.access);
         return yield* run(current.rpc).pipe(Effect.tapError(dropIfGone(current)));
       }),
     ).pipe(Effect.retry({ times: 1, while: ownerGone }), Effect.provideContext(services));
+  const ownerFailure = (operation: string, cause: unknown, access: HostAccess | undefined) =>
+    Effect.gen(function* () {
+      const detail =
+        lostMidCall(cause) && access !== undefined ? yield* observeLostOwner(access) : undefined;
+      return yield* failure(operation, cause, undefined, detail);
+    });
   const call = <A, E, R>(
     operation: string,
     run: (rpc: Client) => Effect.Effect<A, E, R>,
     reach: Reach = "launch",
-  ) => invoke(run, reach).pipe(Effect.mapError((cause) => failure(operation, cause)));
+  ) =>
+    Effect.gen(function* () {
+      const reached = yield* Ref.make<HostAccess | undefined>(undefined);
+      return yield* invoke(run, reach, reached).pipe(
+        Effect.catch((cause) =>
+          Ref.get(reached).pipe(Effect.flatMap((access) => ownerFailure(operation, cause, access))),
+        ),
+      );
+    });
   /** Without a live owner, or with a destroyed stack, nothing runs, so the request is already satisfied. */
   const whileRunning = <A, E, R>(
     operation: string,
@@ -572,7 +722,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
       Effect.gen(function* () {
         const idle = { endpoint: undefined, refusal: Exit.void };
         const live = yield* connectHost(state, saved.id, { anyRelease: true }).pipe(
-          Effect.map(Option.some),
+          Effect.asSome,
           Effect.catchIf(ownerAbsent, () =>
             Effect.gen(function* () {
               if (destroy) return Option.some(yield* launchHost(state, launchOptions));
@@ -755,7 +905,9 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
               started = true;
             }),
           ),
-          Stream.mapError((cause) => failure("command", cause)),
+          Stream.catch((cause) =>
+            Stream.fromEffect(ownerFailure("command", cause, current.access)),
+          ),
           Stream.runForEach((event): Effect.Effect<void, E | StackError, R> =>
             Match.valueTags(event, {
               Attached: () =>
@@ -866,6 +1018,12 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
         Effect.mapError((cause) => failure("credentials", cause)),
       ),
     },
+    listenAddress: {
+      get: liveListenAddress(state, saved).pipe(
+        Effect.map((live) => live ?? StackNamespace.defaultListenAddress(saved.runtime)),
+        Effect.mapError((cause) => failure("listenAddress", cause)),
+      ),
+    },
     apiTls: {
       get: state.read(saved.id).pipe(
         Effect.map((current) =>
@@ -933,6 +1091,8 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
 export const create = Effect.fn("Stack.create")(
   function* (options: CreateOptions) {
     const state = yield* stateFor(options.stateRoot);
+    if (loopbackOnEngine(options.runtime, options.listenAddress))
+      return yield* failure("create", engineListenAddressMessage, "configuration");
     const identity = yield* resolveStackIdentity(options);
     const id = yield* deriveStackId(identity);
     const saved: SavedStack = {
@@ -964,6 +1124,7 @@ export const create = Effect.fn("Stack.create")(
         stackId: id,
         register: saved,
         lifeline: session,
+        ...(options.listenAddress === undefined ? {} : { listenAddress: options.listenAddress }),
       });
       return yield* makeHandle(state, saved, locations, { access, creator: true });
     }
@@ -985,6 +1146,8 @@ export const open = Effect.fn("Stack.open")(
     const state = yield* stateFor(options.stateRoot);
     const saved = yield* state.read(options.id);
     if (saved === undefined) return yield* failure("open", "Stack does not exist", "state");
+    if (loopbackOnEngine(saved.runtime, options.listenAddress))
+      return yield* failure("open", engineListenAddressMessage, "configuration");
     const locations = { stateRoot: options.stateRoot, cacheRoot: options.cacheRoot };
     const access = !options.startOwner
       ? undefined
@@ -996,7 +1159,30 @@ export const open = Effect.fn("Stack.open")(
             ...(options.requestedCreations === undefined
               ? {}
               : { requestedCreations: options.requestedCreations }),
+            ...(options.listenAddress === undefined
+              ? {}
+              : { listenAddress: options.listenAddress }),
           });
+    // A freshly launched owner publishes the requested address before it reports ready, so a
+    // different one belongs to the running owner this start attached to.
+    if (access !== undefined && options.listenAddress !== undefined) {
+      const holder = (yield* state.leased(saved.id))
+        ? yield* state.readHolder(saved.id)
+        : undefined;
+      if (holder?.role !== "owner" || !ownsAccess(holder, access))
+        return yield* failure(
+          "open",
+          "The stack owner stopped or was replaced while the stack was opening; try again",
+          "owner-connection",
+        );
+      const effective = boundAddress(holder.listenAddress, saved.runtime);
+      if (effective !== options.listenAddress)
+        return yield* failure(
+          "open",
+          `The stack is running and listening on ${effective}; stop it before starting it on ${options.listenAddress}`,
+          "configuration",
+        );
+    }
     return yield* makeHandle(state, saved, locations, { access });
   },
   Effect.mapError((cause) => failure("open", cause)),
@@ -1004,12 +1190,14 @@ export const open = Effect.fn("Stack.open")(
 
 /**
  * Lists readable saved stacks with their live owners; `onInvalidState` observes skipped entries.
- * `idPrefix` limits both, and the owner probes, to stacks whose id starts with it.
+ * `idPrefix` limits both, and the owner probes, to stacks whose id starts with it. With
+ * `owners: false` nothing is probed and every `host` is undefined.
  */
 export const discover = Effect.fn("Stack.discover")(
   function* (
     options: Pick<StackLocations, "stateRoot"> & {
       readonly idPrefix?: string;
+      readonly owners?: false;
       readonly onInvalidState?: (
         id: string,
         error: StackNamespace.NamespaceError,
@@ -1031,6 +1219,8 @@ export const discover = Effect.fn("Stack.discover")(
       ),
     );
     const saved = (yield* state.list).filter(({ id }) => selected(id));
+    if (options.owners === false)
+      return saved.map((definition) => ({ definition, host: undefined }));
     return yield* Effect.forEach(
       saved,
       (definition) =>

@@ -12,6 +12,8 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { notebookCreate, notebookRead, notebooksList } from "../notebooks.shared.ts";
 import { notebooksPull } from "./pull.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   notebookId: Argument.String("Notebook id").pipe(
@@ -31,6 +33,14 @@ export const notebooksPullHandler = (flags: NotebooksPullFlags) =>
   notebooksPull(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling);
 
 export const notebooksPullCommand = Command.make("pull", config).pipe(
+  withSearchHints({
+    intents: [
+      "download notebooks from the project to local files",
+      "fetch dashboard notebooks into my repo",
+      "save a hosted notebook to disk",
+    ],
+    keywords: ["download notebook"],
+  }),
   Command.withDescription(
     "Write the linked Supabase project's notebooks into supabase/notebooks. Without a notebook id, existing local files are preserved and only missing notebooks are written.",
   ),
@@ -69,4 +79,5 @@ export const notebooksPullCommand = Command.make("pull", config).pipe(
     consent: "none",
     consentExemptReason: "creates project notebooks only after an interactive reconcile choice",
   }),
+  withImpact("destructive"),
 );

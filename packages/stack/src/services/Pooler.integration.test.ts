@@ -55,7 +55,7 @@ describe("service catalog", () => {
           yield* database.start.pipe(phaseDeadline("database start", 75));
           yield* database.ready.pipe(phaseDeadline("database readiness", 30));
           const databaseEndpoint = yield* databaseRecipe.endpoint("sql");
-          if (databaseEndpoint.kind !== "tcp" || databaseEndpoint.host === undefined)
+          if (databaseEndpoint.host === undefined)
             return yield* new ProxyError({ message: "Docker database did not expose TCP" });
           const databaseRelay = yield* makeDockerTcpRelay(databaseRecipe.endpoint("sql")).pipe(
             phaseDeadline("database relay", 15),
@@ -84,6 +84,10 @@ describe("service catalog", () => {
                 id: `pooler-${runtime}-${poolMode}`,
                 config: poolerRecipe.creation,
               });
+              yield* (
+                poolerRecipe.definition.prepare?.(poolerRecipe.creation) ??
+                Effect.die("Pooler recipe has no prepare step")
+              ).pipe(phaseDeadline(`${runtime} ${poolMode} pooler artifact prepare`, 60));
               for (const phase of runtime === "native" ? ["start", "restart"] : ["start"]) {
                 const step = `${runtime} ${poolMode} pooler ${phase}`;
                 if (phase === "restart") {
@@ -92,7 +96,7 @@ describe("service catalog", () => {
                 yield* pooler.start.pipe(phaseDeadline(`${step} start`, 120));
                 yield* pooler.ready.pipe(phaseDeadline(`${step} readiness`, 30));
                 const sqlEndpoint = yield* poolerRecipe.endpoint("sql");
-                if (sqlEndpoint.kind !== "tcp" || sqlEndpoint.host === undefined)
+                if (sqlEndpoint.host === undefined)
                   return yield* new ProxyError({ message: "Pooler did not expose TCP" });
                 const poolerLayer = yield* Layer.build(
                   PgClient.layer({

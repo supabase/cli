@@ -8,6 +8,8 @@ import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackDestroy } from "./destroy.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   stack: Flag.String("stack").pipe(
@@ -21,6 +23,14 @@ const config = {
 export type StackDestroyFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const stackDestroyCommand = Command.make("destroy", config).pipe(
+  withSearchHints({
+    intents: [
+      "delete a local stack and all of its data",
+      "wipe a named stack including its storage uploads",
+      "get rid of a stack I no longer need",
+    ],
+    keywords: ["delete", "remove", "wipe", "data"],
+  }),
   Command.withDescription(
     "Permanently destroy a managed local stack and its owned data and Storage uploads.",
   ),
@@ -45,4 +55,5 @@ export const stackDestroyCommand = Command.make("destroy", config).pipe(
   // partly failed batch did destroy on the JSON/stream-json error envelope.
   Command.provide(Layer.mergeAll(stdinLayer, machineErrorContextLayer)),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("destructive"),
 );

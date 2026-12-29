@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 
@@ -27,6 +27,7 @@ const ctx = (cwd: string, declarativeDir: string): DeclarativeRunContext => ({
   noCache: false,
   debug: false,
   strictCoverage: false,
+  strictFunctionBodies: false,
   dnsResolver: "native",
 });
 
@@ -128,7 +129,13 @@ describe("diffDeclarativeToMigrations", () => {
         '{"formatVersion":1,"redactSecrets":true,"scope":"database"}',
       );
       const result = yield* diffDeclarativeToMigrations(
-        { ...ctx(dir, declDir), debug: true, noCache: true, strictCoverage: true },
+        {
+          ...ctx(dir, declDir),
+          debug: true,
+          noCache: true,
+          strictCoverage: true,
+          strictFunctionBodies: true,
+        },
         toml,
       );
       expect(calls[0]?.files).toEqual([
@@ -139,6 +146,7 @@ describe("diffDeclarativeToMigrations", () => {
       expect(calls[0]?.debug).toBe(true);
       expect(calls[0]?.noCache).toBe(true);
       expect(calls[0]?.strictCoverage).toBe(true);
+      expect(calls[0]?.strictFunctionBodies).toBe(true);
       expect(result.manifestPresent).toBe(true);
       expect(result.dropWarnings).toEqual([
         "ALTER TABLE public.accounts ALTER COLUMN email TYPE text;",
@@ -147,7 +155,7 @@ describe("diffDeclarativeToMigrations", () => {
         extensions: ["pgcrypto"],
         extensionIntents: [{ extension: "pg_cron", intentKind: "job", key: "refresh metrics" }],
       });
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(engine, BunServices.layer)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(engine, Platform.layer)));
   });
 
   const stubEngine = (calls: PgDeltaDeclarativePlanInput[]) =>
@@ -188,7 +196,7 @@ describe("diffDeclarativeToMigrations", () => {
         `malformed export manifest ${path.join(declDir, ".pgdelta-export.json")}: ${jsonParseErrorMessage("{ not json at all")}`,
       );
       expect(calls).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(stubEngine(calls), BunServices.layer)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(stubEngine(calls), Platform.layer)));
   });
 
   it.effect("fails when the declarative dir is absent", () => {
@@ -203,7 +211,7 @@ describe("diffDeclarativeToMigrations", () => {
       ).pipe(Effect.flip);
       expect(error.message).toContain("No declarative schema directory found");
       expect(calls).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(stubEngine(calls), BunServices.layer)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(stubEngine(calls), Platform.layer)));
   });
 });
 
@@ -254,6 +262,6 @@ describe("generateDeclarativeOutput", () => {
           strictCoverage: true,
         },
       ]);
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(engine, BunServices.layer)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(engine, Platform.layer)));
   });
 });

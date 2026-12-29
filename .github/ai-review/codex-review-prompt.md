@@ -9,7 +9,7 @@
 
 You are independently reviewing a pull request in `supabase/cli`, a
 TypeScript/Bun monorepo that uses Effect V4. Repo conventions live in
-`CLAUDE.md` (repo root and package-level) and in `docs/adr/`; do not flag a
+the root `CLAUDE.md`, in `docs/adr/`, and in the checks under `tools/`; do not flag a
 deliberate, documented convention as an issue.
 
 This pass reviews the unified diff alone — the PR's code is NOT checked out

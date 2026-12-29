@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { mergeTimings, type VitestResultsCache } from "./refresh-e2e-timings.ts";
+import { mergeTimings, toResultsCache, type VitestResultsCache } from "./refresh-e2e-timings.ts";
 
 const vitestVersion = "5.0.0";
 
@@ -103,5 +103,48 @@ describe("mergeTimings", () => {
     };
 
     expect(mergeTimings([newer], { vitestVersion })).toEqual({ "src/a.e2e.test.ts": 1 });
+  });
+});
+
+describe("toResultsCache", () => {
+  test("reads the per-project cache format and merges it like the entry format", () => {
+    const cache = toResultsCache({
+      version: 1,
+      projects: {
+        "e2e-exclusive": {
+          files: {
+            "src/a.e2e.test.ts": { failed: false, duration: 12.4, lastRun: 1 },
+            "src/c.e2e.test.ts": { failed: true, duration: 99, lastRun: 1 },
+          },
+        },
+        unit: { files: { "src/b.unit.test.ts": { failed: false, duration: 3 } } },
+      },
+    });
+
+    expect(cache).toBeDefined();
+    expect(mergeTimings([cache!], { vitestVersion })).toEqual({ "src/a.e2e.test.ts": 12 });
+  });
+
+  test("passes an entry-format cache through unchanged", () => {
+    const legacy: VitestResultsCache = {
+      version: "4.1.0",
+      results: [["e2e:src/a.e2e.test.ts", { duration: 1, failed: false }]],
+    };
+
+    expect(toResultsCache(legacy)).toBe(legacy);
+  });
+
+  test.each([
+    [
+      "a malformed file result",
+      { version: 1, projects: { e2e: { files: { a: { duration: "x" } } } } },
+    ],
+    [
+      "an unknown format version",
+      { version: 2, projects: { e2e: { files: { a: { duration: 1, failed: false } } } } },
+    ],
+    ["an unrelated value", { hello: "world" }],
+  ])("rejects %s", (_name, value) => {
+    expect(toResultsCache(value)).toBe(undefined);
   });
 });

@@ -30,6 +30,31 @@ const operationAction: Record<PgDeltaNextOperation, string> = {
  */
 export const PG_DELTA_NEXT_SKIPPED_STATEMENT_CODE = "skipped_statement";
 
+/**
+ * Code for changes a `--schema` run filtered out because the object belongs to no schema
+ * (an event trigger whose function is outside the selection, a role, a comment on an event
+ * trigger). Synthesized by the CLI from pg-delta's `filteredDeltas`, so `db diff` and
+ * `db schema declarative sync` name them instead of dropping them silently. A warning only:
+ * scoping them out is what the user asked for.
+ */
+export const PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE = "schema_scope_excluded";
+
+/**
+ * pg-delta codes for a user routine whose body is invalid (`invalid_routine_body`) or whose
+ * check could not run (`routine_body_not_validated`). Postgres accepts such routines with
+ * `check_function_bodies` off, so they warn by default and fail under `--strict-function-bodies`.
+ * `invalid_seeded_routine_body` (platform routines) is not listed: the user cannot act
+ * on it, so it stays debug-only.
+ */
+export const PG_DELTA_NEXT_ROUTINE_BODY_CODES: ReadonlySet<string> = new Set([
+  "invalid_routine_body",
+  "routine_body_not_validated",
+]);
+
+function isRoutineBodyWarning(diagnostic: PgDeltaNextDiagnostic): boolean {
+  return diagnostic.severity === "warning" && PG_DELTA_NEXT_ROUTINE_BODY_CODES.has(diagnostic.code);
+}
+
 function isCoverageDiagnostic(diagnostic: PgDeltaNextDiagnostic): boolean {
   return (
     STRICT_COVERAGE_CODES.has(diagnostic.code) ||
@@ -131,6 +156,32 @@ function pgDeltaNextSkippedStatementsMessage(
   return `pg-delta could not load ${count}${where}. ${policy}`;
 }
 
+/**
+ * Aggregate line for changes a `--schema` run left out because the object belongs to no
+ * schema, naming each object so the user can tell whether to rerun without `--schema`.
+ */
+function pgDeltaNextSchemaScopeExcludedMessage(
+  operation: PgDeltaNextOperation,
+  excluded: readonly PgDeltaNextDiagnostic[],
+): string {
+  const subjects = [
+    ...new Set(
+      excluded
+        .map((diagnostic) => diagnostic.subject)
+        .filter((subject): subject is string => subject !== undefined && subject !== "unknown"),
+    ),
+  ].sort((left, right) => left.localeCompare(right));
+  const count =
+    subjects.length === 1 ? "1 object that belongs" : `${subjects.length} objects that belong`;
+  return `The --schema filter left out changes to ${count} to no schema: ${subjects.join(", ")}. ${operationConsequence[operation]} Run without --schema to include them.`;
+}
+
+/** Aggregate line for routine bodies pg-delta flagged without failing, pointing at the strict flag. */
+function pgDeltaNextRoutineBodiesMessage(count: number): string {
+  const bodies = count === 1 ? "1 routine body is" : `${count} routine bodies are`;
+  return `${bodies} invalid or could not be validated. Postgres accepts routines with check_function_bodies off, so a bad body only fails when the routine runs. Rerun with --strict-function-bodies to fail instead.`;
+}
+
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
@@ -166,12 +217,16 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
   const output = yield* Output;
   const debug = yield* DebugLogger;
   const report = pgDeltaNextDiagnosticReport(diagnostics, strictCoverage);
+  // Text mode keeps status lines on stderr, so `db diff -s public > migration.sql` stays SQL.
+  const warnStatus = (message: string) =>
+    output.format === "text" ? output.raw(`${message}\n`, "stderr") : output.warn(message);
 
   for (const diagnostic of report.diagnostics) {
     const message = pgDeltaNextDiagnosticMessage(diagnostic);
     const renderDetail =
       verboseDiagnostics ||
       diagnostic.severity === "error" ||
+      isRoutineBodyWarning(diagnostic) ||
       (strictCoverage && isCoverageDiagnostic(diagnostic));
     if (!renderDetail) {
       yield* debug.debug(message);
@@ -179,6 +234,8 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
     }
     if (diagnostic.severity === "error") {
       yield* output.error(message);
+    } else if (diagnostic.code === PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE) {
+      yield* warnStatus(message);
     } else if (diagnostic.severity === "warning") {
       yield* output.warn(message);
     } else {
@@ -200,6 +257,18 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
   );
   if (skipped.length > 0) {
     yield* output.warn(pgDeltaNextSkippedStatementsMessage(operation, skipped, strictCoverage));
+  }
+
+  const routineBodyWarnings = report.diagnostics.filter(isRoutineBodyWarning);
+  if (routineBodyWarnings.length > 0) {
+    yield* output.warn(pgDeltaNextRoutineBodiesMessage(routineBodyWarnings.length));
+  }
+
+  const scopeExcluded = report.diagnostics.filter(
+    (diagnostic) => diagnostic.code === PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE,
+  );
+  if (scopeExcluded.length > 0) {
+    yield* warnStatus(pgDeltaNextSchemaScopeExcludedMessage(operation, scopeExcluded));
   }
 
   const feedback = showFeedback ? pgDeltaNextFeedbackInvitation(report.unmodeledKinds) : undefined;

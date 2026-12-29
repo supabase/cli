@@ -11,7 +11,12 @@ describe("@supabase/api entrypoints", () => {
   test("exports the generated contracts without embedding the OpenAPI document", () => {
     expect(effectModule.operationDefinitions.v1CreateAProject.method).toBe("POST");
     expect(effectModule.openApiOperationIdMap["v1-create-a-project"]).toBe("v1CreateAProject");
-    expect(effectModule.V1CreateAProjectInput).toBeDefined();
+    expect(effectModule.operationDefinitions.v1CreateAProject.inputSchema).toBe(
+      effectModule.V1CreateAProjectInput,
+    );
+    expect(effectModule.operationDefinitions.v1CreateAProject.outputSchema).toBe(
+      effectModule.V1CreateAProjectOutput,
+    );
     expect("SupabaseApiClient" in effectModule).toBe(false);
     expect("makeSupabaseApiClient" in effectModule).toBe(false);
     expect("supabaseApiClientLayer" in effectModule).toBe(false);

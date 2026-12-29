@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -16,8 +16,8 @@ const nativeSupported =
 
 const config = `project_id = "db-diff-stack-cache-e2e"
 
-[experimental]
-stack = true
+[experimental.stack]
+enabled = true
 
 [db]
 major_version = 17
@@ -65,7 +65,7 @@ const command = (args: ReadonlyArray<string>, cwd: string, home: string) =>
   runSupabaseEffect([...args], {
     cwd,
     home,
-    env: { SUPABASE_EXPERIMENTAL_STACK: "1", SUPABASE_SHADOW_CACHE: undefined },
+    env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1", SUPABASE_SHADOW_CACHE: undefined },
     exitTimeoutMs: COMMAND_TIMEOUT_MS,
   });
 
@@ -134,7 +134,10 @@ describe("supabase db diff (stack shadow baseline cache)", () => {
           expect(registered.map(({ definition }) => definition.id)).toEqual([stack.id]);
         }).pipe(
           Effect.scoped,
-          Effect.provide([Layer.merge(BunServices.layer, BunCrypto.layer), FetchHttpClient.layer]),
+          Effect.provide([
+            Layer.merge(Platform.layer, Platform.cryptoLayer),
+            FetchHttpClient.layer,
+          ]),
         ),
       { timeout: TEST_TIMEOUT_MS },
     );

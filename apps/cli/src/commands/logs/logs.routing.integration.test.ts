@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Sink, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -29,10 +29,10 @@ it.effect.each([
       yield* fs.makeDirectory(`${home}/supabase`);
       yield* fs.writeFileString(
         `${home}/supabase/config.toml`,
-        `[experimental]\ncompute = ${configured}\n`,
+        `[experimental.compute]\nenabled = ${configured}\n`,
       );
       const env: Readonly<Record<string, string>> =
-        override === undefined ? {} : { SUPABASE_EXPERIMENTAL_COMPUTE: override };
+        override === undefined ? {} : { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: override };
       const args = [
         "logs",
         "sources",
@@ -49,9 +49,9 @@ it.effect.each([
             CliOutput.layer(textCliOutputFormatter()),
             Layer.succeed(CliArgs, { args }),
             mockOutput({ format: "text" }).layer,
-            BunServices.layer,
-            BunCrypto.layer,
-            legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
+            Platform.layer,
+            Platform.cryptoLayer,
+            legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
             mockRuntimeInfo({ homeDir: home, cwd: home }),
             mockAnalytics().layer,
             mockTelemetryRuntime({ configDir: home }),
@@ -71,5 +71,5 @@ it.effect.each([
         ),
       );
       expect(chunks.join("").includes('"compute"')).toBe(expected);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
 );

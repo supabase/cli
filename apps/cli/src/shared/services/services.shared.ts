@@ -17,8 +17,8 @@ import {
 } from "./dockerfile-images.ts";
 import {
   imageRepository,
+  imageForPin,
   imageTag,
-  replaceImageTag,
   slimImageForAlias,
   slimImageForCurrentPin,
 } from "./slim-images.ts";
@@ -61,7 +61,6 @@ export interface LocalServiceImageOptions {
   /** The resolved `SUPABASE_USE_SLIM_IMAGES` flag. */
   readonly slim: boolean;
   readonly imageOverrides?: LocalServiceImageOverrides;
-  readonly normalizeVersionTags?: boolean;
   readonly serviceVersions?: LocalServiceVersionOverrides;
   /**
    * Legacy `.temp` pins only slim-translate when they match the current
@@ -139,9 +138,9 @@ export function localServiceImagesFromDockerfile(
 const LOCAL_SERVICE_IMAGES = localServiceImagesFromSpecs(dockerfileServiceImages);
 
 /**
- * Resolves PG14/15 against the Dockerfile's `pg15`/`pg14` stages — the single version table,
- * generated (`pg15`) or hand-pinned (`pg14`, no slim build) from the stack catalog. Always the
- * raw docker.io reference; slim translation happens downstream via the same `toSlimImage("pg",
+ * Resolves PG15 against the Dockerfile's `pg15` stage — the single version table, generated from
+ * the stack catalog. Always the raw
+ * docker.io reference; slim translation happens downstream via the same `toSlimImage("pg",
  * …)` path every other slim-capable service uses, since a slim-capable service's Dockerfile tag
  * always matches a catalog upstream version by construction.
  */
@@ -149,8 +148,6 @@ export function postgresImageForDbMajorVersion(majorVersion: number): string | u
   switch (majorVersion) {
     case 15:
       return dockerfileServiceImageRaw("pg15");
-    case 14:
-      return dockerfileServiceImageRaw("pg14");
     default:
       return undefined;
   }
@@ -184,7 +181,6 @@ export function isUsableServiceVersionTag(
 function localServiceImagesForOptions(
   options: LocalServiceImageOptions,
 ): ReadonlyArray<ServiceImageSpec> {
-  const normalizeVersionTags = options.normalizeVersionTags ?? true;
   const slim = options.slim;
   return LOCAL_SERVICE_IMAGES.map((service) => {
     // Explicit overrides are used verbatim; the caller decides slim vs docker.io.
@@ -194,22 +190,18 @@ function localServiceImagesForOptions(
     if (version === undefined || version.trim().length === 0) {
       return baseImage === service.image ? service : { ...service, image: baseImage };
     }
-    // `slim-images.ts`'s `replaceImageTag` doesn't trim (its own callers already do), so this
-    // path — the only one that skips `tagForServiceVersion`'s trim — trims here.
-    const pin = normalizeVersionTags
-      ? tagForServiceVersion(service.localService, version)
-      : version.trim();
+    const pin = tagForServiceVersion(service.localService, version);
     if (override === undefined && slim) {
       return {
         ...service,
         image: options.slimCurrentPinOnly
           ? slimImageForCurrentPin(service.alias, service.image, pin, slim)
-          : slimImageForAlias(service.alias, replaceImageTag(service.image, pin), slim),
+          : slimImageForAlias(service.alias, imageForPin(service.alias, service.image, pin), slim),
       };
     }
     return {
       ...service,
-      image: replaceImageTag(baseImage, pin),
+      image: imageForPin(service.alias, baseImage, pin),
     };
   });
 }
@@ -229,10 +221,10 @@ export interface ServiceVersionRow {
   readonly remote: string;
 }
 
-/** A release tag's `-r<N>` suffix, matching the slim-services revision grammar. */
-const RELEASE_REVISION_SUFFIX = /^(?<upstream>.+)-r(?:0|[1-9][0-9]*)$/;
+/** A release tag's `-r<N>` suffix (the slim-services revision grammar) or the PostgREST fork's `-middleware`. */
+const RELEASE_REVISION_SUFFIX = /^(?<upstream>.+)-(?:r(?:0|[1-9][0-9]*)|middleware)$/;
 
-/** Strips a slim release tag's `-r<N>` suffix, if any, back to its upstream version. */
+/** Strips a release tag's suffix, if any, back to its upstream version. */
 export function upstreamVersionFromTag(tag: string): string {
   return RELEASE_REVISION_SUFFIX.exec(tag)?.groups?.upstream ?? tag;
 }

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Layer, Option } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -19,12 +19,15 @@ const VARIANTS: ReadonlyArray<{ readonly name: string; readonly variant: Permiss
       projectState: Exit.succeed("stack"),
       stackBackend: "stack",
       computeEnabled: true,
+      tracesEnabled: true,
+      apiFeatures: ["warehouse"],
     } satisfies Required<NonNullable<PermissionVariant>>,
   },
 ];
 
 /** Non-GET operations a leaf may call without hosted-mutation consent, with the reason. */
 const CONSENT_FREE_OPERATIONS: ReadonlyMap<string, string> = new Map([
+  ["v2-run-project-advisors", "runs read-only checks without changing project configuration"],
   [
     "v1-create-login-role",
     "mints a short-lived login role for the connection; revisit when connection setup asks for consent",
@@ -199,7 +202,7 @@ const silentFormatter: CliOutput.Formatter = {
   formatVersion: () => "",
 };
 
-const runtimeLayer = Layer.mergeAll(BunServices.layer, CliOutput.layer(silentFormatter));
+const runtimeLayer = Layer.mergeAll(Platform.layer, CliOutput.layer(silentFormatter));
 
 class GroupProbe extends Context.Service<GroupProbe, TargetGroup>()("test/GroupProbe") {}
 

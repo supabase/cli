@@ -1,0 +1,22 @@
+{
+  "revision": "1968188c04144e4464190b33a3ec06ed21f7a804",
+  "argv": [
+    "--workdir",
+    "<workdir>",
+    "migrations"
+  ],
+  "cases": {
+    "up/json/consent-required": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Apply 1 migration (target: custom Postgres (<socket>:5432)). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "up/stream-json/consent-required": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Apply 1 migration (target: custom Postgres (<socket>:5432)). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-07T22:47:43.063Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    }
+  }
+}

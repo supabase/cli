@@ -23,8 +23,10 @@ import { dbDiffRuntimeLayer } from "./diff.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   // The engine flags are a mutually-exclusive group, modelled as `Option` so the mutex check keys
@@ -116,6 +118,14 @@ const explicitBranchSide = (flag: "from" | "to") =>
   }) as const;
 
 export const dbDiffCommand = Command.make("diff", config).pipe(
+  withSearchHints({
+    intents: [
+      "see what changed in my tables since the last migration",
+      "compare local schema to the remote database",
+      "generate migration sql from schema changes I made directly in the database",
+    ],
+    keywords: ["schema diff", "migra", "drift"],
+  }),
   Command.withDescription(
     "Compares a shadow built from supabase/migrations with a live database (the local database by default, or the one --remote selects). Declarative files under supabase/schemas are not part of this baseline. Output is printed by default; in normal mode, -f names and saves the complete diff as a migration and does not filter objects. Explicit --from/--to output is flattened review SQL, not a portable apply script.",
   ),
@@ -131,24 +141,7 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
     },
   ]),
   Command.withHandler((flags) =>
-    dbDiff(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "use-migra": flags.useMigra,
-          "use-pgadmin": flags.usePgAdmin,
-          "use-pg-schema": flags.usePgSchema,
-          "use-pg-delta": flags.usePgDelta,
-          "strict-coverage": flags.strictCoverage,
-          from: flags.from,
-          to: flags.to,
-          output: flags.output,
-          file: flags.file,
-          schema: flags.schema,
-        },
-        aliases: { o: "output", f: "file", s: "schema" },
-      }),
-      withJsonErrorHandling,
-    ),
+    dbDiff(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbDiffRuntimeLayer),
   Command.provide(cliConfigValuesLayer),
@@ -157,6 +150,13 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
     group: "selectable",
     consent: "none",
     consentExemptReason: "reads the target and writes only local migration files",
+  }),
+  withImpact({
+    default: "read",
+    when: [
+      { flag: "output", impact: "destructive" },
+      { flag: "file", impact: "write" },
+    ],
   }),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
