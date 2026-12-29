@@ -1160,10 +1160,11 @@ describe("resolveTarget", () => {
       },
       { name: "a pooler user on a foreign host", url: poolerUser("db.example.com") },
       { name: "a query that overrides the host", url: `${SECRET_URL}?host=db.example.com` },
-    ])("reads a database URL with $name", ({ url, project }) =>
+    ])("records only the project ref from a database URL with $name", ({ url, project }) =>
       Effect.gen(function* () {
         const result = yield* run("selectable", { ...none, ...remote({ _tag: "DbUrl", url }) });
         expect(result.targetGroups).toEqual(project === undefined ? undefined : { project });
+        expect(stringifyJson(result.targetGroups ?? {})).not.toContain("hunter2");
       }),
     );
 

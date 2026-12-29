@@ -287,9 +287,12 @@ For later commands, `cli_command_executed`, `cli_upgrade_suggested` and the rela
 event sent after a missing-login failure take their project group from the project a failure
 names, then the project the command resolved as its target (a project flag, or a database URL on
 a hosted Supabase host), then the cached linked project state. The organization is added only
-when the cached linked project is the target, or the parent a branch was found under. A database
-URL itself is never sent, only the project ref it names. Events captured while a command is still
-running use the cached linked project state.
+when the cached linked project is the target, or the parent a branch was found under. Events
+captured while a command is still running use the cached linked project state.
+
+From a database URL the CLI sends the project ref and nothing else. The URL, its password, host
+and user are never sent, and the flag's value is recorded as `<redacted>`. The ref is read only
+from a hosted Supabase host, so a self-hosted or third-party database is never identified.
 
 ## Consent and State
 
