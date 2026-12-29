@@ -1219,7 +1219,7 @@ export const calculateSourceChecksum = Effect.fnUntraced(function* (
     entrypoint_path: metadata.entrypoint_path ? fnRelative(metadata.entrypoint_path) : undefined,
     import_map_path: metadata.import_map_path ? fnRelative(metadata.import_map_path) : undefined,
     static_patterns: Array.isArray(metadata.static_patterns)
-      ? [...metadata.static_patterns].sort()
+      ? metadata.static_patterns.map(fnRelative).sort()
       : undefined,
   };
 

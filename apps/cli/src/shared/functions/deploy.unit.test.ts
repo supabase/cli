@@ -893,4 +893,23 @@ describe("calculateSourceChecksum", () => {
       expect(checksum).toBe("22a491f5826e584f09477160e9be37ab6dba872a32e7d78d8df29fcf865a51fa");
     }),
   );
+
+  it.effect("makes static patterns relative to the function root", () =>
+    Effect.gen(function* () {
+      const root = "supabase/functions/hello";
+      const checksum = yield* calculateSourceChecksum(
+        metadataOf({
+          entrypoint_path: `${root}/index.ts`,
+          name: "hello",
+          static_patterns: [`${root}/static/**`, `${root}/assets/*.png`],
+        }),
+        [
+          new File(["Deno.serve()"], `${root}/index.ts`),
+          new File(["logo"], `${root}/static/logo.txt`),
+        ],
+      );
+
+      expect(checksum).toBe("dfa4944d76fbb5e9106f4946f1c661576128188a185c041af9b5d2140d1c5dfc");
+    }),
+  );
 });
