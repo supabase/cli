@@ -610,11 +610,10 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
             ? undefined
             : (failureProjectRef(failureCause) ??
               (entitlement && addonProjectRefFromUpgradeUrl(entitlement.upgrade_url)));
-        const failedGroups =
+        const groups =
           failedProjectRef === undefined || failedProjectRef === targetGroups?.project
-            ? undefined
+            ? targetGroups
             : { project: failedProjectRef };
-        const groups = failedGroups ?? targetGroups;
         const contextWithProject: AnalyticsContext =
           groups === undefined ? analyticsContext : { ...analyticsContext, groups };
         const captureContext = Option.match(stitchedDistinctId, {

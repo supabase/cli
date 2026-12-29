@@ -283,12 +283,13 @@ During `supabase link`, the CLI:
 - emits `cli_project_linked`
 - uses scoped analytics context so later captures in the same invocation can reuse those groups
 
-For later commands, `cli_command_executed` and `cli_upgrade_suggested` take their project group
-from the project a failure names, then the project the command resolved as its target (a project
-flag, or a database URL on a hosted Supabase host), then the cached linked project state. The
-organization is added when the link covers the target. A database URL itself is never sent, only
-the project ref it names. Events captured while a command is still running use the cached linked
-project state.
+For later commands, `cli_command_executed`, `cli_upgrade_suggested` and the relay-login exposure
+event sent after a missing-login failure take their project group from the project a failure
+names, then the project the command resolved as its target (a project flag, or a database URL on
+a hosted Supabase host), then the cached linked project state. The organization is added only
+when the cached linked project is the target, or the parent a branch was found under. A database
+URL itself is never sent, only the project ref it names. Events captured while a command is still
+running use the cached linked project state.
 
 ## Consent and State
 

@@ -51,11 +51,15 @@ const hintLinkedAlternative = Effect.fnUntraced(function* () {
   yield* cell.value.hintLocal(linkedAlternativeHint({ ref: linkedRef.value, cache: link.parent }));
 });
 
-// `refFromDbUrl` reads a pooler user on any host, so the host is checked before the ref is sent.
+// `refFromDbUrl` reads a pooler user on any host, and a `host` or `user` query parameter makes
+// the connection go elsewhere, so both are ruled out before the ref is sent.
 const recordDbUrlProject = Effect.fnUntraced(function* (url: string) {
   const { projectHost, poolerHost } = yield* CommandSettings;
   const ref = refFromDbUrl(url, projectHost);
-  if (ref === undefined || !isHostedDbHost(new URL(url).hostname, projectHost, poolerHost)) return;
+  if (ref === undefined) return;
+  const { hostname, searchParams } = new URL(url);
+  if (searchParams.has("host") || searchParams.has("user")) return;
+  if (!isHostedDbHost(hostname, projectHost, poolerHost)) return;
   yield* recordTargetProject({ ref });
 });
 

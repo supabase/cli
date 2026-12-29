@@ -292,8 +292,8 @@ export const resolveRemoteTarget = Effect.fn("Target.resolveRemote")(function* (
 });
 
 /**
- * Tags the command's post-run events with the project it acts on. The organization is known
- * only for the linked ref, its cached parent project, or a branch found under either.
+ * Tags the command's post-run events with the project it acts on. The cached project can outlive
+ * a re-link, so its organization is used only when it is the target or the target's parent.
  */
 export const recordTargetProject = Effect.fnUntraced(function* (target: {
   readonly ref: string;
@@ -302,13 +302,11 @@ export const recordTargetProject = Effect.fnUntraced(function* (target: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { workdir } = yield* CommandSettings;
-  const link = yield* readLinkSnapshotSoft(fs, path, workdir);
-  const linkedProject = Option.getOrUndefined(link.parent);
-  const linkedRefs = [Option.getOrUndefined(link.ref), linkedProject?.ref];
-  const coveredByLink =
-    linkedRefs.includes(target.ref) ||
-    (target.parentRef !== undefined && linkedRefs.includes(target.parentRef));
-  const organization = coveredByLink ? linkedProject?.organizationId : undefined;
+  const cached = Option.getOrUndefined((yield* readLinkSnapshotSoft(fs, path, workdir)).parent);
+  const organization =
+    cached?.ref === target.ref || cached?.ref === target.parentRef
+      ? cached?.organizationId
+      : undefined;
   yield* recordCommandTelemetry({
     targetGroups: {
       project: target.ref,

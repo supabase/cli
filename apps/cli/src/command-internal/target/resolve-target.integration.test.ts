@@ -1144,7 +1144,6 @@ describe("resolveTarget", () => {
 
   describe("the project recorded for the post-run events", () => {
     const ORG_ID = "orgidorgidorgidorgid";
-    const PARENT_REF = "parentparentparentpa";
     const poolerUser = (host: string) =>
       `postgresql://postgres.${FLAG_REF}:hunter2@${host}:6543/postgres`;
     const linkedTo = (ref: string) => ({
@@ -1160,6 +1159,7 @@ describe("resolveTarget", () => {
         project: FLAG_REF,
       },
       { name: "a pooler user on a foreign host", url: poolerUser("db.example.com") },
+      { name: "a query that overrides the host", url: `${SECRET_URL}?host=db.example.com` },
     ])("reads a database URL with $name", ({ url, project }) =>
       Effect.gen(function* () {
         const result = yield* run("selectable", { ...none, ...remote({ _tag: "DbUrl", url }) });
@@ -1187,10 +1187,10 @@ describe("resolveTarget", () => {
         expected: { project: BRANCH_REF, organization: ORG_ID },
       },
       {
-        name: "a checkout linked to a branch, with its parent's organization",
+        name: "a linked ref the cached project does not name, without an organization",
         value: { _tag: "Linked" } as const,
-        options: linkedTo(PARENT_REF),
-        expected: { project: FILE_REF, organization: ORG_ID },
+        options: linkedTo(STALE_REF),
+        expected: { project: FILE_REF },
       },
     ])("records $name", ({ value, options, expected }) =>
       Effect.gen(function* () {
