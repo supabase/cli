@@ -485,3 +485,83 @@ describe("prepareCliArgs remoteConflict on the real command tree", () => {
     expect(conflictOf(["db", "pull", "--remote", "feature-x", "--remote"])).toBe(false);
   });
 });
+
+describe("prepareCliArgs SQL starting with a comment", () => {
+  const root = rootCommandForFeatures();
+  const SQL = "-- note\nselect 1";
+
+  it.each([
+    {
+      name: "moves the SQL behind --",
+      args: ["db", "query", SQL],
+      expected: ["db", "query", "--", SQL],
+    },
+    {
+      name: "keeps the flags after the SQL ahead of --",
+      args: ["db", "query", SQL, "--read-only"],
+      expected: ["db", "query", "--read-only", "--", SQL],
+    },
+    {
+      name: "moves the SQL after a boolean flag",
+      args: ["db", "query", "--read-only", SQL],
+      expected: ["db", "query", "--read-only", "--", SQL],
+    },
+    {
+      name: "moves SQL whose comment contains =",
+      args: ["db", "query", "-- a = b\nselect 1"],
+      expected: ["db", "query", "--", "-- a = b\nselect 1"],
+    },
+    {
+      name: "moves SQL whose comment has no space after --",
+      args: ["db", "query", "--note\nselect 1"],
+      expected: ["db", "query", "--", "--note\nselect 1"],
+    },
+    {
+      name: "joins --remote to its branch when the SQL is a comment",
+      args: ["db", "query", "--remote", "feature-x", SQL],
+      expected: ["db", "query", "--remote=feature-x", "--", SQL],
+    },
+    {
+      name: "moves the SQL after a bare --remote",
+      args: ["db", "query", "--remote", SQL],
+      expected: ["db", "query", "--remote", "--", SQL],
+    },
+    {
+      name: "moves the SQL behind a -- that follows it",
+      args: ["db", "query", SQL, "--"],
+      expected: ["db", "query", "--", SQL],
+    },
+    {
+      name: "leaves SQL that is already behind --",
+      args: ["db", "query", "--", SQL],
+      expected: ["db", "query", "--", SQL],
+    },
+    {
+      name: "leaves the value of --file in place",
+      args: ["db", "query", "--file", SQL],
+      expected: ["db", "query", "--file", SQL],
+    },
+    {
+      name: "leaves a flag whose inline value has a space",
+      args: ["db", "query", "--file=my queries.sql"],
+      expected: ["db", "query", "--file=my queries.sql"],
+    },
+    {
+      name: "leaves a word with no whitespace as a flag",
+      args: ["db", "query", "--comment"],
+      expected: ["db", "query", "--comment"],
+    },
+    {
+      name: "leaves other commands alone",
+      args: ["migration", "new", SQL],
+      expected: ["migration", "new", SQL],
+    },
+    {
+      name: "leaves other db subcommands alone",
+      args: ["db", "pull", SQL],
+      expected: ["db", "pull", SQL],
+    },
+  ])("$name", ({ args, expected }) => {
+    expect(prepareCliArgs(root, args).args).toEqual(expected);
+  });
+});

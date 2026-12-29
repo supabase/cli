@@ -79,6 +79,7 @@ import {
   remoteOperandCapacity,
   type RemoteArgvLeaf,
 } from "./remote-argv.ts";
+import { moveSqlBehindDoubleDash } from "./sql-operand-argv.ts";
 import { commandInternals } from "../../docs/docs-introspection.ts";
 import { SuccessTrailer, successTrailerLayer } from "./success-trailer.ts";
 import { TerminalResponse } from "./terminal-response.service.ts";
@@ -245,18 +246,32 @@ export function remoteArgvLeafFor(
   };
 }
 
+/** `args` with `db query`'s SQL moved behind `--` when it starts with a comment. */
+function moveDbQuerySql(
+  rootCommand: Command.Command.Any,
+  args: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const path = resolvedCommandPathForArgv(rootCommand, extractCommandPath(args));
+  if (path[1] === "db" && path[2] === "query") {
+    return moveSqlBehindDoubleDash(args, valueTakingFlagTokenPredicateForArgv(rootCommand, args));
+  }
+  return args;
+}
+
 /**
- * `rawArgs` with a bare `--remote <word>` joined to `--remote=<word>` wherever the command's
- * operands leave no other reading, plus the word a bare `--remote` is still followed by and
+ * `rawArgs` with `db query`'s SQL moved behind `--` when it starts with a comment, and a bare
+ * `--remote <word>` joined to `--remote=<word>` wherever the command's operands leave no other
+ * reading, plus the word a bare `--remote` is still followed by and
  * whether `--remote` is given more than once with different values.
  */
 export function prepareCliArgs(
   rootCommand: Command.Command.Any,
   rawArgs: ReadonlyArray<string>,
 ): CliArgsShape {
-  const leaf = remoteArgvLeafFor(rootCommand, rawArgs);
-  if (leaf === undefined) return { args: rawArgs };
-  const args = joinRemoteOperands(rawArgs, leaf);
+  const argsWithSqlMoved = moveDbQuerySql(rootCommand, rawArgs);
+  const leaf = remoteArgvLeafFor(rootCommand, argsWithSqlMoved);
+  if (leaf === undefined) return { args: argsWithSqlMoved };
+  const args = joinRemoteOperands(argsWithSqlMoved, leaf);
   return {
     args,
     bareRemoteOperand: bareRemoteOperand(args, leaf),
