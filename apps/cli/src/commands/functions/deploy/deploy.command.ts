@@ -177,7 +177,7 @@ export const functionsDeployCommand = Command.make("deploy", config).pipe(
             context: "a deployed function has no local counterpart",
           },
         ],
-        noApiEffectFlags: ["import-map", "jobs", "legacy-bundle"],
+        noApiEffectFlags: ["force", "import-map", "jobs", "legacy-bundle", "no-verify-jwt"],
       },
       projectRefPicker,
       linkedProjectCache,
