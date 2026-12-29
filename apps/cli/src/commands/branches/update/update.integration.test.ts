@@ -199,7 +199,7 @@ describe("branches update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("names production in the consent text for the main branch", () => {
+  it.effect("names production in the consent and result text for the main branch", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {
       yield* runBranchesUpdate({
@@ -210,6 +210,43 @@ describe("branches update integration", () => {
       expect(out.stderrText).toContain(
         "Confirmed by --yes: Update production (main branch) on project abcdefghijklmnopqrst\n",
       );
+      expect(out.stderrText).toContain("Updated production (main branch):\n");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production in the JSON result for the main branch", () => {
+    const { layer, out } = setup({ format: "json" });
+    return Effect.gen(function* () {
+      yield* runBranchesUpdate({
+        ...baseFlags,
+        branchId: Option.some("main"),
+        name: Option.some("renamed"),
+      });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        name: "renamed",
+        message: "Updated production (main branch)",
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production when the update request fails to connect", () => {
+    const layer = buildRuntime({
+      out: mockOutput({ format: "text" }),
+      api: mockCommandPlatformApi({ network: "fail" }),
+      cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+    });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        runBranchesUpdate({
+          ...baseFlags,
+          branchId: Option.some(VALID_REF),
+          name: Option.some("renamed"),
+        }),
+      );
+      expect(error).toMatchObject({
+        _tag: "BranchesUpdateNetworkError",
+        message: expect.stringContaining("failed to update production (main branch): "),
+      });
     }).pipe(Effect.provide(layer));
   });
 
