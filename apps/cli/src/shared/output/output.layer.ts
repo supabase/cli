@@ -69,6 +69,16 @@ const withCommandTarget = Effect.fnUntraced(function* (data: unknown) {
   return Option.isSome(target) ? { ...data, target: target.value } : data;
 });
 
+/** ` (SQLSTATE 42703, position 8)` for a rejected SQL statement, else empty. */
+const sqlErrorSuffix = (err: {
+  readonly sqlState?: string;
+  readonly position?: number;
+}): string => {
+  if (err.sqlState === undefined) return "";
+  const position = err.position === undefined ? "" : `, position ${err.position}`;
+  return ` (SQLSTATE ${err.sqlState}${position})`;
+};
+
 function formatTaskMessage(message: string | undefined): string | undefined {
   if (message === undefined || !message.includes("\n")) {
     return message;
@@ -582,6 +592,9 @@ export const textOutputLayer = Layer.effect(
         detail?: string;
         suggestion?: string;
         entitlement?: PlanGateEntitlement;
+        sqlState?: string;
+        hint?: string;
+        position?: number;
       }) =>
         Effect.sync(() => {
           // A command failure is terminal, so a still-shown task spinner is dropped.
@@ -595,9 +608,12 @@ export const textOutputLayer = Layer.effect(
           }
           // Bypasses clack's `log.error` framing (`│` guide + `■` icon): a
           // red-styled message on stderr, optionally followed by a suggestion.
-          process.stderr.write(styleText("red", err.message) + "\n");
+          process.stderr.write(styleText("red", err.message + sqlErrorSuffix(err)) + "\n");
           if (err.detail !== undefined && err.detail !== err.message) {
             process.stderr.write(styleText("gray", err.detail) + "\n");
+          }
+          if (err.hint !== undefined) {
+            process.stderr.write(`Hint: ${err.hint}\n`);
           }
           if (err.suggestion !== undefined) {
             process.stderr.write(err.suggestion + "\n");
@@ -689,6 +705,9 @@ export const jsonOutputLayer = Layer.effect(
         detail?: string;
         suggestion?: string;
         entitlement?: PlanGateEntitlement;
+        sqlState?: string;
+        hint?: string;
+        position?: number;
       }) =>
         Effect.gen(function* () {
           const extra = yield* readMachineErrorContext();
@@ -792,6 +811,9 @@ export const streamJsonOutputLayer = Layer.effect(
         detail?: string;
         suggestion?: string;
         entitlement?: PlanGateEntitlement;
+        sqlState?: string;
+        hint?: string;
+        position?: number;
       }) =>
         Effect.gen(function* () {
           const extra = yield* readMachineErrorContext();

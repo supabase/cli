@@ -1103,7 +1103,20 @@ const connect = (
                 rowMode: "array",
                 types: queryRawTypes,
               }),
-            catch: (error) => new DbExecError({ message: `failed to execute query: ${error}` }),
+            catch: (error) => {
+              const message = `failed to execute query: ${error}`;
+              const server = extractPgServerError(error);
+              if (server !== undefined) {
+                return new DbExecError({
+                  message,
+                  code: server.code,
+                  detail: server.detail,
+                  position: server.position,
+                  hint: server.hint,
+                });
+              }
+              return new DbExecError({ message });
+            },
           }).pipe(
             Effect.ensuring(
               Effect.sync(() =>

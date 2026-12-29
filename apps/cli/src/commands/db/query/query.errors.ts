@@ -83,6 +83,14 @@ export class DbQueryExecError extends Data.TaggedError("DbQueryExecError")<{
    * rather than the user's SQL failing to execute.
    */
   readonly transport?: boolean;
+  /** Postgres SQLSTATE (e.g. `42P01`), set when the server rejected the statement. */
+  readonly sqlState?: string;
+  /** Postgres `Detail` field, when the server reports one. */
+  readonly detail?: string;
+  /** 1-based character index of the error in the statement, when the server reports one. */
+  readonly position?: number;
+  /** Postgres `Hint` field, when the server reports one. */
+  readonly hint?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     if (this.transport === true) {

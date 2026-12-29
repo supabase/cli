@@ -263,6 +263,71 @@ describe("Output", () => {
       );
     });
 
+    it.effect("fail adds the SQLSTATE and position to the message, then the hint", () => {
+      const writes: string[] = [];
+      const originalWrite = process.stderr.write.bind(process.stderr);
+      process.stderr.write = ((chunk: string | Uint8Array) => {
+        writes.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+        return true;
+      }) as typeof process.stderr.write;
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        yield* out.fail({
+          code: "E_TEST",
+          message: "query failed",
+          sqlState: "42703",
+          position: 8,
+          hint: "server hint",
+          suggestion: "try again",
+        });
+        expect(writes).toEqual([
+          "\x1B[31mquery failed (SQLSTATE 42703, position 8)\x1B[39m\n",
+          "Hint: server hint\n",
+          "try again\n",
+        ]);
+      }).pipe(
+        Effect.provide(layer),
+        Effect.ensuring(
+          Effect.sync(() => {
+            process.stderr.write = originalWrite;
+          }),
+        ),
+      );
+    });
+
+    it.effect("fail omits a missing position and prints the detail before the hint", () => {
+      const writes: string[] = [];
+      const originalWrite = process.stderr.write.bind(process.stderr);
+      process.stderr.write = ((chunk: string | Uint8Array) => {
+        writes.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+        return true;
+      }) as typeof process.stderr.write;
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        yield* out.fail({
+          code: "E_TEST",
+          message: "query failed",
+          detail: "server detail",
+          sqlState: "23505",
+          hint: "server hint",
+          suggestion: "try again",
+        });
+        expect(writes).toEqual([
+          "\x1B[31mquery failed (SQLSTATE 23505)\x1B[39m\n",
+          "\x1B[90mserver detail\x1B[39m\n",
+          "Hint: server hint\n",
+          "try again\n",
+        ]);
+      }).pipe(
+        Effect.provide(layer),
+        Effect.ensuring(
+          Effect.sync(() => {
+            process.stderr.write = originalWrite;
+          }),
+        ),
+      );
+    });
+
     it.effect("fail falls back to the --debug suggestion when caller provides none", () => {
       const writes: string[] = [];
       const originalWrite = process.stderr.write.bind(process.stderr);

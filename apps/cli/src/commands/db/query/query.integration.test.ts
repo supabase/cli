@@ -141,7 +141,7 @@ function mockDbConnection(opts: {
   rlsTables?: ReadonlyArray<string>;
   rlsParams?: Array<ReadonlyArray<unknown> | undefined>;
   rlsFails?: boolean;
-  queryFails?: boolean;
+  queryError?: DbExecError;
 }) {
   const statements: Array<string> = [];
   let connects = 0;
@@ -176,8 +176,8 @@ function mockDbConnection(opts: {
                 new DbExecError({ message: "cannot execute INSERT in a read-only transaction" }),
               );
             }
-            return opts.queryFails === true
-              ? Effect.fail(new DbExecError({ message: "failed to execute query: boom" }))
+            return opts.queryError !== undefined
+              ? Effect.fail(opts.queryError)
               : Effect.succeed(opts.result ?? { fields: [], rows: [], commandTag: "CREATE TABLE" });
           }),
       }).pipe(
@@ -289,7 +289,7 @@ interface SetupOpts {
   rlsTables?: ReadonlyArray<string>;
   rlsParams?: Array<ReadonlyArray<unknown> | undefined>;
   rlsFails?: boolean;
-  queryFails?: boolean;
+  queryError?: DbExecError;
   linkedStatus?: number;
   linkedBody?: string;
   networkFail?: boolean;
@@ -814,11 +814,26 @@ describe("db query integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("fails with DbQueryExecError when the query errors", () => {
-    const { layer } = setup({ queryFails: true });
+  it.effect("fails with DbQueryExecError and the server error fields when the query errors", () => {
+    const { layer } = setup({
+      queryError: new DbExecError({
+        message: "failed to execute query: boom",
+        code: "42703",
+        detail: "server detail",
+        position: 8,
+        hint: "server hint",
+      }),
+    });
     return Effect.gen(function* () {
-      const exit = yield* dbQuery(flags({ sql: Option.some("bad") })).pipe(Effect.exit);
-      expect(failMessage(exit)).toContain("failed to execute query");
+      const error = yield* dbQuery(flags({ sql: Option.some("bad") })).pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "DbQueryExecError",
+        message: "failed to execute query: boom",
+        sqlState: "42703",
+        detail: "server detail",
+        position: 8,
+        hint: "server hint",
+      });
     }).pipe(Effect.provide(layer));
   });
 
