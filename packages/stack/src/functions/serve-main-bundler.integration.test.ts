@@ -35,6 +35,9 @@ type SourceFixture = {
   readonly env?: Record<string, string>;
   readonly modifiedAt: () => Date;
   readonly onCreate: (options: Record<string, unknown>) => void;
+  /* More names in the functions root: `f<number>.ts` can be read, any other is gone by the time it is stat'ed. */
+  readonly names?: ReadonlyArray<string>;
+  readonly statModes?: Array<"sync" | "async">;
   /* Makes every directory listing fail, as an unreadable source tree does. */
   readonly unreadable?: boolean;
   readonly logs?: Array<ReadonlyArray<unknown>>;
@@ -53,6 +56,20 @@ const serveSandboxed = (
     };
     const bundled = defaultFunctionsBootstrap;
     let serveOptions: ServeOptions | undefined;
+    const stat = (path: string, mode: "sync" | "async") => {
+      const isDirectory = path === "/functions" || path === "/functions/hello";
+      const isNamed = /^\/functions\/f\d+\.ts$/u.test(path);
+      const isFile = isNamed || path === "/functions/hello/index.ts";
+      if (!isDirectory && !isFile) throw new MissingFixture();
+      if (isNamed) source?.statModes?.push(mode);
+      return {
+        isDirectory,
+        isFile,
+        isSymlink: false,
+        size: 1,
+        mtime: source?.modifiedAt() ?? null,
+      };
+    };
     const sandbox = {
       Deno: {
         env: {
@@ -60,19 +77,8 @@ const serveSandboxed = (
           toObject: () => envRecord,
         },
         errors: { WorkerAlreadyRetired, InvalidWorkerResponse },
-        lstat: (path: string) => {
-          const isDirectory = path === "/functions" || path === "/functions/hello";
-          const isFile = path === "/functions/hello/index.ts";
-          return isDirectory || isFile
-            ? Promise.resolve({
-                isDirectory,
-                isFile,
-                isSymlink: false,
-                size: 1,
-                mtime: source?.modifiedAt() ?? null,
-              })
-            : Promise.reject(new MissingFixture());
-        },
+        lstat: (path: string) => Promise.resolve().then(() => stat(path, "async")),
+        lstatSync: (path: string) => stat(path, "sync"),
         realPath: (path: string) => Promise.resolve(path),
         readDir: (path: string) =>
           Stream.toAsyncIterable(
@@ -82,7 +88,7 @@ const serveSandboxed = (
                 ? Stream.fail(new Error("EACCES: permission denied, readdir '/functions'"))
                 : Stream.fromIterable(
                     path === "/functions"
-                      ? [{ name: "hello" }]
+                      ? [...(source.names ?? []), "hello"].map((name) => ({ name }))
                       : path === "/functions/hello"
                         ? [{ name: "index.ts" }]
                         : [],
@@ -211,6 +217,13 @@ describe("stack-owned functions bootstrap", () => {
                 })),
               ),
             ),
+          lstatSync: () => ({
+            isDirectory: false,
+            isFile: true,
+            isSymlink: false,
+            size: 1,
+            mtime: null,
+          }),
           readDir: (filename: string) =>
             Stream.toAsyncIterable(
               Stream.fromIterableEffect(Effect.promise(() => run(fs.readDirectory(filename)))).pipe(
@@ -710,7 +723,7 @@ const dateAt = (epochMs: number) => DateTime.toDateUtc(DateTime.makeUnsafe(epoch
 describe("stack-owned functions bootstrap worker reuse", () => {
   const serve = (
     env: Record<string, string>,
-    fixture: Pick<SourceFixture, "unreadable" | "logs"> = {},
+    fixture: Pick<SourceFixture, "unreadable" | "logs" | "names" | "statModes"> = {},
   ) =>
     Effect.gen(function* () {
       let modifiedAtMs = 1_767_225_600_000;
@@ -748,6 +761,23 @@ describe("stack-owned functions bootstrap worker reuse", () => {
       yield* invoke;
       expect(created[2]?.poolKey).not.toBe(created[0]?.poolKey);
       expect(created[2]?.forceCreate).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("awaits one stat in 32 of a large folder and stats no ignored entry", () =>
+    Effect.gen(function* () {
+      const statModes: Array<"sync" | "async"> = [];
+      const { invoke } = yield* serve(
+        {},
+        {
+          names: ["node_modules", ".git", ...Array.from({ length: 256 }, (_, i) => `f${i}.ts`)],
+          statModes,
+        },
+      );
+      yield* invoke;
+      expect(statModes).toEqual(
+        Array.from({ length: 256 }, (_, i) => (i % 32 === 0 ? "async" : "sync")),
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

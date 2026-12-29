@@ -45,7 +45,10 @@ interface FunctionFileInfo {
 
 /** The tiny filesystem surface needed by request-time function discovery. */
 export interface FunctionFileSystem {
-  readonly lstat: (path: string) => Effect.Effect<FunctionFileInfo, FunctionFileSystemError>;
+  readonly lstat: (
+    path: string,
+    mode?: "sync" | "async",
+  ) => Effect.Effect<FunctionFileInfo, FunctionFileSystemError>;
   readonly realPath: (path: string) => Effect.Effect<string, FunctionFileSystemError>;
   readonly readDirectory: (
     path: string,
@@ -402,13 +405,15 @@ export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(functi
   }
 
   const walked = new Set<string>();
+  let stats = 0;
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     if (walked.has(next)) continue;
     walked.add(next);
     for (const child of yield* options.fs.readDirectory(next)) {
       if (untrackedDirectories.has(child)) continue;
       const path = join(next, child);
-      const info = yield* options.fs.lstat(path);
+      /* An awaited stat is about ten times slower; one in 32 is enough to let other requests run. */
+      const info = yield* options.fs.lstat(path, stats++ % 32 === 0 ? "async" : "sync");
       if (info.isDirectory) pending.push(path);
       else if (!info.isSymbolicLink) record(path, info);
       else {
