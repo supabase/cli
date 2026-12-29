@@ -2253,7 +2253,7 @@ describe("functions deploy", () => {
     });
   });
 
-  it.effect("lists remote functions twice when --prune is passed", () => {
+  it.effect("lists remote functions once even when --prune is passed", () => {
     const out = mockOutput({ format: "text" });
     const api = mockCommandPlatformApi({
       handler: (request) => {
@@ -2297,7 +2297,6 @@ describe("functions deploy", () => {
       yield* functionsDeploy({ ...baseFlags, noVerifyJwt: true, prune: true });
 
       expect(requestLines(api.requests)).toEqual([
-        `GET https://api.supabase.com/v1/projects/${VALID_REF}/functions`,
         `GET https://api.supabase.com/v1/projects/${VALID_REF}/functions`,
         `POST https://api.supabase.com/v1/projects/${VALID_REF}/functions/deploy`,
         `DELETE https://api.supabase.com/v1/projects/${VALID_REF}/functions/remote-only`,

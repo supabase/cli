@@ -2285,6 +2285,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
   jobs: number,
   apiMaxRetries: Option.Option<number>,
   force: boolean,
+  remoteFunctions: ReadonlyArray<RemoteFunction>,
 ) {
   const output = yield* Output;
   const path = yield* Path.Path;
@@ -2304,9 +2305,7 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     return yield* new NoFunctionsToDeployError({ message: "All Functions are up to date." });
   }
 
-  const remoteBySlug = new Map(
-    (yield* listRemoteFunctions(api, projectRef, apiMaxRetries)).map((fn) => [fn.slug, fn]),
-  );
+  const remoteBySlug = new Map(remoteFunctions.map((fn) => [fn.slug, fn]));
 
   const [singleConfig] = enabled;
   if (enabled.length === 1 && singleConfig !== undefined) {
@@ -2412,6 +2411,7 @@ interface DeployViaDockerOptions {
   readonly projectRef: string;
   readonly edgeRuntimeVersion: string;
   readonly functionsDir: string;
+  readonly remoteFunctions: ReadonlyArray<RemoteFunction>;
   readonly configs: ReadonlyArray<ResolvedDeployFunctionConfig>;
   readonly api: ApiClient;
   readonly apiMaxRetries: Option.Option<number>;
@@ -2440,10 +2440,10 @@ const deployViaDocker = Effect.fn("functions.deploy.viaDocker")(function* (
     verbose = false,
     styleEmphasis = (text: string) => text,
     projectEnvValues,
+    remoteFunctions,
   } = options;
   const output = yield* Output;
   yield* Effect.annotateCurrentSpan({ "function.count": configs.length });
-  const remoteFunctions = yield* listRemoteFunctions(api, projectRef, apiMaxRetries);
 
   const remoteBySlug = new Map(remoteFunctions.map((fn) => [fn.slug, fn]));
   const changed: BulkUpdateFunction[] = [];
@@ -2497,13 +2497,10 @@ const deployViaDocker = Effect.fn("functions.deploy.viaDocker")(function* (
   }
 });
 
-const findPruneCandidates = Effect.fn("functions.deploy.pruneCandidates")(function* (
-  projectRef: string,
+const filterPruneCandidates = Effect.fn("functions.deploy.pruneCandidates")(function* (
   configs: ReadonlyArray<ResolvedDeployFunctionConfig>,
-  api: ApiClient,
-  apiMaxRetries: Option.Option<number>,
+  remoteFunctions: ReadonlyArray<RemoteFunction>,
 ) {
-  const remoteFunctions = yield* listRemoteFunctions(api, projectRef, apiMaxRetries);
   const localSlugs = new Set(configs.map((config) => config.slug));
   return remoteFunctions
     .filter((remote) => remote.status !== "REMOVED" && !localSlugs.has(remote.slug))
@@ -2666,10 +2663,13 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
     noVerifyJwtOverride,
     configPath: context.configPath,
   });
+  const remoteFunctions = yield* listRemoteFunctions(
+    dependencies.api,
+    projectRef,
+    dependencies.apiMaxRetries,
+  );
   const toDeploy = configs.filter((config) => config.enabled).map((config) => config.slug);
-  const toPrune = flags.prune
-    ? yield* findPruneCandidates(projectRef, configs, dependencies.api, dependencies.apiMaxRetries)
-    : [];
+  const toPrune = flags.prune ? yield* filterPruneCandidates(configs, remoteFunctions) : [];
   if (toDeploy.length > 0 || toPrune.length > 0) {
     yield* requireDeployConsent(toDeploy, toPrune);
   }
@@ -2682,6 +2682,7 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
     jobs,
     dependencies.apiMaxRetries,
     flags.force,
+    remoteFunctions,
   ).pipe(
     Effect.as(Option.none<string>()),
     Effect.catchIf(
@@ -2713,6 +2714,7 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
           projectRef,
           edgeRuntimeVersion,
           functionsDir: path.join(dependencies.projectRoot, SUPABASE_FUNCTIONS_DIR),
+          remoteFunctions,
           configs,
           api: dependencies.api,
           apiMaxRetries: dependencies.apiMaxRetries,
