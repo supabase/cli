@@ -3,7 +3,7 @@ import { makeApiClient } from "@supabase/api/effect";
 import { Effect, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, beforeEach, vi } from "vitest";
-import serviceImagesDockerfile from "./Dockerfile" with { type: "text" };
+import { serviceImagesDockerfile } from "./service-images-dockerfile.generated.ts";
 import { assertBlockDrift } from "../../../tests/helpers/permission-drift.ts";
 import { dockerfileServiceImageRaw } from "./dockerfile-images.ts";
 import {

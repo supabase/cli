@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -81,7 +81,7 @@ const dbLint = (flags: DbLintFlags) =>
     Effect.provide([
       commandExecutorLayer,
       commandProjectLayer,
-      commandRuntimeLayer(["db", "lint"]).pipe(Layer.provide(BunCrypto.layer)),
+      commandRuntimeLayer(["db", "lint"]).pipe(Layer.provide(Platform.cryptoLayer)),
       mockAnalytics().layer,
     ]),
   );
@@ -319,7 +319,7 @@ function setup(opts: SetupOpts = {}) {
     Layer.succeed(YesFlag, false),
     Layer.succeed(CliArgs, { args: [] }),
     Layer.succeed(DnsResolverFlag, "native"),
-    BunServices.layer,
+    Platform.layer,
   );
   return { layer, out, resolver, connection, telemetry, processControl, projectRef, cache, http };
 }
@@ -624,7 +624,7 @@ describe("db lint", () => {
       ]);
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(BunServices.layer, CliOutput.layerPresenter({ present: () => Effect.void })),
+        Layer.mergeAll(Platform.layer, CliOutput.layerPresenter({ present: () => Effect.void })),
       ),
     );
   });
@@ -775,7 +775,7 @@ describe("db lint", () => {
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.mergeAll(layer, BunServices.layer)),
+      Effect.provide(Layer.mergeAll(layer, Platform.layer)),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });
@@ -802,7 +802,7 @@ describe("db lint", () => {
         });
       }).pipe(
         Effect.scoped,
-        Effect.provide(Layer.mergeAll(layer, BunServices.layer)),
+        Effect.provide(Layer.mergeAll(layer, Platform.layer)),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     },
@@ -859,7 +859,7 @@ describe("db lint", () => {
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.mergeAll(layer, BunServices.layer)),
+      Effect.provide(Layer.mergeAll(layer, Platform.layer)),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });

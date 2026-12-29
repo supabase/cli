@@ -5,7 +5,7 @@ name: Sync repair
 on:
   # Starts when the sync branch's checks finish. Every script runs from the default-branch
   # checkout, never from the sync branch.
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   workflow_run:
     workflows:
       - Test
@@ -80,14 +80,14 @@ jobs:
           persist-credentials: false
 
       # Same pinned release and isolated npm config as the AI review workflow.
-      # jactionlint ignore=adhoc-packages
+      # arbitre ignore=adhoc-packages
       - name: Install Claude Code CLI
         if: steps.collect.outputs.action == 'repair'
         run: |
           npm install -g \
             --userconfig "${RUNNER_TEMP}/sync-npmrc-user" \
             --globalconfig "${RUNNER_TEMP}/sync-npmrc-global" \
-            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.280
+            --registry=https://registry.npmjs.org/ @anthropic-ai/claude-code@2.1.354
 
       - name: Repair
         id: repair

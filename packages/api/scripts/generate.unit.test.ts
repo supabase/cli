@@ -282,6 +282,15 @@ describe("generate", () => {
     ).toBe("Schema.Union([Schema.String, Schema.Finite, Schema.Boolean, Schema.Null])");
   });
 
+  test("preserves null in nullable oneOf unions without an explicit type", () => {
+    expect(
+      renderOpenApiSchema({
+        oneOf: [{ type: "string" }, { type: "number" }],
+        nullable: true,
+      }),
+    ).toBe('Schema.Union([Schema.String, Schema.Finite, Schema.Null], { mode: "oneOf" })');
+  });
+
   test("accepts booleans for string-encoded boolean query parameters", () => {
     expect(
       normalizeQueryParameterSchema(

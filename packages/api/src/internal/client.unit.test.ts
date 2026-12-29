@@ -703,6 +703,7 @@ describe("makeSupabaseApiClient", () => {
                     name: "preview",
                     project_ref: "abcdefghijklmnopqrst",
                     parent_project_ref: "tsrqponmlkjihgfedcba",
+                    region: "us-east-1",
                     is_default: false,
                     persistent: false,
                     status: "MIGRATIONS_PASSED",

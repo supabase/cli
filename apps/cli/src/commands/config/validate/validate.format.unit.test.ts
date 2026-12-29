@@ -19,6 +19,7 @@ const problem = (fields: Partial<ConfigProblem>): ConfigProblem => ({
 const report = (problems: ReadonlyArray<ConfigProblem>, extra: Partial<ValidateReport> = {}) =>
   ({
     file: "supabase/config.toml",
+    path: "/work/supabase/config.toml",
     format: "toml",
     remotes: [],
     problems,
@@ -47,10 +48,10 @@ describe("validateReport", () => {
     expect(text).toBe(
       [
         "  ✗ api.prot  unknown key",
-        "    supabase/config.toml:3:1",
+        "    /work/supabase/config.toml:3:1",
         "    help: did you mean `port`?",
         "",
-        "✗ 1 error in supabase/config.toml",
+        "✗ 1 error in /work/supabase/config.toml",
         "",
       ].join("\n"),
     );
@@ -76,7 +77,7 @@ describe("validateReport", () => {
       problem({ code: "deprecated_key", severity: "warning", path: ["api", "x"] }),
     ]);
 
-    expect(text).toContain("✓ supabase/config.toml is valid · 1 warning");
+    expect(text).toContain("✓ /work/supabase/config.toml is valid · 1 warning");
   });
 
   it("says where a stopped run ended and what to do next", () => {
@@ -177,10 +178,10 @@ describe("validateReport", () => {
 
 describe("validateSummaryMessage", () => {
   it("counts only errors", () => {
-    expect(validateSummaryMessage(report([]))).toBe("supabase/config.toml is valid");
+    expect(validateSummaryMessage(report([]))).toBe("/work/supabase/config.toml is valid");
     expect(
       validateSummaryMessage(report([problem({}), problem({}), problem({ severity: "warning" })])),
-    ).toBe("supabase/config.toml has 2 problems");
+    ).toBe("/work/supabase/config.toml has 2 problems");
   });
 });
 

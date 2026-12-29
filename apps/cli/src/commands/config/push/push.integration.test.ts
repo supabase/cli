@@ -1,4 +1,9 @@
-import { BunServices } from "@effect/platform-bun";
+import {
+  configTestOutput as mockOutput,
+  configPush,
+  configDiff,
+} from "../../../../tests/helpers/config-execution.ts";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { V1UpdateAuthServiceConfigOutput } from "@supabase/api/effect";
 import {
@@ -19,7 +24,6 @@ import {
   cliConfigValuesTestLayer,
   configValuesLayer,
 } from "../../../../tests/helpers/config-values-layer.ts";
-import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import {
   buildTestRuntime,
   DEFAULT_API_URL,
@@ -51,8 +55,6 @@ import type { RemoteValue } from "../../../command-internal/target/remote-value.
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { cliConfigProviderLayer } from "../../../shared/config/cli-config-provider.layer.ts";
 import { secretDigestHex } from "./push.secret.ts";
-import { configDiff } from "../diff/diff.handler.ts";
-import { configPush } from "./push.handler.ts";
 
 const tempRoot = useTempWorkdir("supabase-config-push-int-");
 
@@ -92,7 +94,7 @@ type WorkdirSeed = Effect.Effect<
 const workdirFilesLayer = (toml: string, seed: WorkdirSeed = Effect.void) =>
   Layer.effectDiscard(
     Effect.andThen(writeWorkdirFile(["supabase", "config.toml"], toml), seed),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 
 const jsonText = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJsonText = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -207,6 +209,7 @@ const BRANCH_LIST_ITEM = {
   name: "feat-x",
   project_ref: BRANCH_REF,
   parent_project_ref: PARENT_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -221,6 +224,7 @@ const BRANCH_BY_NAME = {
   name: "staging",
   project_ref: BRANCH_REF,
   parent_project_ref: REF,
+  region: "us-east-1",
   is_default: false,
   persistent: true,
   status: "MIGRATIONS_PASSED",
@@ -240,6 +244,7 @@ const DEFAULT_BRANCH = {
 /** `V1GetABranchConfig` body for a UUID `--remote` lookup. */
 const BRANCH_CONFIG = {
   ref: UUID_TARGET_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -511,7 +516,7 @@ describe("config push integration", () => {
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to parse supabase/config.toml: Invalid TOML document: incomplete key-value: cannot find end of key (line 1, column 1)",
+        `failed to parse ${tempRoot.current}/supabase/config.toml: Invalid TOML document: incomplete key-value: cannot find end of key (line 1, column 1)`,
       );
       expect(api.requests).toHaveLength(0);
     }).pipe(Effect.provide(layer));
@@ -540,7 +545,7 @@ describe("config push integration", () => {
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to parse supabase/config.json: Invalid symbol (line 1, column 2)",
+        `failed to parse ${tempRoot.current}/supabase/config.json: Invalid symbol (line 1, column 2)`,
       );
       expect(api.requests).toHaveLength(0);
     }).pipe(Effect.provide(layer));
@@ -1033,7 +1038,7 @@ max_rows = 1000
         expect(api.requests.some((r) => r.method === "PATCH" || r.method === "PUT")).toBe(false);
         expect(api.requests).toHaveLength(0);
         expect(telemetry.flushed).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("a defaulted workdir with no project still points at supabase init", () => {
@@ -1089,7 +1094,7 @@ max_rows = 1000
           expect(causeText).toContain("failed to change workdir: chdir");
         }
         expect(api.requests).toHaveLength(0);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1117,7 +1122,7 @@ max_rows = 1000
         }
         expect(api.requests).toHaveLength(0);
         expect(telemetry.flushed).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("emits a structured summary in json mode with every payload field", () => {
@@ -1199,7 +1204,7 @@ max_rows = 1000
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.",
+        `failed to read supabase/config.toml, config.json or config.jsonc in ${tempRoot.current} or any parent directory: file not found. Run \`supabase init\` to create one.`,
       );
     }).pipe(Effect.provide(layer));
   });
@@ -1792,7 +1797,7 @@ otp_expiry = 120
     return Effect.gen(function* () {
       yield* configPush({ remote: Option.none(), projectRef: Option.none() });
       expect(out.stderrText).toContain(
-        "Note: 1 remote property is not declared in supabase/config.toml and was left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).",
+        `Note: 1 remote property is not declared in ${tempRoot.current}/supabase/config.toml and was left unchanged (config push no longer resets undeclared properties to their defaults; run \`supabase config diff\` to inspect).`,
       );
       expect(
         api.requests.some((r) => r.method === "PATCH" || r.method === "PUT" || r.method === "POST"),
@@ -1974,7 +1979,7 @@ content_path = "./templates/invite.html"
       expect(update).toBeDefined();
       const input = yield* decodeJsonRecord(update?.input);
       expect(input["mailer_templates_invite_content"]).toBe("<h1>Nested invite</h1>");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -2148,7 +2153,7 @@ secret = "${DOTENVX_ENCRYPTED_VALUE}"
           Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
         );
         expect(message).toBe(
-          "auth.external.slack in supabase/config.toml is no longer supported. Use auth.external.slack_oidc instead.",
+          `auth.external.slack in ${tempRoot.current}/supabase/config.toml is no longer supported. Use auth.external.slack_oidc instead.`,
         );
         expect(api.requests).toHaveLength(0);
       }).pipe(Effect.provide(layer));
@@ -4016,7 +4021,7 @@ describeHostedConsent("config push", {
         path.join(workdir, "supabase", "config.toml"),
         `project_id = "test"\n[api]\nmax_rows = 2000\n`,
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   invoke: () => ({
     run: configPush({ remote: Option.none(), projectRef: Option.none() }).pipe(
       Effect.provide(cliConfigValuesTestLayer),

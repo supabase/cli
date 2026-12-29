@@ -7,6 +7,7 @@ const branch = {
   name: "fixture",
   project_ref: "aaaaaaaaaaaaaaaaaaaa",
   parent_project_ref: ref,
+  region: "us-east-1",
   is_default: false,
   git_branch: "fixture",
   persistent: false,

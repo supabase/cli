@@ -68,6 +68,9 @@ export function managementApiRuntime(subcommand: ReadonlyArray<string>) {
       telemetryStateLayer,
       identityStitchLayer,
       debugLoggerLayer,
+    ).pipe(
+      Layer.tapCause((cause) => recordFailureBeforeHandler(cause)),
+      Layer.provide(runtime),
     ),
   };
 }

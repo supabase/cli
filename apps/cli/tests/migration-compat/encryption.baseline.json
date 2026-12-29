@@ -1,0 +1,140 @@
+{
+  "revision": "963ccc9cf6201cdcb4247b483772eb4cf927b590",
+  "argv": [
+    "encryption"
+  ],
+  "cases": {
+    "get-root-key/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"root_key\":\"synthetic-fixture-key\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get-root-key/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"EncryptionUnexpectedStatusError\",\"message\":\"unexpected get pgsodium config status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get-root-key/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"root_key\":\"synthetic-fixture-key\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:35:06.077Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get-root-key/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"EncryptionUnexpectedStatusError\",\"message\":\"unexpected get pgsodium config status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T12:35:06.224Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get-root-key/text/ok": {
+      "exitCode": 0,
+      "stdout": "synthetic-fixture-key\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get-root-key/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected get pgsodium config status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"root_key\":\"synthetic-fixture-key\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the project's root encryption key on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"EncryptionUnexpectedStatusError\",\"message\":\"unexpected update pgsodium config status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the project's root encryption key on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/json/no-consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Replace the project's root encryption key (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"root_key\":\"synthetic-fixture-key\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T12:35:07.128Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the project's root encryption key on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"EncryptionUnexpectedStatusError\",\"message\":\"unexpected update pgsodium config status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T12:35:07.266Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the project's root encryption key on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/stream-json/no-consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Replace the project's root encryption key (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-21T12:35:07.414Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/text/ok": {
+      "exitCode": 0,
+      "stdout": "\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nEnter a new root key: Confirmed by --yes: Replace the project's root encryption key on project abcdefghijklmnopqrst\nFinished supabase root-key update.\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/text/denied": {
+      "exitCode": 1,
+      "stdout": "\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nEnter a new root key: Confirmed by --yes: Replace the project's root encryption key on project abcdefghijklmnopqrst\nunexpected update pgsodium config status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/pgsodium",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update-root-key/text/no-consent": {
+      "exitCode": 1,
+      "stdout": "\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nEnter a new root key: Confirmation required: Replace the project's root encryption key (target: project abcdefghijklmnopqrst). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

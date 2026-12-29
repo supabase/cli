@@ -14,6 +14,7 @@ import { projectRefPicker } from "../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
 import { branchResolution } from "../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
@@ -24,6 +25,7 @@ import { logsTerminalLayer } from "./logs.browser.ts";
 import { logsClipboardLayer } from "./logs.clipboard.ts";
 import { logs } from "./logs.handler.ts";
 import { logsSourcesDelivery, sourcesConfig, stackFlags } from "./logs.sources.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "log source", dbUrl: false }),
@@ -121,6 +123,16 @@ const logsReadFlags = [
 
 export const logsCommandFor = () =>
   Command.make("logs", config).pipe(
+    withSearchHints({
+      intents: [
+        "view postgres, auth and edge function logs",
+        "debug errors from my project or local stack",
+        "search recent logs",
+        "query logs with SQL",
+        "see what my compute app printed",
+      ],
+      keywords: ["edge logs"],
+    }),
     withSidebar({ category: "logs" }),
     Command.annotate(OptionalSubcommand, true),
     Command.withDescription(
@@ -165,8 +177,17 @@ export const logsCommandFor = () =>
       consent: "none",
       consentExemptReason: "Reads logs without mutating the selected target.",
     }),
+    withImpact("read"),
     Command.withSubcommands([
       Command.make("sources", sourcesConfig).pipe(
+        withSearchHints({
+          intents: [
+            "see which services I can read logs from",
+            "list valid values for the --service flag",
+            "what log sources exist",
+          ],
+          keywords: ["services", "log filters"],
+        }),
         Command.withDescription(
           "List supported sources and filters. Hosted entries describe capabilities and do not imply that rows exist. Local entries list retained stack instances. Use --output-format json|stream-json for structured output; -o/--output is unsupported.",
         ),
@@ -196,6 +217,7 @@ export const logsCommandFor = () =>
           consent: "none",
           consentExemptReason: "Lists log capabilities without mutating the selected target.",
         }),
+        withImpact("read"),
       ),
     ]),
   );

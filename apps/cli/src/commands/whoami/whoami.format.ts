@@ -8,6 +8,6 @@ const HEADERS = ["USER ID", "USERNAME", "EMAIL"] as const;
 
 export function renderWhoamiTable(profile: Profile): string {
   return renderGlamourTable(HEADERS, [
-    [profile.gotrue_id, profile.username, profile.primary_email],
+    [profile.gotrue_id, profile.username, profile.primary_email ?? "-"],
   ]);
 }

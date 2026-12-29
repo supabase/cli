@@ -10,7 +10,7 @@ import {
   Sink,
   Stdio,
 } from "effect";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { epipe, mockRuntimeInfo, overrideStreamErrored } from "../../../tests/helpers/mocks.ts";
 import { CliSettings } from "../config/cli-settings.service.ts";
 import { resolveTraceSettings, withDebugConsole, withTraceExport } from "./trace-export.layer.ts";
@@ -34,8 +34,8 @@ const resolveWithEnv = (env: Readonly<Record<string, string | undefined>>) => {
     Effect.provide(
       Layer.mergeAll(
         ConfigProvider.layer(ConfigProvider.fromUnknown(env)),
-        BunServices.layer,
-        BunCrypto.layer,
+        Platform.layer,
+        Platform.cryptoLayer,
         stderr.layer,
       ),
     ),
@@ -68,7 +68,7 @@ describe("resolveTraceSettings", () => {
         _tag: "File",
         path: path.join(process.cwd(), "traces", "run.jsonl"),
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("appends the OTLP traces path to a collector base URL", () =>
@@ -150,9 +150,6 @@ const debugSettings = (debug: Partial<Record<"debug" | "telemetryDebug", string>
   Layer.succeed(
     CliSettings,
     CliSettings.of({
-      apiUrl: "https://api.supabase.com",
-      dashboardUrl: "https://supabase.com/dashboard",
-      projectHost: "supabase.co",
       telemetryPosthogHost: "https://eu.i.posthog.com",
       telemetryPosthogKey: Option.none(),
       accessToken: Option.none(),
@@ -179,8 +176,8 @@ const runWithDebugConsole = Effect.fnUntraced(function* (
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        BunServices.layer,
-        BunCrypto.layer,
+        Platform.layer,
+        Platform.cryptoLayer,
         stderr.layer,
         mockRuntimeInfo(),
         debugSettings(debug),

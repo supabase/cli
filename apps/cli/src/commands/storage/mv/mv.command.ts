@@ -12,6 +12,8 @@ import { storageGatewayRuntime } from "../../../command-internal/storage-runtime
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageMv } from "./mv.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   src: Argument.String("src").pipe(Argument.withDescription("Source path to move from.")),
@@ -27,6 +29,10 @@ const config = {
 export type StorageMvFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const storageMvCommand = Command.make("mv", config).pipe(
+  withSearchHints({
+    intents: ["rename a storage file", "move a file to another path in the same bucket"],
+    keywords: ["rename"],
+  }),
   withSidebar({ title: "Move objects within a bucket" }),
   Command.withDescription("Move objects from src to dst path."),
   Command.withShortDescription("Move objects from src to dst path"),
@@ -47,4 +53,5 @@ export const storageMvCommand = Command.make("mv", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact("write"),
 );

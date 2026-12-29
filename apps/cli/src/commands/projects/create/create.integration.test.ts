@@ -106,6 +106,8 @@ interface SetupOpts {
   readonly experimental?: boolean;
   readonly yes?: boolean;
   readonly promptConfirmResponses?: ReadonlyArray<boolean>;
+  /** The loaded profile's dashboard URL. */
+  readonly dashboardUrl?: string;
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -123,7 +125,10 @@ function setup(opts: SetupOpts = {}) {
       GET: { status: 200, body: ORGS },
     },
   });
-  const cliSettings = mockCommandSettings({ workdir: tempRoot.current });
+  const cliSettings = mockCommandSettings({
+    workdir: tempRoot.current,
+    ...(opts.dashboardUrl === undefined ? {} : { dashboardUrl: opts.dashboardUrl }),
+  });
   const tty = mockTty({
     stdinIsTty: opts.stdinIsTty ?? false,
     stdoutIsTty: opts.stdinIsTty ?? false,
@@ -153,6 +158,25 @@ function postBody(api: { requests: ReadonlyArray<{ method: string; body?: unknow
 }
 
 describe("projects create integration", () => {
+  it.effect("links the new project on the profile's dashboard, without its credentials", () => {
+    const { layer, out } = setup({
+      dashboardUrl: "https://user:secret@dashboard.example.test/dash/",
+    });
+    return Effect.gen(function* () {
+      yield* projectsCreate({
+        ...BASE_FLAGS,
+        name: Option.some("alpha"),
+        orgId: Option.some("acme"),
+        dbPassword: Option.some("s3cret-pass"),
+        region: Option.some("us-east-1"),
+      });
+      expect(out.stderrText).toContain(
+        "Created a new project at https://dashboard.example.test/dash/project/abcdefghijklmnopqrst",
+      );
+      expect(out.stderrText).not.toContain("secret");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("creates a project non-interactively from flags", () => {
     const { layer, out, api } = setup();
     return Effect.gen(function* () {

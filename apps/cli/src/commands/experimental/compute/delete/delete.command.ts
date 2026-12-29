@@ -12,8 +12,10 @@ import { managementApiRuntimeLayer } from "../../../../command-internal/manageme
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { computeDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 // No local `--yes`: it is a root persistent flag every other confirming command
 // reads through `resolveYes`, so redeclaring it here would shadow the
@@ -26,6 +28,13 @@ const config = {
 export type ComputeDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const computeDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove a deployed compute app from the project",
+      "tear down a compute I no longer need",
+    ],
+    keywords: ["remove", "undeploy", "teardown"],
+  }),
   Command.withDescription(
     "Delete a compute from the linked Supabase project. Irreversible; its local directory and config file entry are kept.",
   ),
@@ -56,4 +65,5 @@ export const computeDeleteCommand = Command.make("delete", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );

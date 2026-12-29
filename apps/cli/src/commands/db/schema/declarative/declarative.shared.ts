@@ -1,4 +1,5 @@
 import { Command, Flag } from "effect/cli";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 /** Flag declarations shared by the declarative schema command and leaf telemetry. */
 export const dbSchemaDeclarativeSharedFlags = {
@@ -20,6 +21,13 @@ export const dbSchemaDeclarativeSharedFlags = {
  * subcommands to avoid an import cycle; leaf handlers import this base directly.
  */
 export const dbSchemaDeclarativeSharedBase = Command.make("declarative").pipe(
+  withSearchHints({
+    intents: [
+      "keep the desired database structure in declarative sql files",
+      "schema as code workflow",
+    ],
+    keywords: ["schema as code"],
+  }),
   Command.withDescription("Manage declarative database schemas."),
   Command.withShortDescription("Manage declarative database schemas"),
   Command.withSharedFlags(dbSchemaDeclarativeSharedFlags),

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 import { describe, expect } from "vitest";
@@ -28,7 +28,7 @@ describe("hosted template config", () => {
         const loaded = yield* loadLiteralCliConfig(workdir);
         expect(loaded.config.compute?.web?.runtime).toBe("node");
       }),
-    ).pipe(Effect.provide(BunServices.layer)),
+    ).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("requires literal configuration before resolving environment references", () =>
@@ -38,7 +38,7 @@ describe("hosted template config", () => {
         const error = yield* loadLiteralCliConfig(workdir).pipe(Effect.flip);
         expect(error._tag).toBe("CliConfigLoadError");
       }),
-    ).pipe(Effect.provide(BunServices.layer)),
+    ).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("requires a config inside the downloaded template", () =>
@@ -49,6 +49,6 @@ describe("hosted template config", () => {
         const error = yield* loadLiteralCliConfig(workdir).pipe(Effect.flip);
         expect(error._tag).toBe("CliConfigLoadError");
       }),
-    ).pipe(Effect.provide(BunServices.layer)),
+    ).pipe(Effect.provide(Platform.layer)),
   );
 });

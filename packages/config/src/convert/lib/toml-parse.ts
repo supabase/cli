@@ -185,12 +185,15 @@ const displayPath = (path: ReadonlyArray<string | number>): string =>
 /** Every comment is appended to `comments`; a comment's id is its index there. */
 class Parser {
   private index = 0;
+  private readonly tokens: ReadonlyArray<Token>;
+  private readonly comments: Array<JsoncComment>;
+  private readonly nested: boolean;
 
-  constructor(
-    private readonly tokens: ReadonlyArray<Token>,
-    private readonly comments: Array<JsoncComment>,
-    private readonly nested = false,
-  ) {}
+  constructor(tokens: ReadonlyArray<Token>, comments: Array<JsoncComment>, nested = false) {
+    this.tokens = tokens;
+    this.comments = comments;
+    this.nested = nested;
+  }
 
   private peek(): Token | undefined {
     return this.tokens[this.index];

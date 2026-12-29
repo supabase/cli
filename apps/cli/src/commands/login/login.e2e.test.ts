@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 
@@ -28,7 +28,7 @@ describe("supabase login", () => {
           const tokenFileExists = yield* fs.exists(path.join(home.dir, "access-token"));
           expect(tokenFileExists).toBe(true);
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 

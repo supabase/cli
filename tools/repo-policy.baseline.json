@@ -1,7 +1,6 @@
 {
   "comment-filler-word": {
     "apps/cli-e2e/src/server/request-matcher.ts": 1,
-    "apps/cli/scripts/compile-options.ts": 1,
     "apps/cli/src/cli/agent-output.e2e.test.ts": 1,
     "apps/cli/src/cli/complete.ts": 1,
     "apps/cli/src/command-internal/advisors/advisors.format.ts": 1,
@@ -72,7 +71,6 @@
     "apps/cli/src/commands/projects/projects.format.ts": 1,
     "apps/cli/src/commands/pull/pull.handler.ts": 2,
     "apps/cli/src/commands/seed/buckets/buckets.integration.test.ts": 1,
-    "apps/cli/src/commands/snippets/list/list.handler.ts": 1,
     "apps/cli/src/commands/start/services/vector.service.ts": 1,
     "apps/cli/src/commands/start/start.handler.ts": 1,
     "apps/cli/src/commands/start/start.health.e2e.test.ts": 1,
@@ -351,7 +349,6 @@
     "packages/stack/src/namespace/Paths.ts": 1,
     "packages/stack/src/namespace/drivers/Sqlite.ts": 1,
     "packages/stack/src/preparation/SlimRelease.ts": 1,
-    "packages/stack/tests/whole-stack/confinement.ts": 1,
-    "tools/oxlint/supabase-plugin.js": 1
+    "packages/stack/tests/whole-stack/confinement.ts": 1
   }
 }

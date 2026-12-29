@@ -6,19 +6,16 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import { configParseCauseMessage } from "../shared/output/normalize-error.ts";
 import { sanitizeInlineName } from "./http-errors.ts";
 
-/** Renders a config-load path relative to `workdir` (e.g. `supabase/config.json`), regardless of invocation cwd. */
-export function relativeConfigPath(workdir: string, path: string): string {
-  return path.startsWith(workdir) ? path.slice(workdir.length).replace(/^[/\\]/, "") : path;
-}
-
-export function describeConfigParseError(
-  workdir: string,
-  error: { readonly path: string; readonly cause: unknown },
-): string {
-  return `failed to parse ${relativeConfigPath(workdir, error.path)}: ${configParseCauseMessage(error.cause)}`;
+/** Names the config file that failed to parse by its absolute path, so a file found in a parent directory is still locatable. */
+export function describeConfigParseError(error: {
+  readonly path: string;
+  readonly cause: unknown;
+}): string {
+  return `failed to parse ${escapeControlCharacters(error.path)}: ${configParseCauseMessage(error.cause)}`;
 }
 
 /**
@@ -26,15 +23,16 @@ export function describeConfigParseError(
  * `gen types`, `storage ls|mv|rm|cp`, `seed buckets`).
  *
  * A defaulted workdir suggests `supabase init`, since the ancestor walk-up already searched up to
- * the filesystem root. An explicit `--workdir`/`SUPABASE_WORKDIR` never climbs, so it names the
- * resolved path instead of suggesting `init`.
+ * the filesystem root, and names the directory the search started from. An explicit
+ * `--workdir`/`SUPABASE_WORKDIR` never climbs, so it names the resolved path instead of suggesting
+ * `init`.
  */
 export function missingProjectConfigMessage(input: {
   readonly workdir: string;
   readonly explicitWorkdir: boolean;
 }): string {
   if (!input.explicitWorkdir) {
-    return "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.";
+    return `failed to read supabase/config.toml, config.json or config.jsonc in ${sanitizeInlineName(input.workdir)} or any parent directory: file not found. Run \`supabase init\` to create one.`;
   }
   return `failed to read supabase/config.toml, config.json or config.jsonc in ${sanitizeInlineName(input.workdir)}: file not found. --workdir/SUPABASE_WORKDIR is used exactly as given and no ancestor directory is searched, so it must name the directory that contains your supabase/ folder.`;
 }

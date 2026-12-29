@@ -1,4 +1,4 @@
-import { withSidebar } from "../../../command-internal/command-sidebar.ts";
+import { Layer } from "effect";
 import { Argument, Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -8,11 +8,15 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { downloadDelivery } from "../snippets.delivery.ts";
 import { snippetsDownload } from "./download.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   snippetId: Argument.String("snippet-id").pipe(
@@ -22,7 +26,17 @@ const config = {
 };
 export type SnippetsDownloadFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const runtime = managementApiRuntime(["snippets", "download"]);
+export const snippetsDownloadDelivery = { ...downloadDelivery, config, handler: snippetsDownload };
 export const snippetsDownloadCommand = Command.make("download", config).pipe(
+  withSearchHints({
+    intents: [
+      "get the SQL text of a saved dashboard query",
+      "print a snippet from the SQL editor",
+      "export a saved query",
+    ],
+    keywords: ["saved query"],
+  }),
   withSidebar({ title: "Download SQL snippet content" }),
   Command.withDescription("Download contents of the specified SQL snippet."),
   Command.withShortDescription("Download contents of a SQL snippet"),
@@ -40,9 +54,13 @@ export const snippetsDownloadCommand = Command.make("download", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    snippetsDownload(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["snippets", "download"])),
+  withManagedHandler({
+    ...snippetsDownloadDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

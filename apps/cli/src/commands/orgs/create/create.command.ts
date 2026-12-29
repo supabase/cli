@@ -18,6 +18,8 @@ import { ORGANIZATION_RESPONSE_SHAPE } from "../orgs.response-shape.ts";
 import { renderOrgsListTable } from "../orgs.format.ts";
 import { orgsCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -56,9 +58,14 @@ export const orgsCreateDelivery = {
 };
 
 export const orgsCreateCommand = Command.make("create", config).pipe(
+  withSearchHints({
+    intents: ["create a new organization for my team", "set up a new org to hold projects"],
+    keywords: ["new org"],
+  }),
   Command.withDescription("Create an organization for the logged-in user."),
   Command.withShortDescription("Create an organization"),
   withPermissions({ operations: [{ operationId: "v1-create-an-organization", kind: "required" }] }),
   withManagedHandler({ ...orgsCreateDelivery, runtime: managementApiRuntime(["orgs", "create"]) }),
   withTargetPolicy({ group: "account", consent: "yes" }),
+  withImpact("write"),
 );

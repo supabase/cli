@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { readLock } from "@supabase/stack/effect";
 import {
@@ -65,7 +65,7 @@ const project = (requested: Partial<Record<ServiceKind, string>>) =>
 
 const layer = (root: string, output: ReturnType<typeof mockOutput>) =>
   Layer.mergeAll(
-    BunServices.layer,
+    Platform.layer,
     mockRuntimeInfo({ platform: "linux", arch: "x64" }),
     output.layer,
     mockTelemetryStateTracked().layer,
@@ -137,7 +137,7 @@ describe("experimental stack update", () => {
       expect(output.stdoutText).toContain("1 changed, 11 unchanged");
       expect(host.requests.filter((path) => path.includes("/releases/rest-"))).toEqual([]);
       expect(host.requests.filter((path) => path.endsWith(".tar.zst"))).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live(
@@ -182,7 +182,7 @@ describe("experimental stack update", () => {
             ],
           },
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("rewrites the lock under CI, which does not freeze an explicit update", () =>
@@ -196,7 +196,7 @@ describe("experimental stack update", () => {
       yield* update(root, host, ["auth"], { ci: true }).run;
 
       expect((yield* readServices(root)).auth.resolved.revision).toBe(1);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("resolves every service when the project has no lock yet", () =>
@@ -214,7 +214,7 @@ describe("experimental stack update", () => {
       expect(yield* fs.readFileString(`${root}/supabase/.gitignore`)).toContain(
         ".supabase.lock.lease",
       );
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("leaves the lock byte for byte alone when every entry already answers the config", () =>
@@ -237,7 +237,7 @@ describe("experimental stack update", () => {
       expect(result?.type === "success" ? result.data : undefined).toMatchObject({
         lock: { written: false, changed: [], stale: [] },
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("moves a lock naming the retired schema URL to the hosted one, keeping every pin", () =>
@@ -264,7 +264,7 @@ describe("experimental stack update", () => {
       expect(after["$schema"]).toBe("https://supabase.com/schemas/supabase-lock/v1.json");
       expect(yield* readServices(root)).toEqual(before);
       expect(output.stdoutText).toBe("Updated supabase/supabase.lock (0 changed, 12 unchanged).\n");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   describe("a service whose specifier changed since the lock was written", () => {
@@ -293,7 +293,7 @@ describe("experimental stack update", () => {
         expect((yield* readServices(root)).rest.resolved.revision).toBe(1);
         expect(output.stdoutText).toContain(`${UPSTREAM}-r0 → ${UPSTREAM}-r1`);
         expect(output.stdoutText).not.toContain("is stale");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live("is reported and left as written when another service is named", () =>
@@ -316,7 +316,7 @@ describe("experimental stack update", () => {
         expect(lock).toEqual({
           lock: expect.objectContaining({ unchanged: expect.not.arrayContaining(["rest"]) }),
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
   });
 
@@ -341,7 +341,7 @@ describe("experimental stack update", () => {
       expect(error).toMatchObject({ reason: "invalid-config" });
       expect(error.message).toContain("must remain within the project directory");
       expect(yield* fs.readFileString(lockPath(root))).toBe(written);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("fails on an unknown service naming the valid ones, and writes nothing", () =>
@@ -362,7 +362,7 @@ describe("experimental stack update", () => {
       expect(error.message).toContain(artifactServiceKinds().join(", "));
       expect(yield* fs.readFileString(lockPath(root))).toBe(written);
       expect(host.requests).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });
 
@@ -409,7 +409,7 @@ describe("experimental stack update and saved stack data", () => {
           `stack ${stackId}: the next supabase start refuses these pins: PostgreSQL data was initialized by stock PostgreSQL build ${OLDER_BUILD}, but stock PostgreSQL build ${BUILT} was requested; keep this data by pinning \`local.services.database.version\` to \`"${OLDER_BUILD}"\` in your config file, or ${destroy(stackId)}`,
         ]);
         expect((yield* readServices(root)).database.resolved.upstreamVersion).toBe(BUILT);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("stays quiet when only a revision of the build that initialized the data moves", () =>
@@ -433,7 +433,7 @@ describe("experimental stack update and saved stack data", () => {
       expect((yield* readServices(root)).database.resolved.revision).toBe(
         selection.database.revision,
       );
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("stays quiet when the lock is already up to date", () =>
@@ -452,7 +452,7 @@ describe("experimental stack update and saved stack data", () => {
 
       expect(output.stdoutText).toContain("already up to date");
       expect(stackWarnings(output)).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("still updates the lock when the saved stacks cannot be read", () =>
@@ -469,6 +469,6 @@ describe("experimental stack update and saved stack data", () => {
 
       expect(stackWarnings(output)).toEqual([]);
       expect((yield* readServices(root)).database.resolved.upstreamVersion).toBe(BUILT);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });

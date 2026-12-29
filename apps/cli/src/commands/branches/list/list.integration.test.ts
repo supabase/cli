@@ -64,6 +64,7 @@ const SAMPLE_BRANCH: Branches[number] = {
   name: "feat-1",
   project_ref: "aaaaaaaaaaaaaaaaaaaa",
   parent_project_ref: "bbbbbbbbbbbbbbbbbbbb",
+  region: "us-east-1",
   is_default: false,
   git_branch: "feat-1",
   persistent: false,
@@ -258,6 +259,7 @@ describe("branches list integration", () => {
       name: "Production",
       project_ref: "production-project-ref",
       parent_project_ref: "production-project-ref",
+      region: "us-east-1",
       is_default: true,
       persistent: false,
       status: "FUNCTIONS_DEPLOYED",
@@ -281,6 +283,7 @@ describe("branches list integration", () => {
   prnumber: null
   previewprojectstatus: null
   projectref: aaaaaaaaaaaaaaaaaaaa
+  region: us-east-1
   reviewrequestedat: null
   status: MIGRATIONS_PASSED
   updatedat: 2026-05-27T01:02:04Z
@@ -298,6 +301,7 @@ describe("branches list integration", () => {
   prnumber: null
   previewprojectstatus: null
   projectref: production-project-ref
+  region: us-east-1
   reviewrequestedat: null
   status: FUNCTIONS_DEPLOYED
   updatedat: 0001-01-01T00:00:00Z
@@ -327,6 +331,7 @@ describe("branches list integration", () => {
   ParentProjectRef = "bbbbbbbbbbbbbbbbbbbb"
   Persistent = false
   ProjectRef = "aaaaaaaaaaaaaaaaaaaa"
+  Region = "us-east-1"
   Status = "MIGRATIONS_PASSED"
   UpdatedAt = 2026-05-27T01:02:04Z
   WithData = true

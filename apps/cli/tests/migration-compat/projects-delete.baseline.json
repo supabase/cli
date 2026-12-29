@@ -1,0 +1,249 @@
+{
+  "revision": "0f59cc31170e2a2db90d11da41dd99e92ef5fdf3",
+  "argv": ["projects", "delete"],
+  "cases": {
+    "default/unset": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/yaml": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\nFailed to delete project abcdefghijklmnopqrst: {\"message\":\"denied\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/success": {
+      "exitCode": 0,
+      "stdout": "{\"name\":\"alpha beta\",\"message\":\"Deleted project\"}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/consent": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Delete project abcdefghijklmnopqrst. This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "json/missing": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsDeleteRefRequiredError\",\"message\":\"accepts 1 arg(s), received 0\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsDeleteUnexpectedStatusError\",\"message\":\"Failed to delete project abcdefghijklmnopqrst: {\\\"message\\\":\\\"denied\\\"}\"}}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"name\":\"alpha beta\",\"message\":\"Deleted project\"}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/json": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/yaml": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/toml": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/env": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsDeleteUnexpectedStatusError\",\"message\":\"Failed to delete project abcdefghijklmnopqrst: {\\\"message\\\":\\\"denied\\\"}\"}}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsDeleteUnexpectedStatusError\",\"message\":\"Failed to delete project abcdefghijklmnopqrst: {\\\"message\\\":\\\"denied\\\"}\"}}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidProjectRefError\",\"message\":\"Invalid project ref format. Must be like `abcdefghijklmnopqrst`.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/not-found": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsDeleteNotFoundError\",\"message\":\"Project does not exist:abcdefghijklmnopqrst\"}}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"name\":\"alpha beta\",\"message\":\"Deleted project\"},\"timestamp\":\"2026-12-16T16:52:02.577Z\"}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/consent": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Delete project abcdefghijklmnopqrst. This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-16T16:52:02.742Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "stream-json/missing": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsDeleteRefRequiredError\",\"message\":\"accepts 1 arg(s), received 0\"},\"timestamp\":\"2026-12-16T16:52:02.890Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsDeleteUnexpectedStatusError\",\"message\":\"Failed to delete project abcdefghijklmnopqrst: {\\\"message\\\":\\\"denied\\\"}\"},\"timestamp\":\"2026-12-16T16:52:03.035Z\"}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"name\":\"alpha beta\",\"message\":\"Deleted project\"},\"timestamp\":\"2026-12-16T16:52:03.184Z\"}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/json": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/env": {
+      "exitCode": 0,
+      "stdout": "Deleted project: alpha beta\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsDeleteUnexpectedStatusError\",\"message\":\"Failed to delete project abcdefghijklmnopqrst: {\\\"message\\\":\\\"denied\\\"}\"},\"timestamp\":\"2026-12-16T17:00:06.918Z\"}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsDeleteUnexpectedStatusError\",\"message\":\"Failed to delete project abcdefghijklmnopqrst: {\\\"message\\\":\\\"denied\\\"}\"},\"timestamp\":\"2026-12-16T17:00:07.039Z\"}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidProjectRefError\",\"message\":\"Invalid project ref format. Must be like `abcdefghijklmnopqrst`.\"},\"timestamp\":\"2026-12-16T16:52:03.828Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/not-found": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsDeleteNotFoundError\",\"message\":\"Project does not exist:abcdefghijklmnopqrst\"},\"timestamp\":\"2026-12-16T16:52:03.996Z\"}\n",
+      "stderr": "Confirmed by --yes: Delete project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

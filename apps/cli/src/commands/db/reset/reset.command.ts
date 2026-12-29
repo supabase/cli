@@ -15,8 +15,10 @@ import { dbResetRuntimeLayer } from "./reset.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -32,6 +34,7 @@ const config = {
     also: [[CliConfigKeys.db.seed.enabled, true]],
   }),
   version: Flag.String("version").pipe(
+    withFlagSearchHints({ intents: ["reset the database to a specific migration version"] }),
     Flag.withDescription("Reset up to the specified version."),
     Flag.optional,
   ),
@@ -44,6 +47,14 @@ const config = {
 export type DbResetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbResetCommand = Command.make("reset", config).pipe(
+  withSearchHints({
+    intents: [
+      "wipe my local database and start fresh",
+      "rebuild the database from my migrations and seed data",
+      "get back to a clean state after local experiments",
+    ],
+    keywords: ["wipe", "fresh", "seed", "recreate", "drop schemas"],
+  }),
   withSidebar({ title: "Reset local database" }),
   Command.withDescription("Resets a database to current migrations."),
   Command.withShortDescription("Resets a database to current migrations"),
@@ -64,6 +75,7 @@ export const dbResetCommand = Command.make("reset", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact("destructive"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

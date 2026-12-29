@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, FileSystem, Latch, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Fiber, FileSystem, Latch, Layer, Option, Schema } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { TestClock } from "effect/testing";
 
@@ -19,9 +19,22 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import { ssoList } from "./list.handler.ts";
+import { ssoListDelivery, type SsoListFlags } from "./list.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoList = (flags: SsoListFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoListDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "list"]),
+      commandProjectLayer,
+    ]),
+  );
 
 // Neither `saml.id` nor `domains[].id` is part of the actual provider response.
 const PROVIDER_ITEM = {
@@ -201,9 +214,7 @@ describe("sso list integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* ssoList({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toHaveProperty("providers.length", 1);
+      expect(yield* decodeJson(out.stdoutText)).toHaveProperty("providers.length", 1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -211,7 +222,7 @@ describe("sso list integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* ssoList({ remote: Option.none(), projectRef: Option.none() });
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -353,6 +364,21 @@ describe("sso list integration", () => {
         type: "warn",
         message: `Project ${VALID_REF} status is INACTIVE instead of ACTIVE_HEALTHY. SSO providers can only be managed on an active, healthy project.`,
       });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("clears progress and flushes telemetry without a result on interruption", () => {
+    const { layer, out, providersStalled, telemetry } = setup({ stallProviders: true });
+    return Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        ssoList({ remote: Option.none(), projectRef: Option.none() }),
+      );
+      yield* providersStalled.await;
+      yield* Fiber.interrupt(fiber);
+      expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+      expect(out.taskSettlements).toEqual([{ type: "clear" }]);
+      expect(out.stdoutText).toBe("");
+      expect(telemetry.flushed).toBe(true);
     }).pipe(Effect.provide(layer));
   });
 
@@ -513,13 +539,12 @@ describe("sso list integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("delivers a JSON-mode failure exactly once", () => {
     const { layer, out } = setup({ format: "json", status: 500, body: {} });
     return Effect.gen(function* () {
-      yield* ssoList({ remote: Option.none(), projectRef: Option.none() }).pipe(
-        withJsonErrorHandling,
-      );
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      yield* Effect.flip(ssoList({ remote: Option.none(), projectRef: Option.none() }));
+      expect(out.messages.filter((m) => m.type === "fail")).toHaveLength(1);
+      expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
   });
 });

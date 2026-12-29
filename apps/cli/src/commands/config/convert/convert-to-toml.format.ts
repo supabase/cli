@@ -8,10 +8,13 @@ import {
 } from "../../../telemetry/command-telemetry-attributes.ts";
 import { PLAIN_REPORT_STYLE, type ReportStyle } from "./convert.format.ts";
 
+const safe = escapeControlCharacters;
+
 export const REASON_WITHOUT_TOML_TARGET_MESSAGE =
   "--reason only applies with --to toml. Add --to toml, or drop --reason.";
 
-export const ALREADY_TOML_MESSAGE = "supabase/config.toml is already TOML. Nothing to convert.";
+export const alreadyTomlMessage = (tomlPath: string) =>
+  `${safe(tomlPath)} is already TOML. Nothing to convert.`;
 
 export const REASON_PROMPT = "What made you switch back to TOML? (optional)";
 
@@ -39,15 +42,19 @@ export function parseReason(value: string): ConvertReason | undefined {
   return CONVERT_REASONS.find((reason) => reason === value);
 }
 
-export function tomlExistsMessage(jsonFile: string): string {
-  return `supabase/config.toml exists, but supabase/${jsonFile} takes precedence, so converting would overwrite it. Move or delete supabase/config.toml, then rerun the command. Nothing was converted.`;
+export function tomlExistsMessage(tomlPath: string, jsonPath: string): string {
+  return `${safe(tomlPath)} exists, but ${safe(jsonPath)} takes precedence, so converting would overwrite it. Move or delete ${safe(tomlPath)}, then rerun the command. Nothing was converted.`;
 }
 
-export const convertedToTomlMessage = (jsonFile: string) =>
-  `Converted supabase/${jsonFile} to supabase/config.toml.`;
+export const convertedToTomlMessage = (jsonPath: string, tomlPath: string) =>
+  `Converted ${safe(jsonPath)} to ${safe(tomlPath)}.`;
 
-export function dryRunToTomlMessage(jsonFile: string, backup: string): string {
-  return `Dry run: would write supabase/config.toml and move supabase/${jsonFile} to ${backup}.`;
+export function dryRunToTomlMessage(
+  jsonPath: string,
+  tomlPath: string,
+  backupPath: string,
+): string {
+  return `Dry run: would write ${safe(tomlPath)} and move ${safe(jsonPath)} to ${safe(backupPath)}.`;
 }
 
 /** The command that restores the JSON config from `backup`, with paths prefixed by `root`. */
@@ -63,51 +70,58 @@ export function undoToTomlCommand(
     : `mv -- ${at(backup)} ${at(`supabase/${jsonFile}`)} && rm -- ${at("supabase/config.toml")}`;
 }
 
-export const jsonNotUtf8Message = (jsonFile: string) =>
-  `cannot convert supabase/${jsonFile}: it is not valid UTF-8. Re-save it as UTF-8 and rerun the command. supabase/${jsonFile} was not changed.`;
+export const jsonNotUtf8Message = (jsonPath: string) =>
+  `cannot convert ${safe(jsonPath)}: it is not valid UTF-8. Re-save it as UTF-8 and rerun the command. ${safe(jsonPath)} was not changed.`;
 
-export const jsonSymlinkMessage = (jsonFile: string) =>
-  `cannot convert supabase/${jsonFile}: it is a symbolic link, and converting it would leave the file it points to behind. Replace the link with the file itself, then rerun the command. supabase/${jsonFile} was not changed.`;
+export const jsonSymlinkMessage = (jsonPath: string) =>
+  `cannot convert ${safe(jsonPath)}: it is a symbolic link, and converting it would leave the file it points to behind. Replace the link with the file itself, then rerun the command. ${safe(jsonPath)} was not changed.`;
 
-export const tomlSymlinkMessage = (jsonFile: string) =>
-  `supabase/config.toml is a symbolic link to a file that does not exist. Remove it, then rerun the command. supabase/${jsonFile} was not changed.`;
+export const tomlSymlinkMessage = (tomlPath: string, jsonPath: string) =>
+  `${safe(tomlPath)} is a symbolic link to a file that does not exist. Remove it, then rerun the command. ${safe(jsonPath)} was not changed.`;
 
-export const tomlWriteFailureMessage = (jsonFile: string, cause: string) =>
-  `${cause}. supabase/${jsonFile} was not changed.`;
+export const tomlWriteFailureMessage = (jsonPath: string, cause: string) =>
+  `${cause}. ${safe(jsonPath)} was not changed.`;
 
-export const tomlAppearedMessage = (jsonFile: string) =>
-  `supabase/config.toml appeared while config convert was running, so it was left as is and supabase/${jsonFile} is unchanged. Check which file you want to keep; another conversion may have finished first.`;
+export const tomlAppearedMessage = (tomlPath: string, jsonPath: string) =>
+  `${safe(tomlPath)} appeared while config convert was running, so it was left as is and ${safe(jsonPath)} is unchanged. Check which file you want to keep; another conversion may have finished first.`;
 
-export const tomlRemovedNote = (jsonFile: string) =>
-  `Removed supabase/config.toml and kept supabase/${jsonFile}; rerun the command to convert the current file.`;
+export const tomlRemovedNote = (tomlPath: string, jsonPath: string) =>
+  `Removed ${safe(tomlPath)} and kept ${safe(jsonPath)}; rerun the command to convert the current file.`;
 
-export const tomlChangedNote = (jsonFile: string) =>
-  `supabase/config.toml changed after config convert wrote it, so it was left as is alongside supabase/${jsonFile}; supabase/${jsonFile} takes precedence, so check which file you want to keep.`;
+export const tomlChangedNote = (tomlPath: string, jsonPath: string) =>
+  `${safe(tomlPath)} changed after config convert wrote it, so it was left as is alongside ${safe(jsonPath)}; ${safe(jsonPath)} takes precedence, so check which file you want to keep.`;
 
-export const tomlRemovalFailureNote = (jsonFile: string, cause: string) =>
-  `Could not remove the new supabase/config.toml (${cause}); supabase/${jsonFile} takes precedence over it, so delete it before rerunning the command.`;
+export const tomlRemovalFailureNote = (tomlPath: string, jsonPath: string, cause: string) =>
+  `Could not remove the new ${safe(tomlPath)} (${cause}); ${safe(jsonPath)} takes precedence over it, so delete it before rerunning the command.`;
 
-export const toTomlBackupCheckFailureMessage = (jsonFile: string, cause: string) =>
-  `Could not check for an existing backup of supabase/${jsonFile}: ${cause}. supabase/${jsonFile} was not changed.`;
+export const toTomlBackupCheckFailureMessage = (jsonPath: string, cause: string) =>
+  `Could not check for an existing backup of ${safe(jsonPath)}: ${cause}. ${safe(jsonPath)} was not changed.`;
 
 export const toTomlBackupFailureMessage = (
-  jsonFile: string,
-  backup: string,
+  jsonPath: string,
+  backupPath: string,
   cause: string,
   note: string,
-) => `Could not move supabase/${jsonFile} to ${backup}: ${cause}. ${note}`;
+) => `Could not move ${safe(jsonPath)} to ${safe(backupPath)}: ${cause}. ${note}`;
 
 export const toTomlBackupUnverifiedMessage = (
-  jsonFile: string,
-  backup: string,
+  jsonPath: string,
+  tomlPath: string,
+  backupPath: string,
   cause: string,
   undo: string,
 ) =>
-  `Converted supabase/${jsonFile} to supabase/config.toml and moved it to ${backup}, but could not read the backup to confirm ${jsonFile} did not change during the run: ${cause}. Compare ${backup} with supabase/config.toml; to undo, run: ${undo}`;
+  `Converted ${safe(jsonPath)} to ${safe(tomlPath)} and moved it to ${safe(backupPath)}, but could not read the backup to confirm ${safe(jsonPath)} did not change during the run: ${cause}. Compare ${safe(backupPath)} with ${safe(tomlPath)}; to undo, run: ${undo}`;
 
-export const jsonChangedMessage = (jsonFile: string, backup: string, undo: string) =>
-  `supabase/${jsonFile} changed while config convert was running, so supabase/config.toml holds the earlier version. The latest ${jsonFile} is at ${backup}; to restore it, run: ${undo}, then rerun the command.`;
+export const jsonChangedMessage = (
+  jsonPath: string,
+  tomlPath: string,
+  backupPath: string,
+  undo: string,
+) =>
+  `${safe(jsonPath)} changed while config convert was running, so ${safe(tomlPath)} holds the earlier version. The latest ${safe(jsonPath)} is at ${safe(backupPath)}; to restore it, run: ${undo}, then rerun the command.`;
 
+/** The machine-readable warnings: names the config file workdir-relative, like the rest of the JSON payload. */
 export function toTomlWarnings(input: {
   readonly dryRun: boolean;
   readonly undo: string;
@@ -131,8 +145,9 @@ export function toTomlWarnings(input: {
 export function toTomlReport(
   input: {
     readonly dryRun: boolean;
-    readonly jsonFile: string;
-    readonly backup: string;
+    readonly jsonPath: string;
+    readonly tomlPath: string;
+    readonly backupPath: string;
     readonly undo: string;
     readonly moved: ReadonlyArray<MovedJsoncComment>;
   },
@@ -147,17 +162,17 @@ export function toTomlReport(
         `${green("✓")} ${bold("Config conversion preview")}`,
         `  ${dim("Dry run. No files were changed.")}`,
       ]
-    : [`${green("✓")} ${bold(`Converted supabase/${input.jsonFile} to supabase/config.toml`)}`];
+    : [`${green("✓")} ${bold(`Converted ${safe(input.jsonPath)} to ${safe(input.tomlPath)}`)}`];
 
   lines.push(
     "",
     `  ${bold(verb("Planned changes", "Changes"))}`,
-    change(green("+"), "Create", "Created", code("supabase/config.toml")),
+    change(green("+"), "Create", "Created", code(safe(input.tomlPath))),
     change(
       blue(">"),
       "Move",
       "Moved",
-      `${code(`supabase/${input.jsonFile}`)} ${dim("to")} ${code(input.backup)}`,
+      `${code(safe(input.jsonPath))} ${dim("to")} ${code(safe(input.backupPath))}`,
     ),
   );
 

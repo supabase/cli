@@ -8,12 +8,20 @@ import {
   INSPECT_DB_PERMISSIONS,
   type InspectDbFlags,
   inspectDbDeclaration,
-  withInspectDbTargetPolicy,
+  withInspectDbReadPolicy,
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbBloatCommand = Command.make("bloat", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "find tables wasting disk space from dead rows",
+      "estimate wasted space from dead tuples",
+    ],
+    keywords: ["dead tuples", "fragmentation"],
+  }),
   withSidebar({ title: "Show estimated database bloat" }),
   Command.withDescription("Estimates space allocated to a relation that is full of dead tuples."),
   Command.withShortDescription("Show relation bloat"),
@@ -24,5 +32,5 @@ export const inspectDbBloatCommand = Command.make("bloat", INSPECT_DB_FLAGS).pip
   }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(INSPECT_DB_FLAGS),
-  withInspectDbTargetPolicy,
+  withInspectDbReadPolicy,
 );

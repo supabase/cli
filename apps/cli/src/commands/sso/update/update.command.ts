@@ -1,3 +1,6 @@
+import { Effect } from "effect";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { ssoRuntime, mutationOutput, providerResult, providerHooks } from "../sso.delivery.ts";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -8,13 +11,12 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
 import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { SSO_NAME_ID_FORMATS } from "../sso.saml.ts";
 import { ssoUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 // All three domain flags are CSV string-slice flags; malformed CSV reports
 // a diagnostic (see `stringSliceFlag`).
@@ -74,7 +76,21 @@ const config = {
 };
 export type SsoUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const ssoUpdateDelivery = {
+  config,
+  output: mutationOutput,
+  hooks: providerHooks,
+  handler: (flags: SsoUpdateFlags) => ssoUpdate(flags).pipe(Effect.flatMap(providerResult)),
+};
 export const ssoUpdateCommand = Command.make("update", config).pipe(
+  withSearchHints({
+    intents: [
+      "change SAML provider metadata or email domains",
+      "refresh identity provider metadata from a file or URL",
+      "edit attribute mapping for an SSO connection",
+    ],
+    keywords: ["saml", "idp"],
+  }),
   withSidebar({ title: "Update an identity provider" }),
   // The `of a already added` grammar slip is part of the established output
   // string — don't fix it here.
@@ -112,9 +128,7 @@ export const ssoUpdateCommand = Command.make("update", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    ssoUpdate(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["sso", "update"])),
+  withManagedHandler({ ...ssoUpdateDelivery, runtime: ssoRuntime("update") }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

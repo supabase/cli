@@ -5,7 +5,7 @@ import {
   resolveTarget,
   type ResolvedTarget,
 } from "../../../command-internal/target/resolve-target.ts";
-import { CommandUX } from "../../../command-internal/command-executor.ts";
+import { CommandUX, ManagedExit } from "../../../command-internal/command-executor.ts";
 import { CommandCredentials } from "../../../auth/command-credentials.service.ts";
 import { aqua } from "../../../command-internal/colors.ts";
 import { missingAccessTokenMessage } from "../../../auth/access-token.ts";
@@ -116,8 +116,10 @@ export const dbAdvisors = Effect.fn("db.advisors")(function* (flags: DbAdvisorsF
   );
   return {
     output: { results: filtered, message: "db advisors" as const },
-    exitReason: failed
-      ? new DbAdvisorsFailOnError({ message: `fail-on is set to ${failOn}, non-zero exit` })
+    exit: failed
+      ? ManagedExit.failure(
+          new DbAdvisorsFailOnError({ message: `fail-on is set to ${failOn}, non-zero exit` }),
+        )
       : undefined,
   };
 });

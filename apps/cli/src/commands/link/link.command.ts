@@ -20,6 +20,8 @@ import { commandProjectLayer } from "../../command-internal/command-project.serv
 import { managementApiRuntime } from "../../command-internal/management-api-runtime.layer.ts";
 import { link } from "./link.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   refOrBranch: Argument.String("ref-or-branch").pipe(
@@ -91,6 +93,14 @@ const warnPasswordIgnored = Effect.fnUntraced(function* (flags: LinkFlags) {
 const runtime = managementApiRuntime(["link"]);
 
 export const linkCommand = Command.make("link", config).pipe(
+  withSearchHints({
+    intents: [
+      "connect my local folder to a hosted project by ref",
+      "point my local project at one of its preview branches",
+      "choose which remote project later commands will use",
+    ],
+    keywords: ["project ref", "hosted project", "branch", "pooler"],
+  }),
   withSidebar({ category: "general" }),
   Command.withDescription("Link to a Supabase project."),
   Command.withShortDescription("Link to a Supabase project"),
@@ -152,4 +162,5 @@ export const linkCommand = Command.make("link", config).pipe(
   Command.provideEffectDiscard((flags) => warnPasswordIgnored(flags)),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("write"),
 );

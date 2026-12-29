@@ -4,8 +4,16 @@ import { Command } from "effect/cli";
 import { seedTargetGlobalFlags } from "../../command-internal/target/target-flags.ts";
 import { STACK_SELECTOR_FLAGS } from "../../command-internal/stack-target.ts";
 import { bucketsCommand } from "./buckets/buckets.command.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const seedCommand = Command.make("seed").pipe(
+  withSearchHints({
+    intents: [
+      "seed the project from its config file",
+      "populate storage buckets from my config file",
+    ],
+    keywords: ["seeding"],
+  }),
   withSidebar({ category: "seed" }),
   Command.withDescription("Seed a Supabase project from its config file."),
   Command.withShortDescription("Seed a Supabase project"),

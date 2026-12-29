@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
 import {
@@ -22,7 +22,7 @@ type SelectInput = Parameters<typeof resolveProjectStateSelection>[0] & {
 };
 
 const select = ({ env, ...input }: SelectInput) =>
-  withConfigEnv(env, resolveProjectStateSelection(input)).pipe(Effect.provide(BunServices.layer));
+  withConfigEnv(env, resolveProjectStateSelection(input)).pipe(Effect.provide(Platform.layer));
 
 const resolve = (input: Parameters<typeof select>[0]) =>
   select(input).pipe(Effect.map(({ stackBackend }) => stackBackend));
@@ -38,7 +38,7 @@ const project = (config: string, format: "toml" | "json" = "toml") =>
   });
 
 const withServices = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(Effect.provide(BunServices.layer));
+  effect.pipe(Effect.provide(Platform.layer));
 
 const completionFlags = (backend: StackBackend | undefined, command: string) =>
   respondToComplete(rootCommandForFeatures({ stackBackend: backend }), [
@@ -50,7 +50,7 @@ const completionFlags = (backend: StackBackend | undefined, command: string) =>
 const resolveWithWarnings = ({ env, ...input }: SelectInput) => {
   const stderr = capturedStderr();
   return withConfigEnv(env, resolveProjectStateSelection(input)).pipe(
-    Effect.provide(Layer.merge(BunServices.layer, stderr.layer)),
+    Effect.provide(Layer.merge(Platform.layer, stderr.layer)),
     Effect.provideService(WarnedExperimentalDeprecations, new Set()),
     Effect.map(({ stackBackend }) => ({ backend: stackBackend, warnings: stderr.writes })),
   );
@@ -468,17 +468,14 @@ enabled = true
     );
   });
 
-  it.effect("routes root, explicit help, and completion through the feature flag", () => {
+  it.effect("routes root, --help, and completion through the feature flag", () => {
     return withServices(
       Effect.gen(function* () {
         const root = yield* project("[experimental.stack]\nenabled = true\n");
         for (const args of [
           [],
           ["--help"],
-          ["help", "start"],
-          ["help", "status"],
-          ["help", "stop"],
-          ["help", "stack"],
+          ["start", "--help"],
           ["stack", "--help"],
           ["__complete", "st"],
           ["__complete", "start", "--"],
@@ -521,7 +518,7 @@ enabled = true
       Effect.gen(function* () {
         const root = yield* project("[experimental.stack]\nenabled = true\n");
         expect(yield* resolve({ args: ["functions", "serve"], cwd: root, env: {} })).toBe("stack");
-        expect(yield* resolve({ args: ["help", "functions", "serve"], cwd: root, env: {} })).toBe(
+        expect(yield* resolve({ args: ["functions", "serve", "--help"], cwd: root, env: {} })).toBe(
           "stack",
         );
         expect(

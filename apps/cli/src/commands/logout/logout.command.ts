@@ -9,7 +9,9 @@ import {
 import { logoutRuntimeLayer } from "./logout.layers.ts";
 import { logout } from "./logout.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const logoutExecution = {
   config: {},
@@ -27,6 +29,14 @@ export const logoutExecution = {
 };
 
 export const logoutCommand = Command.make("logout").pipe(
+  withSearchHints({
+    intents: [
+      "sign out on this machine",
+      "remove saved credentials from this machine",
+      "switch to a different account",
+    ],
+    keywords: ["sign out", "credentials", "token"],
+  }),
   withSidebar({ category: "general" }),
   Command.withDescription("Log out and delete access tokens locally."),
   Command.withShortDescription("Log out and delete access tokens locally"),
@@ -36,4 +46,5 @@ export const logoutCommand = Command.make("logout").pipe(
     runtime: { required: Layer.empty, completion: logoutRuntimeLayer },
   }),
   withTargetPolicy({ group: "account", consent: "none" }),
+  withImpact("write"),
 );

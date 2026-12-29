@@ -19,6 +19,8 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { secretsSet } from "./set.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -50,6 +52,14 @@ export const secretsSetDeclaration = {
 };
 
 export const secretsSetCommand = Command.make("set", config).pipe(
+  withSearchHints({
+    intents: [
+      "add a secret my edge functions can read",
+      "load environment variables from a .env file into my project",
+      "store a credential as NAME=VALUE for my functions",
+    ],
+    keywords: ["env", "dotenv"],
+  }),
   withSidebar({ title: "Set a secret" }),
   Command.withDescription("Set a secret(s) to the linked Supabase project."),
   Command.withShortDescription("Set a secret(s) on Supabase"),
@@ -81,4 +91,5 @@ export const secretsSetCommand = Command.make("set", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );

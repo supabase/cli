@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import type { Database } from "./database.types.ts";
 import type { FeedbackSubmission } from "./feedback-client.service.ts";
 import { FeedbackBackendError, FeedbackClient } from "./feedback-client.service.ts";
+import { isBuiltinProfileName, type ProfileName } from "../../command-internal/profile.ts";
 
 /**
  * Feedback backend connection config. The keys are publishable (anon) keys,
@@ -41,18 +42,22 @@ interface FeedbackClientOptions {
   readonly fetch?: typeof globalThis.fetch;
 }
 
-// Profile → feedback environment, mirroring how the Management API url follows
-// the resolved profile: staging profiles post to the persistent staging branch
-// of the production feedback project, with a production fallback for unknown
-// and YAML-file profiles (`profile-file.ts`).
+// Built-in profile → feedback environment, mirroring how the Management API url follows the
+// resolved profile: staging profiles post to the persistent staging branch of the production
+// feedback project. Keyed by every built-in, so a new built-in must pick one.
+const FEEDBACK_BY_PROFILE: Readonly<Record<ProfileName, FeedbackEnvironment>> = {
+  supabase: FEEDBACK_PRODUCTION,
+  "supabase-staging": FEEDBACK_STAGING,
+  "supabase-local": FEEDBACK_STAGING,
+  snap: FEEDBACK_PRODUCTION,
+};
+
+/**
+ * The feedback environment for a profile name. Routing goes by name, so a profile file named like a
+ * built-in uses that built-in's environment; any other name uses production.
+ */
 export function feedbackEnvironment(profile: string): FeedbackEnvironment {
-  switch (profile) {
-    case "supabase-staging":
-    case "supabase-local":
-      return FEEDBACK_STAGING;
-    default:
-      return FEEDBACK_PRODUCTION;
-  }
+  return isBuiltinProfileName(profile) ? FEEDBACK_BY_PROFILE[profile] : FEEDBACK_PRODUCTION;
 }
 
 type RpcArgs = Database["public"]["Functions"]["submit_interfaces_feedback"]["Args"];

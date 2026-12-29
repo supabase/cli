@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunPath, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import {
   Cause,
   ConfigProvider,
@@ -16,13 +16,13 @@ import { vi } from "vitest";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import { DebugFlag, ProfileFlag, WorkdirFlag } from "../command-internal/global-flags.ts";
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
-import { mockRuntimeInfo } from "../../tests/helpers/mocks.ts";
+import { mockOutput, mockRuntimeInfo } from "../../tests/helpers/mocks.ts";
 import { debugLoggerLayer } from "../command-internal/debug-logger.layer.ts";
 import { ProfileLoadError } from "../command-internal/profile-load.ts";
 import { ApiMaxRetriesError, commandSettingsLayer } from "./command-settings.layer.ts";
 import { CommandSettings } from "./command-settings.service.ts";
 
-const path = Effect.runSync(Effect.provide(Path.Path, BunPath.layer));
+const path = Effect.runSync(Effect.provide(Path.Path, Platform.pathLayer));
 
 function makeLayer(opts: {
   profileFlag?: string;
@@ -33,10 +33,13 @@ function makeLayer(opts: {
   debug?: boolean;
   /** Raw argv for explicit `--profile` detection. */
   argv?: ReadonlyArray<string>;
+  /** Captures settings warnings; without it, warnings are skipped. */
+  output?: ReturnType<typeof mockOutput>;
 }) {
   const profileFlag = opts.profileFlag ?? "supabase";
   const workdirFlag = opts.workdirFlag ?? Option.none<string>();
   return commandSettingsLayer.pipe(
+    Layer.provide(opts.output?.layer ?? Layer.empty),
     Layer.provide(debugLoggerLayer),
     Layer.provide(Layer.succeed(DebugFlag, opts.debug ?? false)),
     Layer.provide(Layer.succeed(ProfileFlag, profileFlag)),
@@ -50,7 +53,7 @@ function makeLayer(opts: {
         homeDir: opts.home ?? path.join(tempRoot.current, "home"),
       }),
     ),
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnvRecord(opts.env ?? {}, { preserveEmptyStrings: true }),
@@ -77,7 +80,76 @@ function expectProfileLoadFailure(exit: Exit.Exit<unknown, unknown>, ...fragment
   }
 }
 
+/** The failing profile's `Suggestion:` text. */
+function profileLoadSuggestion(exit: Exit.Exit<unknown, unknown>): string | undefined {
+  if (!Exit.isFailure(exit)) return undefined;
+  const error = exit.cause.reasons.find(Cause.isFailReason)?.error;
+  return error instanceof ProfileLoadError ? error.suggestion : undefined;
+}
+
 const tempRoot = useTempWorkdir("supabase-cli-settings-");
+
+describe("commandSettingsLayer warnings", () => {
+  it.effect("warns that ignored profile file keys are deprecated", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const profilePath = path.join(tempRoot.current, "ignored-keys.yaml");
+      yield* fs.writeFileString(
+        profilePath,
+        [
+          "name: ignored",
+          "api_url: https://api.example.test",
+          "dashboard_url: https://dashboard.example.test",
+          "project_host: example.test",
+          "studio_image: studio:latest",
+        ].join("\n"),
+      );
+      const output = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(
+          makeLayer({ env: { SUPABASE_PROFILE: profilePath }, cwd: tempRoot.current, output }),
+        ),
+      );
+      expect(output.stderrText).toBe(
+        `WARN: Profile file ${profilePath}: studio_image is ignored and will be removed in v4. ` +
+          "Delete it from the file.\n",
+      );
+      expect(output.stdoutText).toBe("");
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect("warns once per command that SUPABASE_API_URL has no effect", () =>
+    Effect.gen(function* () {
+      const expected =
+        "WARN: SUPABASE_API_URL has no effect on CLI commands. To use another API, set " +
+        "SUPABASE_PROFILE to a profile file.\n";
+      const env = { SUPABASE_API_URL: "https://api.example.test" };
+      const output = mockOutput();
+      const layer = makeLayer({ env, cwd: tempRoot.current, output });
+      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
+      yield* Effect.service(CommandSettings).pipe(Effect.provide(layer));
+      expect(output.stderrText).toBe(expected);
+      expect(output.stdoutText).toBe("");
+
+      // A new command gets its own Output, so it warns again.
+      const nextOutput = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(makeLayer({ env, cwd: tempRoot.current, output: nextOutput })),
+      );
+      expect(nextOutput.stderrText).toBe(expected);
+    }),
+  );
+
+  it.effect("does not warn when SUPABASE_API_URL is empty", () =>
+    Effect.gen(function* () {
+      const output = mockOutput();
+      yield* Effect.service(CommandSettings).pipe(
+        Effect.provide(makeLayer({ env: { SUPABASE_API_URL: "" }, cwd: tempRoot.current, output })),
+      );
+      expect(output.stderrText).toBe("");
+    }),
+  );
+});
 
 describe("commandSettingsLayer", () => {
   it.effect("reads updated values from a live provider through CommandSettings", () => {
@@ -215,7 +287,7 @@ describe("commandSettingsLayer", () => {
         makeLayer({ home, cwd: tempRoot.current }),
       );
       expect(config.profile).toBe("supabase-staging");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("reads the persisted profile file from SUPABASE_HOME when configured", () => {
@@ -230,7 +302,29 @@ describe("commandSettingsLayer", () => {
         makeLayer({ home, cwd: tempRoot.current, env: { SUPABASE_HOME: supabaseHome } }),
       );
       expect(config.profile).toBe("supabase-staging");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
+  });
+
+  it.effect("debug logs SUPABASE_PROFILE as the profile source", () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    return Effect.gen(function* () {
+      const config = yield* Effect.provide(
+        Effect.service(CommandSettings),
+        makeLayer({
+          home: path.join(tempRoot.current, "home"),
+          cwd: tempRoot.current,
+          debug: true,
+          env: { SUPABASE_PROFILE: "supabase-staging" },
+        }),
+      );
+      expect(config.profile).toBe("supabase-staging");
+      expect(stderr.mock.calls.map(([chunk]) => String(chunk)).join("")).toContain(
+        "Loading profile from SUPABASE_PROFILE: supabase-staging\n",
+      );
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => stderr.mockRestore())),
+      Effect.provide(Platform.layer),
+    );
   });
 
   it.effect("debug logs the persisted profile file source", () => {
@@ -251,7 +345,7 @@ describe("commandSettingsLayer", () => {
       );
     }).pipe(
       Effect.ensuring(Effect.sync(() => stderr.mockRestore())),
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
     );
   });
 
@@ -272,7 +366,7 @@ describe("commandSettingsLayer", () => {
       expect(logged).not.toContain(rawError.message);
     }).pipe(
       Effect.ensuring(Effect.sync(() => stderr.mockRestore())),
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
     );
   });
 
@@ -297,7 +391,7 @@ describe("commandSettingsLayer", () => {
         expect(logged).not.toContain("No profile file at");
       }).pipe(
         Effect.ensuring(Effect.sync(() => stderr.mockRestore())),
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
       );
     },
   );
@@ -314,7 +408,7 @@ describe("commandSettingsLayer", () => {
       );
       // SUPABASE_PROFILE wins over the file.
       expect(config.profile).toBe("supabase-local");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("fails when SUPABASE_PROFILE is neither a known name nor a readable file", () =>
@@ -323,14 +417,16 @@ describe("commandSettingsLayer", () => {
         env: { SUPABASE_PROFILE: "rogue-profile" },
         cwd: tempRoot.current,
       });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "rogue-profile"`);
+      expect(profileLoadSuggestion(exit)).toContain("Check the SUPABASE_PROFILE value.");
     }),
   );
 
   it.effect("fails when --profile names a non-existent profile instead of falling back", () =>
     Effect.gen(function* () {
       const exit = yield* configExit({ profileFlag: "resms", cwd: tempRoot.current });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
+      expect(profileLoadSuggestion(exit)).toContain("Check the --profile value.");
     }),
   );
 
@@ -381,7 +477,7 @@ describe("commandSettingsLayer", () => {
         profileFlag: "supabase",
         cwd: tempRoot.current,
       });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
     }),
   );
 
@@ -396,7 +492,7 @@ describe("commandSettingsLayer", () => {
         makeLayer({ argv: ["login", "--profile=supabase"], home, cwd: tempRoot.current }),
       );
       expect(config.profile).toBe("supabase");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("loads api_url, name, pooler_host, and dashboard_url from a YAML profile file", () => {
@@ -425,7 +521,7 @@ describe("commandSettingsLayer", () => {
       // dashboard_url feeds the connect-failure hint; cli-e2e points it at its replay server.
       expect(config.dashboardUrl).toBe("http://127.0.0.1:9999");
       expect(config.profileSource).toBe("file");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("keeps pooler_host empty when a YAML profile omits it", () => {
@@ -449,7 +545,7 @@ describe("commandSettingsLayer", () => {
       // An absent pooler_host disables the MITM domain assertion rather
       // than falling back to supabase.com.
       expect(config.poolerHost).toBe("");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("fails when a YAML profile omits required keys", () => {
@@ -470,7 +566,7 @@ describe("commandSettingsLayer", () => {
         "dashboard_url is required",
         "project_host is required",
       );
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("fails when SUPABASE_PROFILE points to a non-existent file", () =>
@@ -497,7 +593,7 @@ describe("commandSettingsLayer", () => {
         cwd: tempRoot.current,
       });
       expectProfileLoadFailure(exit, "failed to read profile: invalid config file:");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   // Files written by older, more lenient CLI versions may still exist on disk and must
@@ -509,8 +605,12 @@ describe("commandSettingsLayer", () => {
       yield* fs.makeDirectory(path.join(home, ".supabase"), { recursive: true });
       yield* fs.writeFileString(path.join(home, ".supabase", "profile"), "resms\n");
       const exit = yield* configExit({ home, cwd: tempRoot.current });
-      expectProfileLoadFailure(exit, "failed to read profile: unsupported config file type");
-    }).pipe(Effect.provide(BunServices.layer));
+      expectProfileLoadFailure(exit, `unknown profile "resms"`);
+      expect(profileLoadSuggestion(exit)).toContain(
+        `This profile comes from the saved profile file ${path.join(home, ".supabase", "profile")}.`,
+      );
+      expect(profileLoadSuggestion(exit)).toContain("supabase login --profile <name>");
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("ignores SUPABASE_API_URL", () =>
@@ -712,7 +812,7 @@ describe("commandSettingsLayer", () => {
       );
       expect(config.workdir).toBe(projectRoot);
       expect(config.explicitWorkdir).toBe(false);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("walks up from CWD to a project that only has supabase/config.json", () => {
@@ -733,7 +833,7 @@ describe("commandSettingsLayer", () => {
       );
       expect(config.workdir).toBe(projectRoot);
       expect(config.explicitWorkdir).toBe(false);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("uses an explicit --workdir below a config.json project verbatim", () => {
@@ -754,7 +854,7 @@ describe("commandSettingsLayer", () => {
       );
       expect(config.workdir).toBe(below);
       expect(config.explicitWorkdir).toBe(true);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("picks the directory holding both config files over an enclosing project", () => {
@@ -784,7 +884,7 @@ describe("commandSettingsLayer", () => {
         makeLayer({ cwd: nested }),
       );
       expect(config.workdir).toBe(inner);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("falls back to CWD when no supabase/config.toml found", () =>

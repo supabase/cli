@@ -7,15 +7,24 @@ import {
   INSPECT_DB_PERMISSIONS,
   type InspectDbFlags,
   inspectDbDeclaration,
-  withInspectDbTargetPolicy,
+  withInspectDbReadPolicy,
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbCollationDriftCommand = Command.make(
   "collation-drift",
   INSPECT_DB_FLAGS,
 ).pipe(
+  withSearchHints({
+    intents: [
+      "indexes corrupted after OS or glibc upgrade",
+      "fix wrong sort order or missing rows after a postgres upgrade",
+      "reindex after collation version change",
+    ],
+    keywords: ["glibc", "icu", "reindex", "amcheck"],
+  }),
   Command.withDescription(
     `Show indexes affected by collation version drift, with the fix workflow.
 
@@ -37,5 +46,5 @@ order they must be run. This command itself is read-only.`,
   }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(INSPECT_DB_FLAGS),
-  withInspectDbTargetPolicy,
+  withInspectDbReadPolicy,
 );

@@ -22,6 +22,7 @@ import { stackOutdatedCommand as stackOutdatedCommandBase } from "./outdated/out
 import { stackUpdateCommand as stackUpdateCommandBase } from "./update/update.command.ts";
 import { stackApiLayer, stackTargetResolverLayer } from "../../../command-internal/stack-target.ts";
 import { configureLoopbackProxyBypass } from "../../../command-internal/hostname.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const stackCommandSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 const stackTarget = stackTargetResolverLayer.pipe(
@@ -84,6 +85,14 @@ const stackUpdateCommand = stackUpdateCommandBase.pipe(
 );
 
 export const stackCommand = Command.make("stack").pipe(
+  withSearchHints({
+    intents: [
+      "keep several named local environments side by side",
+      "try the experimental local runtime on Docker, Podman or native",
+      "pin which versions of local services a project uses",
+    ],
+    keywords: ["runtime", "podman", "native", "lockfile", "worktree"],
+  }),
   Command.withDescription(
     "Manage an experimental, unstable local Supabase stack with the new backend. This command is excluded from the CLI compatibility promise.",
   ),

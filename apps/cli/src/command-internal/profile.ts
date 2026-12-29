@@ -1,13 +1,13 @@
 /**
- * Built-in profile → environment endpoints, the single source of truth for `project_host`
- * (used to build `SUPABASE_URL = https://<ref>.<host>`) and `dashboard_url`.
+ * The built-in profiles. {@link BUILT_IN} is the only place their names and endpoints are
+ * written down: everything else imports them from here, and a list of built-in names elsewhere
+ * is typed as {@link ProfileName} so it can only hold real ones.
  *
- * YAML-mode profiles carry their own `project_host`/`dashboard_url` (loaded by `loadProfile`).
- * The `?? DEFAULT_ENDPOINTS` fallbacks below only serve callers keying a lookup on an
- * already-resolved profile name, which for a YAML profile is its `name:` field, not a table key.
+ * Commands read the loaded profile's endpoints from `CommandSettings`; profile files carry their
+ * own (loaded by `loadProfile`). Lookups here by name serve callers that need a built-in's own
+ * values, such as the loader itself and TLS pinning. The `?? DEFAULT_ENDPOINTS` fallbacks cover a
+ * name that isn't a built-in, such as a profile file's `name:` field.
  */
-
-import type { ProfileName } from "../config/command-settings.service.ts";
 
 interface ProfileEndpoints {
   /** Management API base URL. */
@@ -22,7 +22,7 @@ interface ProfileEndpoints {
   readonly poolerHost: string;
 }
 
-const BUILT_IN: Readonly<Record<string, ProfileEndpoints>> = {
+const BUILT_IN = {
   supabase: {
     apiUrl: "https://api.supabase.com",
     projectHost: "supabase.co",
@@ -47,7 +47,16 @@ const BUILT_IN: Readonly<Record<string, ProfileEndpoints>> = {
     dashboardUrl: "https://cloud.snap.com/dashboard",
     poolerHost: "snapcloud.co",
   },
-};
+} as const satisfies Readonly<Record<string, ProfileEndpoints>>;
+
+/** A built-in profile name. */
+export type ProfileName = keyof typeof BUILT_IN;
+
+/** The profile used when none is picked. */
+export const DEFAULT_PROFILE = "supabase" satisfies ProfileName;
+
+/** Built-in profile names, in display order. */
+export const BUILTIN_PROFILE_NAMES = Object.keys(BUILT_IN) as ReadonlyArray<ProfileName>;
 
 /**
  * Exact-match (case-sensitive) built-in profile-name guard. Callers that need
@@ -55,23 +64,27 @@ const BUILT_IN: Readonly<Record<string, ProfileEndpoints>> = {
  * already lower-case).
  */
 export function isBuiltinProfileName(profile: string): profile is ProfileName {
-  return profile in BUILT_IN;
+  // Own keys only: `in` would also accept names every object inherits, such as `constructor`.
+  return Object.hasOwn(BUILT_IN, profile);
 }
 
-const DEFAULT_ENDPOINTS: ProfileEndpoints = BUILT_IN.supabase!;
+const DEFAULT_ENDPOINTS: ProfileEndpoints = BUILT_IN[DEFAULT_PROFILE];
+
+const endpoints = (profile: string): ProfileEndpoints =>
+  isBuiltinProfileName(profile) ? BUILT_IN[profile] : DEFAULT_ENDPOINTS;
 
 export function apiUrl(profile: string): string {
-  return (BUILT_IN[profile] ?? DEFAULT_ENDPOINTS).apiUrl;
+  return endpoints(profile).apiUrl;
 }
 
 export function projectHost(profile: string): string {
-  return (BUILT_IN[profile] ?? DEFAULT_ENDPOINTS).projectHost;
+  return endpoints(profile).projectHost;
 }
 
 export function dashboardUrl(profile: string): string {
-  return (BUILT_IN[profile] ?? DEFAULT_ENDPOINTS).dashboardUrl;
+  return endpoints(profile).dashboardUrl;
 }
 
 export function poolerHost(profile: string): string {
-  return (BUILT_IN[profile] ?? DEFAULT_ENDPOINTS).poolerHost;
+  return endpoints(profile).poolerHost;
 }

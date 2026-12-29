@@ -16,10 +16,13 @@ type PostHogFetch = NonNullable<PostHogOptions["fetch"]>;
 type PostHogFetchOptions = Parameters<PostHogFetch>[1];
 type PostHogFetchResponse = Awaited<ReturnType<PostHogFetch>>;
 
+// The SDK's capture sender requires a `results` object in a successful reply.
+const DELIVERED_BODY = `{"results":{}}`;
+
 const delivered: PostHogFetchResponse = {
   status: 200,
-  text: () => Promise.resolve(""),
-  json: () => Promise.resolve({}),
+  text: () => Promise.resolve(DELIVERED_BODY),
+  json: () => new Response(DELIVERED_BODY).json(),
 };
 
 function toPostHogResponse(
@@ -92,6 +95,8 @@ export const scopedPosthogClient = Effect.fnUntraced(function* (apiKey: string, 
               : shutdown.signal,
           }),
       });
+      // Without a listener the SDK prints batches lost to replies it cannot read.
+      client.on("error", () => {});
       return { client, shutdown };
     }),
     ({ client, shutdown }) =>

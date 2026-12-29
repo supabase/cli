@@ -14,8 +14,10 @@ import {
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { functionsDelete, resolveFunctionsDeleteProject } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   functionName: Argument.String("Function name").pipe(
@@ -46,6 +48,14 @@ export const deleteExecution = {
 };
 
 export const functionsDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove an edge function from the hosted project",
+      "undeploy a function",
+      "take a function offline",
+    ],
+    keywords: ["undeploy", "remove"],
+  }),
   withSidebar({ title: "Delete a function" }),
   Command.withDescription(
     "Delete a Function from the linked Supabase project. This does NOT remove the Function locally.",
@@ -74,4 +84,5 @@ export const functionsDeleteCommand = Command.make("delete", config).pipe(
     runtime: managementApiRuntime(["functions", "delete"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );

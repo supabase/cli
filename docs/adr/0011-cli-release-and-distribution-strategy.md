@@ -42,11 +42,11 @@ Most of the above is **already implemented and validated** in this repo (build p
 
 ### Why Bun `--compile`
 
-`bun build --compile` produces a single static binary per target triple (see `[apps/cli/scripts/build.ts](../../apps/cli/scripts/build.ts)` lines 94–103):
+[Release and preview builds](../../.github/workflows/build-cli-artifacts.yml) compile all eight targets using native Bun AOT. Each job [checks the host](../../apps/cli/scripts/compile-options.ts) and runs the binary on its target platform before upload. The musl jobs compile and run inside Alpine on matching Linux architectures. Packaging consumes the uploaded binaries without recompiling.
 
-```ts
-await $`bun build ${entrypoint} --compile --minify --bytecode --bytecode-depth=2 --format=esm --target=${target.bunTarget} --outfile=${outfile}`;
-```
+The [native AOT plugin](../../apps/cli/scripts/effect-yields.ts) simplifies `yield*` to `yield` in synchronous Effect callbacks when the type checker resolves Effect’s own iterator. Effect’s `SingleShotGen` yields the object once and returns the value sent back by the runner. This relies on the CLI and its dependencies preserving that iterator at runtime. The type checker cannot detect an override hidden behind a widened Effect type. Recheck this contract when upgrading Effect or introducing a custom yieldable.
+
+Type checking runs on the original TypeScript, where `yield*` preserves result inference. The plugin replaces each eligible asterisk with a space and uses Amaro’s strip-only mode to erase types in memory. Bun compiles the resulting JavaScript with the original line and column positions for stack traces.
 
 This matches the artifact shape of the current Go releases exactly: one `supabase` (or `supabase.exe`) per `{darwin,linux,windows} × {arm64,x64}` plus `linux-{arm64,x64}-musl`. Every downstream channel — Homebrew, Scoop, deb/rpm/apk, `.tar.gz`/`.zip` on GitHub Releases — receives the same drop-in binary the Go CLI used to produce. No installer logic changes downstream.
 
@@ -140,8 +140,8 @@ flowchart TD
     pushMain["push: main<br/>channel=stable"]
     releaseYml["release.yml"]
     shared["release-shared.yml"]
-    build["build job<br/>sync-versions then build.ts then nfpm<br/>upload artifact"]
-    smoke["smoke-test matrix<br/>ubuntu / macos-latest / macos-15-intel / windows-latest"]
+    build["Native AOT matrix<br/>verify eight binaries, then sign and package"]
+    smoke["Package smoke tests<br/>Linux / macOS / Windows"]
     publish["publish job<br/>bun publish × 8 platform pkgs<br/>then bun publish umbrella"]
     ghRelease["empty draft GitHub Release<br/>gh release upload --clobber per asset<br/>tar/zip/deb/rpm/apk/checksums"]
     finalize["verify assets then<br/>gh release edit --draft=false"]
@@ -233,8 +233,8 @@ See `[apps/cli/docs/binary-distribution.md](../../apps/cli/docs/binary-distribut
 - **Drop-in replacement for GoReleaser.** File names, archive layout, and checksum format are preserved. Existing users and docs continue to work.
 - **No `postinstall` step.** `optionalDependencies` is resolved natively by npm/pnpm/yarn. Security scanners and locked-down CI environments that disable lifecycle scripts are unaffected.
 - **One toolchain end-to-end.** Bun compiles, Bun publishes, Bun runs. No Node/Bun split for distribution.
-- **Local parity with CI.** `bun apps/cli/scripts/build.ts` and `bun apps/cli/scripts/publish.ts --dry-run` reproduce the CI pipeline bit-for-bit. (Further consolidation tracked in [CLI-1344](https://linear.app/supabase/issue/CLI-1344/investigate-if-we-can-consolidate-local-release-logic-and-pipeline).)
-- **Nx caches build artifacts.** CI reuses `packages/cli-*/bin/` across jobs via `actions/upload-artifact`; incremental rebuilds are free on unchanged platforms.
+- **Local builds.** `pnpm build:binary` uses native AOT. For local packaging from one machine, `bun apps/cli/scripts/build.ts` uses trimmed bytecode for cross-target builds.
+- **Artifact reuse.** Both assembly jobs consume the same native binaries and cache the resulting packages for downstream jobs.
 
 ### Negative
 
@@ -279,7 +279,7 @@ These split into **pre-cutover gates** (must complete before `latest` flips from
 
 4. **GitHub Release artifact host for PoC.** [`avallete/supabase-cli-release-poc`](https://github.com/avallete/supabase-cli-release-poc) hosts the `dist/supabase_<v>_*.{tar.gz,zip,deb,rpm,apk}` + `checksums.txt` the PoC formula/manifest URLs resolve against. At cutover this is replaced by `supabase/cli` (the current Go CLI Release host). The repo's git _tree_ is effectively empty; only its Releases matter.
 5. **Wire updaters into `release-shared.yml`.** **Remaining largest item before cutover.** Today [`release-shared.yml`](../../.github/workflows/release-shared.yml) finishes at `gh release edit --draft=false`; no Homebrew/Scoop push happens from CI. Add a `post-publish` job that runs [`update-homebrew.ts`](../../apps/cli/scripts/update-homebrew.ts) and [`update-scoop.ts`](../../apps/cli/scripts/update-scoop.ts) behind the `!inputs.dry_run` gate, only when `npm_tag == 'latest'` (we do not push Homebrew/Scoop for alpha). Needs a GitHub App token (following the pattern in `apps/cli-go/.github/workflows/release.yml`: `APP_ID` + `GH_APP_PRIVATE_KEY` secrets, scoped to `homebrew-tap` and `scoop-bucket` repos) so release tokens never hold broader access. Until this lands, the Ring 3 playbook in [`apps/cli/docs/release-process.md`](../../apps/cli/docs/release-process.md) documents the manual `bun apps/cli/scripts/update-{homebrew,scoop}.ts --version <v>` post-release step.
-6. **Bun `--compile` musl validation + Windows arm64 smoke-test.** [`buildMuslBinaries`](../../apps/cli/scripts/build.ts) produces musl SFEs but the [smoke-test matrix](../../.github/workflows/release-shared.yml) only runs `ubuntu-latest` (glibc). Add an Alpine container job. Same matrix gap applies to Windows arm64 now that gate 1 is DONE: add a `windows-11-arm` runner (GitHub-hosted preview) so we catch arm64 regressions in CI rather than post-release.
+6. **Musl and Windows ARM64 smoke tests.** The [native build matrix](../../.github/workflows/build-cli-artifacts.yml) runs both Alpine binaries and the Windows ARM64 binary before packaging.
 7. **Local vs pipeline release-logic consolidation.** Tracked in sub-issue [CLI-1344](https://linear.app/supabase/issue/CLI-1344/investigate-if-we-can-consolidate-local-release-logic-and-pipeline). Intent: `bun apps/cli/scripts/{build,publish}.ts --dry-run` produces the identical output CI does; `sync-versions.ts` is the single versioning entry point.
 8. **`findConfigInRoot` `ENOTDIR` handling.** Discovered while validating gate 2: [`packages/config/src/paths.ts`](../../packages/config/src/paths.ts)'s `fs.exists(supabase/config.json)` throws `BadResource` (`ENOTDIR`) instead of returning `false` when `cwd` contains a _file_ named `supabase` (e.g., the extracted SFE in a scratch dir during local install tests). The walk-upward resolver should treat `ENOTDIR` the same as `ENOENT`. Does not block the production brew path (`/opt/homebrew/bin/supabase-shim-poc` has no colliding `supabase` file in any parent), but it's a latent bug for any user whose `$HOME` or a parent contains a `supabase` file. Low-effort fix.
 

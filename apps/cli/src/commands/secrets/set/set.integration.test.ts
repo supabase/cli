@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -85,7 +85,7 @@ function permissionDeniedReadLayer(name: string) {
             : real.readFileString(path, encoding),
       });
     }),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 }
 
 interface SetupOpts {
@@ -732,7 +732,9 @@ FOO = "literal-foo"
         expect(api.requests).toHaveLength(1);
         expect(api.requests[0]?.body).toEqual([{ name: "FOO", value: "bar" }]);
         expect(debugLogger.messages).toHaveLength(1);
-        expect(debugLogger.messages[0]).toContain("failed to parse supabase/config.toml");
+        expect(debugLogger.messages[0]).toContain(
+          `failed to parse ${tempRoot.current}/supabase/config.toml`,
+        );
       }).pipe(Effect.provide(layer));
     },
   );
@@ -760,7 +762,9 @@ port = "not-a-number"
       });
       expect(api.requests[0]?.body).toEqual([{ name: "FROM_CONFIG", value: "config-value" }]);
       expect(debugLogger.messages).toHaveLength(1);
-      expect(debugLogger.messages[0]).toContain("failed to parse supabase/config.toml");
+      expect(debugLogger.messages[0]).toContain(
+        `failed to parse ${tempRoot.current}/supabase/config.toml`,
+      );
     }).pipe(Effect.provide(layer));
   });
 
@@ -789,7 +793,9 @@ FROM_CONFIG = "config-value"
         });
         expect(api.requests[0]?.body).toEqual([{ name: "FROM_CONFIG", value: "config-value" }]);
         expect(debugLogger.messages).toHaveLength(1);
-        expect(debugLogger.messages[0]).toContain("failed to parse supabase/config.toml");
+        expect(debugLogger.messages[0]).toContain(
+          `failed to parse ${tempRoot.current}/supabase/config.toml`,
+        );
       }).pipe(Effect.provide(layer));
     },
   );
@@ -846,7 +852,9 @@ BAD = 123
         });
         expect(api.requests[0]?.body).toEqual([{ name: "GOOD", value: "config-value" }]);
         expect(debugLogger.messages).toHaveLength(1);
-        expect(debugLogger.messages[0]).toContain("failed to parse supabase/config.toml");
+        expect(debugLogger.messages[0]).toContain(
+          `failed to parse ${tempRoot.current}/supabase/config.toml`,
+        );
       }).pipe(Effect.provide(layer));
     },
   );
@@ -876,7 +884,9 @@ port = "not-a-number"
         });
         expect(api.requests[0]?.body).toEqual([{ name: "GOOD", value: "config-value" }]);
         expect(debugLogger.messages).toHaveLength(1);
-        expect(debugLogger.messages[0]).toContain("failed to parse supabase/config.toml");
+        expect(debugLogger.messages[0]).toContain(
+          `failed to parse ${tempRoot.current}/supabase/config.toml`,
+        );
       }).pipe(Effect.provide(layer));
     },
   );
@@ -938,7 +948,9 @@ FROM_CONFIG = "remote-value"
         });
         expect(api.requests[0]?.body).toEqual([{ name: "FROM_CONFIG", value: "remote-value" }]);
         expect(debugLogger.messages).toHaveLength(1);
-        expect(debugLogger.messages[0]).toContain("failed to parse supabase/config.toml");
+        expect(debugLogger.messages[0]).toContain(
+          `failed to parse ${tempRoot.current}/supabase/config.toml`,
+        );
         // The override notice is owed here too, even though the decode that follows fails
         // and recovers.
         expect(out.stderrText).toContain("Loading config override: [remotes.staging]\n");
@@ -1191,7 +1203,7 @@ FROM_CONFIG = "config-value"
           Effect.catchTag("CliConfigRemovedKeyError", (error) => Effect.succeed(error.message)),
         );
         expect(message).toBe(
-          "inbucket in supabase/config.toml is no longer supported. Use local_smtp instead.",
+          `inbucket in ${tempRoot.current}/supabase/config.toml is no longer supported. Use local_smtp instead.`,
         );
         expect(api.requests).toHaveLength(0);
         expect(out.stdoutText).not.toContain("Finished supabase secrets set.");

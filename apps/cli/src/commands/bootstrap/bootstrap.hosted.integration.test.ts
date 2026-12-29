@@ -1,6 +1,6 @@
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { createHash } from "node:crypto";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule } from "effect";
 import {
@@ -170,7 +170,7 @@ function fixture(
         }),
         Layer.succeed(DnsResolverFlag, "native"),
         Layer.succeed(WorkdirFlag, Option.some(project.dir)),
-        legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
+        legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
         Layer.succeed(DbConnection, {
           connect: () =>
             Effect.succeed({
@@ -269,7 +269,7 @@ describe("hosted bootstrap", () => {
         expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
         expect(test.downloads).toEqual([]);
         expect(test.http.requests).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects a catalog commit different from the approved SHA", () =>
@@ -283,7 +283,7 @@ describe("hosted bootstrap", () => {
       expect(error.message).toContain("approved");
       expect(test.downloads).toEqual([]);
       expect(test.http.requests).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects approved source flag for a legacy starter", () =>
@@ -299,7 +299,7 @@ describe("hosted bootstrap", () => {
       expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
       expect(error.message).toContain("only to hosted");
       expect(test.downloads).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each(["all", "supabase", " ALL ", " SUPABASE "])(
@@ -317,7 +317,7 @@ describe("hosted bootstrap", () => {
         expect(error.message).toContain("explicit list");
         expect(test.out.promptConfirmCalls).toEqual([]);
         expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("defaults existing-project consent to no and leaves a declined workdir untouched", () =>
@@ -341,7 +341,7 @@ describe("hosted bootstrap", () => {
       expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
       expect(test.statements).toEqual([]);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("discloses migration privileges and separate skipped setup before consent", () =>
@@ -358,7 +358,7 @@ describe("hosted bootstrap", () => {
       expect(output.stderrText).toContain("connected database role's privileges");
       expect(output.stderrText).toContain("Skip separate roles.sql and seed files and Vault setup");
       expect(output.stderrText).not.toContain("without roles, seeds or vault changes");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects local migration transaction control before prompts or hosted writes", () =>
@@ -380,7 +380,7 @@ describe("hosted bootstrap", () => {
       expect(test.out.promptTextCalls).toEqual([]);
       expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
       expect(test.statements).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("discloses all custom secret names before value entry and consent", () =>
@@ -439,7 +439,7 @@ describe("hosted bootstrap", () => {
       expect(test.out.stderrText).not.toContain("remote-digest");
       expect(test.statements).toEqual([]);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects template environment interpolation without exposing shell secrets", () =>
@@ -460,7 +460,7 @@ describe("hosted bootstrap", () => {
       expect(test.out.stderrText).not.toContain(secret);
       expect(test.out.promptConfirmCalls).toEqual([]);
       expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([
@@ -485,7 +485,7 @@ describe("hosted bootstrap", () => {
       expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
       expect(test.statements).toEqual([]);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each(["explicit", "linked"] as const)(
@@ -508,7 +508,7 @@ describe("hosted bootstrap", () => {
         expect(confirmation).toBe(
           `Confirmed by --yes: Deploy hosted template ${STARTER.name} on project ${COMPUTE_PROJECT_REF}`,
         );
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("deploys the catalog entry then reports its existing app without redeploying", () =>
@@ -540,7 +540,7 @@ describe("hosted bootstrap", () => {
       expect(
         test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
       ).toHaveLength(1);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -556,7 +556,7 @@ describe("hosted bootstrap", () => {
         expect(test.http.requests).toEqual([]);
         expect(test.downloads).toEqual([]);
         expect(test.opened).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([
@@ -577,7 +577,7 @@ describe("hosted bootstrap", () => {
       expect(test.http.requests).toEqual([]);
       expect(test.downloads).toEqual([]);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -673,7 +673,7 @@ describe("hosted bootstrap", () => {
             )?.body ?? "null",
           ),
         ).toMatchObject({ name: "uploads", public: false });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("checks Compute only for the selected project", () =>
@@ -718,7 +718,7 @@ describe("hosted bootstrap", () => {
       expect(test.http.requests.some((request) => request.url.includes(otherRef))).toBe(false);
       expect(JSON.stringify(test.out.promptSelectCalls)).toContain("Compute access required");
       expect(test.out.stderrText).not.toContain("deprecated");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("identifies a created project when Compute access is unavailable", () =>
@@ -766,7 +766,7 @@ describe("hosted bootstrap", () => {
       expect(test.out.stderrText).toContain("requires Compute access");
       expect(test.http.routeKeys.filter((route) => route === "POST /v1/projects")).toHaveLength(1);
       expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("prints the launch path only for a newly deployed app", () =>
@@ -799,7 +799,7 @@ describe("hosted bootstrap", () => {
       expect(existing.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
       expect(test.opened).toEqual([]);
       expect(existing.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([true, false])(
@@ -884,7 +884,7 @@ describe("hosted bootstrap", () => {
         expect(sql).not.toContain("forbidden_fixture_role");
         expect(sql).not.toContain("forbidden_fixture_seed");
         expect(test.opened).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([
@@ -942,7 +942,7 @@ describe("hosted bootstrap", () => {
       expect(test.http.routeKeys).toContain(`POST ${computeRoute("/web/deploy")}`);
       expect(test.http.routeKeys).not.toContain("GET /compute/v1/web/health");
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([
@@ -964,7 +964,7 @@ describe("hosted bootstrap", () => {
       expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
       expect(error.message).toContain("Invalid hosted template manifest");
       expect(test.http.requests).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -982,7 +982,7 @@ describe("hosted bootstrap", () => {
             message: expect.stringContaining("/compute/v1/web/login"),
           }),
         );
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1013,7 +1013,7 @@ describe("hosted bootstrap", () => {
         expect(error.message).toContain("visibility");
         expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
         expect(test.opened).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
   it.effect(
     "deploys an explicit branch to its canonical project and preserves the checkout link on reopen",
@@ -1067,7 +1067,7 @@ describe("hosted bootstrap", () => {
           linkedMetadata,
         );
         expect(test.opened).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -1090,7 +1090,7 @@ describe("hosted Compute deployment intent", () => {
       expect(test.http.routeKeys).toContain("PUT /context.tar.gz");
       expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each(["spec", "deleting"])(
@@ -1122,7 +1122,7 @@ describe("hosted Compute deployment intent", () => {
         expect(test.opened).toEqual([]);
         expect(test.http.routeKeys).not.toContain("GET /compute/v1/web/health");
         expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -1154,7 +1154,7 @@ describe("hosted Compute rejected deployment", () => {
           test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
         ).toHaveLength(2);
         expect(test.opened).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -1172,7 +1172,7 @@ describe("hosted Compute uncertain deployment responses", () => {
         expect(test.http.routeKeys).not.toContain("GET /compute/v1/web/health");
         expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
         expect(test.opened).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -1189,7 +1189,7 @@ describe("stateless hosted bootstrap", () => {
       expect(test.opened).toEqual([]);
       expect(test.downloads).toHaveLength(1);
       expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([
@@ -1225,7 +1225,7 @@ describe("stateless hosted bootstrap", () => {
           ),
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([false, true])(
@@ -1281,7 +1281,7 @@ describe("stateless hosted bootstrap", () => {
           for (const file of files)
             expect(yield* fs.readFileString(path.join(directory, file))).toBe("legacy-data");
         } else expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([undefined, "json"] as const)(
@@ -1347,7 +1347,7 @@ describe("stateless hosted bootstrap", () => {
           expect(test.out.promptSelectCalls).toEqual([]);
           expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
         }
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("installs the same template into another project from the same directory", () =>
@@ -1361,7 +1361,7 @@ describe("stateless hosted bootstrap", () => {
       expect(test.downloads).toHaveLength(2);
       expect(test.http.routeKeys).toContain(`POST /v2/projects/${otherRef}/compute/web/deploy`);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("installs two distinct templates in one project without changing the first app", () =>
@@ -1391,7 +1391,7 @@ describe("stateless hosted bootstrap", () => {
       expect(second.http.routeKeys).toContain(`POST ${computeRoute("/worker/deploy")}`);
       expect(second.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
       expect(second.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -1413,7 +1413,7 @@ describe("hosted bootstrap target configuration", () => {
       );
       expect(error.message).toContain("Remove the explicit Compute disable");
       expect(test.http.requests).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1441,7 +1441,7 @@ port = 54322
         );
         yield* bootstrapHosted(STARTER, flags()).pipe(Effect.provide(test.layer));
         expect(test.http.routeKeys).toContain(`GET ${computeRoute()}`);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -1470,7 +1470,7 @@ describe("hosted bootstrap failures", () => {
       expect(requests.length).toBeGreaterThan(0);
       expect(requests.every((request) => request.redirect === "manual")).toBe(true);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([{ status: 503 }, { transportError: "connection refused" }])(
@@ -1497,7 +1497,7 @@ describe("hosted bootstrap failures", () => {
         expect(
           test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
         ).toHaveLength(1);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([400, 408, 500, 201])(
@@ -1525,7 +1525,7 @@ describe("hosted bootstrap failures", () => {
         expect(test.http.routeKeys).not.toContain(`GET ${computeRoute()}`);
         expect(test.opened).toEqual([]);
         expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([403, 500])(
@@ -1563,7 +1563,7 @@ describe("hosted bootstrap failures", () => {
         ).toBe(false);
         expect(test.statements).toEqual([]);
         expect(test.opened).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("reuses a compatible pre-seeded bucket without writing it", () =>
@@ -1595,7 +1595,7 @@ describe("hosted bootstrap failures", () => {
       ).toBe(true);
       expect(test.http.routeKeys).toContain(`POST ${computeRoute("/web/deploy")}`);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -1630,7 +1630,7 @@ describe("hosted bootstrap agent text mode", () => {
           message: expect.stringContaining("active"),
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each(["agent", "json", "noninteractive"] as const)(
@@ -1669,7 +1669,7 @@ describe("hosted bootstrap agent text mode", () => {
         expect(test.http.requests).toEqual([]);
         expect(test.opened).toEqual([]);
         expect(test.downloads).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });
 
@@ -1701,7 +1701,7 @@ describe("hosted bootstrap noninteractive guards", () => {
       expect(test.http.requests.every(({ method }) => method === "GET")).toBe(true);
       expect(test.statements).toEqual([]);
       expect(test.opened).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("requires authentication without starting browser login or asking for a code", () =>
@@ -1731,7 +1731,7 @@ describe("hosted bootstrap noninteractive guards", () => {
       expect(test.http.requests).toEqual([]);
       expect(test.opened).toEqual([]);
       expect(test.downloads).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each(["agent", "json"] as const)(
@@ -1779,6 +1779,6 @@ describe("hosted bootstrap noninteractive guards", () => {
         expect(test.statements).toEqual([]);
         expect(test.opened).toEqual([]);
         expect(test.downloads).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

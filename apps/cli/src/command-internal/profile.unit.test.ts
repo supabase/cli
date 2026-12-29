@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { dashboardUrl, poolerHost, projectHost } from "./profile.ts";
+import {
+  BUILTIN_PROFILE_NAMES,
+  DEFAULT_PROFILE,
+  dashboardUrl,
+  isBuiltinProfileName,
+  poolerHost,
+  projectHost,
+} from "./profile.ts";
 
 describe("projectHost", () => {
   it("maps built-in profile names to the project_host", () => {
@@ -40,5 +47,23 @@ describe("dashboardUrl", () => {
 
   it("falls back to the production dashboard for unknown profiles", () => {
     expect(dashboardUrl("custom-profile")).toBe("https://supabase.com/dashboard");
+  });
+});
+
+describe("isBuiltinProfileName", () => {
+  it("accepts every built-in name", () => {
+    for (const name of BUILTIN_PROFILE_NAMES) expect(isBuiltinProfileName(name)).toBe(true);
+    expect(isBuiltinProfileName(DEFAULT_PROFILE)).toBe(true);
+  });
+
+  it("rejects names every object inherits", () => {
+    for (const name of ["constructor", "toString", "hasOwnProperty", "__proto__"]) {
+      expect(isBuiltinProfileName(name)).toBe(false);
+    }
+  });
+
+  it("falls back to the default profile's endpoints for an inherited name", () => {
+    expect(projectHost("constructor")).toBe("supabase.co");
+    expect(dashboardUrl("toString")).toBe("https://supabase.com/dashboard");
   });
 });

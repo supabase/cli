@@ -5,6 +5,8 @@ import { withJsonErrorHandling } from "../../../../shared/output/json-error-hand
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackRestart } from "./restart.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   stack: Flag.String("stack").pipe(
@@ -18,6 +20,14 @@ const config = {
 export type StackRestartFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const stackRestartCommand = Command.make("restart", config).pipe(
+  withSearchHints({
+    intents: [
+      "restart a stack with its previously saved settings",
+      "reboot a stack without re-reading project config",
+      "bounce the current project's stack",
+    ],
+    keywords: ["reboot", "bounce", "saved-config"],
+  }),
   Command.withDescription(
     "Restart an existing managed local Supabase stack using its saved configuration, including the previous start's service selection and activation policy. Project config changes are not applied.",
   ),
@@ -33,4 +43,5 @@ export const stackRestartCommand = Command.make("restart", config).pipe(
     stackRestart(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
 );

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type * as PlatformError from "effect/PlatformError";
 import { createServer } from "node:net";
@@ -26,6 +26,7 @@ import {
   registerTempHome,
   registerTempStackProject,
 } from "./stack-e2e-cleanup.ts";
+import { withoutBunNodeShim } from "./node-path.ts";
 import { activeStackPortPaths, setConfigValues } from "./jsonc-config.ts";
 
 export { stripAnsi } from "./ansi.ts";
@@ -33,6 +34,7 @@ export { stripAnsi } from "./ansi.ts";
 const BINARY_EXT = process.platform === "win32" ? ".exe" : "";
 const SHIM_PATH = fileURLToPath(new URL("../../dist/supabase.js", import.meta.url));
 const BINARY_PATH = fileURLToPath(new URL(`../../dist/supabase${BINARY_EXT}`, import.meta.url));
+const SOURCE_ENTRY_PATH = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 
 // E2E subprocesses should only enter agent output mode when a test explicitly
 // opts in via `options.env`. Keep this list aligned with @vercel/detect-agent
@@ -130,7 +132,7 @@ class TempStackCleanupError extends Data.TaggedError("TempStackCleanupError")<{
   readonly message: string;
 }> {}
 
-const helperServices = BunServices.layer;
+const helperServices = Platform.layer;
 
 /* UTF-8 decoding that keeps a leading byte order mark, like Node's `Buffer#toString`. */
 const chunkDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -169,7 +171,7 @@ export function helperRejection(error: Error): Error {
 
 /** Promise edge for the helpers non-Effect tests `await`. */
 const runHelper = <A, E extends Error>(
-  effect: Effect.Effect<A, E, BunServices.BunServices>,
+  effect: Effect.Effect<A, E, Platform.Services>,
 ): Promise<A> =>
   Effect.runPromise(effect.pipe(Effect.mapError(helperRejection), Effect.provide(helperServices)));
 
@@ -588,6 +590,8 @@ export interface SpawnSupabaseOptions {
   readonly exitTimeoutMs?: number;
   /** Close the read end of this stream at spawn, like a `| head` reader that has already exited. */
   readonly closeStream?: "stdout" | "stderr";
+  /** Run `src/main.ts` directly under `node` with the `@supabase/source` condition instead of the shim and compiled binary, with no build. */
+  readonly nodeSource?: boolean;
 }
 
 export interface SpawnedSupabase {
@@ -678,20 +682,29 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
   for (const [key, value] of Object.entries(mergedEnv)) {
     if (value !== undefined) env[key] = value;
   }
-  const artifactsExist = (yield* pathExists(fs, SHIM_PATH)) && (yield* pathExists(fs, BINARY_PATH));
-  if (!artifactsExist) {
-    return yield* new CliBuildArtifactsError({
-      message:
-        `Missing CLI build artifacts. Run \`pnpm --filter supabase build\` before invoking e2e tests.\n` +
-        `  expected shim:   ${SHIM_PATH}\n` +
-        `  expected binary: ${BINARY_PATH}`,
-    });
+  const nodeSource = options?.nodeSource === true;
+  if (nodeSource && env["PATH"] !== undefined) {
+    env["PATH"] = withoutBunNodeShim(env["PATH"]);
   }
-  // Exercise the same shim + compiled shell binary handoff that published
-  // packages use. `SUPABASE_CLI_BINARY_OVERRIDE` points the shim at the local
-  // build artifact without needing platform wrapper packages.
-  env["SUPABASE_CLI_BINARY_OVERRIDE"] = BINARY_PATH;
-  const shimArgs = [SHIM_PATH, ...args];
+  if (!nodeSource) {
+    const artifactsExist =
+      (yield* pathExists(fs, SHIM_PATH)) && (yield* pathExists(fs, BINARY_PATH));
+    if (!artifactsExist) {
+      return yield* new CliBuildArtifactsError({
+        message:
+          `Missing CLI build artifacts. Run \`pnpm --filter supabase build\` before invoking e2e tests.\n` +
+          `  expected shim:   ${SHIM_PATH}\n` +
+          `  expected binary: ${BINARY_PATH}`,
+      });
+    }
+    // Exercise the same shim + compiled shell binary handoff that published
+    // packages use. `SUPABASE_CLI_BINARY_OVERRIDE` points the shim at the local
+    // build artifact without needing platform wrapper packages.
+    env["SUPABASE_CLI_BINARY_OVERRIDE"] = BINARY_PATH;
+  }
+  const shimArgs = nodeSource
+    ? ["--conditions=@supabase/source", SOURCE_ENTRY_PATH, ...args]
+    : [SHIM_PATH, ...args];
   const commandArgs = options?.closeStream
     ? ["-e", closedStreamRelay(yield* encodeArgv(shimArgs), options.closeStream)]
     : shimArgs;

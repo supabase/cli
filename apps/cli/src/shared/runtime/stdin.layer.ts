@@ -1,6 +1,6 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- no effect or platform-bun stream reads fd 0 with backpressure and non-blocking EAGAIN handling (#6287).
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- no Effect platform stream reads fd 0 with backpressure and non-blocking EAGAIN handling (#6287).
 import { createReadStream } from "node:fs";
-import { BunStream } from "@effect/platform-bun";
+import * as Platform from "./platform.ts";
 import {
   Channel,
   Duration,
@@ -26,8 +26,11 @@ const isEagain = (cause: unknown) =>
 // read), so an unbounded producer OOMs. A file stream over fd 0 honors backpressure instead;
 // EAGAIN from the non-blocking fd is reported as WouldBlock for the reader to wait out.
 // See https://github.com/supabase/cli/issues/6287
-const processStdin: Stream.Stream<Uint8Array, PlatformError> = BunStream.fromReadable({
-  evaluate: () => createReadStream("", { fd: 0, autoClose: false }),
+const processStdin: Stream.Stream<Uint8Array, PlatformError> = Platform.streamFromReadable({
+  // Never destroyed: Node's destroy closes fd 0 despite `autoClose: false`, and a WouldBlock retry
+  // reopens it. The listener absorbs a late EAGAIN from a read in flight once the consumer stopped.
+  evaluate: () => createReadStream("", { fd: 0, autoClose: false }).on("error", () => {}),
+  closeOnDone: false,
   onError: (cause) =>
     systemError({
       module: "Stdin",
@@ -133,8 +136,7 @@ const makeStdin = Effect.fnUntraced(function* (stdin: Stream.Stream<Uint8Array, 
   const readLine = (timeoutMillis: number): Effect.Effect<Option.Option<string>> =>
     Effect.gen(function* () {
       const take = yield* nextLine;
-      // Outer `None` = timed out; inner `None` = EOF / read error; either way the
-      // prompt takes its default.
+      // Outer `None` = timed out, inner `None` = EOF or read error: both take the default.
       const line = yield* take.pipe(Effect.timeoutOption(Duration.millis(timeoutMillis)));
       return Option.flatten(line);
     });

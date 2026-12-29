@@ -8,6 +8,8 @@ import * as JsonSchema from "effect/JsonSchema";
 import * as Codegen from "effect/Codegen";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 
+import { buildOpenApiSpec } from "./openapi-spec.ts";
+
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
 type OpenApiHttpMethod = Lowercase<HttpMethod>;
 
@@ -336,17 +338,15 @@ export function sanitizeOpenApiSchema(
     delete sanitized.pattern;
   }
 
-  if (
-    sanitized.nullable === true &&
-    sanitized.type === undefined &&
-    Array.isArray(sanitized.anyOf)
-  ) {
-    const normalized = {
-      ...sanitized,
-      anyOf: [...sanitized.anyOf, { type: "null" }],
-    };
-    delete normalized.nullable;
-    return normalized;
+  if (sanitized.nullable === true && sanitized.type === undefined) {
+    for (const keyword of ["anyOf", "oneOf"] as const) {
+      const variants = sanitized[keyword];
+      if (Array.isArray(variants)) {
+        const normalized = { ...sanitized, [keyword]: [...variants, { type: "null" }] };
+        delete normalized.nullable;
+        return normalized;
+      }
+    }
   }
 
   return sanitized;
@@ -1105,10 +1105,25 @@ function renderSchemaSource(
   };
 
   // The type alias is only needed where the runtime schema suspends on itself.
-  const renderDeclaration = ({ fragments }: { readonly fragments: ReadonlyArray<string> }) => {
+  const renderDeclaration = ({
+    binding,
+    fragments,
+  }: {
+    readonly binding: Codegen.Binding;
+    readonly fragments: ReadonlyArray<string>;
+  }) => {
     const runtime = fragments.find((fragment) => fragment.startsWith("export const "))!;
     return (runtime.includes("Schema.suspend(") ? fragments : [runtime])
-      .map(finalizeCode)
+      .map((fragment) => {
+        const code = finalizeCode(fragment);
+        if (fragment !== runtime || !operationBindings.has(binding)) return code;
+        const prefix = `export const ${binding.preferredName} = `;
+        if (!code.startsWith(prefix)) {
+          throw new Error("Expected an exported operation schema declaration");
+        }
+        const name = binding.preferredName;
+        return `const get${name} = /* @__PURE__ */ lazySchema(() => ${code.slice(prefix.length)});\nexport const ${name} = /* @__PURE__ */ get${name}();`;
+      })
       .join("\n");
   };
 
@@ -1133,7 +1148,12 @@ function renderSchemaSource(
   }
 
   if (operationDeclarations.length > 0) {
-    parts.push("// operation schemas", ...operationDeclarations.map(renderDeclaration));
+    parts.push("// operation schemas");
+    parts.push(
+      "const lazySchema = <A>(make: () => A): (() => A) => { let cached: A | undefined; return () => (cached ??= make()); };",
+      "// PURE lets Bun discard unused lazy factories and named schemas when importing a single operation schema.",
+    );
+    parts.push(...operationDeclarations.map(renderDeclaration));
   }
 
   for (const operation of operations) {
@@ -1190,8 +1210,8 @@ export function renderContracts(
     headerParams: ${JSON.stringify(operation.headerParams)},
     requestBody: ${renderRequestBody(operation.requestBody)},
     response: ${renderResponse(operation.response)},
-    inputSchema: ${operation.inputSchemaName},
-    outputSchema: ${operation.outputSchemaName},
+    get inputSchema() { return get${operation.inputSchemaName}(); },
+    get outputSchema() { return ${operation.response.kind === "void" ? operation.outputSchemaName : `get${operation.outputSchemaName}()`}; },
   },`;
     })
     .join("\n");
@@ -1319,34 +1339,27 @@ ${rows.join("\n")}
 
 const encodePrettyJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
-export const renderOpenApiJson = (document: OpenApiDocument) =>
+export const renderOpenApiJson = (document: unknown) =>
   Effect.map(encodePrettyJson(document), (json) => `${json}\n`);
 
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const document = yield* loadSpec;
+  const specJson = yield* renderOpenApiJson(yield* buildOpenApiSpec());
+  const document = yield* generationStep(() => parseSpec(specJson));
   const operations = yield* generationStep(() => extractOperations(document));
+
+  const contracts = yield* generationStep(() => renderContracts(document, operations));
+  const effectClient = yield* generationStep(() => renderEffectClient(operations));
+  const permissions = yield* generationStep(() => renderPermissions(document));
 
   yield* fs.remove(generatedDir, { recursive: true, force: true });
   yield* fs.makeDirectory(generatedDir, { recursive: true });
 
-  yield* fs.writeFileString(
-    path.join(generatedDir, "contracts.ts"),
-    yield* generationStep(() => renderContracts(document, operations)),
-  );
-  yield* fs.writeFileString(
-    path.join(generatedDir, "effect-client.ts"),
-    yield* generationStep(() => renderEffectClient(operations)),
-  );
-  yield* fs.writeFileString(
-    path.join(generatedDir, "permissions.ts"),
-    yield* generationStep(() => renderPermissions(document)),
-  );
-  yield* fs.writeFileString(
-    path.join(generatedDir, "openapi.json"),
-    yield* renderOpenApiJson(document),
-  );
+  yield* fs.writeFileString(path.join(generatedDir, "contracts.ts"), contracts);
+  yield* fs.writeFileString(path.join(generatedDir, "effect-client.ts"), effectClient);
+  yield* fs.writeFileString(path.join(generatedDir, "permissions.ts"), permissions);
+  yield* fs.writeFileString(path.join(generatedDir, "openapi.json"), specJson);
 
   yield* Console.log(`Generated ${operations.length} API operations in ${generatedDir}`);
 });
@@ -1357,6 +1370,7 @@ if (import.meta.main) {
       /* Crash with the step's original error so the uncaught report names it, not the wrapper. */
       Effect.catchTags({
         GenerateError: (error) => Effect.die(error.cause),
+        OpenApiSpecError: (error) => Effect.die(error.cause ?? error),
         PlatformError: (error) => Effect.die(error.cause ?? error),
       }),
       Effect.provide(NodeServices.layer),

@@ -14,7 +14,9 @@ import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { spawnContainerCli } from "../../../command-internal/container-cli.ts";
 import {
+  appendLinkedProjectSuggestion,
   isIPv6ConnectivityErrorCause,
+  startLocalStackSuggestion,
   SUGGEST_LINKED_PROJECT,
 } from "../../../command-internal/connect-errors.ts";
 import { isDockerDaemonUnreachable } from "../../../command-internal/docker-suggest.ts";
@@ -268,7 +270,7 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
         Effect.catchTags({
           CliConfigParseError: (cause) =>
             new GenTypesParseConfigError({
-              message: describeConfigParseError(cliSettings.workdir, cause),
+              message: describeConfigParseError(cause),
             }),
           DuplicateRemoteProjectIdError: (cause) =>
             new GenTypesParseConfigError({ message: cause.message }),
@@ -636,9 +638,10 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
           const message = stderr.trim();
           const suggestion = linkedCheckout ? SUGGEST_LINKED_PROJECT : undefined;
           if (message.toLowerCase().includes("no such container")) {
+            const start = startLocalStackSuggestion(cliSettings.workdir);
             return yield* new GenTypesLocalDbNotRunningError({
-              message: "supabase start is not running.",
-              suggestion,
+              message: "The local stack is not running.",
+              suggestion: linkedCheckout ? appendLinkedProjectSuggestion(start) : start,
             });
           }
           return yield* new GenTypesLocalDbInspectError({

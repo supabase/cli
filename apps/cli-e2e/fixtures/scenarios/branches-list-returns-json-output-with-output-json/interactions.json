@@ -27,6 +27,7 @@
           "name": "test-branch",
           "project_ref": "branchrefaaaaaaaaa",
           "parent_project_ref": "replayfixtureprojref",
+          "region": "us-east-1",
           "is_default": false,
           "persistent": false,
           "status": "MIGRATIONS_PASSED",

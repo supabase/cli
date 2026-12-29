@@ -17,7 +17,7 @@ import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
 import type { BranchesDisableFlags } from "./disable.command.ts";
-import { branchesDisable } from "./disable.handler.ts";
+import { runBranchesDisable as branchesDisable } from "./disable.test-helper.ts";
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 

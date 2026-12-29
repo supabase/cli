@@ -11,9 +11,11 @@
 /pnpm-lock.yaml @supabase/cli @supabase-oss
 /pnpm-workspace.yaml @supabase/cli @supabase-oss
 /apps/cli/src/shared/services/Dockerfile @supabase/cli @supabase-oss
+/apps/cli/src/shared/services/service-images-dockerfile.generated.ts @supabase/cli @supabase-oss
 /packages/stack/src/Artifacts.ts @supabase/cli @supabase-oss
 /packages/api/src/generated/ @supabase/cli @supabase-oss
 /packages/api/scripts/openapi-source.json @supabase/cli @supabase-oss
+/packages/api/scripts/openapi-upstream.json @supabase/cli @supabase-oss
 
 # These run trusted checkout code with secrets or deploy with admin credentials, so bot PRs
 # touching them still need a maintainer. Last matching pattern wins.

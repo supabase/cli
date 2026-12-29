@@ -2,3 +2,4 @@ dist/
 coverage/
 supabase/
 !docs/supabase/
+dist-aot/

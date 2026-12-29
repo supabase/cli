@@ -19,15 +19,13 @@ import {
 } from "../../../command-internal/command-executor.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import {
-  backupsList,
-  BACKUPS_RESPONSE_SHAPE,
-  renderPitrTable,
-  renderLogicalTable,
-} from "./list.handler.ts";
+import { backupsList } from "./list.handler.ts";
+import { BACKUPS_RESPONSE_SHAPE, renderPitrTable, renderLogicalTable } from "./list.format.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -66,6 +64,14 @@ export const backupsListDelivery = {
 };
 
 export const backupsListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see available database backups",
+      "check which restore points exist",
+      "find the earliest and latest point to recover to",
+    ],
+    keywords: ["restore points"],
+  }),
   withSidebar({ title: "List available physical backups" }),
   Command.withDescription("Lists available physical backups"),
   Command.withShortDescription("Lists available physical backups"),
@@ -92,4 +98,5 @@ export const backupsListCommand = Command.make("list", config).pipe(
     runtime: managementApiRuntime(["backups", "list"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

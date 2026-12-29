@@ -1,8 +1,8 @@
-import serviceImagesDockerfile from "./Dockerfile" with { type: "text" };
 import {
   parseDockerfileServiceImages,
   type DockerfileImageSpec,
 } from "./parse-dockerfile-service-images.ts";
+import { serviceImagesDockerfile } from "./service-images-dockerfile.generated.ts";
 import { slimImageForAlias } from "./slim-images.ts";
 
 export { parseDockerfileServiceImages, type DockerfileImageSpec };

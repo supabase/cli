@@ -76,6 +76,8 @@ updates:
     # Dependabot. Kong has no slim build either, but is bumped by hand, not by
     # Dependabot. Dependabot still watches migra, pg_prove, and pgadmin-schema-diff,
     # but nothing publishes new migra or pg_prove tags, so those two stay at their current pins.
+    # A bump to those leaves service-images-dockerfile.generated.ts stale: a maintainer runs
+    # `pnpm run generate` in apps/cli and pushes, so the PR merges by hand, not unattended.
     ignore:
       - dependency-name: "library/kong"
       - dependency-name: "axllent/mailpit"

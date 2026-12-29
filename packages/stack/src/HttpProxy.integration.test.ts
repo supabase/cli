@@ -1806,6 +1806,41 @@ it.live(
   },
 );
 
+it.live("drops both sides quietly when a client half-closes before the handshake", () => {
+  const logs: Array<string> = [];
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const upgradeReceived = yield* Deferred.make<void>();
+      const upstreamClosed = yield* Deferred.make<void>();
+      const silent = createTcpServer((connection) => {
+        connection.on("error", () => undefined);
+        connection.once("data", () => Deferred.doneUnsafe(upgradeReceived, Effect.void));
+        connection.once("close", () => Deferred.doneUnsafe(upstreamClosed, Effect.void));
+      });
+      const silentAddress = yield* listen(silent);
+      const accesses = yield* Queue.unbounded<HttpAccess>();
+      const proxy = yield* makeHttpProxy({
+        host: "127.0.0.1",
+        port: 0,
+        onAccess: (access) => Queue.offer(accesses, access),
+      });
+      yield* proxy.setRoutes([
+        { id: "silent", prefix: "/silent", target: Effect.succeed(silentAddress) },
+      ]);
+      const client = yield* rawClient(proxy.port, upgradeRequest("/silent"));
+      yield* Deferred.await(upgradeReceived).pipe(Effect.timeout("5 seconds"));
+
+      client.resume();
+      client.end();
+
+      yield* closed(client).pipe(Effect.timeout("5 seconds"));
+      yield* Deferred.await(upstreamClosed).pipe(Effect.timeout("5 seconds"));
+      expect(yield* Queue.take(accesses)).toMatchObject({ target: "/silent", status: 499 });
+      expect(logs).toEqual([]);
+    }),
+  ).pipe(Effect.provide(Layer.merge(NodeServices.layer, captureErrors(logs))));
+});
+
 it.live("records WebSocket upgrades at the handshake with the status sent to the client", () => {
   const logs: Array<string> = [];
   return Effect.scoped(
@@ -2806,8 +2841,14 @@ it.live(
           });
         });
         expect(reply).toMatch(/^HTTP\/1\.1 421 /u);
-        /* Bytes after the reply reach a closed connection, which resets it. */
-        socket.write("still here");
+        // The first write after FIN can succeed locally. Keep sending until the peer's reset arrives.
+        const send = () => {
+          if (!socket.destroyed)
+            socket.write("still here", (error) => {
+              if (!error) send();
+            });
+        };
+        send();
         yield* closed(socket).pipe(Effect.timeout("10 seconds"));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),

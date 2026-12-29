@@ -4,6 +4,7 @@ import * as net from "node:net";
 
 import { DnsResolverFlag } from "./global-flags.ts";
 import { DbConnectError } from "./db-connection.errors.ts";
+import type { TlsFetchRequestInit } from "./fetch-tls.ts";
 import { buildDohRequest, dohFetch, dohFetchLayer } from "./http-dns.ts";
 
 describe("buildDohRequest", () => {
@@ -53,11 +54,11 @@ describe("dohFetch", () => {
   type CapturedCall = {
     input: string | URL | Request;
     url: string;
-    init: BunFetchRequestInit;
+    init: TlsFetchRequestInit;
   };
 
   function makeFakeFetch(captured: CapturedCall[]): typeof globalThis.fetch {
-    const fn = (input: string | URL | Request, init?: BunFetchRequestInit): Promise<Response> => {
+    const fn = (input: string | URL | Request, init?: TlsFetchRequestInit): Promise<Response> => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       captured.push({ input, url, init: init ?? {} });
       return Promise.resolve(new Response("ok", { status: 200 }));

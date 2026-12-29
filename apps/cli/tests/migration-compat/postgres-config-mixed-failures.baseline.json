@@ -1,0 +1,182 @@
+{
+  "revision": "963ccc9cf6201cdcb4247b483772eb4cf927b590",
+  "argv": [
+    "postgres-config"
+  ],
+  "cases": {
+    "get/json/mixed-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/mixed-denied/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/mixed-denied/toml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/mixed-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:06.149Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/mixed-denied/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:06.253Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/mixed-denied/toml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigGetUnexpectedStatusError\",\"message\":\"unexpected config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:06.362Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/mixed-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/mixed-denied/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/mixed-denied/toml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/mixed-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:06.799Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/mixed-denied/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:06.948Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/mixed-denied/toml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigUpdateUnexpectedStatusError\",\"message\":\"unexpected update config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:07.061Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update the Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/mixed-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/mixed-denied/env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/mixed-denied/toml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/mixed-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:07.529Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/mixed-denied/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:07.659Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/mixed-denied/toml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"PostgresConfigDeleteUnexpectedStatusError\",\"message\":\"unexpected delete config overrides status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T13:09:07.808Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Postgres config overrides on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/database/postgres",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

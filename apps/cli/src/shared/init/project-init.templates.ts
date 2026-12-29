@@ -377,6 +377,13 @@ const CONFIG_TEMPLATE_RAW = `{
       //   "enroll_enabled": true,
       //   "verify_enabled": true
       // },
+
+      // Configure MFA via Recovery Codes
+      // Users need another verified factor, such as TOTP, before generating codes.
+      // "recovery_codes": {
+      //   "enroll_enabled": true,
+      //   "verify_enabled": true
+      // },
     },
 
     // Use an external OAuth provider. The full list of providers are: \`apple\`, \`azure\`, \`bitbucket\`,

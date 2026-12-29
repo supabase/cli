@@ -1,16 +1,11 @@
 import type { Option, Redacted } from "effect";
 import { Context } from "effect";
 
-/**
- * Built-in profile names with hard-coded API URLs.
- *
- * `CommandSettings.profile` is typed as `string` (not this union) because
- * this also supports YAML profile files where `name:` is arbitrary user
- * input. See `command-settings.layer.ts` for the resolution semantics.
- */
-export type ProfileName = "supabase" | "supabase-staging" | "supabase-local" | "snap";
-
 interface CommandSettingsShape {
+  /**
+   * The built-in name or the profile file's `name:` field. A `string`, not `ProfileName`, since a
+   * profile file's name is free-form.
+   */
   readonly profile: string;
   readonly apiUrl: string;
   /** Raw SUPABASE_PROFILE value; Some("") differs from an absent variable. */
@@ -18,8 +13,8 @@ interface CommandSettingsShape {
   /** Resolved global state directory used for profiles and credentials. */
   readonly supabaseHome: string;
   /**
-   * Project subdomain host for the active profile. Used to build the
-   * expected CNAME target (`<ref>.<projectHost>`) in `domains create`.
+   * Project subdomain host for the active profile, used to build project URLs
+   * (`https://<ref>.<projectHost>`) and hostnames such as the `domains create` CNAME target.
    * Defaults to `supabase.co` for the built-in `supabase` profile.
    */
   readonly projectHost: string;
@@ -29,7 +24,7 @@ interface CommandSettingsShape {
    * `supabase-local` case).
    */
   readonly poolerHost: string;
-  /** Dashboard base URL for the active profile, used by the connect-failure network-restrictions hint. */
+  /** Dashboard base URL for the active profile, used in dashboard links in output and hints. */
   readonly dashboardUrl: string;
   readonly profileSource: "builtin" | "file";
   readonly accessToken: Option.Option<Redacted.Redacted<string>>;

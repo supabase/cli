@@ -3,7 +3,7 @@ import { Effect, Option } from "effect";
 import { DnsResolverFlag } from "../../../command-internal/global-flags.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { resolveTargetAndRegisterLinkedProject } from "../../../command-internal/target/resolve-target.ts";
-import { CommandUX } from "../../../command-internal/command-executor.ts";
+import { CommandUX, ManagedExit } from "../../../command-internal/command-executor.ts";
 import { failsOn } from "../../../command-internal/fail-on.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
@@ -156,10 +156,12 @@ export const dbLint = Effect.fn("db.lint")(function* (flags: DbLintFlags) {
   );
   return {
     output: { results: filtered, message: "db lint" as const },
-    exitReason: failed
-      ? new DbLintFailOnError({
-          message: `fail-on is set to ${LINT_ALLOWED_LEVELS[failOnLevel]}, non-zero exit`,
-        })
+    exit: failed
+      ? ManagedExit.failure(
+          new DbLintFailOnError({
+            message: `fail-on is set to ${LINT_ALLOWED_LEVELS[failOnLevel]}, non-zero exit`,
+          }),
+        )
       : undefined,
     hookData: { rawEmpty: results.length === 0 },
   };

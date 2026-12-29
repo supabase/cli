@@ -1,5 +1,6 @@
 import { Effect, type Exit, Layer } from "effect";
 import { Command } from "effect/cli";
+import { rootHelpDescription } from "./root-help.ts";
 import { backupsCommand } from "../commands/backups/backups.command.ts";
 import { bootstrapCommand } from "../commands/bootstrap/bootstrap.command.ts";
 import { branchesCommand } from "../commands/branches/branches.command.ts";
@@ -13,8 +14,14 @@ import {
   stackStartRuntimeLayer,
   stackCommand,
 } from "../commands/experimental/stack/stack.command.ts";
-import { stackStartCommand } from "../commands/experimental/stack/start/start.command.ts";
-import { stackStopCommand } from "../commands/experimental/stack/stop/stop.command.ts";
+import {
+  stackStartCommand,
+  stackStartSearchHints,
+} from "../commands/experimental/stack/start/start.command.ts";
+import {
+  stackStopCommand,
+  stackStopSearchHints,
+} from "../commands/experimental/stack/stop/stop.command.ts";
 import type { StackBackend } from "../command-internal/stack-backend.ts";
 import { isFunctionsServePath, stackBackendLayer } from "../command-internal/stack-backend.ts";
 import type {
@@ -30,6 +37,7 @@ import { computeCommand } from "../commands/experimental/compute/compute.command
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
 import { genCommand } from "../commands/gen/gen.command.ts";
+import { helpCommand } from "../commands/help/help.command.ts";
 import { initCommand } from "../commands/init/init.command.ts";
 import { inspectCommand } from "../commands/inspect/inspect.command.ts";
 import { issuesCommand } from "../commands/issues/issues.command.ts";
@@ -53,10 +61,11 @@ import { skillCommand } from "../commands/skill/skill.command.ts";
 import { snippetsCommand } from "../commands/snippets/snippets.command.ts";
 import { sslEnforcementCommand } from "../commands/ssl-enforcement/ssl-enforcement.command.ts";
 import { ssoCommand } from "../commands/sso/sso.command.ts";
-import { startCommand } from "../commands/start/start.command.ts";
-import { statusCommand } from "../commands/status/status.command.ts";
+import { startCommand, startSearchHints } from "../commands/start/start.command.ts";
+import { statusCommand, statusSearchHints } from "../commands/status/status.command.ts";
 import { stackModeStatusCommand } from "../commands/experimental/stack/status/stack-mode-status.command.ts";
-import { stopCommand } from "../commands/stop/stop.command.ts";
+import { stopCommand, stopSharedSearchHints } from "../commands/stop/stop.command.ts";
+import { mergeSearchHints, withSearchHints } from "../command-internal/search-hints.ts";
 import { storageCommand } from "../commands/storage/storage.command.ts";
 import { testCommand } from "../commands/test/test.command.ts";
 import { telemetryCommand } from "../commands/telemetry/telemetry.command.ts";
@@ -64,7 +73,7 @@ import { tracesCommand } from "../commands/experimental/traces/traces.command.ts
 import { unlinkCommand } from "../commands/unlink/unlink.command.ts";
 import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-subdomains.command.ts";
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
-import { CLI_VERSION, cliBuildChannel } from "../shared/cli/version.ts";
+import { CLI_VERSION } from "../shared/cli/version.ts";
 import { commandExecutorLayer } from "../command-internal/command-executor.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
 import { machineErrorContextLayer } from "../shared/output/machine-error-context.layer.ts";
@@ -89,6 +98,7 @@ import {
 // start`/`stack status`/`stack stop`, aliased to the top level — their help text
 // is rewritten below so `--help` refers to `supabase start` etc., not `stack start`.
 export const stackStartAliasCommand = stackStartCommand.pipe(
+  withSearchHints(mergeSearchHints(startSearchHints, stackStartSearchHints)),
   Command.provide(commandRuntimeLayer(["start"])),
   Command.provide(stackRuntimeLayer),
   Command.provide(stackStartRuntimeLayer),
@@ -104,7 +114,9 @@ export const stackStartAliasCommand = stackStartCommand.pipe(
     },
   ]),
 );
+const stackStatusAliasCommand = stackModeStatusCommand.pipe(withSearchHints(statusSearchHints));
 export const stackStopAliasCommand = stackStopCommand.pipe(
+  withSearchHints(mergeSearchHints(stopSharedSearchHints, stackStopSearchHints)),
   Command.provide(commandRuntimeLayer(["stop"])),
   Command.provide(stackRuntimeLayer),
   Command.withShortDescription("Stop the local Supabase stack"),
@@ -115,22 +127,6 @@ export const stackStopAliasCommand = stackStopCommand.pipe(
     },
   ]),
 );
-/** Stable builds carry no label; other builds say what they are so help output never claims stability it lacks. */
-export function rootDescription(version: string): string {
-  switch (cliBuildChannel(version)) {
-    case "stable":
-      return "Supabase CLI.";
-    case "beta":
-      return "Supabase CLI (beta channel).";
-    case "next":
-      return "Supabase CLI (next channel).";
-    case "preview":
-      return "Supabase CLI (preview build).";
-    case "development":
-      return "Supabase CLI (development build).";
-  }
-}
-
 interface RootCommandFeatures {
   readonly projectState?: Exit.Exit<ProjectStateMode, ExperimentalFeatureFlagError>;
   readonly stackBackend?: StackBackend;
@@ -155,7 +151,7 @@ const agentDefaultOutputFormatFor = (
 
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
-    Command.withDescription(rootDescription(CLI_VERSION)),
+    Command.withDescription(rootHelpDescription(CLI_VERSION)),
     Command.withSubcommands(
       withApiCommands(
         [
@@ -171,6 +167,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           feedbackCommand,
           functionsCommand,
           genCommand,
+          helpCommand,
           initCommand,
           inspectCommand,
           issueCommand,
@@ -196,7 +193,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           ssoCommand,
           ...(options.stackBackend === "stack" ? [stackCommand] : []),
           options.stackBackend === "stack" ? stackStartAliasCommand : startCommand,
-          options.stackBackend === "stack" ? stackModeStatusCommand : statusCommand,
+          options.stackBackend === "stack" ? stackStatusAliasCommand : statusCommand,
           options.stackBackend === "stack" ? stackStopAliasCommand : stopCommand,
           storageCommand,
           telemetryCommand,
@@ -229,8 +226,8 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
             isBuiltInTextRequest: isBuiltInTextRequest(cliArgs.args),
           });
 
-          // Machine formats keep the text layer's error rendering but suppress the progress
-          // spinner, which would otherwise corrupt the stdout payload. `-o pretty`/`-o table`
+          // Machine formats keep the text layer but send info/warn/error to stderr and suppress the
+          // spinner to protect the stdout payload. `-o pretty`/`-o table`
           // (db query's human default) and no `-o` keep the normal text/json layers.
           const outputLayer = isMachineResourceFormat(resourceOutput)
             ? quietProgressTextOutputLayer

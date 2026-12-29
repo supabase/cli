@@ -9,6 +9,7 @@
 import { isIPv6 } from "node:net";
 
 import { aqua } from "./colors.ts";
+import { appendPathWithoutCredentials } from "./append-path-without-credentials.ts";
 
 /**
  * Command-agnostic hint shown when a direct connection fails because the host is IPv6-only,
@@ -84,6 +85,38 @@ export function localStackSuggestion(linkedCheckout: boolean | undefined): strin
     : SUGGEST_LOCAL_STACK;
 }
 
+/**
+ * Names the project root the command resolved, so a caller that ran from elsewhere (a subfolder,
+ * another worktree) knows which project's stack to start. `stackFlags` is `selectedStackFlags`
+ * (empty, or a leading-space selector) and keeps the command on a stack `--stack` selected.
+ */
+export const startLocalStackSuggestion = (projectRoot: string, stackFlags = ""): string =>
+  `Run \`supabase start${stackFlags}\` in ${projectRoot}.`;
+
+/**
+ * For a project stack that is only partly up (its database down while another service runs or is
+ * set to wake): `supabase start` refuses that state until the stack is stopped.
+ */
+export const restartLocalStackSuggestion = (projectRoot: string): string =>
+  `Run \`supabase stop\`, then \`supabase start\` in ${projectRoot}.`;
+
+/** {@link SUGGEST_LINKED_PROJECT} for a run that passed `--stack`, which `--remote` cannot join. */
+const SUGGEST_LINKED_PROJECT_WITHOUT_STACK =
+  "To use the linked project instead, drop --stack and pass --remote.";
+
+/**
+ * Adds {@link SUGGEST_LINKED_PROJECT} to a local-stack failure's suggestion. Only for a linked
+ * checkout, and only on commands whose `--remote` reaches the linked project. `stackFlagPassed`
+ * swaps in {@link SUGGEST_LINKED_PROJECT_WITHOUT_STACK}, since `--stack` conflicts with `--remote`.
+ */
+export const appendLinkedProjectSuggestion = (
+  suggestion: string | undefined,
+  stackFlagPassed = false,
+): string => {
+  const linked = stackFlagPassed ? SUGGEST_LINKED_PROJECT_WITHOUT_STACK : SUGGEST_LINKED_PROJECT;
+  return suggestion === undefined ? linked : `${suggestion}\n${linked}`;
+};
+
 export const SUGGEST_NETWORK_RESTRICTIONS =
   "Make sure your local IP is allowed in Network Restrictions and Network Bans.";
 
@@ -93,7 +126,7 @@ export const SUGGEST_NETWORK_RESTRICTIONS =
  * and the non-local `ECONNREFUSED`/`connection refused` branch in `connectSuggestion`.
  */
 export function suggestNetworkRestrictions(dashboardUrl: string): string {
-  return `${SUGGEST_NETWORK_RESTRICTIONS}\n${dashboardUrl}/project/_/database/settings`;
+  return `${SUGGEST_NETWORK_RESTRICTIONS}\n${appendPathWithoutCredentials(dashboardUrl, "project/_/database/settings")}`;
 }
 
 /** Context the connect-suggestion needs but cannot derive from the error alone. */

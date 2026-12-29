@@ -1,6 +1,7 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Effect, FileSystem, Path, PlatformError } from "effect";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CLI_CONFIG_FLAGS } from "../../config/cli-config-key-annotations.ts";
@@ -30,10 +31,16 @@ const layout = Effect.gen(function* () {
   };
 });
 
+/* Most tests scan the whole tree, so each listing and file is read once per run, not per test. */
+const listings = new Map<string, Array<string>>();
+const sources = new Map<string, string>();
+
 const walk = (
   dir: string,
 ): Effect.Effect<Array<string>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
+    const listed = listings.get(dir);
+    if (listed !== undefined) return listed;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const entries = yield* fs.readDirectory(dir);
@@ -48,13 +55,23 @@ const walk = (
           ),
         );
     });
-    return nested.flat();
+    const files = nested.flat();
+    listings.set(dir, files);
+    return files;
+  });
+
+const readSource = (filePath: string) =>
+  Effect.gen(function* () {
+    const cached = sources.get(filePath);
+    if (cached !== undefined) return cached;
+    const source = yield* (yield* FileSystem.FileSystem).readFileString(filePath);
+    sources.set(filePath, source);
+    return source;
   });
 
 const extractRelativeImports = (filePath: string) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const source = yield* fs.readFileString(filePath);
+    const source = yield* readSource(filePath);
     const imports = Array.from(source.matchAll(/from\s+["']([^"']+)["']/g), (match) => match[1]!);
     return imports.filter((specifier) => specifier.startsWith("."));
   });
@@ -73,6 +90,13 @@ function isSourceFile(filePath: string): boolean {
 }
 
 const CONFIG_FOUNDATION_FILE = /^(?:config|shared\/config)\/cli-config-[^/]*\.ts$/;
+
+/** Modules emitted by `scripts/generate-embedded-content.ts`: embedded text, not code. */
+const GENERATED_CONTENT_FILES: ReadonlySet<string> = new Set([
+  "shared/compute/compute-stacks.generated.ts",
+  "shared/services/service-images-dockerfile.generated.ts",
+  "commands/skill/content/topic-bodies.generated.ts",
+]);
 
 const registryEnvNames: ReadonlySet<string> = new Set([
   ...cliConfigRegistry.keys.flatMap((key) => key.env),
@@ -270,6 +294,57 @@ const allSpecifiers = (source: string): Array<string> =>
     (match) => match[1]!,
   ).filter((specifier) => specifier.startsWith("."));
 
+/** Targets of the search engine load rule, as paths relative to `src/`. */
+const SEARCH_LOAD_TARGETS: ReadonlyArray<RegExp> = [
+  /^command-search\/engine\//,
+  /^command-search\/make-command-search\.ts$/,
+  /^command-search\/surface\/surface\.(?:extract|files)\.ts$/,
+  /^\.\.\/contract\/surface\//,
+];
+
+const SEARCH_LOAD_RUNTIME_IMPORTERS: ReadonlyArray<RegExp> = [
+  /^command-search\/engine\//,
+  /^command-search\/make-command-search\.ts$/,
+];
+
+const SEARCH_LOAD_DYNAMIC_IMPORTER = "command-search/command-search.layer.ts";
+
+/**
+ * Bun's own import scanner, the one its bundler reads: it reports static imports, re-exports,
+ * `require()` and dynamic `import()` with a literal specifier, and leaves out comments and
+ * imports that name only types, which Bun drops.
+ */
+const importScanner = new Bun.Transpiler({ loader: "ts" });
+
+const isSearchLoadTarget = (relativePath: string, specifier: string): boolean => {
+  if (specifier === "minisearch" || specifier.startsWith("minisearch/")) return true;
+  if (!specifier.startsWith(".")) return false;
+  const resolved = posix.normalize(posix.join(posix.dirname(relativePath), specifier));
+  return SEARCH_LOAD_TARGETS.some((target) => target.test(resolved));
+};
+
+/**
+ * Imports that load the search engine, MiniSearch or the committed surface outside the places
+ * allowed to: a runtime import only from the engine itself and `make-command-search.ts`, a dynamic
+ * import only from the command search layer. An import that names only types loads nothing.
+ */
+export function findSearchEngineLoads(relativePath: string, source: string): Array<string> {
+  const runtimeAllowed = SEARCH_LOAD_RUNTIME_IMPORTERS.some((importer) =>
+    importer.test(relativePath),
+  );
+  // The scanner rejects a shebang line, which a bin entry point starts with; it holds no import.
+  const code = source.replace(/^#!.*/, "");
+  return importScanner.scanImports(code).flatMap(({ kind, path: specifier }) => {
+    if (!isSearchLoadTarget(relativePath, specifier)) return [];
+    if (kind === "dynamic-import") {
+      return relativePath === SEARCH_LOAD_DYNAMIC_IMPORTER
+        ? []
+        : [`imports ${specifier} dynamically`];
+    }
+    return runtimeAllowed ? [] : [`imports ${specifier} at runtime`];
+  });
+}
+
 const isAnyTypeScript = (filePath: string): boolean => filePath.endsWith(".ts");
 
 const scanSource = (
@@ -277,18 +352,17 @@ const scanSource = (
   rule: (relativePath: string, source: string) => ReadonlyArray<string>,
 ) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const violations: Array<string> = [];
     for (const filePath of files) {
       const relativePath = path.relative(srcDir, filePath).split(path.sep).join("/");
-      const source = yield* fs.readFileString(filePath);
+      const source = yield* readSource(filePath);
       for (const hit of rule(relativePath, source)) violations.push(`${relativePath}: ${hit}`);
     }
     return violations;
   });
 
-layer(BunServices.layer)("code structure", (it) => {
+layer(Platform.layer)("code structure", (it) => {
   it.effect("does not keep barrel index.ts files under src", () =>
     Effect.gen(function* () {
       const { path } = yield* layout;
@@ -345,6 +419,32 @@ layer(BunServices.layer)("code structure", (it) => {
     }),
   );
 
+  it.effect(
+    "keeps commands other than help and command-internal independent from command-search",
+    () =>
+      Effect.gen(function* () {
+        const { path, commandsDir } = yield* layout;
+        const commandSearchDir = path.join(srcDir, "command-search");
+        const helpDir = path.join(commandsDir, "help");
+        const violations: Array<string> = [];
+
+        for (const dir of [commandsDir, path.join(srcDir, "command-internal")]) {
+          for (const filePath of (yield* walk(dir)).filter(isSourceFile)) {
+            if (filePath.startsWith(helpDir + path.sep)) continue;
+            for (const specifier of yield* extractRelativeImports(filePath)) {
+              if (
+                resolveImport(path, filePath, specifier).startsWith(commandSearchDir + path.sep)
+              ) {
+                violations.push(`${path.relative(srcDir, filePath)} -> ${specifier}`);
+              }
+            }
+          }
+        }
+
+        expect(violations).toEqual([]);
+      }),
+  );
+
   it.effect("keeps command-internal/db-bootstrap independent from commands", () =>
     Effect.gen(function* () {
       const { path, commandsDir, dbBootstrapDir } = yield* layout;
@@ -367,7 +467,9 @@ layer(BunServices.layer)("code structure", (it) => {
     Effect.gen(function* () {
       const files = (yield* walk(srcDir)).filter(isSourceFile);
       const violations = yield* scanSource(files, (relativePath, source) =>
-        CONFIG_FOUNDATION_FILE.test(relativePath) || relativePath in REGISTRY_NAME_EXEMPT
+        CONFIG_FOUNDATION_FILE.test(relativePath) ||
+        GENERATED_CONTENT_FILES.has(relativePath) ||
+        relativePath in REGISTRY_NAME_EXEMPT
           ? []
           : findRegistryEnvReads(source),
       );
@@ -380,6 +482,7 @@ layer(BunServices.layer)("code structure", (it) => {
       const files = (yield* walk(srcDir)).filter(isSourceFile);
       const violations = yield* scanSource(files, (relativePath, source) =>
         CONFIG_FOUNDATION_FILE.test(relativePath) ||
+        GENERATED_CONTENT_FILES.has(relativePath) ||
         AMBIENT_ENV_EXEMPT.some((exempt) => exempt.test(relativePath))
           ? []
           : findAmbientEnvEscapes(source),
@@ -481,6 +584,16 @@ layer(BunServices.layer)("code structure", (it) => {
       const violations = yield* scanSource(files, (_, source) => findAdHocTargetLines(source));
       expect(violations).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "loads the search engine, MiniSearch and the committed surface only through the command search layer",
+    () =>
+      Effect.gen(function* () {
+        const files = (yield* walk(srcDir)).filter(isSourceFile);
+        const violations = yield* scanSource(files, findSearchEngineLoads);
+        expect(violations).toEqual([]);
+      }),
   );
 
   it.effect("never imports loadCliProjectEnvironment, even in tests", () =>
@@ -674,5 +787,75 @@ describe("target guard rules", () => {
     ).toHaveLength(1);
     expect(findAdHocTargetLines("`Connecting to ${target.host} ${target.port}`")).toEqual([]);
     expect(findAdHocTargetLines('// "Connecting to local database"')).toEqual([]);
+  });
+});
+
+describe("search engine load guard rules", () => {
+  const engine = "../../command-search/engine/engine.ts";
+
+  it("flags static imports, allows type imports and the layer's dynamic import", () => {
+    const from = "commands/search/search.command.ts";
+    expect(findSearchEngineLoads(from, `import { searchIndex } from "${engine}";`)).toHaveLength(1);
+    expect(findSearchEngineLoads(from, `import {\n  a,\n  b,\n} from "${engine}";`)).toHaveLength(
+      1,
+    );
+    expect(findSearchEngineLoads(from, `export * from "${engine}";`)).toHaveLength(1);
+    expect(
+      findSearchEngineLoads(from, 'import "../../../contract/surface/manifest.ts";'),
+    ).toHaveLength(1);
+    expect(
+      findSearchEngineLoads(
+        from,
+        'import { makeCommandSearch } from "../../command-search/make-command-search.ts";',
+      ),
+    ).toHaveLength(1);
+    expect(findSearchEngineLoads(from, 'import MiniSearch from "minisearch";')).toHaveLength(1);
+    expect(findSearchEngineLoads(from, `const m = await import("${engine}");`)).toHaveLength(1);
+    expect(findSearchEngineLoads(from, `const m = await import(\`${engine}\`);`)).toHaveLength(1);
+    expect(findSearchEngineLoads(from, "const m = await import(`minisearch`);")).toHaveLength(1);
+
+    expect(findSearchEngineLoads(from, `import type { SearchOutcome } from "${engine}";`)).toEqual(
+      [],
+    );
+    expect(findSearchEngineLoads(from, `export type { SearchOutcome } from "${engine}";`)).toEqual(
+      [],
+    );
+    // Bun drops an import whose specifiers are all types, so it loads nothing either.
+    expect(findSearchEngineLoads(from, `import { type SearchOutcome } from "${engine}";`)).toEqual(
+      [],
+    );
+    expect(findSearchEngineLoads(from, `// import { searchIndex } from "${engine}";`)).toEqual([]);
+    expect(
+      findSearchEngineLoads(
+        from,
+        'import { SearchEntry } from "../../command-search/surface/surface.schema.ts";',
+      ),
+    ).toEqual([]);
+
+    const layer = "command-search/command-search.layer.ts";
+    expect(
+      findSearchEngineLoads(
+        layer,
+        'await import("./make-command-search.ts"); await import("../../contract/surface/manifest.ts");',
+      ),
+    ).toEqual([]);
+    expect(
+      findSearchEngineLoads(layer, 'import { loadCommandSearch } from "./make-command-search.ts";'),
+    ).toHaveLength(1);
+  });
+
+  it("allows the engine and its constructor to import each other's parts at runtime", () => {
+    expect(
+      findSearchEngineLoads(
+        "command-search/engine/engine.ts",
+        'import { shownCommands } from "./rank.ts"; import MiniSearch from "minisearch";',
+      ),
+    ).toEqual([]);
+    expect(
+      findSearchEngineLoads(
+        "command-search/make-command-search.ts",
+        'import { searchIndex } from "./engine/engine.ts";',
+      ),
+    ).toEqual([]);
   });
 });

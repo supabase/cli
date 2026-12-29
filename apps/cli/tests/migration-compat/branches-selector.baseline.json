@@ -1,0 +1,260 @@
+{
+  "revision": "8daf7975c1f28ab6cc78f8198a49bade50599415",
+  "argv": [
+    "branches"
+  ],
+  "cases": {
+    "update/json/200/plain": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"11111111-1111-4111-8111-111111111111\",\"name\":\"renamed\",\"project_ref\":\"cccccccccccccccccccc\",\"parent_project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"is_default\":false,\"persistent\":true,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":false,\"message\":\"Updated preview branch\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/403/plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/json/200/plain": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/json/403/plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/json/200/plain": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/json/403/plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/200/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2026-05-27T01:02:03Z\",\n  \"id\": \"11111111-1111-4111-8111-111111111111\",\n  \"is_default\": false,\n  \"name\": \"renamed\",\n  \"parent_project_ref\": \"bbbbbbbbbbbbbbbbbbbb\",\n  \"persistent\": true,\n  \"project_ref\": \"cccccccccccccccccccc\",\n  \"status\": \"MIGRATIONS_PASSED\",\n  \"updated_at\": \"2026-05-27T01:02:04Z\",\n  \"with_data\": false\n}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/200/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: 2026-05-27T01:02:03Z\ndeletionscheduledat: null\ngitbranch: null\nid: 11111111-1111-4111-8111-111111111111\nisdefault: false\nlatestcheckrunid: null\nname: renamed\nnotifyurl: null\nparentprojectref: bbbbbbbbbbbbbbbbbbbb\npersistent: true\nprnumber: null\npreviewprojectstatus: null\nprojectref: cccccccccccccccccccc\nreviewrequestedat: null\nstatus: MIGRATIONS_PASSED\nupdatedat: 2026-05-27T01:02:04Z\nwithdata: false\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/200/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = 2026-05-27T01:02:03Z\nId = \"11111111-1111-4111-8111-111111111111\"\nIsDefault = false\nName = \"renamed\"\nParentProjectRef = \"bbbbbbbbbbbbbbbbbbbb\"\nPersistent = true\nProjectRef = \"cccccccccccccccccccc\"\nStatus = \"MIGRATIONS_PASSED\"\nUpdatedAt = 2026-05-27T01:02:04Z\nWithData = false\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/200/env": {
+      "exitCode": 0,
+      "stdout": "CREATED_AT=\"2026-05-27T01:02:03Z\"\nID=\"11111111-1111-4111-8111-111111111111\"\nIS_DEFAULT=\"false\"\nNAME=\"renamed\"\nPARENT_PROJECT_REF=\"bbbbbbbbbbbbbbbbbbbb\"\nPERSISTENT=\"true\"\nPROJECT_REF=\"cccccccccccccccccccc\"\nSTATUS=\"MIGRATIONS_PASSED\"\nUPDATED_AT=\"2026-05-27T01:02:04Z\"\nWITH_DATA=\"false\"\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/200/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"11111111-1111-4111-8111-111111111111\",\"name\":\"renamed\",\"project_ref\":\"cccccccccccccccccccc\",\"parent_project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"is_default\":false,\"persistent\":true,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":false,\"message\":\"Updated preview branch\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/json/403/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"}}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/json/200/yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/json/200/yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/200/plain": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"name\":\"renamed\",\"project_ref\":\"cccccccccccccccccccc\",\"parent_project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"is_default\":false,\"persistent\":true,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":false,\"message\":\"Updated preview branch\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T19:18:58.294Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/403/plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:18:58.420Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/stream-json/200/plain": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/stream-json/403/plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesPauseUnexpectedStatusError\",\"message\":\"unexpected pause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:18:58.670Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/stream-json/200/plain": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/stream-json/403/plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesUnpauseUnexpectedStatusError\",\"message\":\"unexpected unpause branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:18:58.898Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/200/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2026-05-27T01:02:03Z\",\n  \"id\": \"11111111-1111-4111-8111-111111111111\",\n  \"is_default\": false,\n  \"name\": \"renamed\",\n  \"parent_project_ref\": \"bbbbbbbbbbbbbbbbbbbb\",\n  \"persistent\": true,\n  \"project_ref\": \"cccccccccccccccccccc\",\n  \"status\": \"MIGRATIONS_PASSED\",\n  \"updated_at\": \"2026-05-27T01:02:04Z\",\n  \"with_data\": false\n}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/200/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: 2026-05-27T01:02:03Z\ndeletionscheduledat: null\ngitbranch: null\nid: 11111111-1111-4111-8111-111111111111\nisdefault: false\nlatestcheckrunid: null\nname: renamed\nnotifyurl: null\nparentprojectref: bbbbbbbbbbbbbbbbbbbb\npersistent: true\nprnumber: null\npreviewprojectstatus: null\nprojectref: cccccccccccccccccccc\nreviewrequestedat: null\nstatus: MIGRATIONS_PASSED\nupdatedat: 2026-05-27T01:02:04Z\nwithdata: false\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/200/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = 2026-05-27T01:02:03Z\nId = \"11111111-1111-4111-8111-111111111111\"\nIsDefault = false\nName = \"renamed\"\nParentProjectRef = \"bbbbbbbbbbbbbbbbbbbb\"\nPersistent = true\nProjectRef = \"cccccccccccccccccccc\"\nStatus = \"MIGRATIONS_PASSED\"\nUpdatedAt = 2026-05-27T01:02:04Z\nWithData = false\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/200/env": {
+      "exitCode": 0,
+      "stdout": "CREATED_AT=\"2026-05-27T01:02:03Z\"\nID=\"11111111-1111-4111-8111-111111111111\"\nIS_DEFAULT=\"false\"\nNAME=\"renamed\"\nPARENT_PROJECT_REF=\"bbbbbbbbbbbbbbbbbbbb\"\nPERSISTENT=\"true\"\nPROJECT_REF=\"cccccccccccccccccccc\"\nSTATUS=\"MIGRATIONS_PASSED\"\nUPDATED_AT=\"2026-05-27T01:02:04Z\"\nWITH_DATA=\"false\"\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/200/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"name\":\"renamed\",\"project_ref\":\"cccccccccccccccccccc\",\"parent_project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"is_default\":false,\"persistent\":true,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":false,\"message\":\"Updated preview branch\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"bbbbbbbbbbbbbbbbbbbb\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T19:18:59.513Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/stream-json/403/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesUpdateUnexpectedStatusError\",\"message\":\"unexpected update branch status 403: {}\"},\"timestamp\":\"2026-12-16T19:18:59.646Z\"}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "pause/stream-json/200/yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Pause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/pause",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "unpause/stream-json/200/yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Unpause preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\n",
+      "requests": [
+        "POST /v1/projects/cccccccccccccccccccc/restore",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    }
+  }
+}

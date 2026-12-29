@@ -16,6 +16,7 @@ import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
 import { aqua, yellow } from "../../../command-internal/colors.ts";
+import { startLocalStackSuggestion } from "../../../command-internal/connect-errors.ts";
 import {
   readDbConfig,
   resolveDeclarativeDir,
@@ -28,10 +29,8 @@ import {
   type LinkedTarget,
 } from "../../../command-internal/target/resolve-target.ts";
 import type { RemoteValue } from "../../../command-internal/target/remote-value.ts";
-import {
-  resolveRemoteTarget,
-  warnTarget,
-} from "../../../command-internal/target/remote-resolution.ts";
+import { resolveRemoteTarget } from "../../../command-internal/target/remote-resolution.ts";
+import { warnOnStderr } from "../../../shared/output/stderr-warning.ts";
 import {
   renderDbUrlTarget,
   renderLocalTarget,
@@ -235,7 +234,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         }
       }
       for (const message of explicitDeprecationMessages(deprecations)) {
-        yield* warnTarget(message);
+        yield* warnOnStderr(message);
       }
       // The linked ref resolved so far: later config reads and `migrations` catalog exports merge
       // its `[remotes.<ref>]` override; endpoints resolved before any linked ref use the base.
@@ -334,6 +333,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
               if (Option.isNone(stackApi)) {
                 return yield* new DbDiffDbNotRunningError({
                   message: "The local stack is not running.",
+                  suggestion: startLocalStackSuggestion(cliSettings.workdir),
                 });
               }
               const connection = yield* stackLocalDatabaseConn.pipe(
@@ -359,7 +359,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
             }
             case "Remote":
               if (explicit.viaDeprecatedLinked) {
-                yield* warnTarget(
+                yield* warnOnStderr(
                   `${flag} linked is deprecated and will be removed in v4. Use ${flag}=remote instead`,
                 );
               }
@@ -603,7 +603,8 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         );
         if (!running) {
           return yield* new DbDiffDbNotRunningError({
-            message: `${aqua("supabase start")} is not running.`,
+            message: "The local stack is not running.",
+            suggestion: startLocalStackSuggestion(cliSettings.workdir),
           });
         }
         yield* emitStatus("Creating shadow database...");

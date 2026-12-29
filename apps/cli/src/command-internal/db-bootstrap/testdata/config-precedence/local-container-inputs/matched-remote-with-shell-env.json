@@ -357,6 +357,10 @@
             "template": "Your code is {{ .Code }}",
             "verify_enabled": false
           },
+          "recovery_codes": {
+            "enroll_enabled": false,
+            "verify_enabled": false
+          },
           "totp": {
             "enroll_enabled": false,
             "verify_enabled": false

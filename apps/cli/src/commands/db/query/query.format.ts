@@ -284,7 +284,10 @@ const byteLess = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * numerically, e.g. `"2"` before `"10"`).
  */
 class OrderedJson {
-  constructor(readonly entries: ReadonlyArray<readonly [string, unknown]>) {}
+  readonly entries: ReadonlyArray<readonly [string, unknown]>;
+  constructor(entries: ReadonlyArray<readonly [string, unknown]>) {
+    this.entries = entries;
+  }
 }
 
 /**

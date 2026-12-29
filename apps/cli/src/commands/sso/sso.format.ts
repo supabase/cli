@@ -178,7 +178,11 @@ export function renderListProviders(items: ReadonlyArray<SsoProviderView>): stri
  * The optional sections are plain markdown, not run through Glamour, so their
  * styling differs from the table above.
  */
-export function renderSingleProvider(provider: SsoProviderView, ref: string): string {
+export function renderSingleProvider(
+  provider: SsoProviderView,
+  ref: string,
+  projectHost: string,
+): string {
   const rows: Array<readonly [string, string]> = [
     ["IDENTITY PROVIDER ID", provider.id],
     ["TYPE", formatProtocol(provider.saml)],
@@ -190,7 +194,7 @@ export function renderSingleProvider(provider: SsoProviderView, ref: string): st
     rows.push(["SAML 2.0 EntityID", formatEntityId(provider.saml)]);
     rows.push(["NAMEID FORMAT", formatNameIdFormat(provider.saml)]);
     if (provider.saml.dedicated_scope === true) {
-      const urls = buildInfoPayload(ref, provider.id);
+      const urls = buildInfoPayload(ref, projectHost, provider.id);
       rows.push(["DEDICATED SCOPE", "true"]);
       rows.push(["SP ACS URL", urls.acs_url]);
       rows.push(["SP ENTITY ID", urls.entity_id]);
@@ -237,18 +241,26 @@ export interface SsoInfoPayload {
   readonly relay_state: string;
 }
 
-/** With `providerId`, returns the URLs for a SAML provider created with a dedicated scope. */
-export function buildInfoPayload(ref: string, providerId?: string): SsoInfoPayload {
-  const base = `https://${ref}.supabase.co/auth/v1/sso/${providerId === undefined ? "" : `${providerId}/`}saml`;
+/**
+ * The project's SAML URLs on the profile's `project_host`. With `providerId`, returns the URLs for
+ * a SAML provider created with a dedicated scope.
+ */
+export function buildInfoPayload(
+  ref: string,
+  projectHost: string,
+  providerId?: string,
+): SsoInfoPayload {
+  const projectUrl = `https://${ref}.${projectHost}`;
+  const base = `${projectUrl}/auth/v1/sso/${providerId === undefined ? "" : `${providerId}/`}saml`;
   return {
     acs_url: `${base}/acs`,
     entity_id: `${base}/metadata`,
-    relay_state: `https://${ref}.supabase.co`,
+    relay_state: projectUrl,
   };
 }
 
-export function renderInfoMarkdown(ref: string): string {
-  const payload = buildInfoPayload(ref);
+export function renderInfoMarkdown(ref: string, projectHost: string): string {
+  const payload = buildInfoPayload(ref, projectHost);
   return renderGlamourTable(
     ["PROPERTY", "VALUE"],
     [

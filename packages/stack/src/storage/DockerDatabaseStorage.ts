@@ -401,6 +401,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 .spawn(
                   ChildProcess.make(options.target.engine, [...options.target.argv, ...args], {
                     stdin: "ignore",
+                    forceKillAfter: "5 seconds",
                   }),
                 )
                 .pipe(Effect.mapError((cause) => errorFor("engine", cause)));
@@ -435,6 +436,21 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 : stdout.trim();
             }),
           ).pipe(Effect.mapError((cause) => errorFor("engine", cause))),
+      );
+      /* A stalled daemon never answers `rm`, and every caller pins the owner while it waits, so
+         the wait is bounded. `timeoutOrElse` starts its source interruptible even inside the
+         uninterruptible cleanup regions that call this, so the engine child is killed on timeout. */
+      const removeContainer = Effect.fn("DockerDatabaseStorage.removeContainer")((name: string) =>
+        engineCommand(["rm", "-f", name]).pipe(
+          Effect.timeoutOrElse({
+            duration: "10 seconds",
+            orElse: () =>
+              Effect.fail(
+                errorFor("engine", `Container engine did not remove ${name} within 10 seconds`),
+              ),
+          }),
+          Effect.asVoid,
+        ),
       );
       const daemonIdentityRef = yield* Ref.make<ResolvedDaemon | undefined>(undefined);
       const encodeDaemonIdentity = Schema.encodeEffect(Schema.fromJsonString(DaemonIdentity));
@@ -812,7 +828,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
             if (current !== undefined) {
               const helperScope = yield* Ref.get(helperScopeRef);
               // Keep the owned identity until the remote container is gone.
-              yield* engineCommand(["rm", "-f", current]).pipe(
+              yield* removeContainer(current).pipe(
                 Effect.catchTag("DockerDatabaseStorageError", (cause) =>
                   /no such container/iu.test(cause.message) ? Effect.void : Effect.fail(cause),
                 ),
@@ -883,7 +899,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 Effect.tapError(() =>
                   Scope.addFinalizer(
                     ownerScope,
-                    engineCommand(["rm", "-f", name]).pipe(
+                    removeContainer(name).pipe(
                       Effect.catchTag("DockerDatabaseStorageError", (cause) =>
                         missingContainer(cause.message) ? Effect.void : Effect.logError(cause),
                       ),
@@ -947,7 +963,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
           .join("\n")}`;
       };
       const closeSharedHelper = (id: string) =>
-        engineCommand(["rm", "-f", id]).pipe(
+        removeContainer(id).pipe(
           Effect.catchTag("DockerDatabaseStorageError", (cause) =>
             missingContainer(cause.message) ? Effect.void : Effect.fail(cause),
           ),

@@ -1,4 +1,3 @@
-import { configDisplayPath } from "../../command-internal/config-advice.ts";
 import { scratchDir } from "../../command-internal/scratch-paths.ts";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { URL } from "node:url";
@@ -33,6 +32,7 @@ import { bitbucketCloneDir } from "../../command-internal/bitbucket-pipeline.ts"
 import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
 import { markPlanGateLink, planGateFromResponse } from "../../command-internal/http-errors.ts";
 import { Output } from "../output/output.service.ts";
+import { escapeControlCharacters } from "../output/escape-control-characters.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
 import { findGitRootPath } from "../git/git-root.ts";
 import {
@@ -170,6 +170,7 @@ const nullableOptionalFunctionListFields = new Set([
   "import_map",
   "entrypoint_path",
   "ezbr_sha256",
+  "source_sha256",
 ]);
 const nullableOptionalDeployFunctionFields = new Set([
   ...nullableOptionalFunctionListFields,
@@ -1025,7 +1026,7 @@ const resolveImportMapAllowedRoots = Effect.fnUntraced(function* (
     const contents = yield* hostReadFile(importMapPath);
     const parsed = yield* parseImportMapContents(contents);
     const importMap = yield* ImportMapFile.fromUnknown(parsed);
-    if (importMap.importMapReference.length > 0) {
+    if (importMap.isReference()) {
       const referencedImportMapPath = yield* hostRealPath(
         path.join(path.dirname(importMapPath), importMap.importMapReference),
       );
@@ -1047,7 +1048,6 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
   const path = yield* Path.Path;
   const files: Array<File> = [];
   const realSourceRoot = yield* hostRealPath(sourceRoot);
-  const importMapAllowedRoots = yield* resolveImportMapAllowedRoots(sourceRoot, config.importMap);
   const uploadedAssets = new Set<string>();
 
   const appendAsset = Effect.fnUntraced(function* (
@@ -1081,25 +1081,12 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
     yield* appendAsset(pathname, contents, realPathname);
   });
 
-  const uploadImportMapAsset = Effect.fnUntraced(function* (
-    pathname: string,
-    contents: Uint8Array,
-  ) {
-    const realPathname = yield* hostRealPath(pathname);
-    if (!isContainedInAnyPath(path, importMapAllowedRoots, realPathname)) {
-      return yield* new FunctionDeployError({
-        message: `refusing to upload import map outside allowed roots: ${pathname}`,
-      });
-    }
-    yield* appendAsset(pathname, contents, realPathname);
-  });
-
   const uploadImportMapTargetAsset = Effect.fnUntraced(function* (
     pathname: string,
     contents: Uint8Array,
   ) {
     const realPathname = yield* hostRealPath(pathname);
-    if (!isContainedInAnyPath(path, importMapAllowedRoots, realPathname)) {
+    if (!isContainedPath(path, realSourceRoot, realPathname)) {
       yield* outputRaw(`WARN: Skipping import path outside source root: ${pathname}\n`);
       return;
     }
@@ -1123,7 +1110,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
       return;
     }
     const { resolvedPath, pathInfo } = target.value;
-    if (!isContainedInAnyPath(path, importMapAllowedRoots, resolvedPath)) {
+    if (!isContainedPath(path, realSourceRoot, resolvedPath)) {
       yield* outputRaw(`WARN: Skipping import path outside source root: ${pathname}\n`);
       return;
     }
@@ -1132,7 +1119,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
       yield* walkLocalImportMapTargetImports(
         importMap,
         pathname,
-        importMapAllowedRoots,
+        [realSourceRoot],
         workdir,
         uploadImportMapTargetAsset,
         outputRaw,
@@ -1145,7 +1132,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
         continue;
       }
       const resolvedNestedPath = yield* hostRealPath(nestedPath);
-      if (!isContainedInAnyPath(path, importMapAllowedRoots, resolvedNestedPath)) {
+      if (!isContainedPath(path, realSourceRoot, resolvedNestedPath)) {
         yield* outputRaw(`WARN: Skipping import path outside source root: ${nestedPath}\n`);
         continue;
       }
@@ -1154,7 +1141,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
   });
 
   if (metadata.import_map_path !== undefined && metadata.import_map_path.length > 0) {
-    yield* loadImportMapFile(config.importMap, uploadImportMapAsset);
+    yield* loadImportMapFile(config.importMap, uploadAsset);
   }
 
   for (const pattern of config.staticFiles) {
@@ -1843,6 +1830,7 @@ function bulkUpdateStatus(
 
 const toBulkUpdateItem = Effect.fnUntraced(function* (
   remote: RemoteFunction | DeployFunctionResponse,
+  sourceSha256?: string,
 ) {
   const status = yield* bulkUpdateStatus(remote.slug, remote.status);
   return {
@@ -1857,6 +1845,7 @@ const toBulkUpdateItem = Effect.fnUntraced(function* (
     ...(remote.entrypoint_path == null ? {} : { entrypoint_path: remote.entrypoint_path }),
     ...(remote.import_map_path == null ? {} : { import_map_path: remote.import_map_path }),
     ...(remote.ezbr_sha256 == null ? {} : { ezbr_sha256: remote.ezbr_sha256 }),
+    ...(sourceSha256 === undefined ? {} : { source_sha256: sourceSha256 }),
   } satisfies BulkUpdateFunction;
 });
 
@@ -2200,8 +2189,8 @@ export const resolveFunctionConfigs = Effect.fn("functions.deploy.resolveConfigs
         message: `import_map.json in a function directory is no longer supported: ${[...unsupportedImportMaps.keys()].join(", ")}`,
         suggestion:
           input.configPath !== undefined && cliConfigFormatForPath(input.configPath) === "json"
-            ? `Rename it to deno.json, or set \`functions.${slug}.import_map\` to \`"${configPath}"\` in ${configDisplayPath(path, input.projectRoot, input.configPath)} to keep the file.`
-            : `Rename it to deno.json, or set functions.${slug}.import_map = "${configPath}" in config.toml to keep the file.`,
+            ? `Rename it to deno.json, or set \`functions.${slug}.import_map\` to \`"${configPath}"\` in ${escapeControlCharacters(input.configPath)} to keep the file.`
+            : `Rename it to deno.json, or set functions.${slug}.import_map = "${configPath}" in ${escapeControlCharacters(input.configPath ?? "config.toml")} to keep the file.`,
       });
     }
 
@@ -2276,18 +2265,18 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     (config) =>
       Effect.gen(function* () {
         yield* output.raw(`Deploying Function: ${config.slug}\n`, "stderr");
-        return yield* toBulkUpdateItem(
-          yield* uploadFunctionSource(
-            api,
-            projectRef,
-            sourceRoot,
-            projectRoot,
-            config,
-            createSourceMetadata(path, projectRoot, config, remoteBySlug.get(config.slug)),
-            true,
-            apiMaxRetries,
-          ),
+        const uploaded = yield* uploadFunctionSource(
+          api,
+          projectRef,
+          sourceRoot,
+          projectRoot,
+          config,
+          createSourceMetadata(path, projectRoot, config, remoteBySlug.get(config.slug)),
+          true,
+          apiMaxRetries,
         );
+        /* bundleOnly leaves the stored source hash stale, which can make the API skip a revert. */
+        return yield* toBulkUpdateItem(uploaded, uploaded.source_sha256);
       }).pipe(
         Effect.map((value) => ({ success: true as const, value })),
         Effect.catch((error) => Effect.succeed({ success: false as const, error })),

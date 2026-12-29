@@ -20,21 +20,6 @@ export function readProjectField(project: unknown, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
-// Dashboard URL per profile. Defaults to the production dashboard for
-// unknown / file-based profiles.
-
-const PRODUCTION_DASHBOARD_URL = "https://supabase.com/dashboard";
-
-const DASHBOARD_URLS: Readonly<Record<string, string>> = {
-  supabase: PRODUCTION_DASHBOARD_URL,
-  "supabase-staging": "https://supabase.green/dashboard",
-  "supabase-local": "http://localhost:8082",
-};
-
-export function dashboardUrlForProfile(profile: string): string {
-  return DASHBOARD_URLS[profile] ?? PRODUCTION_DASHBOARD_URL;
-}
-
 // `renderGlamourTable` lays out cells directly, so a literal `|` in a project name passes
 // through unescaped.
 const LIST_HEADERS = [

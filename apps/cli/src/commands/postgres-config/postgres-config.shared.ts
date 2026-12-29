@@ -4,7 +4,10 @@ import { Effect, Option, Schema, SchemaIssue } from "effect";
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
 import { block } from "../../command-internal/command-permissions/model.ts";
 import { OutputFlag } from "../../command-internal/global-flags.ts";
-import { Output } from "../../shared/output/output.service.ts";
+import type {
+  ResultReadyContext,
+  V3ResultEncodeContext,
+} from "../../command-internal/command-executor.ts";
 import { renderGlamourTable } from "../../output/glamour-table.ts";
 import { encodeEnv, encodeSortedJson, encodeYaml } from "../../command-internal/output.encoders.ts";
 import { formatGeneralFloat } from "../../command-internal/format-float.ts";
@@ -289,38 +292,40 @@ export const putPostgresConfig = Effect.fn("postgres-config.put")(function* <
   return { ...stored } satisfies PostgresConfigMap;
 });
 
-export const writePostgresConfigOutput = Effect.fn("postgres-config.write-output")(function* (
-  config: PostgresConfigMap,
-) {
-  const output = yield* Output;
-  const outputFlag = yield* OutputFlag;
-  const outputFlagFormat = Option.getOrUndefined(outputFlag);
-
-  // --output takes priority over --output-format; pretty (or unset) falls through to the
-  // table / structured-success path below.
-  if (outputFlagFormat === "json") {
-    yield* output.raw(encodeSortedJson(config));
-    return;
-  }
-  if (outputFlagFormat === "yaml") {
-    yield* output.raw(encodeYaml(config));
-    return;
-  }
-  if (outputFlagFormat === "toml") {
-    yield* output.raw(encodePostgresConfigToml(config));
-    return;
-  }
-  if (outputFlagFormat === "env") {
-    yield* output.raw(encodeEnv(config) + "\n");
-    return;
-  }
-
-  if (output.format === "json" || output.format === "stream-json") {
-    yield* output.success("", config);
-    return;
-  }
-
-  yield* output.raw("- Custom Postgres Config -\n", "stderr");
-  yield* output.raw(renderPostgresConfigTable(config));
-  yield* output.raw("- End of Custom Postgres Config -\n", "stderr");
+export const postgresConfigResult = Effect.fnUntraced(function* (config: PostgresConfigMap) {
+  const flag = Option.getOrUndefined(yield* OutputFlag);
+  return {
+    output: { ...config, message: "" },
+    hookData: { config, pretty: !flag || flag === "pretty" },
+  };
 });
+
+type Result = Effect.Success<ReturnType<typeof postgresConfigResult>>;
+export const postgresConfigDelivery = {
+  output: Schema.Record(Schema.String, Schema.Unknown),
+  hooks: {
+    onResultReady: ({ hookData }: Result, { ux }: ResultReadyContext) =>
+      Effect.gen(function* () {
+        if (!hookData.pretty) return;
+        yield* ux.writeStderrLine("- Custom Postgres Config -", { suppressInMachineMode: true });
+        yield* ux.writeStdout(() => renderPostgresConfigTable(hookData.config));
+        yield* ux.writeStderrLine("- End of Custom Postgres Config -", {
+          suppressInMachineMode: true,
+        });
+      }),
+    onV3ResultEncode: ({ hookData: { config } }: Result, { outputFlag }: V3ResultEncodeContext) => {
+      switch (outputFlag) {
+        case "json":
+          return encodeSortedJson(config);
+        case "yaml":
+          return encodeYaml(config);
+        case "toml":
+          return encodePostgresConfigToml(config);
+        case "env":
+          return encodeEnv(config) + "\n";
+        default:
+          return undefined;
+      }
+    },
+  },
+};

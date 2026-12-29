@@ -1,6 +1,7 @@
 import { Argument, Command } from "effect/cli";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { removedCommand } from "../../../command-internal/removed-command.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
@@ -34,6 +35,7 @@ function removedBranchLeaf(name: string, argDescription: string) {
     Command.provide(commandRuntimeLayer(["db", "branch", name])),
     Command.provide(telemetryStateLayer),
     withRemovedBranchTargetPolicy,
+    withImpact("read"),
   );
 }
 
@@ -52,6 +54,7 @@ const dbBranchListCommand = Command.make("list", {}).pipe(
   Command.provide(commandRuntimeLayer(["db", "branch", "list"])),
   Command.provide(telemetryStateLayer),
   withRemovedBranchTargetPolicy,
+  withImpact("read"),
 );
 
 export const dbBranchCommand = Command.make("branch").pipe(

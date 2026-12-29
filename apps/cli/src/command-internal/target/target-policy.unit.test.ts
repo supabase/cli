@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Layer, Option } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -202,7 +202,7 @@ const silentFormatter: CliOutput.Formatter = {
   formatVersion: () => "",
 };
 
-const runtimeLayer = Layer.mergeAll(BunServices.layer, CliOutput.layer(silentFormatter));
+const runtimeLayer = Layer.mergeAll(Platform.layer, CliOutput.layer(silentFormatter));
 
 class GroupProbe extends Context.Service<GroupProbe, TargetGroup>()("test/GroupProbe") {}
 

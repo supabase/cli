@@ -430,109 +430,111 @@ describe("stack-owned functions bootstrap", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("falls back to remote JWKs for malformed local key entries", () =>
-    Effect.gen(function* () {
-      const run = Effect.runPromiseWith(yield* Effect.context());
-      const { publicKey, privateKey } = yield* Effect.tryPromise(() => generateKeyPair("ES256"));
-      const publicJwk = yield* Effect.tryPromise(() => exportJWK(publicKey));
-      const remoteJwks = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-        keys: [{ ...publicJwk, kid: "test-key" }],
-      });
-      const token = yield* Effect.tryPromise(() =>
-        new SignJWT({ sub: "bootstrap-test" })
-          .setProtectedHeader({ alg: "ES256", kid: "test-key" })
-          .sign(privateKey),
-      );
-      const bundled = defaultFunctionsBootstrap;
-      const envRecord: Record<string, string> = {
-        SUPABASE_INTERNAL_FUNCTIONS_ROOT: "/functions",
-        SUPABASE_INTERNAL_JWT_SECRET: "secret",
-        SUPABASE_INTERNAL_FUNCTIONS_CONFIG: '{"hello":{"verifyJWT":true}}',
-        SUPABASE_JWKS: '{"keys":[null]}',
-      };
-      let serveOptions: ServeOptions | undefined;
-      let fetchCalls = 0;
-      const sandbox = {
-        Deno: {
-          env: {
-            get: (name: string) => envRecord[name],
-            toObject: () => envRecord,
+  it.live.each(["ES256", "ES384"])(
+    "falls back to remote JWKs for malformed local key entries (%s)",
+    (alg) =>
+      Effect.gen(function* () {
+        const run = Effect.runPromiseWith(yield* Effect.context());
+        const { publicKey, privateKey } = yield* Effect.tryPromise(() => generateKeyPair(alg));
+        const publicJwk = yield* Effect.tryPromise(() => exportJWK(publicKey));
+        const remoteJwks = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+          keys: [{ ...publicJwk, kid: "test-key" }],
+        });
+        const token = yield* Effect.tryPromise(() =>
+          new SignJWT({ sub: "bootstrap-test" })
+            .setProtectedHeader({ alg, kid: "test-key" })
+            .sign(privateKey),
+        );
+        const bundled = defaultFunctionsBootstrap;
+        const envRecord: Record<string, string> = {
+          SUPABASE_INTERNAL_FUNCTIONS_ROOT: "/functions",
+          SUPABASE_INTERNAL_JWT_SECRET: "secret",
+          SUPABASE_INTERNAL_FUNCTIONS_CONFIG: '{"hello":{"verifyJWT":true}}',
+          SUPABASE_JWKS: '{"keys":[null]}',
+        };
+        let serveOptions: ServeOptions | undefined;
+        let fetchCalls = 0;
+        const sandbox = {
+          Deno: {
+            env: {
+              get: (name: string) => envRecord[name],
+              toObject: () => envRecord,
+            },
+            errors: {},
+            lstat: (path: string) => {
+              const isDirectory = path === "/functions" || path === "/functions/hello";
+              const isFile = path === "/functions/hello/index.ts";
+              return run(
+                isDirectory || isFile
+                  ? Effect.succeed({ isDirectory, isFile, isSymlink: false })
+                  : Effect.fail(new MissingFixture()),
+              );
+            },
+            realPath: (path: string) => run(Effect.succeed(path)),
+            readDir: () => Stream.toAsyncIterable(Stream.empty),
+            makeTempDirSync: () => "/tmp/worker",
+            version: { deno: "test" },
+            serve: (options: ServeOptions) => {
+              serveOptions = options;
+            },
           },
-          errors: {},
-          lstat: (path: string) => {
-            const isDirectory = path === "/functions" || path === "/functions/hello";
-            const isFile = path === "/functions/hello/index.ts";
-            return run(
-              isDirectory || isFile
-                ? Effect.succeed({ isDirectory, isFile, isSymlink: false })
-                : Effect.fail(new MissingFixture()),
-            );
+          EdgeRuntime: {
+            applySupabaseTag: () => undefined,
+            userWorkers: {
+              create: () => Promise.resolve({ fetch: () => Promise.resolve(new Response("ok")) }),
+            },
           },
-          realPath: (path: string) => run(Effect.succeed(path)),
-          readDir: () => Stream.toAsyncIterable(Stream.empty),
-          makeTempDirSync: () => "/tmp/worker",
-          version: { deno: "test" },
-          serve: (options: ServeOptions) => {
-            serveOptions = options;
-          },
-        },
-        EdgeRuntime: {
-          applySupabaseTag: () => undefined,
-          userWorkers: {
-            create: () => Promise.resolve({ fetch: () => Promise.resolve(new Response("ok")) }),
-          },
-        },
-        AbortController,
-        AbortSignal,
-        Headers,
-        Request,
-        Response,
-        URL,
-        console,
-        crypto,
-        CryptoKey,
-        Uint8Array,
-        ArrayBuffer,
-        atob,
-        btoa,
-        fetch: () =>
-          run(
-            Effect.sync(() => {
-              fetchCalls += 1;
-              return new Response(remoteJwks, {
-                headers: { "content-type": "application/json" },
-              });
+          AbortController,
+          AbortSignal,
+          Headers,
+          Request,
+          Response,
+          URL,
+          console,
+          crypto,
+          CryptoKey,
+          Uint8Array,
+          ArrayBuffer,
+          atob,
+          btoa,
+          fetch: () =>
+            run(
+              Effect.sync(() => {
+                fetchCalls += 1;
+                return new Response(remoteJwks, {
+                  headers: { "content-type": "application/json" },
+                });
+              }),
+            ),
+          setTimeout,
+          clearTimeout,
+          TextEncoder,
+          TextDecoder,
+          structuredClone,
+        };
+        const module = new SourceTextModule(bundled, {
+          context: createContext(sandbox),
+          identifier: "serve.main.malformed-jwks.bundle.js",
+        });
+        yield* Effect.tryPromise(() =>
+          module.link(() => {
+            throw new Error("Bundled service unexpectedly imported another module");
+          }),
+        );
+        yield* Effect.tryPromise(() => module.evaluate());
+        if (serveOptions === undefined)
+          return yield* Effect.die("Bundled service did not register a server");
+        const registered = serveOptions;
+        const response = yield* Effect.tryPromise(() =>
+          registered.handler(
+            new Request("http://127.0.0.1/hello", {
+              headers: { Authorization: `Bearer ${token}` },
             }),
           ),
-        setTimeout,
-        clearTimeout,
-        TextEncoder,
-        TextDecoder,
-        structuredClone,
-      };
-      const module = new SourceTextModule(bundled, {
-        context: createContext(sandbox),
-        identifier: "serve.main.malformed-jwks.bundle.js",
-      });
-      yield* Effect.tryPromise(() =>
-        module.link(() => {
-          throw new Error("Bundled service unexpectedly imported another module");
-        }),
-      );
-      yield* Effect.tryPromise(() => module.evaluate());
-      if (serveOptions === undefined)
-        return yield* Effect.die("Bundled service did not register a server");
-      const registered = serveOptions;
-      const response = yield* Effect.tryPromise(() =>
-        registered.handler(
-          new Request("http://127.0.0.1/hello", {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-        ),
-      );
-      expect(response.status).toBe(200);
-      expect(fetchCalls).toBe(1);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        );
+        expect(response.status).toBe(200);
+        expect(fetchCalls).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   describe("retired worker dispatch", () => {

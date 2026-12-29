@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { CliOutput, Command } from "effect/cli";
 import { parseJsonc } from "@supabase/config/internal";
 import { orioledbVersions } from "@supabase/stack/internal/artifacts";
@@ -57,7 +57,7 @@ const readTextFile = (...segments: Array<string>) =>
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     return yield* fs.readFileString(path.join(...segments));
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
 
 function setup(
   cwd: string,
@@ -78,7 +78,7 @@ function setup(
   return {
     out,
     layer: Layer.mergeAll(
-      BunServices.layer,
+      Platform.layer,
       out.layer,
       mockRuntimeInfo({ cwd, platform: opts.platform }),
       mockTty({
@@ -112,7 +112,7 @@ it.effect("records an explicit -i=false without recording init's unset defaults"
     Effect.provide(
       Layer.mergeAll(
         layer,
-        BunCrypto.layer,
+        Platform.cryptoLayer,
         analytics.layer,
         mockProcessControl().layer,
         CliOutput.layer(textCliOutputFormatter()),
@@ -197,7 +197,7 @@ describe("init", () => {
       const path = yield* Path.Path;
       expect(yield* fs.exists(path.join(tempDir, "supabase", "config.toml"))).toBe(false);
       expect(out.stdoutText).toBe("Finished supabase init.\n");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect(
@@ -218,7 +218,7 @@ describe("init", () => {
         }).pipe(Effect.provide(layer));
 
         const loaded = yield* loadCliConfig(tempDir, { cliCompat: true }).pipe(
-          Effect.provide(BunServices.layer),
+          Effect.provide(Platform.layer),
         );
         const checks = loaded?.config.db.migrations.checks;
 
@@ -321,7 +321,7 @@ describe("init", () => {
       for (const file of existing) {
         expect(yield* fs.readFileString(path.join(tempDir, "supabase", file))).toBe("{}\n");
       }
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("--force writes config.jsonc and removes config.json and config.toml", () => {
@@ -348,7 +348,7 @@ describe("init", () => {
       expect(yield* fs.exists(path.join(tempDir, "supabase", "config.json"))).toBe(false);
       expect(yield* fs.exists(path.join(tempDir, "supabase", "config.toml"))).toBe(false);
       expect(yield* readTextFile(tempDir, "supabase", "config.jsonc")).toContain("major_version");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect(
@@ -378,7 +378,7 @@ describe("init", () => {
           db: { major_version: 17 },
         });
         expect(yield* fs.readFileString(targetPath)).toBe("// shared\n{}\n");
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -410,7 +410,7 @@ describe("init", () => {
 
       expect(Exit.isFailure(exit)).toBe(true);
       expect(yield* fs.readFileString(path.join(supabaseDir, "config.json"))).toBe("{}\n");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("renders the Windows form of the already-exists error on win32", () => {
@@ -591,7 +591,7 @@ describe("init", () => {
           "editor.defaultFormatter": "denoland.vscode-deno",
         },
       });
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect.each([
@@ -622,7 +622,7 @@ describe("init", () => {
         expect(detail.startsWith(`Could not parse JSON in ${settingsPath}: `)).toBe(true);
         expect(detail.length).toBeGreaterThan(`Could not parse JSON in ${settingsPath}: `.length);
         expect(yield* readTextFile(settingsPath)).toBe(contents);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     },
   );
 
@@ -642,7 +642,7 @@ describe("init", () => {
         yield* fs.makeDirectory(path.dirname(settingsPath), { recursive: true });
         yield* fs.writeFileString(settingsPath, contents);
         return settingsPath;
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
 
     it.effect("trusts the schema domain in an existing settings.json and keeps its content", () => {
       const tempDir = tempRoot.current;
@@ -677,7 +677,7 @@ describe("init", () => {
 
         expect(yield* fs.exists(path.join(tempDir, ".vscode"))).toBe(false);
         expect(out.stdoutText).not.toContain(".vscode/settings.json");
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("warns and leaves an unparseable settings.json untouched while init succeeds", () => {
@@ -833,7 +833,7 @@ describe("init", () => {
       expect(out.stderrText).toContain(
         `\`SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 supabase init --force --workdir '${path.join(tempDir, "my project")}'\``,
       );
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   it.effect("keeps the established template when SUPABASE_EXPERIMENTAL_STACK_ENABLED=0", () => {

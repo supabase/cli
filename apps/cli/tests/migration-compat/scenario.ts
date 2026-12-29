@@ -1,5 +1,6 @@
 import { Data, Effect, FileSystem, Path, Stream } from "effect";
 import { Buffer } from "node:buffer";
+import { isDeepStrictEqual } from "node:util";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { historyDatabase } from "./history-database.ts";
 import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
@@ -17,6 +18,8 @@ class ScenarioError extends Data.TaggedError("ScenarioError")<{
 
 interface Route {
   readonly body: unknown;
+  readonly expectedRequestBody?: unknown;
+  readonly streamBody?: () => ReadableStream<Uint8Array>;
   readonly raw?: boolean;
   readonly contentType?: string;
   readonly nextResponse?: { readonly body: unknown; readonly status: number };
@@ -32,6 +35,13 @@ export interface ScenarioCase {
   readonly routes: Readonly<Record<string, Route>>;
   readonly jsonSequence?: boolean;
   readonly withoutAccessToken?: boolean;
+  /**
+   * Point the profile's `dashboard_url` at the test server, as the historical sign-up hints were
+   * recorded. Otherwise it is production, which the other recorded dashboard links expect.
+   */
+  readonly dashboardOnServer?: boolean;
+  /** The profile's `project_host`. Defaults to `example.invalid`. */
+  readonly projectHost?: string;
   readonly stack?: boolean;
   readonly localStorage?: boolean;
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
@@ -67,7 +77,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
         Bun.serve({
           hostname: "127.0.0.1",
           port: 0,
-          fetch(request, server) {
+          async fetch(request, server) {
             const url = new URL(request.url);
             const key = `${request.method} ${url.pathname}${url.search}`;
             const route = url.origin === server.url.origin ? testCase.routes[key] : undefined;
@@ -77,7 +87,19 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
             }
             const next = requests.includes(key) ? route.nextResponse : undefined;
             requests.push(key);
+            if (route.expectedRequestBody !== undefined) {
+              const body = await request.json().catch(() => undefined);
+              if (!isDeepStrictEqual(body, route.expectedRequestBody)) {
+                unexpected.add(`${key}: unexpected JSON request body`);
+                return new Response(null, { status: 400 });
+              }
+            }
             if (next) return Response.json(next.body, { status: next.status });
+            if (route.streamBody)
+              return new Response(route.streamBody(), {
+                status: route.status,
+                headers: { "content-type": "application/json" },
+              });
             if (route.multipart) return new Response(route.multipart(), { status: route.status });
             if (route.raw && typeof route.body === "string") {
               return new Response(route.body, {
@@ -93,9 +115,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     );
     const origin = server.url.origin;
     const profile = join(home, "profile.yaml");
+    // The dashboard is only linked in output, never requested.
+    const dashboardUrl = testCase.dashboardOnServer ? origin : "https://supabase.com/dashboard";
     yield* fs.writeFileString(
       profile,
-      `name: migration-compat\napi_url: ${origin}\ndashboard_url: ${origin}\nproject_host: example.invalid\n`,
+      `name: migration-compat\napi_url: ${origin}\ndashboard_url: ${dashboardUrl}\nproject_host: ${testCase.projectHost ?? "example.invalid"}\n`,
     );
     const workdir = scenario.argv.includes("<workdir>") ? join(home, "workspace") : home;
     if (workdir !== home) yield* fs.makeDirectory(workdir);
@@ -176,8 +200,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
     const normalizeFixture = (text: string) =>
       db ? text.replaceAll(db.socket, "<socket>").replaceAll(workdir, "<workdir>") : text;
-    const stdout = normalizeFixture(decoder.decode(Buffer.concat(out)));
-    const stderr = normalizeFixture(decoder.decode(Buffer.concat(err)));
+    // Historical agent hints can appear on either stream and link to an ephemeral port.
+    const normalizeHint = (text: string) =>
+      normalizeFixture(text).replaceAll(`${origin}/sign-up`, "http://127.0.0.1:0/sign-up");
+    const stdout = normalizeHint(decoder.decode(Buffer.concat(out)));
+    const stderr = normalizeHint(decoder.decode(Buffer.concat(err)));
     const missing = Object.keys(testCase.routes).filter(
       (key) => testCase.routes[key]?.required && !requests.includes(key),
     );

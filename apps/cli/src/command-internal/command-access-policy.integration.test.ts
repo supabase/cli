@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Console, Effect, Layer, Schema } from "effect";
 import { CliOutput, Command, Flag } from "effect/cli";
@@ -30,7 +30,7 @@ describe("command access policy", () => {
           ),
           access.annotate,
         );
-        const layer = Layer.mergeAll(BunServices.layer, CliOutput.layer(textCliOutputFormatter()));
+        const layer = Layer.mergeAll(Platform.layer, CliOutput.layer(textCliOutputFormatter()));
         expect(
           yield* Command.runWith(command, { version: "0" })(["--enabled=false"]).pipe(
             Effect.flip,
@@ -71,7 +71,7 @@ describe("command access policy", () => {
       const { console, calls } = fakeConsole();
       const formatterLayer = (formatter: CliOutput.Formatter) =>
         Layer.mergeAll(
-          BunServices.layer,
+          Platform.layer,
           CliOutput.layer(formatter),
           Layer.succeed(Console.Console, console),
         );
@@ -100,14 +100,12 @@ describe("command access policy", () => {
         calls.join("\n").replace(/^log:/, ""),
       );
       expect(json).toHaveProperty("doc.subcommands.0.commands", rows);
-      for (const prefix of [["__complete"], ["__complete", "help"]]) {
-        const result = respondToComplete(root, [...prefix, ""]);
-        for (const row of rows)
-          expect(result?.candidates).toContainEqual({
-            name: row.name,
-            description: row.shortDescription,
-          });
-      }
+      const completed = respondToComplete(root, ["__complete", ""]);
+      for (const row of rows)
+        expect(completed?.candidates).toContainEqual({
+          name: row.name,
+          description: row.shortDescription,
+        });
       expect(executed).toBe(false);
       expect(docsCommandTree(root).has("supabase-old")).toBe(false);
       calls.length = 0;

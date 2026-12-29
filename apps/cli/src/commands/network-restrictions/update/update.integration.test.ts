@@ -1,11 +1,10 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import {
   type V1PatchNetworkRestrictionsOutput,
   type V1UpdateNetworkRestrictionsOutput,
 } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Option, FileSystem, Schema } from "effect";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
@@ -30,8 +29,24 @@ import {
 import {
   type NetworkRestrictionsUpdateFlags,
   networkRestrictionsUpdateDbAllowCidrFlag,
+  networkRestrictionsUpdateDelivery,
 } from "./update.command.ts";
-import { networkRestrictionsUpdate } from "./update.handler.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const networkRestrictionsUpdate = (flags: NetworkRestrictionsUpdateFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(networkRestrictionsUpdateDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["network-restrictions", "update"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -42,7 +57,7 @@ const parseDbAllowCidr = (rawValues: ReadonlyArray<string>) =>
     .parse({ flags: { "db-allow-cidr": rawValues }, arguments: [] })
     .pipe(
       Effect.map(([, values]) => values),
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
     );
 
 const POST_APPLIED: typeof V1UpdateNetworkRestrictionsOutput.Type = {
@@ -596,9 +611,7 @@ describe("network-restrictions update integration", () => {
         ...baseFlags,
         dbAllowCidr: ["12.3.4.5/32"],
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ status: "applied" });
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({ status: "applied" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -606,9 +619,9 @@ describe("network-restrictions update integration", () => {
     const { layer, out } = setup({ format: "stream-json", postResponse: POST_APPLIED });
     return Effect.gen(function* () {
       yield* networkRestrictionsUpdate(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ status: "applied" });
+      expect(out.events.filter((event) => event.type === "result")).toMatchObject([
+        { data: { status: "applied" } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -680,9 +693,7 @@ describe("network-restrictions update integration", () => {
         append: true,
         dbAllowCidr: ["12.3.4.5/32"],
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ status: "applied" });
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({ status: "applied" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -774,17 +785,18 @@ describe("network-restrictions update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  // withJsonErrorHandling
-
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("emits a fail event for a managed JSON-mode error", () => {
     const { layer, out } = setup({
       format: "json",
       postStatus: 503,
       postResponse: POST_EMPTY_APPLIED,
     });
     return Effect.gen(function* () {
-      yield* networkRestrictionsUpdate(baseFlags).pipe(withJsonErrorHandling);
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      const exit = yield* Effect.exit(networkRestrictionsUpdate(baseFlags));
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(out.failures).toMatchObject([
+        { code: "NetworkRestrictionsUpdateUnexpectedStatusError" },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, FileSystem, Layer, Path } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process";
@@ -67,4 +67,4 @@ const program = Effect.scoped(
   ),
 );
 
-await Effect.runPromise(program);
+NodeRuntime.runMain(program);

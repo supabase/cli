@@ -17,6 +17,7 @@ const BRANCHES: typeof V1ListAllBranchesOutput.Type = [
     name: "feat-x",
     project_ref: BRANCH_REF,
     parent_project_ref: PARENT_REF,
+    region: "us-east-1",
     is_default: false,
     persistent: false,
     status: "MIGRATIONS_PASSED",

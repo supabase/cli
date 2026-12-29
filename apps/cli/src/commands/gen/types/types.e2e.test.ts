@@ -1,5 +1,5 @@
 import { languages } from "@supabase/typegen";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Clock, Config, Data, Effect, FileSystem, Option, Path, Schedule } from "effect";
 import {
@@ -76,7 +76,6 @@ const writeOfflineProfile = Effect.fnUntraced(function* (projectDir: string) {
       "name: cli-typegen-e2e",
       'api_url: "http://127.0.0.1:1"',
       'dashboard_url: "http://127.0.0.1:1/dashboard"',
-      'docs_url: "http://127.0.0.1:1/docs"',
       'project_host: "example.invalid"',
       'pooler_host: ""',
       "",
@@ -361,7 +360,7 @@ describe("gen types e2e", () => {
             }
           }).pipe(Effect.ensuring(cleanupLocalPostgres(localPostgres)));
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     {
       timeout:
         LOCAL_IMAGE_BUDGET_MS +
@@ -416,7 +415,7 @@ describe("gen types e2e", () => {
             expectLanguageShape(lang, result.stdout);
           }
         }),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     { timeout: RESOLVE_BUDGET_MS + TYPEGEN_TIMEOUT_MS * TYPEGEN_LANGS.length },
   );
 });

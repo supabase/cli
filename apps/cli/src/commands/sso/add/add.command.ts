@@ -1,3 +1,6 @@
+import { Effect } from "effect";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { ssoRuntime, mutationOutput, providerResult, providerHooks } from "../sso.delivery.ts";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -8,13 +11,12 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
 import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { SSO_NAME_ID_FORMATS } from "../sso.saml.ts";
 import { ssoAdd } from "./add.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 // `--domains` is a CSV string-slice flag; malformed CSV reports a diagnostic (see `stringSliceFlag`).
 export const ssoAddDomainsFlag = stringSliceFlag(
@@ -43,6 +45,7 @@ const config = {
     Flag.optional,
   ),
   skipUrlValidation: Flag.Boolean("skip-url-validation").pipe(
+    withFlagSearchHints({ intents: ["allow a metadata URL that fails validation"] }),
     Flag.withDescription(
       "Skip local validation of the SAML 2.0 Metadata URL (HTTPS requirement, live GET probe, and UTF-8 body decode). Use in air-gapped CI where the IDP is not reachable from the build agent.",
     ),
@@ -55,6 +58,7 @@ const config = {
     Flag.optional,
   ),
   dedicatedScope: Flag.Boolean("dedicated-scope").pipe(
+    withFlagSearchHints({ intents: ["use separate SAML entity ID per provider"] }),
     Flag.withDescription(
       "Scope the SAML entity ID, metadata URL and ACS URL to this identity provider instead of the shared project-wide URLs.",
     ),
@@ -69,7 +73,21 @@ const config = {
 };
 export type SsoAddFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const ssoAddDelivery = {
+  config,
+  output: mutationOutput,
+  hooks: providerHooks,
+  handler: (flags: SsoAddFlags) => ssoAdd(flags).pipe(Effect.flatMap(providerResult)),
+};
 export const ssoAddCommand = Command.make("add", config).pipe(
+  withSearchHints({
+    intents: [
+      "connect a new SAML identity provider",
+      "register an enterprise SSO connection with metadata XML",
+      "set up SAML login for a company email domain",
+    ],
+    keywords: ["saml", "idp"],
+  }),
   withSidebar({ title: "Add an identity provider" }),
   Command.withDescription(
     "Add and configure a new connection to a SSO identity provider to your Supabase project.",
@@ -102,15 +120,7 @@ export const ssoAddCommand = Command.make("add", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    ssoAdd(flags).pipe(
-      withCommandTelemetry({
-        flags,
-        config,
-      }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(managementApiRuntimeLayer(["sso", "add"])),
+  withManagedHandler({ ...ssoAddDelivery, runtime: ssoRuntime("add") }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

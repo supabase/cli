@@ -1,5 +1,5 @@
 import { type CliConfig, CliConfigSchema } from "@supabase/config/effect";
-import { BunPath } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, FileSystem, Option, Path, Predicate, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
@@ -202,7 +202,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   const workdir = opts.workdir ?? cliSettings.workdir;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
+  const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
   const { projectRef, emitSummary } = opts;
   const interactive = opts.interactive ?? true;
   const promptless = opts.promptless ?? false;
@@ -222,7 +222,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
             "CliConfigParseError",
             (cause) =>
               new SeedConfigLoadError({
-                message: describeConfigParseError(workdir, cause),
+                message: describeConfigParseError(cause),
               }),
           ),
           Effect.mapError((cause) =>
@@ -244,7 +244,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
     opts.configFile?.path ??
     (context === undefined
       ? DEFAULT_CONFIG_FILE.path
-      : configFileRefOf(path, workdir, context.resolvedConfig).path);
+      : configFileRefOf(context.resolvedConfig).path);
   const config = opts.resolvedConfig?.config ?? context?.config ?? decodeDefaultCliConfig({});
   const document = opts.resolvedConfig?.document ?? context?.document;
 

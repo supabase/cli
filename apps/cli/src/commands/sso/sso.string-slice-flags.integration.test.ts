@@ -4,6 +4,7 @@ import { CliOutput, Command } from "effect/cli";
 
 import { normalizeCause } from "../../shared/output/normalize-error.ts";
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
 import { TelemetryRuntime } from "../../shared/telemetry/runtime.service.ts";
 import { makeTelemetryIdentity } from "../../shared/telemetry/identity.ts";
@@ -43,6 +44,7 @@ function setup() {
   });
   const layer = Layer.mergeAll(
     runtime,
+    commandExecutorLayer,
     CliOutput.layer(textCliOutputFormatter()),
     // An ambient SUPABASE_ACCESS_TOKEN or keyring entry would let a
     // regression reach the real Management API layer nondeterministically.

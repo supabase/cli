@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -27,7 +27,8 @@ import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { TerminalResponse } from "../../shared/cli/terminal-response.service.ts";
 import { normalizeCliError } from "../../shared/output/normalize-error.ts";
-import { ProfileFlag } from "../../command-internal/global-flags.ts";
+import { AgentFlag, ProfileFlag } from "../../command-internal/global-flags.ts";
+import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { loginApiLayer } from "../../command-internal/login-api.layer.ts";
 import { loginCryptoLayer } from "../../command-internal/login-crypto.layer.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
@@ -493,6 +494,55 @@ describe("login integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("saves production without announcing it", () => {
+    const { layer, out } = setupLogin({ profileEnvValue: Option.some("SUPABASE") });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+      expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
+        "SUPABASE",
+      );
+      expect(out.messages).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("saves a relative profile file path as an absolute path", () => {
+    const { layer, out } = setupLogin({ profileFlag: "profiles/dev.yaml" });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { cwd } = yield* RuntimeInfo;
+      const saved = `${cwd}${path.sep}profiles/dev.yaml`;
+      yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+      expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
+        saved,
+      );
+      expect(out.messages).toEqual([
+        {
+          type: "info",
+          message: `Saved profile ${JSON.stringify(saved)} as the default for future commands.`,
+        },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "keeps `..` in a saved relative path so a symlinked folder resolves the same way",
+    () => {
+      const { layer } = setupLogin({ profileFlag: "link/../dev.yaml" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { cwd } = yield* RuntimeInfo;
+        yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+        expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
+          `${cwd}${path.sep}link/../dev.yaml`,
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   for (const format of ["json", "stream-json", "text"] as const) {
     for (const browser of [false, true]) {
       if (browser && format !== "text") continue;
@@ -525,7 +575,17 @@ describe("login integration", () => {
               1,
             );
             expect(telemetry.flushCount).toBe(1);
-            expect(out.messages).toEqual([]);
+            expect(out.messages).toEqual(
+              format === "text"
+                ? [
+                    {
+                      type: "info",
+                      message:
+                        'Saved profile "supabase-staging" as the default for future commands.',
+                    },
+                  ]
+                : [],
+            );
 
             const payload = browser
               ? '{"token_name":"my-machine","message":"You are now logged in."}'
@@ -704,7 +764,7 @@ describe("login integration", () => {
       expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
         profilePath,
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("explicit --profile supabase heals a stale persisted profile file", () => {
@@ -744,6 +804,18 @@ describe("login integration", () => {
       }).pipe(Effect.provide(layer));
     });
   }
+
+  it.effect("hands the login to the human before the error when an agent has no token", () => {
+    const { layer, out } = setupLogin({ format: "stream-json" });
+    return Effect.gen(function* () {
+      yield* Effect.exit(runLogin(flags()));
+      expect(out.messages.map((message) => message.type)).toEqual(["info", "fail"]);
+      expect(out.messages[0]?.message).toContain(
+        "  1. Ask them to run `supabase login` in their own terminal",
+      );
+      expect(out.failures[0]?.code).toBe("LoginMissingTokenError");
+    }).pipe(Effect.provide([layer, Layer.succeed(AgentFlag, "yes")]));
+  });
 
   describe("relay arm", () => {
     const relayUrl = loginUrl("cli_test@host_123");
@@ -865,7 +937,7 @@ describe("login integration", () => {
           { event: EventLoginCompleted, properties: { login_method: "relay" } },
         ]);
         expect(yield* fs.exists(sessionPath)).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("keeps today's error when the session key cannot be saved", () => {
@@ -882,7 +954,7 @@ describe("login integration", () => {
         expect(error.message).toContain(
           "Could not create a login link: cannot start login session",
         );
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("keeps today's error when the key pair cannot be generated", () => {
@@ -921,7 +993,7 @@ describe("login integration", () => {
         yield* fs.chmod(dir, 0o755);
         yield* runLogin(flags()).pipe(Effect.provide(layer));
         expect((yield* fs.stat(dir)).mode & 0o777).toBe(0o700);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("a new link removes session files older than an hour", () => {
@@ -949,7 +1021,7 @@ describe("login integration", () => {
           "old.json",
           "test-session-id.json",
         ]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("refuses a sessions directory that is a symlink, and leaves its target alone", () => {
@@ -971,7 +1043,7 @@ describe("login integration", () => {
         expect(error.message).toContain("is a symlink");
         expect(yield* fs.readDirectory(target)).toEqual([`${OLD_ID}.json`]);
         expect((yield* fs.stat(target)).mode & 0o777).toBe(0o755);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("a saved key works for an hour and no longer", () => {
@@ -992,7 +1064,7 @@ describe("login integration", () => {
         yield* TestClock.adjust("-2 minutes");
         yield* login(finish).pipe(Effect.provide(inTime.layer));
         expect(inTime.credentials.savedToken).toBe(VALID_TOKEN);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("a key dated in the future is rejected", () => {
@@ -1048,7 +1120,7 @@ describe("login integration", () => {
           type: "warn",
           message: expect.stringContaining("could not delete"),
         });
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("--session cannot name a key file outside the sessions directory", () => {
@@ -1081,7 +1153,7 @@ describe("login integration", () => {
           Effect.provide(layer),
         );
         expect(loginApi.loginCallCount).toBe(1);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("--session with no saved key says to start over, without prompting", () => {

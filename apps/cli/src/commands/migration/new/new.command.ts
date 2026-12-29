@@ -6,8 +6,11 @@ import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { migrationNewRuntime } from "../migration.layers.ts";
-import { createdMessage, migrationNew } from "./new.handler.ts";
+import { createdMessage } from "./new.format.ts";
+import { migrationNew } from "./new.handler.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   migrationName: Argument.String("migration name").pipe(
@@ -23,6 +26,14 @@ const MigrationNewResult = Schema.Struct({
 });
 
 export const migrationNewCommand = Command.make("new", config).pipe(
+  withSearchHints({
+    intents: [
+      "create a new blank migration file",
+      "save piped SQL as a timestamped migration",
+      "start a migration I will write by hand",
+    ],
+    keywords: ["scaffold", "timestamp", "stdin", "blank", "migrations folder"],
+  }),
   withSidebar({ title: "Create a migration" }),
   Command.withDescription("Create an empty migration script."),
   Command.withShortDescription("Create an empty migration script"),
@@ -38,4 +49,5 @@ export const migrationNewCommand = Command.make("new", config).pipe(
     },
   }),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
 );

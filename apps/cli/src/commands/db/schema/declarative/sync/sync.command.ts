@@ -17,8 +17,10 @@ import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
 import { dbSchemaDeclarativeSyncRuntimeLayer } from "./sync.layers.ts";
 import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.layer.ts";
 import { pgDeltaAccess } from "../declarative.gate.ts";
+import { withImpact } from "../../../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAG_NAMES } from "../../../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../../../command-internal/search-hints.ts";
 
 const config = {
   schema: Flag.String("schema").pipe(
@@ -89,6 +91,14 @@ export const withDbSchemaDeclarativeSyncTelemetry = (merged: DbSchemaDeclarative
   });
 
 export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
+  withSearchHints({
+    intents: [
+      "turn my declarative schema edits into a new migration",
+      "create a migration from changes to schema files",
+      "apply declarative schema changes to the local database",
+    ],
+    keywords: ["schema files"],
+  }),
   Command.withDescription(
     "Compares the supabase/migrations baseline with the complete declarative schema tree and writes the difference as migration files. When a legacy export omits known implicit extensions, interactive sync can add declarations and re-plan before writing. Use --no-apply for non-interactive generation without changing the local database; --apply or global --yes applies locally and updates local migration history.",
   ),
@@ -131,4 +141,5 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   withCliConfigFlags(config),
   pgDeltaAccess.annotate,
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "destructive", when: [{ flag: "exit-code", impact: "read" }] }),
 );

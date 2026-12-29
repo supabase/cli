@@ -1,6 +1,7 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { browserLayer } from "../../shared/runtime/browser.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
@@ -8,6 +9,8 @@ import { withJsonErrorHandling } from "../../shared/output/json-error-handling.t
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { issueBug, issueDocs, issueFeature } from "./issue.handler.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
+import { issueFoundHowChoices, issueImpactChoices } from "../../shared/issue/issue-url.ts";
 
 const issueNoBrowserFlag = Flag.Boolean("no-browser").pipe(
   Flag.withDescription("Print the issue form URL without opening a browser."),
@@ -22,12 +25,20 @@ const issueCommonContextFlag = issueOptionalTextFlag(
   "Extra context to prefill on the issue form.",
 );
 
-const issueBugConfig = {
+export const issueBugConfig = {
   area: issueOptionalTextFlag("area", "Affected CLI area."),
   command: issueOptionalTextFlag("command", "Command that failed."),
   actualOutput: issueOptionalTextFlag("actual-output", "Actual output or error text."),
   expectedBehavior: issueOptionalTextFlag("expected-behavior", "Expected behavior."),
   reproduce: issueOptionalTextFlag("reproduce", "Steps to reproduce."),
+  impact: Flag.ChoiceWithValue("impact", issueImpactChoices).pipe(
+    Flag.withDescription("How much the bug affects your work."),
+    Flag.optional,
+  ),
+  foundHow: Flag.ChoiceWithValue("found-how", issueFoundHowChoices).pipe(
+    Flag.withDescription("How you found the bug."),
+    Flag.optional,
+  ),
   crashReportId: issueOptionalTextFlag(
     "crash-report-id",
     "Crash report or support ticket ID, if you have one.",
@@ -67,6 +78,13 @@ export type IssueFeatureFlags = CliCommand.Command.Config.Infer<typeof issueFeat
 export type IssueDocsFlags = CliCommand.Command.Config.Infer<typeof issueDocsConfig>;
 
 const issueBugCommand = Command.make("bug", issueBugConfig).pipe(
+  withSearchHints({
+    intents: [
+      "the CLI crashed or behaves wrongly and I want to report it",
+      "file a bug report with my version and OS prefilled",
+    ],
+    keywords: ["crash", "bug report"],
+  }),
   Command.withDescription("Open a GitHub bug report with local CLI details prefilled."),
   Command.withShortDescription("Open a bug report"),
   Command.withExamples([
@@ -88,6 +106,8 @@ const issueBugCommand = Command.make("bug", issueBugConfig).pipe(
       "actual-output",
       "expected-behavior",
       "reproduce",
+      "impact",
+      "found-how",
       "crash-report-id",
       "docker-services",
       "additional-context",
@@ -100,9 +120,18 @@ const issueBugCommand = Command.make("bug", issueBugConfig).pipe(
   Command.provide(commandRuntimeLayer(["issue", "bug"])),
   Command.provide(browserLayer),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );
 
 const issueFeatureCommand = Command.make("feature", issueFeatureConfig).pipe(
+  withSearchHints({
+    intents: [
+      "ask for a new CLI feature",
+      "suggest an improvement to the CLI",
+      "request a missing command or flag",
+    ],
+    keywords: ["feature request", "enhancement"],
+  }),
   Command.withDescription("Open a GitHub feature request with useful context prefilled."),
   Command.withShortDescription("Open a feature request"),
   Command.withExamples([
@@ -130,9 +159,14 @@ const issueFeatureCommand = Command.make("feature", issueFeatureConfig).pipe(
   Command.provide(commandRuntimeLayer(["issue", "feature"])),
   Command.provide(browserLayer),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );
 
 const issueDocsCommand = Command.make("docs", issueDocsConfig).pipe(
+  withSearchHints({
+    intents: ["report unclear or wrong CLI documentation", "docs are missing or outdated"],
+    keywords: ["typo", "documentation bug"],
+  }),
   Command.withDescription("Open a GitHub documentation issue with useful context prefilled."),
   Command.withShortDescription("Open a documentation issue"),
   Command.withExamples([
@@ -159,9 +193,18 @@ const issueDocsCommand = Command.make("docs", issueDocsConfig).pipe(
   Command.provide(commandRuntimeLayer(["issue", "docs"])),
   Command.provide(browserLayer),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );
 
 export const issueCommand = Command.make("issue").pipe(
+  withSearchHints({
+    intents: [
+      "report a problem with the CLI on GitHub",
+      "file a bug, feature request or docs issue about the CLI",
+      "open a GitHub issue form",
+    ],
+    keywords: ["github", "report a bug", "bug report", "feature request"],
+  }),
   withSidebar({ category: "feedback" }),
   Command.withDescription("Open Supabase CLI GitHub issue forms."),
   Command.withShortDescription("Open GitHub issue forms"),

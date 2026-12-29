@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import {
   ConfigProvider,
   Context,
@@ -133,13 +133,7 @@ export const withStorageProjectCompletion =
   (flags: F) =>
     Effect.gen(function* () {
       const project = yield* CommandProject;
-      return yield* handler(flags).pipe(
-        Effect.ensuring(
-          Effect.flatMap(project.take, (ref) =>
-            ref === undefined ? Effect.void : project.cache(ref),
-          ),
-        ),
-      );
+      return yield* handler(flags).pipe(Effect.ensuring(project.drain));
     }).pipe(Effect.provide(commandProjectLayer));
 
 const STORAGE_STACK_ID = "e".repeat(64);
@@ -445,6 +439,7 @@ export const storageTestBranch = (name: string): Record<string, unknown> => ({
   name,
   project_ref: STORAGE_TEST_BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -496,9 +491,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
       }),
     ),
   );
-  const workdirFiles = Layer.effectDiscard(writeWorkdirFiles).pipe(
-    Layer.provide(BunServices.layer),
-  );
+  const workdirFiles = Layer.effectDiscard(writeWorkdirFiles).pipe(Layer.provide(Platform.layer));
 
   const out = mockOutput({
     format: opts.format ?? "text",
@@ -572,8 +565,8 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
       ? linkedCache.layer
       : realLinkedProjectCache({ httpClient: recorded.httpClientLayer, cliSettings }),
     cliSettings,
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     cliConfigValuesTestLayer,
     projectRefLayer,
     recorded === undefined
@@ -597,7 +590,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
     opts.commandPath === undefined
       ? Layer.empty
       : commandRuntimeLayer(opts.commandPath).pipe(
-          Layer.provide([BunServices.layer, BunCrypto.layer]),
+          Layer.provide([Platform.layer, Platform.cryptoLayer]),
         ),
     unusedStackServices,
     stackApi.layer,

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { mockOutput } from "../../../tests/helpers/mocks.ts";
@@ -117,7 +117,7 @@ describe("hosted migration history", () => {
       expect(batch[4]?.sql).toBe("SET LOCAL lock_timeout = DEFAULT");
       expect(batch[7]?.sql).toBe(statements[0]);
       expect(test.queries.every((query) => !query.sql.includes("bootstrap_migrations"))).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("resets session settings before every migration file", () =>
@@ -131,7 +131,7 @@ describe("hosted migration history", () => {
       yield* test.apply;
       expect(test.batches).toHaveLength(2);
       expect(test.batches.map((batch) => batch[0]?.sql)).toEqual(["RESET ALL", "RESET ALL"]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("preserves batch connection failures and their recovery suggestion", () =>
@@ -144,7 +144,7 @@ describe("hosted migration history", () => {
       const error = yield* test.apply.pipe(Effect.flip);
       expect(error).toBe(failure);
       expect(error).toMatchObject({ _tag: "DbConnectError", suggestion: failure.suggestion });
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("names the migration file when SQL fails", () =>
@@ -160,7 +160,7 @@ describe("hosted migration history", () => {
       expect(error._tag).toBe("BootstrapInvalidTemplateError");
       expect(error.message).toContain(filename);
       expect(error.message).toContain("relation missing");
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("skips migrations already applied by the normal migration runner", () =>
@@ -173,7 +173,7 @@ describe("hosted migration history", () => {
           op.sql.startsWith("INSERT INTO supabase_migrations.schema_migrations"),
         ),
       ).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([
@@ -186,7 +186,7 @@ describe("hosted migration history", () => {
       const error = yield* test.apply.pipe(Effect.flip);
       expect(error._tag).toBe("BootstrapInvalidTemplateError");
       expect(test.executed.some((op) => op.sql === statements[0])).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects a later history conflict before applying an earlier pending migration", () =>
@@ -198,7 +198,7 @@ describe("hosted migration history", () => {
       const error = yield* test.apply.pipe(Effect.flip);
       expect(error.message).toContain("conflicts with the database migration history");
       expect(test.batches).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("does not execute SQL when a concurrent run claims its version first", () =>
@@ -207,7 +207,7 @@ describe("hosted migration history", () => {
       const error = yield* test.apply.pipe(Effect.flip);
       expect(error.message).toContain("duplicate migration version");
       expect(test.executed.some((op) => op.sql === statements[0])).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([{}, { history: [historyRow] }])(
@@ -219,7 +219,7 @@ describe("hosted migration history", () => {
         expect(error.message).toContain("Migration history changed");
         expect(test.executed.some((op) => op.sql === statements[0])).toBe(false);
         expect(test.executed.some((op) => op.sql.startsWith("INSERT INTO"))).toBe(false);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects duplicate local versions before connecting or applying SQL", () =>
@@ -228,6 +228,6 @@ describe("hosted migration history", () => {
       const error = yield* test.apply.pipe(Effect.flip);
       expect(error.message).toContain("unique migration versions");
       expect(test.batches).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

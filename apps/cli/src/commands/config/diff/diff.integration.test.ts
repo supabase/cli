@@ -1,4 +1,8 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import {
+  configTestOutput as mockOutput,
+  configDiff,
+} from "../../../../tests/helpers/config-execution.ts";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { type V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Stdio } from "effect";
@@ -7,7 +11,6 @@ import { cliConfigValuesTestLayer } from "../../../../tests/helpers/config-value
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import {
   mockContextualAnalytics,
-  mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
   mockTty,
@@ -32,9 +35,7 @@ import { resolveWorkdir } from "../../../config/command-settings.layer.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import type { RemoteValue } from "../../../command-internal/target/remote-value.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { configDiffHandler } from "./diff.command.ts";
 import { CONFIG_DIFF_PAYLOAD_VERSION } from "./diff.format.ts";
-import { configDiff } from "./diff.handler.ts";
 
 const tempRoot = useTempWorkdir("supabase-config-diff-int-");
 
@@ -92,6 +93,7 @@ const BRANCH_BY_NAME = {
   name: "staging",
   project_ref: BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: true,
   status: "MIGRATIONS_PASSED",
@@ -103,6 +105,7 @@ const BRANCH_BY_NAME = {
 /** V1GetABranchConfig body for the UUID `--remote` lookup. */
 const BRANCH_CONFIG = {
   ref: BRANCH_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -137,7 +140,7 @@ function setup(opts: SetupOpts = {}) {
       opts.toml === undefined ? Effect.void : writeProjectFile("config.toml", opts.toml),
       opts.dotenv === undefined ? Effect.void : writeProjectFile(".env", opts.dotenv),
     ]),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
   const out = mockOutput({ format: opts.format ?? "text" });
   const api = mockCommandPlatformApi({
     handler: (request) => {
@@ -709,9 +712,10 @@ describe("config diff integration", () => {
       if (Exit.isFailure(exit)) {
         const causeText = Cause.pretty(exit.cause);
         expect(causeText).toContain("ConfigDiffLoadConfigError");
-        // The config load probes both config.toml and config.json, so the message names both.
+        // The config load probes both config.toml and config.json, so the message names both and
+        // the directory it searched.
         expect(causeText).toContain(
-          "supabase/config.toml, config.json or config.jsonc: file not found",
+          `supabase/config.toml, config.json or config.jsonc in ${tempRoot.current} or any parent directory: file not found`,
         );
         expect(causeText).toContain("supabase init");
       }
@@ -752,7 +756,7 @@ describe("config diff integration", () => {
         }
         expect(api.requests).toHaveLength(0);
         expect(telemetry.flushed).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -787,7 +791,7 @@ describe("config diff integration", () => {
           expect(causeText).toContain("failed to change workdir: chdir");
         }
         expect(api.requests).toHaveLength(0);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -807,7 +811,7 @@ describe("config diff integration", () => {
         yield* configDiff(noFlags).pipe(Effect.provide(layer));
         expect(api.requests.some((r) => r.url.includes("/v2/projects/"))).toBe(true);
         expect(api.requests).not.toHaveLength(0);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("a malformed config aborts before any network call, even with a branch target", () => {
@@ -816,11 +820,10 @@ describe("config diff integration", () => {
       const path = yield* Path.Path;
       const exit = yield* configDiff(remoteBranch("staging")).pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
-      // The message names the actual file that failed to parse, workdir-relative regardless of
-      // invocation cwd.
+      // The message names the actual file that failed to parse by its absolute path.
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain(
-          `failed to parse ${path.join("supabase", "config.toml")}`,
+          `failed to parse ${path.join(tempRoot.current, "supabase", "config.toml")}`,
         );
       }
       expect(api.requests).toHaveLength(0);
@@ -836,7 +839,7 @@ describe("config diff integration", () => {
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain(
-          `failed to parse ${path.join("supabase", "config.toml")}`,
+          `failed to parse ${path.join(tempRoot.current, "supabase", "config.toml")}`,
         );
       }
     }).pipe(Effect.provide(layer));
@@ -1202,7 +1205,7 @@ describe("config diff integration", () => {
       });
       yield* configDiff(noFlags).pipe(Effect.provide(layer));
       expect(out.stdoutText).toContain("api.max_rows [update]");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("hostile names cannot inject ANSI or forge output lines in text mode", () => {
@@ -1424,7 +1427,7 @@ describe("config diff --exit-code telemetry wiring", () => {
     const { layer } = setup({ toml: 'project_id = "test"\n[api]\nmax_rows = 500\n' });
     const analytics = mockContextualAnalytics();
     return Effect.gen(function* () {
-      yield* configDiffHandler({ ...noFlags, exitCode: true });
+      yield* configDiff({ ...noFlags, exitCode: true });
       expect(analytics.captured[0]?.properties.exit_code).toBe(2);
     }).pipe(
       Effect.provide(
@@ -1432,38 +1435,9 @@ describe("config diff --exit-code telemetry wiring", () => {
           layer,
           analytics.layer,
           commandRuntimeLayer(["config", "diff"]).pipe(
-            Layer.provide([BunServices.layer, BunCrypto.layer]),
+            Layer.provide([Platform.layer, Platform.cryptoLayer]),
           ),
           Stdio.layerTest({ args: Effect.succeed(["config", "diff", "--exit-code"]) }),
-        ),
-      ),
-    );
-  });
-});
-
-describe("config diff -o/--output wrapper wiring", () => {
-  // diff.command.ts's `outputFormats` override widens the flag's enum to the full choice list;
-  // without it, `-o table` would hit the wrapper's own generic rejection before reaching this
-  // command's specific one. Uses the real configDiffHandler wiring so this exercises that override.
-  it.effect("-o table reaches this command's own message, not the wrapper's generic one", () => {
-    const { layer, api } = setup({ toml: 'project_id = "test"\n', outputFlag: "table" });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(configDiffHandler(noFlags));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        const causeText = Cause.pretty(exit.cause);
-        expect(causeText).toContain("ConfigDiffOutputFlagUnsupportedError");
-        expect(causeText).not.toContain("InvalidOutputFormatError");
-      }
-      expect(api.requests).toHaveLength(0);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layer,
-          commandRuntimeLayer(["config", "diff"]).pipe(
-            Layer.provide([BunServices.layer, BunCrypto.layer]),
-          ),
-          Stdio.layerTest({ args: Effect.succeed(["config", "diff", "-o", "table"]) }),
         ),
       ),
     );

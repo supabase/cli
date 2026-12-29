@@ -35,6 +35,8 @@ import {
 import { renderProjectApiKeysTable } from "../projects.format.ts";
 import { projectsApiKeys } from "./api-keys.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -81,6 +83,14 @@ export const apiKeysDelivery = {
 const runtime = managementApiRuntime(["projects", "api-keys"]);
 
 export const projectsApiKeysCommand = Command.make("api-keys", config).pipe(
+  withSearchHints({
+    intents: [
+      "get anon or service role key for a project",
+      "find my publishable and secret keys",
+      "show my project's API keys",
+    ],
+    keywords: ["anon key", "service_role", "publishable", "secret key"],
+  }),
   withSidebar({ title: "Show API keys for a project" }),
   Command.withDescription("List all API keys for a Supabase project."),
   Command.withShortDescription("List API keys"),
@@ -120,4 +130,5 @@ export const projectsApiKeysCommand = Command.make("api-keys", config).pipe(
     },
   }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

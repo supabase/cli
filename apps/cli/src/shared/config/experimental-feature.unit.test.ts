@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { Effect } from "effect";
 
 import { withConfigEnv } from "../../../tests/helpers/command-mocks.ts";
@@ -13,7 +13,7 @@ const resolveStack = (value: string) =>
   withConfigEnv(
     { SUPABASE_EXPERIMENTAL_STACK_ENABLED: value },
     resolveExperimentalFeature({ feature: "stack", configValue: Effect.undefined }),
-  ).pipe(Effect.provide(BunServices.layer));
+  ).pipe(Effect.provide(Platform.layer));
 
 describe("resolveExperimentalFeature boolean spellings", () => {
   it.effect.each(["1", "t", "T", "TRUE", "true", "True"])("enables on %s", (value) =>

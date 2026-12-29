@@ -16,6 +16,8 @@ import {
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { resolveUnsetProject, secretsUnset } from "./unset.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -66,6 +68,14 @@ export const secretsUnsetDeclaration = {
 };
 
 export const secretsUnsetCommand = Command.make("unset", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove an environment variable from the project",
+      "delete a secret",
+      "clear a secret from my functions",
+    ],
+    keywords: ["delete secret", "remove secret"],
+  }),
   withSidebar({ title: "Unset a secret" }),
   Command.withDescription("Unset a secret(s) from the linked Supabase project."),
   Command.withShortDescription("Unset a secret(s) on Supabase"),
@@ -113,4 +123,11 @@ export const secretsUnsetCommand = Command.make("unset", config).pipe(
     runtime: managementApiRuntime(["secrets", "unset"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact({
+    default: "destructive",
+    when: [
+      { flag: "dry-run", impact: "read" },
+      { flag: "all", impact: "destructive" },
+    ],
+  }),
 );

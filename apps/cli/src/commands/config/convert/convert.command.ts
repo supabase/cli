@@ -1,3 +1,5 @@
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { configFlagValidation, configHooks, configOutput } from "../config.delivery.ts";
 import type * as CliCommand from "effect/cli/Command";
 import { Layer } from "effect";
 import { Command, Flag } from "effect/cli";
@@ -6,14 +8,13 @@ import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
-import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { CONVERT_REASONS } from "../../../telemetry/command-telemetry-attributes.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { configConvert } from "./convert.handler.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const CONVERT_TARGETS = ["json", "toml"] as const;
 
@@ -44,14 +45,22 @@ const configConvertRuntimeLayer = Layer.mergeAll(
   commandRuntimeLayer(["config", "convert"]),
 );
 
-const configConvertHandler = (flags: ConfigConvertFlags) =>
-  configConvert(flags).pipe(
-    // The handler rejects `-o/--output` itself with a pointer to `--output-format`.
-    withCommandTelemetry({ flags, config, outputFormats: GLOBAL_OUTPUT_FORMATS }),
-    withJsonErrorHandling,
-  );
+export const configConvertDelivery = {
+  config,
+  handler: configConvert,
+  output: configOutput.convert,
+  hooks: configHooks,
+};
 
 export const configConvertCommand = Command.make("convert", config).pipe(
+  withSearchHints({
+    intents: [
+      "switch config from toml to jsonc",
+      "migrate config.toml to the json config format",
+      "convert config file format",
+    ],
+    keywords: ["toml", "jsonc"],
+  }),
   Command.withDescription(
     "Converts supabase/config.toml to supabase/config.jsonc, carrying comments over, and moves the TOML file to supabase/config.toml.bak. Everyone on the project needs Supabase CLI 3.1.0 or later. With `--to toml`, converts supabase/config.jsonc (or config.json) back to supabase/config.toml and moves the JSON file to a `.bak` backup.",
   ),
@@ -72,7 +81,11 @@ export const configConvertCommand = Command.make("convert", config).pipe(
     },
   ]),
   withPermissions({ operations: [], noApiEffectFlags: ["dry-run", "to", "reason"] }),
-  Command.withHandler(configConvertHandler),
-  Command.provide(configConvertRuntimeLayer),
+  withManagedHandler({
+    ...configConvertDelivery,
+    runtime: { required: Layer.empty, completion: configConvertRuntimeLayer },
+  }),
+  Command.provide(configFlagValidation, { local: true }),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "write", when: [{ flag: "dry-run", impact: "read" }] }),
 );

@@ -18,8 +18,8 @@ import { jsonKindName } from "../../command-internal/html-safe-json.ts";
 export type StoredSigningKeyJwk = Readonly<Record<string, unknown>>;
 
 interface GenSigningKeysConfigPaths {
-  /** Workdir-relative path of the loaded config file, or `supabase/config.toml` when none exists. */
-  readonly configDisplayPath: string;
+  /** Absolute path of the loaded config file, or `supabase/config.toml` when none exists. */
+  readonly configFilePath: string;
   readonly configFormat: "toml" | "json";
   /**
    * `[auth].enabled` from the resolved config (default `true`). The `signing_keys_path` file is
@@ -327,7 +327,7 @@ export const resolveSigningKeysConfigPaths = Effect.fnUntraced(function* <E>(
       Effect.mapError((cause) =>
         onConfigParseError(
           cause._tag === "CliConfigParseError"
-            ? describeConfigParseError(cwd, cause)
+            ? describeConfigParseError(cause)
             : describeConfigLoadFailure(cause),
         ),
       ),
@@ -340,14 +340,14 @@ export const resolveSigningKeysConfigPaths = Effect.fnUntraced(function* <E>(
   const authEnabled = yield* read(CliConfigKeys.auth.enabled);
   const configuredPath = yield* read(CliConfigKeys.auth.signingKeysPath);
 
-  const configDisplayPath = resolvedConfig.hasConfigFile
-    ? path.relative(cwd, resolvedConfig.loaded.path)
+  const configFilePath = resolvedConfig.hasConfigFile
+    ? resolvedConfig.loaded.path
     : path.join("supabase", "config.toml");
   const configFormat = resolvedConfig.hasConfigFile ? resolvedConfig.loaded.format : "toml";
 
   if (Option.isNone(configuredPath) || configuredPath.value.length === 0) {
     return {
-      configDisplayPath,
+      configFilePath,
       configFormat,
       authEnabled,
       signingKeysPath: Option.none(),
@@ -362,7 +362,7 @@ export const resolveSigningKeysConfigPaths = Effect.fnUntraced(function* <E>(
     ? signingKeysPath
     : path.relative(cwd, resolvedPath);
   return {
-    configDisplayPath,
+    configFilePath,
     configFormat,
     authEnabled,
     signingKeysPath: Option.some({

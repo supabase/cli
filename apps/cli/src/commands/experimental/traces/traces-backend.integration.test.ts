@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 import { respondToComplete } from "../../../cli/complete.ts";
@@ -12,7 +12,7 @@ type ResolveInput = Parameters<typeof resolveTracesEnabled>[0] & {
 };
 
 const resolve = ({ env, ...input }: ResolveInput) =>
-  withConfigEnv(env, resolveTracesEnabled(input)).pipe(Effect.provide(BunServices.layer));
+  withConfigEnv(env, resolveTracesEnabled(input)).pipe(Effect.provide(Platform.layer));
 
 const project = Effect.fnUntraced(function* (files: Record<string, string>) {
   const fs = yield* FileSystem.FileSystem;
@@ -53,7 +53,7 @@ describe("resolveTracesEnabled", () => {
         "supabase/config.json": '{"experimental":{"traces":{"enabled":true}}}',
       });
       expect(yield* resolve({ args: ["traces"], cwd: root, env: {} })).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect("reads a true TOML setting and lets explicit env values override it", () =>
@@ -87,7 +87,7 @@ describe("resolveTracesEnabled", () => {
           env: { SUPABASE_EXPERIMENTAL_TRACES_ENABLED: "1" },
         }),
       ).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("ignores an invalid stack setting when reading traces", () =>
@@ -97,7 +97,7 @@ describe("resolveTracesEnabled", () => {
           '[experimental]\nstack = "yes"\n\n[experimental.traces]\nenabled = true\n',
       });
       expect(yield* resolve({ args: ["traces"], cwd: root, env: {} })).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("finds a JSON-only ancestor and respects explicit workdirs", () => {
@@ -116,7 +116,7 @@ describe("resolveTracesEnabled", () => {
       expect(yield* resolve({ args: ["traces", "--workdir", explicit], cwd: child, env: {} })).toBe(
         false,
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect("fails closed for malformed files and types invalid env values", () => {
@@ -131,7 +131,7 @@ describe("resolveTracesEnabled", () => {
         env: { SUPABASE_EXPERIMENTAL_TRACES_ENABLED: "invalid" },
       }).pipe(Effect.flip);
       expect(error).toBeInstanceOf(ExperimentalFeatureFlagError);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect.each([
@@ -179,7 +179,7 @@ describe("resolveTracesEnabled", () => {
       ]);
       expect(enabled).toBe(true);
       expect(completion?.candidates).toContainEqual(expect.objectContaining({ name: "traces" }));
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it("hides the traces command when disabled", () => {

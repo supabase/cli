@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, FileSystem, Path } from "effect";
 import { makeTempHome, runSupabaseEffect, spawnSupabase } from "../../../tests/helpers/cli.ts";
@@ -90,7 +90,7 @@ describe("CLI upgrade notice (#5853)", () => {
       });
       expect(helped.exitCode).toBe(0);
       expect(helped.stderr).toContain("A new version of Supabase CLI is available: v99.99.99");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("a failing command exits non-zero and prints no notice", () =>
@@ -103,7 +103,7 @@ describe("CLI upgrade notice (#5853)", () => {
       });
       expect(exitCode).toBe(1);
       expect(stderr).not.toContain("A new version of Supabase CLI is available");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("keeps the upgrade notice before a native command suggestion", () =>
@@ -127,9 +127,43 @@ describe("CLI upgrade notice (#5853)", () => {
       expect(suppressed.exitCode).toBe(0);
       expect(suppressed.stderr).not.toContain("A new version of Supabase CLI is available");
       expect(suppressed.stderr).toContain("To enable JWT signing keys in your local project:");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
+
+/* chmod 0o555 stops writes only for a non-root user, and not at all on Windows. */
+describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "CLI with an unwritable SUPABASE_HOME (CLI-3555)",
+  () => {
+    it.live("prints the version and one warning instead of crashing", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-readonly-home-e2e-" });
+        yield* Effect.acquireRelease(fs.chmod(parent, 0o555), () =>
+          Effect.orDie(fs.chmod(parent, 0o755)),
+        );
+        const home = path.join(parent, "home");
+
+        const { exitCode, stdout, stderr } = yield* runSupabaseEffect(["--version"], {
+          env: {
+            SUPABASE_HOME: home,
+            SUPABASE_TELEMETRY_DISABLED: undefined,
+            DO_NOT_TRACK: undefined,
+            SUPABASE_DEBUG: undefined,
+            SUPABASE_TELEMETRY_DEBUG: undefined,
+          },
+        });
+
+        expect(exitCode).toBe(0);
+        expect(stdout).toMatch(/^\d+\.\d+\.\d+\S*\n$/);
+        expect(stderr).toBe(
+          `Warning: could not save telemetry state in ${home}; set SUPABASE_TELEMETRY_DISABLED=1 to opt out\n`,
+        );
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
+    );
+  },
+);
 
 /** Only a real pipe whose reader has exited reproduces the broken-pipe write. */
 describe("CLI output to a closed pipe", () => {
@@ -222,6 +256,6 @@ describe("CLI interrupt", () => {
 
       expect(interrupted.exitFailure).toBeUndefined();
       expect(interrupted.exitCode).toBe(130);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { ListenAddress, Stack } from "@supabase/stack/effect";
 import type { StackRuntime } from "./stack-runtime.ts";
 
-/** Printed once after a start or restart leaves a native stack listening on every interface. */
+/** Printed while a native stack listens on every interface. */
 export const WIDE_LISTEN_ADDRESS_WARNING =
   "The stack listens on every network interface (0.0.0.0), so anyone who can reach this machine can reach its public service ports (the API, Studio, the database and the pooler). Studio queries the database without a sign-in, the API accepts the local development keys, and Postgres accepts the database password; use it only on trusted networks.";
 

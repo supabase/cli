@@ -73,7 +73,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_read"], ["branching_production_read"]],
         "x-oauth-scope": "environment:read"
       },
@@ -164,7 +164,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_write"], ["branching_production_write"]],
         "x-oauth-scope": "environment:write"
       },
@@ -245,7 +245,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_delete"], ["branching_production_delete"]],
         "x-oauth-scope": "environment:write"
       }
@@ -328,7 +328,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_write"], ["branching_production_write"]],
         "x-oauth-scope": "environment:write"
       }
@@ -411,7 +411,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_production_write"]],
         "x-oauth-scope": "environment:write"
       }
@@ -494,7 +494,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_write"], ["branching_production_write"]],
         "x-oauth-scope": "environment:write"
       }
@@ -567,7 +567,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_write"], ["branching_production_write"]],
         "x-oauth-scope": "environment:write"
       }
@@ -663,7 +663,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_write"], ["branching_production_write"]],
         "x-oauth-scope": "environment:write",
         "x-scalar-stability": "experimental"
@@ -772,7 +772,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["organization_projects_create"]],
         "x-oauth-scope": "projects:write"
       }
@@ -863,7 +863,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-oauth-scope": "organizations:read",
         "x-scalar-stability": "experimental"
       }
@@ -1077,8 +1077,20 @@
             "name": "target_flow",
             "required": false,
             "in": "query",
+            "description": "Partner sign-in hint sent by ChatGPT",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": ["chatgpt_siwc"]
+            }
+          },
+          {
+            "name": "idp_hint",
+            "required": false,
+            "in": "query",
+            "description": "Partner sign-in hint sent by Claude",
+            "schema": {
+              "type": "string",
+              "enum": ["claude"]
             }
           },
           {
@@ -1636,7 +1648,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["action_runs_read"]],
         "x-oauth-scope": "environment:read"
       }
@@ -1707,7 +1719,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["action_runs_read"]],
         "x-oauth-scope": "environment:read"
       }
@@ -1788,7 +1800,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["action_runs_write"]],
         "x-oauth-scope": "environment:write"
       }
@@ -1859,7 +1871,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["action_runs_read"]],
         "x-oauth-scope": "environment:read"
       }
@@ -2484,7 +2496,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_read"], ["branching_production_read"]],
         "x-oauth-scope": "environment:read"
       },
@@ -2563,7 +2575,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_create"], ["branching_production_create"]],
         "x-oauth-scope": "environment:write"
       },
@@ -2615,7 +2627,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_production_delete"]],
         "x-oauth-scope": "environment:write"
       }
@@ -2685,7 +2697,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_read"], ["branching_production_read"]],
         "x-oauth-scope": "environment:read"
       }
@@ -2750,7 +2762,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["custom_domain_read"]],
         "x-oauth-scope": "domains:read",
         "x-scalar-stability": "experimental"
@@ -2816,7 +2828,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["custom_domain_write"]],
         "x-oauth-scope": "domains:write",
         "x-scalar-stability": "experimental"
@@ -2892,7 +2904,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["custom_domain_write"]],
         "x-oauth-scope": "domains:write",
         "x-scalar-stability": "experimental"
@@ -2958,7 +2970,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["custom_domain_write"]],
         "x-oauth-scope": "domains:write",
         "x-scalar-stability": "experimental"
@@ -3024,7 +3036,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["custom_domain_write"]],
         "x-oauth-scope": "domains:write",
         "x-scalar-stability": "experimental"
@@ -3032,7 +3044,6 @@
     },
     "/v1/projects/{ref}/jit-access": {
       "get": {
-        "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
         "operationId": "v1-get-jit-access-config",
         "parameters": [
           {
@@ -3118,19 +3129,13 @@
           {
             "name": "OAuth scope: database:read",
             "position": "after"
-          },
-          {
-            "name": "Beta",
-            "position": "before"
           }
         ],
         "x-endpoint-owners": ["security", "control-plane"],
         "x-fga-permissions": [["project_admin_read"]],
-        "x-oauth-scope": "database:read",
-        "x-scalar-stability": "experimental"
+        "x-oauth-scope": "database:read"
       },
       "put": {
-        "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
         "operationId": "v1-update-jit-access-config",
         "parameters": [
           {
@@ -3226,16 +3231,11 @@
           {
             "name": "OAuth scope: database:write",
             "position": "after"
-          },
-          {
-            "name": "Beta",
-            "position": "before"
           }
         ],
         "x-endpoint-owners": ["security", "control-plane"],
         "x-fga-permissions": [["project_admin_write"]],
-        "x-oauth-scope": "database:write",
-        "x-scalar-stability": "experimental"
+        "x-oauth-scope": "database:write"
       }
     },
     "/v1/projects/{ref}/network-bans/retrieve": {
@@ -3298,7 +3298,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-networking"],
         "x-fga-permissions": [["database_network_bans_read"]],
         "x-oauth-scope": "projects:read",
         "x-scalar-stability": "experimental"
@@ -3364,7 +3364,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-networking"],
         "x-fga-permissions": [["database_network_bans_read"]],
         "x-oauth-scope": "projects:read",
         "x-scalar-stability": "experimental"
@@ -3433,7 +3433,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-networking"],
         "x-fga-permissions": [["database_network_bans_write"]],
         "x-oauth-scope": "projects:write",
         "x-scalar-stability": "experimental"
@@ -3499,7 +3499,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["database_network_restrictions_read"]],
         "x-oauth-scope": "projects:read",
         "x-scalar-stability": "experimental"
@@ -3573,7 +3573,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["database_network_restrictions_write"]],
         "x-oauth-scope": "projects:write",
         "x-scalar-stability": "experimental"
@@ -3649,7 +3649,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["database_network_restrictions_write"]],
         "x-oauth-scope": "projects:write",
         "x-scalar-stability": "experimental"
@@ -3791,7 +3791,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["project_admin_write"]],
         "x-oauth-scope": "secrets:read",
         "x-scalar-stability": "experimental"
@@ -3865,7 +3865,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["project_admin_write"]],
         "x-oauth-scope": "secrets:write",
         "x-scalar-stability": "experimental"
@@ -3926,7 +3926,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "data-api"],
         "x-fga-permissions": [
           ["data_api_config_read"],
           ["data_api_config_read", "data_api_config_secret_read"]
@@ -3997,7 +3997,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "data-api"],
         "x-fga-permissions": [["data_api_config_write"]],
         "x-oauth-scope": "rest:write"
       }
@@ -4112,7 +4112,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra", "dev-workflows"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["project_admin_write"]],
         "x-oauth-scope": "projects:write"
       },
@@ -4433,7 +4433,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["database_ssl_config_read"]],
         "x-oauth-scope": "database:read",
         "x-scalar-stability": "experimental"
@@ -4507,7 +4507,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["database_ssl_config_write"]],
         "x-oauth-scope": "database:write",
         "x-scalar-stability": "experimental"
@@ -4579,7 +4579,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["control-plane", "cli"],
         "x-fga-permissions": [["database_read"]],
         "x-oauth-scope": "database:read"
       }
@@ -4659,7 +4659,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["vanity_subdomain_read"]],
         "x-oauth-scope": "domains:read",
         "x-scalar-stability": "experimental"
@@ -4716,7 +4716,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["vanity_subdomain_write"]],
         "x-oauth-scope": "domains:write",
         "x-scalar-stability": "experimental"
@@ -4807,7 +4807,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["vanity_subdomain_write"]],
         "x-oauth-scope": "domains:write",
         "x-scalar-stability": "experimental"
@@ -4898,7 +4898,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-networking", "control-plane"],
         "x-fga-permissions": [["vanity_subdomain_write"]],
         "x-oauth-scope": "domains:write",
         "x-scalar-stability": "experimental"
@@ -4974,7 +4974,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "managed-postgres"],
         "x-fga-permissions": [["project_admin_write", "database_write"]],
         "x-oauth-scope": "projects:write",
         "x-scalar-stability": "experimental"
@@ -5040,7 +5040,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "managed-postgres"],
         "x-fga-permissions": [["project_admin_read", "database_read"]],
         "x-oauth-scope": "projects:read",
         "x-scalar-stability": "experimental"
@@ -5115,7 +5115,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "managed-postgres"],
         "x-fga-permissions": [["project_admin_read", "database_read"]],
         "x-oauth-scope": "projects:read",
         "x-scalar-stability": "experimental"
@@ -5176,7 +5176,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra", "support-tooling"],
+        "x-endpoint-owners": ["control-plane", "managed-postgres", "support-tooling"],
         "x-fga-permissions": [["database_readonly_config_read"]],
         "x-oauth-scope": "database:read"
       }
@@ -5229,7 +5229,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra", "support-tooling"],
+        "x-endpoint-owners": ["control-plane", "managed-postgres", "support-tooling"],
         "x-fga-permissions": [["database_readonly_config_write"]],
         "x-oauth-scope": "database:write"
       }
@@ -5308,7 +5308,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "managed-postgres"],
         "x-fga-permissions": [["infra_read_replicas_write"]],
         "x-scalar-stability": "experimental"
       }
@@ -5372,7 +5372,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "managed-postgres"],
         "x-fga-permissions": [["infra_read_replicas_write"]],
         "x-scalar-stability": "experimental"
       }
@@ -5480,7 +5480,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["project_admin_read"]],
         "x-oauth-scope": "projects:read"
       }
@@ -6364,7 +6364,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-compute", "control-plane"],
         "x-fga-permissions": [["project_admin_write"]],
         "x-oauth-scope": "projects:write"
       }
@@ -6414,7 +6414,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["platform-compute", "control-plane"],
         "x-fga-permissions": [["project_admin_write"]],
         "x-oauth-scope": "projects:write"
       }
@@ -6471,7 +6471,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["project_admin_read"]],
         "x-oauth-scope": "projects:read"
       },
@@ -6529,7 +6529,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["project_admin_write"]],
         "x-oauth-scope": "projects:write"
       }
@@ -6579,7 +6579,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["project_admin_write"]],
         "x-oauth-scope": "projects:write"
       }
@@ -6925,6 +6925,69 @@
         "x-endpoint-owners": ["control-plane"],
         "x-fga-permissions": [["organization_admin_write", "project_admin_write"]],
         "x-internal": true
+      }
+    },
+    "/v1/projects/{ref}/oauth/token": {
+      "post": {
+        "description": "RFC 8693 token exchange (`urn:ietf:params:oauth:grant-type:token-exchange`). Trades a Vercel Integrations OIDC token for a short-lived JWT signed with the project key, which project services such as Auth admin and Edge Functions accept. Needs no client credentials: the subject token is the credential. Use `/v1/oauth/token` for Management API tokens.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v1-exchange-project-token",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectOAuthTokenBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOAuthTokenResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden action"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "summary": "Exchange a workload token for a short-lived project JWT",
+        "tags": ["OAuth"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["auth", "control-plane"],
+        "x-internal": true,
+        "x-scalar-stability": "experimental"
       }
     },
     "/v1/projects/{ref}/advisors/performance": {
@@ -7469,9 +7532,9 @@
         "x-fga-permissions": [["analytics_usage_read"]]
       }
     },
-    "/v1/projects/{ref}/analytics/endpoints/metrics": {
+    "/v1/projects/{ref}/analytics/metrics": {
       "get": {
-        "description": "Prometheus scrape endpoint. Returns metrics of a customer project in the Prometheus open exposition format.",
+        "description": "This Prometheus scrape endpoint returns the metrics of a project in the Prometheus or OpenMetrics text format. It accepts a Management API access token.\n\nUse a scoped access token with **Logs** set to **Read only**. By default, this endpoint accepts up to 10 requests per minute for each user and project. All the scrape jobs that use your tokens for the same project share this limit, so keep the scrapes of one project at 10 requests per minute or fewer.\n\nWithout `instance_id`, the response contains the metrics of the primary database. Set `instance_id` to the project ref for the primary database, or to the identifier of an active read replica of the project. Any other value returns a 404.\n\nThe endpoint returns the full set of metrics on each request, so scrape once per minute.\n\nExample Prometheus scrape configuration:\n\n```yaml\nscrape_configs:\n  - job_name: supabase\n    scrape_interval: 60s\n    scrape_timeout: 15s\n    scheme: https\n    metrics_path: /v1/projects/YOUR_PROJECT_REF/analytics/metrics\n    authorization:\n      type: Bearer\n      credentials: 'YOUR_ACCESS_TOKEN'\n    static_configs:\n      - targets: ['api.supabase.com:443']\n  # To scrape a read replica, uncomment this job:\n  # - job_name: supabase-read-replica\n  #   scrape_interval: 60s\n  #   scrape_timeout: 15s\n  #   scheme: https\n  #   metrics_path: /v1/projects/YOUR_PROJECT_REF/analytics/metrics\n  #   params:\n  #     instance_id: ['YOUR_READ_REPLICA_ID']\n  #   authorization:\n  #     type: Bearer\n  #     credentials: 'YOUR_ACCESS_TOKEN'\n  #   static_configs:\n  #     - targets: ['api.supabase.com:443']\n```\n\nReplace `YOUR_PROJECT_REF` with your project ref, and `YOUR_ACCESS_TOKEN` with your token.\n\nThe request to the project times out after 10 seconds, so set `scrape_timeout` to more than 10 seconds.\n\nTo scrape a read replica, uncomment the `supabase-read-replica` job and replace `YOUR_READ_REPLICA_ID` with the identifier of the read replica. The job sends it as the `instance_id` query parameter.\n\nFor setup guides and dashboards, see the [Metrics API documentation](https://supabase.com/docs/guides/observability/metrics).",
         "operationId": "v1-scrape-project-metrics",
         "parameters": [
           {
@@ -7484,6 +7547,15 @@
               "maxLength": 20,
               "pattern": "^[a-z]+$",
               "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "instance_id",
+            "required": false,
+            "in": "query",
+            "description": "Identifier of the instance to scrape, either the project ref/primary database identifier or a read replica identifier. Defaults to the project ref.",
+            "schema": {
               "type": "string"
             }
           }
@@ -7513,6 +7585,9 @@
           "403": {
             "description": "Forbidden action"
           },
+          "404": {
+            "description": "`instance_id` is not the project ref or an active read replica of the project"
+          },
           "429": {
             "description": "Rate limit exceeded"
           },
@@ -7526,6 +7601,88 @@
           }
         ],
         "summary": "Scrape a project's metrics",
+        "tags": ["Analytics"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: analytics:read",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["observability"],
+        "x-fga-permissions": [["analytics_logs_read"]],
+        "x-oauth-scope": "analytics:read"
+      }
+    },
+    "/v1/projects/{ref}/analytics/endpoints/metrics": {
+      "get": {
+        "deprecated": true,
+        "description": "This path is deprecated. Use `GET /v1/projects/{ref}/analytics/metrics` instead. Both paths return the same response and share one rate limit.",
+        "operationId": "v1-scrape-project-metrics-legacy",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "instance_id",
+            "required": false,
+            "in": "query",
+            "description": "Identifier of the instance to scrape, either the project ref/primary database identifier or a read replica identifier. Defaults to the project ref.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prometheus / OpenMetrics text exposition",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/openmetrics-text": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Project must be active and healthy, or metrics are not available for this project"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden action"
+          },
+          "404": {
+            "description": "`instance_id` is not the project ref or an active read replica of the project"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          },
+          "500": {
+            "description": "Failed to fetch project's metrics"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Scrape a project's metrics (deprecated path)",
         "tags": ["Analytics"],
         "x-badges": [
           {
@@ -7608,7 +7765,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["cli"],
         "x-fga-permissions": [["database_write"]],
         "x-oauth-scope": "database:write",
         "x-scalar-stability": "experimental"
@@ -7672,7 +7829,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["cli"],
         "x-fga-permissions": [["database_write"]],
         "x-oauth-scope": "database:write",
         "x-scalar-stability": "experimental"
@@ -7733,7 +7890,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["database_migrations_read"]],
         "x-oauth-scope": "database:read"
       },
@@ -7803,7 +7960,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["database_migrations_write"]],
         "x-oauth-scope": "database:write"
       },
@@ -7873,7 +8030,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["database_migrations_write"]],
         "x-oauth-scope": "database:write"
       },
@@ -7935,7 +8092,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["database_migrations_write"]],
         "x-oauth-scope": "database:write"
       }
@@ -8005,7 +8162,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["database_migrations_read"]],
         "x-oauth-scope": "database:read"
       },
@@ -8076,7 +8233,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["database_migrations_write"]],
         "x-oauth-scope": "database:write"
       }
@@ -8272,7 +8429,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane"],
         "x-fga-permissions": [["database_webhooks_config_write"]],
         "x-oauth-scope": "database:write",
         "x-scalar-stability": "experimental"
@@ -8402,7 +8559,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "managed-postgres"],
         "x-fga-permissions": [["database_config_write"]],
         "x-oauth-scope": "database:write"
       }
@@ -9095,6 +9252,15 @@
             }
           },
           {
+            "name": "source_sha256",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "44c691990518d25498f0fd80cf6631ecf2b58eb9c5eb2a087dd1688f2904dac7",
+              "type": "string"
+            }
+          },
+          {
             "name": "ezbr_sha256",
             "required": false,
             "in": "query",
@@ -9338,6 +9504,16 @@
               "example": false,
               "type": "string"
             }
+          },
+          {
+            "name": "forceBundle",
+            "required": false,
+            "in": "query",
+            "description": "forces bundle generation regardless of source changes\n\nTruthy values: `true`, `1`, `yes`, `on`, `y`, `enabled`\n\nFalsy values: `false`, `0`, `no`, `off`, `n`, `disabled`",
+            "schema": {
+              "example": false,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -9553,6 +9729,15 @@
             "in": "query",
             "schema": {
               "example": "import_map.json",
+              "type": "string"
+            }
+          },
+          {
+            "name": "source_sha256",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "44c691990518d25498f0fd80cf6631ecf2b58eb9c5eb2a087dd1688f2904dac7",
               "type": "string"
             }
           },
@@ -9870,7 +10055,7 @@
         ],
         "summary": "Get database disk attributes",
         "tags": ["Projects"],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["infra_disk_config_read"]]
       },
       "post": {
@@ -9934,7 +10119,7 @@
         ],
         "summary": "Modify database disk",
         "tags": ["Projects"],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["infra_disk_config_write"]]
       }
     },
@@ -9987,7 +10172,7 @@
         ],
         "summary": "Get disk utilization",
         "tags": ["Projects"],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["infra_disk_config_read"]]
       }
     },
@@ -10040,7 +10225,7 @@
         ],
         "summary": "Gets project disk autoscale config",
         "tags": ["Projects"],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["infra_disk_config_read"]]
       }
     },
@@ -10211,7 +10396,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["managed-postgres", "control-plane"],
         "x-fga-permissions": [["database_read"]],
         "x-oauth-scope": "database:read"
       }
@@ -10274,7 +10459,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["database_pooling_config_read"]],
         "x-oauth-scope": "database:read"
       },
@@ -10342,7 +10527,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["database_pooling_config_write"]],
         "x-oauth-scope": "database:write"
       }
@@ -10402,7 +10587,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["managed-postgres", "control-plane"],
         "x-fga-permissions": [["database_config_read"]],
         "x-oauth-scope": "database:read"
       },
@@ -10470,7 +10655,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["managed-postgres", "control-plane"],
         "x-fga-permissions": [["database_config_write"]],
         "x-oauth-scope": "database:write"
       },
@@ -10538,7 +10723,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["managed-postgres", "control-plane"],
         "x-fga-permissions": [["database_config_write"]],
         "x-oauth-scope": "database:write"
       }
@@ -11122,7 +11307,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["backups_read"]],
         "x-oauth-scope": "database:read"
       }
@@ -11192,7 +11377,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["backups_write"]],
         "x-oauth-scope": "database:write"
       }
@@ -11259,7 +11444,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["backups_write"]],
         "x-internal": true,
         "x-oauth-scope": "database:write"
@@ -11327,7 +11512,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["backups_read"]],
         "x-internal": true,
         "x-oauth-scope": "database:read"
@@ -11388,7 +11573,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["backups_write"]],
         "x-internal": true,
         "x-oauth-scope": "database:write"
@@ -11467,7 +11652,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["backups_read"]],
         "x-oauth-scope": "database:read"
       },
@@ -11557,7 +11742,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["backups_write"]],
         "x-oauth-scope": "database:write"
       }
@@ -11617,7 +11802,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["managed-postgres"],
         "x-fga-permissions": [["backups_write"]],
         "x-internal": true,
         "x-oauth-scope": "database:write"
@@ -15547,7 +15732,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_create"], ["branching_production_create"]],
         "x-oauth-scope": "environment:write"
       }
@@ -15626,7 +15811,7 @@
             "position": "before"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "infra"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [
           [
             "database_config_read",
@@ -18396,7 +18581,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["dev-workflows"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["branching_development_write"], ["branching_production_write"]],
         "x-oauth-scope": "environment:write",
         "x-scalar-stability": "experimental"
@@ -18564,7 +18749,7 @@
             }
           },
           "402": {
-            "description": "This feature requires the Team, or Enterprise organization plan.",
+            "description": "This feature requires the Enterprise organization plan.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18601,14 +18786,14 @@
         ],
         "summary": "Lists pending organization invitations",
         "tags": ["Organizations Members Invitations"],
-        "x-allowed-plans": ["Team", "Enterprise"],
+        "x-allowed-plans": ["Enterprise"],
         "x-badges": [
           {
             "name": "OAuth scope: organizations:read",
             "position": "after"
           },
           {
-            "name": "Only available on Team, Enterprise",
+            "name": "Only available on Enterprise",
             "position": "before"
           }
         ],
@@ -18664,7 +18849,7 @@
             }
           },
           "402": {
-            "description": "This feature requires the Team, or Enterprise organization plan.",
+            "description": "This feature requires the Enterprise organization plan.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18711,14 +18896,14 @@
         ],
         "summary": "Creates organization invitations",
         "tags": ["Organizations Members Invitations"],
-        "x-allowed-plans": ["Team", "Enterprise"],
+        "x-allowed-plans": ["Enterprise"],
         "x-badges": [
           {
             "name": "OAuth scope: organizations:write",
             "position": "after"
           },
           {
-            "name": "Only available on Team, Enterprise",
+            "name": "Only available on Enterprise",
             "position": "before"
           }
         ],
@@ -18774,7 +18959,7 @@
             }
           },
           "402": {
-            "description": "This feature requires the Team, or Enterprise organization plan.",
+            "description": "This feature requires the Enterprise organization plan.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18821,14 +19006,14 @@
         ],
         "summary": "Deletes organization invitations by email",
         "tags": ["Organizations Members Invitations"],
-        "x-allowed-plans": ["Team", "Enterprise"],
+        "x-allowed-plans": ["Enterprise"],
         "x-badges": [
           {
             "name": "OAuth scope: organizations:write",
             "position": "after"
           },
           {
-            "name": "Only available on Team, Enterprise",
+            "name": "Only available on Enterprise",
             "position": "before"
           }
         ],
@@ -19022,7 +19207,7 @@
             }
           },
           "402": {
-            "description": "This feature requires the Team, or Enterprise organization plan.",
+            "description": "This feature requires the Enterprise organization plan.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19069,14 +19254,14 @@
         ],
         "summary": "Assign or change an organization member role",
         "tags": ["Organizations"],
-        "x-allowed-plans": ["Team", "Enterprise"],
+        "x-allowed-plans": ["Enterprise"],
         "x-badges": [
           {
             "name": "OAuth scope: organizations:write",
             "position": "after"
           },
           {
-            "name": "Only available on Team, Enterprise",
+            "name": "Only available on Enterprise",
             "position": "before"
           }
         ],
@@ -19436,7 +19621,7 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["control-plane", "dev-workflows"],
+        "x-endpoint-owners": ["control-plane", "platform-compute"],
         "x-fga-permissions": [["organization_projects_read"]],
         "x-oauth-scope": "projects:read"
       }
@@ -19523,10 +19708,702 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra"],
+        "x-endpoint-owners": ["platform-compute"],
         "x-fga-permissions": [["organization_admin_read"]],
         "x-internal": true,
         "x-oauth-scope": "organizations:read"
+      }
+    },
+    "/v2/organizations/{slug}/billing/subscription": {
+      "get": {
+        "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-get-organization-billing-subscription",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "description": "Organization slug",
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "example": "tsrqponmlkjihgfedcba",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2GetBillingSubscriptionResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Organization not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the billing subscription of an organization",
+        "tags": ["Billing"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: organizations:read",
+            "position": "after"
+          },
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["billing"],
+        "x-fga-permissions": [["billing_read"]],
+        "x-oauth-scope": "organizations:read",
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/organizations/{slug}/billing/invoices": {
+      "get": {
+        "description": "Returns the invoices of an organization, newest first, optionally restricted to an invoice date range. Drafts are not listed.\n\nUse `page[offset]` and `page[limit]` to navigate pages.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-list-organization-invoices",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "description": "Organization slug",
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "example": "tsrqponmlkjihgfedcba",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "properties": {
+                "offset": {
+                  "description": "Offset for offset-based pagination.\n\nOffset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend.",
+                  "default": "0",
+                  "type": "string",
+                  "pattern": "^\\d+$"
+                },
+                "limit": {
+                  "description": "Up to how many records to return.",
+                  "default": "20",
+                  "type": "string",
+                  "pattern": "^\\d+$"
+                }
+              },
+              "type": "object"
+            },
+            "style": "deepObject"
+          },
+          {
+            "name": "start_at",
+            "required": false,
+            "in": "query",
+            "description": "Only invoices with an invoice date at or after this ISO 8601 timestamp with offset.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "example": "2026-01-01T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "end_at",
+            "required": false,
+            "in": "query",
+            "description": "Only invoices with an invoice date before this ISO 8601 timestamp with offset.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "example": "2027-01-01T00:00:00Z",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ListOrganizationInvoicesResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Organization not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the invoices of an organization",
+        "tags": ["Billing"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: organizations:read",
+            "position": "after"
+          },
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["billing"],
+        "x-fga-permissions": [["billing_read"]],
+        "x-oauth-scope": "organizations:read",
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/organizations/{slug}/usage/meters/{meter}": {
+      "get": {
+        "description": "Returns the usage of one meter over a window of at most 60 days, as a summary and as hourly, daily or weekly buckets, each split by variant and by the breakdown of the meter.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-get-organization-usage-meter",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "description": "Organization slug",
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "example": "tsrqponmlkjihgfedcba",
+              "type": "string"
+            }
+          },
+          {
+            "name": "meter",
+            "required": true,
+            "in": "path",
+            "description": "Usage meter identifier from the usage meter catalog.",
+            "schema": {
+              "example": "replica_compute_hours",
+              "type": "string",
+              "enum": [
+                "compute_hours",
+                "replica_compute_hours",
+                "branching_compute_hours",
+                "active_compute_minutes",
+                "disk_size_provisioned",
+                "disk_iops_provisioned",
+                "disk_throughput_provisioned",
+                "database_size",
+                "storage_size",
+                "image_transformations",
+                "egress",
+                "custom_domains",
+                "ipv4_addresses",
+                "realtime_peak_connections",
+                "realtime_messages",
+                "function_invocations",
+                "monthly_active_users",
+                "auth_mfa_phone",
+                "auth_mfa_web_authn",
+                "point_in_time_recovery",
+                "log_drains",
+                "log_drain_events",
+                "logs_ingested",
+                "logs_queried",
+                "pipelines",
+                "pipeline_data_transfer"
+              ]
+            }
+          },
+          {
+            "name": "start_at",
+            "required": true,
+            "in": "query",
+            "description": "Start of the usage window, inclusive, as an ISO 8601 timestamp with offset. Rounded down to the hour. At most 60 days before `end_at`.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "example": "2026-12-01T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "end_at",
+            "required": true,
+            "in": "query",
+            "description": "End of the usage window, exclusive, as an ISO 8601 timestamp with offset. Rounded up to the hour.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "example": "2026-12-14T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "project_refs",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated project refs to restrict usage to. Accepts up to 50. Branches are matched on their own ref, not their parent's. Defaults to the whole organization, which needs an organization role: members with only project roles must name their projects or branches of them.",
+            "schema": {
+              "example": "abcdefghijklmnopqrst,uvwxyzabcdefghijklmn",
+              "type": "string"
+            }
+          },
+          {
+            "name": "variants",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated variants of the meter to restrict usage to, as listed for the meter in the usage meter catalog. Defaults to every variant.",
+            "schema": {
+              "example": "large,xlarge",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2GetOrganizationUsageMeterResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid window, a variant that does not belong to the meter, or more usage than one request can read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Organization not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the usage of a meter for an organization",
+        "tags": ["Usage"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: organizations:read",
+            "position": "after"
+          },
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["billing"],
+        "x-fga-permissions": [
+          ["billing_read"],
+          ["organization_admin_read", "analytics_usage_read"]
+        ],
+        "x-oauth-scope": "organizations:read",
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/organizations/{slug}/usage/meters/{meter}/top-projects": {
+      "get": {
+        "description": "Returns the projects of an organization ranked by their usage of one meter over a window of at most 60 days, highest first, each split by variant and by the breakdown of the meter. Branches are ranked on their own.\n\nUse `page[after]` and `page[before]` to navigate pages and `page[size]` to control the number of projects returned per page.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-list-organization-usage-meter-top-projects",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "description": "Organization slug",
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "example": "tsrqponmlkjihgfedcba",
+              "type": "string"
+            }
+          },
+          {
+            "name": "meter",
+            "required": true,
+            "in": "path",
+            "description": "Usage meter identifier from the usage meter catalog.",
+            "schema": {
+              "example": "replica_compute_hours",
+              "type": "string",
+              "enum": [
+                "compute_hours",
+                "replica_compute_hours",
+                "branching_compute_hours",
+                "active_compute_minutes",
+                "disk_size_provisioned",
+                "disk_iops_provisioned",
+                "disk_throughput_provisioned",
+                "database_size",
+                "storage_size",
+                "image_transformations",
+                "egress",
+                "custom_domains",
+                "ipv4_addresses",
+                "realtime_peak_connections",
+                "realtime_messages",
+                "function_invocations",
+                "monthly_active_users",
+                "auth_mfa_phone",
+                "auth_mfa_web_authn",
+                "point_in_time_recovery",
+                "log_drains",
+                "log_drain_events",
+                "logs_ingested",
+                "logs_queried",
+                "pipelines",
+                "pipeline_data_transfer"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "properties": {
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "size": {
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 20.",
+                  "example": "10",
+                  "default": "20",
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                }
+              },
+              "type": "object"
+            },
+            "style": "deepObject"
+          },
+          {
+            "name": "start_at",
+            "required": true,
+            "in": "query",
+            "description": "Start of the usage window, inclusive, as an ISO 8601 timestamp with offset. Rounded down to the hour. At most 60 days before `end_at`.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "example": "2026-12-01T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "end_at",
+            "required": true,
+            "in": "query",
+            "description": "End of the usage window, exclusive, as an ISO 8601 timestamp with offset. Rounded up to the hour.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "example": "2026-12-14T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "project_refs",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated project refs to restrict usage to. Accepts up to 50. Branches are matched on their own ref, not their parent's. Defaults to the whole organization, which needs an organization role: members with only project roles must name their projects or branches of them.",
+            "schema": {
+              "example": "abcdefghijklmnopqrst,uvwxyzabcdefghijklmn",
+              "type": "string"
+            }
+          },
+          {
+            "name": "variants",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated variants of the meter to restrict usage to, as listed for the meter in the usage meter catalog. Defaults to every variant.",
+            "schema": {
+              "example": "large,xlarge",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ListOrganizationUsageMeterTopProjectsResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid window or cursor, a variant that does not belong to the meter, or more usage than one request can read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Organization not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the projects with the most usage of a meter",
+        "tags": ["Usage"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: organizations:read",
+            "position": "after"
+          },
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["billing"],
+        "x-fga-permissions": [
+          ["billing_read"],
+          ["organization_admin_read", "analytics_usage_read"]
+        ],
+        "x-oauth-scope": "organizations:read",
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/public/usage-meter-catalog": {
+      "get": {
+        "description": "Returns the definition of every usage meter: unit, aggregation semantics, variants, breakdown and docs link. The catalog describes usage only. It holds no prices or quotas.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-get-usage-meter-catalog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageMeterCatalogResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get the usage meter catalog",
+        "tags": ["Usage"],
+        "x-badges": [
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["billing"],
+        "x-scalar-stability": "experimental"
       }
     },
     "/v2/projects/{ref}/webhooks/endpoints": {
@@ -36392,6 +37269,10 @@
           "ref": {
             "type": "string"
           },
+          "region": {
+            "type": "string",
+            "description": "Region of the branch database."
+          },
           "postgres_version": {
             "type": "string"
           },
@@ -36444,6 +37325,7 @@
         },
         "required": [
           "ref",
+          "region",
           "postgres_version",
           "postgres_engine",
           "release_channel",
@@ -36513,6 +37395,10 @@
           },
           "parent_project_ref": {
             "type": "string"
+          },
+          "region": {
+            "type": "string",
+            "description": "Region of the branch database."
           },
           "is_default": {
             "type": "boolean"
@@ -36602,6 +37488,7 @@
           "name",
           "project_ref",
           "parent_project_ref",
+          "region",
           "is_default",
           "persistent",
           "status",
@@ -37119,7 +38006,7 @@
                     },
                     "provider": {
                       "type": "string",
-                      "enum": ["AWS", "AWS_K8S", "AWS_NIMBUS"]
+                      "enum": ["AWS", "AWS_K8S", "AWS_NIMBUS", "AWS_SPARK"]
                     },
                     "status": {
                       "type": "string",
@@ -37192,7 +38079,7 @@
                     },
                     "provider": {
                       "type": "string",
-                      "enum": ["AWS", "AWS_K8S", "AWS_NIMBUS"]
+                      "enum": ["AWS", "AWS_K8S", "AWS_NIMBUS", "AWS_SPARK"]
                     },
                     "status": {
                       "type": "string",
@@ -37559,7 +38446,8 @@
             "type": "string"
           },
           "primary_email": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "username": {
             "type": "string"
@@ -37706,6 +38594,30 @@
           "updated_at"
         ]
       },
+      "ActionRunApiError": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": ["clone", "pull", "health", "configure", "migrate", "seed", "deploy"]
+          },
+          "method": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "status_code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 599,
+            "description": "HTTP status code of the response, or 0 if the request timed out"
+          }
+        },
+        "required": ["step", "method", "path", "status_code"]
+      },
       "UpdateRunStatusBody": {
         "type": "object",
         "properties": {
@@ -37741,28 +38653,7 @@
             "maxItems": 200,
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "step": {
-                  "type": "string",
-                  "enum": ["clone", "pull", "health", "configure", "migrate", "seed", "deploy"]
-                },
-                "method": {
-                  "type": "string",
-                  "maxLength": 16
-                },
-                "path": {
-                  "type": "string",
-                  "maxLength": 512
-                },
-                "status_code": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 599,
-                  "description": "HTTP status code of the response, or 0 if the request timed out"
-                }
-              },
-              "required": ["step", "method", "path", "status_code"]
+              "$ref": "#/components/schemas/ActionRunApiError"
             },
             "description": "Management API errors of the run so far. For each step whose status is in the request, these replace its stored errors, or clear them if none are listed. Errors of a step without a status in the request are ignored."
           }
@@ -39076,6 +39967,28 @@
                     "type": {
                       "type": "string",
                       "enum": ["table_using_reg_type"]
+                    },
+                    "schema_name": {
+                      "type": "string"
+                    },
+                    "table_name": {
+                      "type": "string"
+                    },
+                    "column_name": {
+                      "type": "string"
+                    },
+                    "type_name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "schema_name", "table_name", "column_name", "type_name"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["table_using_aclitem_type"]
                     },
                     "schema_name": {
                       "type": "string"
@@ -41976,7 +42889,10 @@
           "jwks_url": {
             "type": "string"
           },
-          "custom_jwks": {}
+          "custom_jwks": {
+            "deprecated": true,
+            "description": "Deprecated: has no effect. Signing keys are only resolved from `jwks_url` or `oidc_issuer_url`."
+          }
         },
         "example": {
           "oidc_issuer_url": "https://login.acme.com",
@@ -42003,6 +42919,8 @@
             "nullable": true
           },
           "custom_jwks": {
+            "deprecated": true,
+            "description": "Deprecated: has no effect. Signing keys are only resolved from `jwks_url` or `oidc_issuer_url`.",
             "nullable": true
           },
           "resolved_jwks": {
@@ -42381,6 +43299,59 @@
           }
         },
         "required": ["token", "token_alias", "expires_at", "created_at", "created_by"]
+      },
+      "ProjectOAuthTokenBody": {
+        "type": "object",
+        "properties": {
+          "grant_type": {
+            "description": "Must be urn:ietf:params:oauth:grant-type:token-exchange.",
+            "type": "string"
+          },
+          "subject_token": {
+            "description": "Token to exchange. Beta - accepts Vercel Integrations OIDC tokens.",
+            "type": "string"
+          },
+          "subject_token_type": {
+            "description": "Accepted values depend on the issuer. Vercel Integrations uses urn:ietf:params:oauth:token-type:jwt.",
+            "type": "string"
+          },
+          "requested_token_type": {
+            "description": "Only urn:ietf:params:oauth:token-type:access_token is supported.",
+            "type": "string"
+          },
+          "audience": {
+            "description": "When given, must equal the project ref in the path.",
+            "type": "string"
+          }
+        },
+        "example": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+          "subject_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
+          "subject_token_type": "urn:ietf:params:oauth:token-type:jwt"
+        }
+      },
+      "ProjectOAuthTokenResponse_Output": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "description": "JWT signed with the project key."
+          },
+          "issued_token_type": {
+            "type": "string",
+            "enum": ["urn:ietf:params:oauth:token-type:access_token"]
+          },
+          "token_type": {
+            "type": "string",
+            "enum": ["Bearer"]
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["access_token", "issued_token_type", "token_type", "expires_in"]
       },
       "V1ProjectAdvisorsResponse_Output": {
         "type": "object",
@@ -43630,6 +44601,9 @@
           },
           "ezbr_sha256": {
             "type": "string"
+          },
+          "source_sha256": {
+            "type": "string"
           }
         },
         "required": ["id", "slug", "name", "status", "version", "created_at", "updated_at"]
@@ -43703,6 +44677,9 @@
             },
             "ezbr_sha256": {
               "type": "string"
+            },
+            "source_sha256": {
+              "type": "string"
             }
           },
           "required": ["id", "slug", "name", "status", "version"]
@@ -43770,6 +44747,9 @@
                   "type": "string"
                 },
                 "ezbr_sha256": {
+                  "type": "string"
+                },
+                "source_sha256": {
                   "type": "string"
                 }
               },
@@ -43871,6 +44851,9 @@
           },
           "ezbr_sha256": {
             "type": "string"
+          },
+          "source_sha256": {
+            "type": "string"
           }
         },
         "required": ["id", "slug", "name", "status", "version"]
@@ -43921,6 +44904,9 @@
             "type": "string"
           },
           "ezbr_sha256": {
+            "type": "string"
+          },
+          "source_sha256": {
             "type": "string"
           }
         },
@@ -46291,6 +47277,7 @@
                       "infra_compute_size": {
                         "type": "string",
                         "enum": [
+                          "spark",
                           "pico",
                           "nano",
                           "micro",
@@ -46501,6 +47488,10 @@
               "project_not_found",
               "project_privatelink_disabled",
               "project_transfer_disabled",
+              "usage_meter_variant_invalid",
+              "usage_time_range_invalid",
+              "usage_query_too_large",
+              "usage_time_range_too_long",
               "delivery_not_found",
               "endpoint_disabled",
               "endpoint_event_type_not_subscribed",
@@ -50154,7 +51145,8 @@
                       "type": "string"
                     },
                     "description": {
-                      "type": "string"
+                      "type": "string",
+                      "nullable": true
                     },
                     "config": {
                       "anyOf": [
@@ -50622,7 +51614,8 @@
                     "type": "string"
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "nullable": true
                   },
                   "config": {
                     "anyOf": [
@@ -51541,6 +52534,10 @@
                     "type": "string",
                     "description": "Ref of the project it branches from."
                   },
+                  "region": {
+                    "type": "string",
+                    "description": "Region of the branch database."
+                  },
                   "is_default": {
                     "type": "boolean",
                     "description": "Whether this is the default branch of the project."
@@ -51577,6 +52574,7 @@
                   "name",
                   "project_ref",
                   "parent_project_ref",
+                  "region",
                   "is_default",
                   "persistent",
                   "with_data",
@@ -54254,6 +55252,10 @@
                   "project_not_found",
                   "project_privatelink_disabled",
                   "project_transfer_disabled",
+                  "usage_meter_variant_invalid",
+                  "usage_time_range_invalid",
+                  "usage_query_too_large",
+                  "usage_time_range_too_long",
                   "delivery_not_found",
                   "endpoint_disabled",
                   "endpoint_event_type_not_subscribed",
@@ -54596,7 +55598,7 @@
                     "role": {
                       "type": "string",
                       "enum": ["owner", "administrator", "developer", "read-only", "no-access"],
-                      "description": "Role name to assign. Must be on an Enterprise plan to use the read-only or no-access roles. no-access grants no project visibility until project-scoped roles are assigned separately.",
+                      "description": "Role name to assign. The read-only and no-access roles are only available on eligible plans. no-access grants no organization-wide permissions and no project visibility until project-scoped roles are assigned separately.",
                       "example": "developer"
                     },
                     "projects": {
@@ -54697,6 +55699,10 @@
                   "project_not_found",
                   "project_privatelink_disabled",
                   "project_transfer_disabled",
+                  "usage_meter_variant_invalid",
+                  "usage_time_range_invalid",
+                  "usage_query_too_large",
+                  "usage_time_range_too_long",
                   "delivery_not_found",
                   "endpoint_disabled",
                   "endpoint_event_type_not_subscribed",
@@ -55229,6 +56235,7 @@
                           "infra_compute_size": {
                             "type": "string",
                             "enum": [
+                              "spark",
                               "pico",
                               "nano",
                               "micro",
@@ -55555,6 +56562,1505 @@
                     }
                   },
                   "required": ["window", "current_window", "next_windows"]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
+      "V2GetBillingSubscriptionResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Resource type.",
+                "enum": ["billing_subscription"]
+              },
+              "id": {
+                "type": "string",
+                "description": "Organization slug.",
+                "example": "my-org"
+              },
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "billing_cycle": {
+                    "type": "object",
+                    "properties": {
+                      "start": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                        "description": "Start of the current billing cycle."
+                      },
+                      "end": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                        "description": "End of the current billing cycle."
+                      }
+                    },
+                    "required": ["start", "end"]
+                  },
+                  "plan": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "enum": ["free", "pro", "team", "enterprise", "platform"],
+                        "description": "Plan identifier.",
+                        "example": "pro"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Customer-facing plan name.",
+                        "example": "Pro"
+                      }
+                    },
+                    "required": ["id", "name"]
+                  },
+                  "billed_via": {
+                    "type": "string",
+                    "enum": ["platform", "aws_marketplace", "vercel_marketplace"],
+                    "description": "Who bills the subscription: the platform itself, or the billing partner.",
+                    "example": "platform"
+                  },
+                  "net_terms": {
+                    "type": "number",
+                    "description": "Days between invoice issue and due date. 0 means due on issue.",
+                    "example": 30
+                  },
+                  "rates": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "meter": {
+                          "type": "string",
+                          "description": "Usage meter identifier.",
+                          "example": "egress"
+                        },
+                        "variant": {
+                          "description": "Meter variant, or null when the rate is not tied to a variant.",
+                          "example": "cached",
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "display_name": {
+                          "type": "string",
+                          "example": "Egress (Cached egress)"
+                        },
+                        "unit": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "Unit of the meter.",
+                              "example": "GB"
+                            },
+                            "base_units": {
+                              "type": "number",
+                              "description": "Number of the meter base units in one unit.",
+                              "example": 1000000000
+                            }
+                          },
+                          "required": ["name", "base_units"]
+                        },
+                        "price": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "type": "string",
+                                  "enum": ["unit"]
+                                },
+                                "unit_price": {
+                                  "type": "string",
+                                  "pattern": "^\\d+(\\.\\d+)?$",
+                                  "description": "Price per unit.",
+                                  "example": "0.09"
+                                }
+                              },
+                              "required": ["model", "unit_price"]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "type": "string",
+                                  "enum": ["package"]
+                                },
+                                "package_size": {
+                                  "type": "number",
+                                  "description": "Package size in base units."
+                                },
+                                "package_price": {
+                                  "type": "string",
+                                  "pattern": "^\\d+(\\.\\d+)?$",
+                                  "description": "Price per started package.",
+                                  "example": "2"
+                                }
+                              },
+                              "required": ["model", "package_size", "package_price"]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "type": "string",
+                                  "enum": ["tiered"]
+                                },
+                                "tiers": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "up_to": {
+                                        "description": "Upper bound of the tier in base units, or null for the last tier.",
+                                        "type": "number",
+                                        "nullable": true
+                                      },
+                                      "unit_price": {
+                                        "type": "string",
+                                        "pattern": "^\\d+(\\.\\d+)?$",
+                                        "description": "Price per unit within the tier.",
+                                        "example": "0.09"
+                                      }
+                                    },
+                                    "required": ["up_to", "unit_price"]
+                                  }
+                                }
+                              },
+                              "required": ["model", "tiers"]
+                            }
+                          ],
+                          "description": "Price of the rate, or null when usage is not charged.",
+                          "nullable": true
+                        },
+                        "included": {
+                          "type": "object",
+                          "properties": {
+                            "quantity": {
+                              "type": "number",
+                              "description": "Included quantity in base units."
+                            },
+                            "scope": {
+                              "type": "string",
+                              "enum": ["organization", "project"],
+                              "description": "Whether the quantity is included once for the whole organization, or for each project.",
+                              "example": "organization"
+                            }
+                          },
+                          "required": ["quantity", "scope"],
+                          "description": "Usage included per billing cycle, or null when none is included.",
+                          "nullable": true
+                        },
+                        "discounts": {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": ["amount"]
+                                  },
+                                  "amount": {
+                                    "type": "string",
+                                    "pattern": "^\\d+(\\.\\d+)?$",
+                                    "description": "Amount taken off per billing cycle.",
+                                    "example": "10"
+                                  },
+                                  "interval": {
+                                    "type": "string",
+                                    "enum": ["billing_cycle"]
+                                  }
+                                },
+                                "required": ["type", "amount", "interval"]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": ["percentage"]
+                                  },
+                                  "percent": {
+                                    "type": "string",
+                                    "pattern": "^\\d+(\\.\\d+)?$",
+                                    "description": "Percentage taken off, between 0 and 100.",
+                                    "example": "10"
+                                  }
+                                },
+                                "required": ["type", "percent"]
+                              }
+                            ]
+                          },
+                          "description": "Discounts on this rate only."
+                        },
+                        "overage_behaviour": {
+                          "type": "string",
+                          "enum": ["billed", "billed_in_future", "fair_use", "service_restriction"],
+                          "description": "What happens to usage beyond the included quantity. `billed`: charged at the price. `billed_in_future`: not charged yet, but billing is planned. `fair_use`: only the feature is restricted. `service_restriction`: the project gets restricted after a grace period.",
+                          "example": "billed"
+                        },
+                        "effective_to": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "description": "When this entry stops applying, or null when it has no end.",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "meter",
+                        "variant",
+                        "display_name",
+                        "unit",
+                        "price",
+                        "included",
+                        "discounts",
+                        "overage_behaviour",
+                        "effective_to"
+                      ]
+                    },
+                    "description": "Usage rates of the subscription."
+                  },
+                  "fees": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Fee identifier, as referenced by the fees of a selector.",
+                          "example": "hipaa"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": ["plan", "org_addon"]
+                        },
+                        "display_name": {
+                          "type": "string",
+                          "example": "HIPAA"
+                        },
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^\\d+(\\.\\d+)?$",
+                          "description": "Amount per unit per interval.",
+                          "example": "320"
+                        },
+                        "quantity": {
+                          "type": "number",
+                          "description": "Number of units billed.",
+                          "example": 1
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": ["month", "quarter", "year"]
+                        },
+                        "discounts": {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": ["amount"]
+                                  },
+                                  "amount": {
+                                    "type": "string",
+                                    "pattern": "^\\d+(\\.\\d+)?$",
+                                    "description": "Amount taken off per billing cycle.",
+                                    "example": "10"
+                                  },
+                                  "interval": {
+                                    "type": "string",
+                                    "enum": ["billing_cycle"]
+                                  }
+                                },
+                                "required": ["type", "amount", "interval"]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": ["percentage"]
+                                  },
+                                  "percent": {
+                                    "type": "string",
+                                    "pattern": "^\\d+(\\.\\d+)?$",
+                                    "description": "Percentage taken off, between 0 and 100.",
+                                    "example": "10"
+                                  }
+                                },
+                                "required": ["type", "percent"]
+                              }
+                            ]
+                          },
+                          "description": "Discounts on this fee only."
+                        },
+                        "effective_to": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "description": "When this entry stops applying, or null when it has no end.",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "type",
+                        "display_name",
+                        "amount",
+                        "quantity",
+                        "interval",
+                        "discounts",
+                        "effective_to"
+                      ]
+                    },
+                    "description": "Recurring fees of the subscription."
+                  },
+                  "discounts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": ["amount", "percentage", "usage"]
+                        },
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^\\d+(\\.\\d+)?$",
+                          "description": "Amount taken off per billing cycle.",
+                          "example": "10"
+                        },
+                        "percent": {
+                          "type": "string",
+                          "pattern": "^\\d+(\\.\\d+)?$",
+                          "description": "Percentage taken off, between 0 and 100.",
+                          "example": "10"
+                        },
+                        "quantity": {
+                          "description": "Usage quantity taken off.",
+                          "type": "number"
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": ["billing_cycle"]
+                        },
+                        "applies_to": {
+                          "type": "object",
+                          "properties": {
+                            "all": {
+                              "description": "Applies to all charges.",
+                              "type": "boolean",
+                              "enum": [true]
+                            },
+                            "charge_types": {
+                              "description": "Charge types the entry applies to.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": ["usage", "fee"]
+                                  }
+                                },
+                                "required": ["type"]
+                              }
+                            },
+                            "meters": {
+                              "description": "Meters the entry applies to, across all of their variants.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "example": "egress"
+                                  }
+                                },
+                                "required": ["id"]
+                              }
+                            },
+                            "rates": {
+                              "description": "Rates the entry applies to.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "meter": {
+                                    "type": "string"
+                                  },
+                                  "variant": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": ["meter", "variant"]
+                              }
+                            },
+                            "fees": {
+                              "description": "Fees the entry applies to.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id"]
+                              }
+                            },
+                            "exclude": {
+                              "description": "Charges excluded from the selection.",
+                              "type": "object",
+                              "properties": {
+                                "charge_types": {
+                                  "description": "Charge types the entry applies to.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": ["usage", "fee"]
+                                      }
+                                    },
+                                    "required": ["type"]
+                                  }
+                                },
+                                "meters": {
+                                  "description": "Meters the entry applies to, across all of their variants.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "example": "egress"
+                                      }
+                                    },
+                                    "required": ["id"]
+                                  }
+                                },
+                                "rates": {
+                                  "description": "Rates the entry applies to.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "meter": {
+                                        "type": "string"
+                                      },
+                                      "variant": {
+                                        "type": "string",
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": ["meter", "variant"]
+                                  }
+                                },
+                                "fees": {
+                                  "description": "Fees the entry applies to.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["id"]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "description": "Charges the entry applies to."
+                        },
+                        "effective_to": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "description": "When this entry stops applying, or null when it has no end.",
+                          "nullable": true
+                        }
+                      },
+                      "required": ["type", "applies_to", "effective_to"]
+                    },
+                    "description": "Discounts that apply to more than a single rate or fee."
+                  },
+                  "minimums": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^\\d+(\\.\\d+)?$",
+                          "description": "Minimum amount per billing cycle.",
+                          "example": "1000"
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": ["billing_cycle"]
+                        },
+                        "level": {
+                          "type": "string",
+                          "enum": ["invoice", "line"]
+                        },
+                        "applies_to": {
+                          "type": "object",
+                          "properties": {
+                            "all": {
+                              "description": "Applies to all charges.",
+                              "type": "boolean",
+                              "enum": [true]
+                            },
+                            "charge_types": {
+                              "description": "Charge types the entry applies to.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": ["usage", "fee"]
+                                  }
+                                },
+                                "required": ["type"]
+                              }
+                            },
+                            "meters": {
+                              "description": "Meters the entry applies to, across all of their variants.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "example": "egress"
+                                  }
+                                },
+                                "required": ["id"]
+                              }
+                            },
+                            "rates": {
+                              "description": "Rates the entry applies to.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "meter": {
+                                    "type": "string"
+                                  },
+                                  "variant": {
+                                    "type": "string",
+                                    "nullable": true
+                                  }
+                                },
+                                "required": ["meter", "variant"]
+                              }
+                            },
+                            "fees": {
+                              "description": "Fees the entry applies to.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id"]
+                              }
+                            },
+                            "exclude": {
+                              "description": "Charges excluded from the selection.",
+                              "type": "object",
+                              "properties": {
+                                "charge_types": {
+                                  "description": "Charge types the entry applies to.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": ["usage", "fee"]
+                                      }
+                                    },
+                                    "required": ["type"]
+                                  }
+                                },
+                                "meters": {
+                                  "description": "Meters the entry applies to, across all of their variants.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "example": "egress"
+                                      }
+                                    },
+                                    "required": ["id"]
+                                  }
+                                },
+                                "rates": {
+                                  "description": "Rates the entry applies to.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "meter": {
+                                        "type": "string"
+                                      },
+                                      "variant": {
+                                        "type": "string",
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": ["meter", "variant"]
+                                  }
+                                },
+                                "fees": {
+                                  "description": "Fees the entry applies to.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["id"]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "description": "Charges the entry applies to."
+                        },
+                        "effective_to": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "description": "When this entry stops applying, or null when it has no end.",
+                          "nullable": true
+                        }
+                      },
+                      "required": ["amount", "interval", "level", "applies_to", "effective_to"]
+                    },
+                    "description": "Minimum spend commitments."
+                  }
+                },
+                "required": [
+                  "billing_cycle",
+                  "plan",
+                  "billed_via",
+                  "net_terms",
+                  "rates",
+                  "fees",
+                  "discounts",
+                  "minimums"
+                ]
+              }
+            },
+            "required": ["type", "id", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
+      "V2ListOrganizationInvoicesResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["invoice"]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "Invoice ID."
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "invoice_number": {
+                      "type": "string",
+                      "example": "D3A8F1B2-0001"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["open", "issued", "paid", "uncollectible", "void"]
+                    },
+                    "invoice_date": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "due_date": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                      "nullable": true
+                    },
+                    "subtotal": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "Amount before discounts and taxes. Decimal string in USD.",
+                      "example": "25.00"
+                    },
+                    "total": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "Amount after discounts and taxes. Decimal string in USD.",
+                      "example": "27.50"
+                    },
+                    "amount_due": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "Amount left to pay after credits and the customer balance. Decimal string in USD.",
+                      "example": "27.50"
+                    },
+                    "prepaid_credits_applied": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "Prepaid credits applied to the invoice. Decimal string in USD.",
+                      "example": "0.00"
+                    },
+                    "amount_refunded": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "Amount refunded. Decimal string in USD.",
+                      "example": "0.00"
+                    },
+                    "credit_notes_applied": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$",
+                      "description": "Credit notes applied to the invoice. Decimal string in USD.",
+                      "example": "0.00"
+                    },
+                    "payment_attempted": {
+                      "type": "boolean",
+                      "description": "Whether a payment of the invoice was attempted, successfully or not."
+                    },
+                    "payment_is_processing": {
+                      "type": "boolean",
+                      "description": "Whether a payment of the invoice was started and has not completed or failed yet."
+                    },
+                    "payment_details": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": ["card"]
+                        },
+                        "card": {
+                          "type": "object",
+                          "properties": {
+                            "brand": {
+                              "type": "string",
+                              "example": "visa"
+                            },
+                            "exp_month": {
+                              "type": "number",
+                              "example": 12
+                            },
+                            "exp_year": {
+                              "type": "number",
+                              "example": 2028
+                            },
+                            "last4": {
+                              "type": "string",
+                              "example": "4242"
+                            },
+                            "funding": {
+                              "type": "string",
+                              "example": "credit"
+                            },
+                            "fingerprint": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "country": {
+                              "example": "US",
+                              "type": "string",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "brand",
+                            "exp_month",
+                            "exp_year",
+                            "last4",
+                            "funding",
+                            "fingerprint",
+                            "country"
+                          ]
+                        }
+                      },
+                      "required": ["type", "card"],
+                      "description": "Card of the latest succeeded payment of the invoice, or null when it was not paid by card.",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "invoice_number",
+                    "status",
+                    "invoice_date",
+                    "due_date",
+                    "subtotal",
+                    "total",
+                    "amount_due",
+                    "prepaid_credits_applied",
+                    "amount_refunded",
+                    "credit_notes_applied",
+                    "payment_attempted",
+                    "payment_is_processing",
+                    "payment_details"
+                  ]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          },
+          "links": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "description": "URL path to the first page if available.",
+                "example": "/v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=0",
+                "type": "string",
+                "nullable": true
+              },
+              "prev": {
+                "description": "URL path to the previous page.",
+                "example": "/v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=0",
+                "type": "string",
+                "nullable": true
+              },
+              "next": {
+                "description": "URL path to the next page.",
+                "example": "/v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=20",
+                "type": "string",
+                "nullable": true
+              },
+              "last": {
+                "description": "URL path to the last page if available.",
+                "example": "/v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=30",
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": ["prev", "next"]
+          }
+        },
+        "required": ["data", "links"]
+      },
+      "V2GetOrganizationUsageMeterResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Resource type.",
+                "enum": ["organization_usage_meter"]
+              },
+              "id": {
+                "type": "string",
+                "enum": [
+                  "compute_hours",
+                  "replica_compute_hours",
+                  "branching_compute_hours",
+                  "active_compute_minutes",
+                  "disk_size_provisioned",
+                  "disk_iops_provisioned",
+                  "disk_throughput_provisioned",
+                  "database_size",
+                  "storage_size",
+                  "image_transformations",
+                  "egress",
+                  "custom_domains",
+                  "ipv4_addresses",
+                  "realtime_peak_connections",
+                  "realtime_messages",
+                  "function_invocations",
+                  "monthly_active_users",
+                  "auth_mfa_phone",
+                  "auth_mfa_web_authn",
+                  "point_in_time_recovery",
+                  "log_drains",
+                  "log_drain_events",
+                  "logs_ingested",
+                  "logs_queried",
+                  "pipelines",
+                  "pipeline_data_transfer"
+                ],
+                "description": "Usage meter identifier.",
+                "example": "egress"
+              },
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "start_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                    "description": "Start of the usage window, rounded down to the hour."
+                  },
+                  "end_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                    "description": "End of the usage window, rounded up to the hour."
+                  },
+                  "granularity": {
+                    "type": "string",
+                    "enum": ["hour", "day", "week"],
+                    "description": "Length of the buckets, chosen from the length of the window: hourly up to 2 days, daily up to 31 days, weekly beyond. Days and weeks start at midnight UTC, weeks on Monday."
+                  },
+                  "aggregation": {
+                    "type": "string",
+                    "enum": ["sum", "max", "last"],
+                    "description": "How hourly values combine into a bucket and buckets into the summary: `sum` adds them, `max` takes the peak and `last` the latest value."
+                  },
+                  "summary": {
+                    "type": "object",
+                    "properties": {
+                      "quantity": {
+                        "type": "number",
+                        "description": "Usage in the base unit of the meter."
+                      },
+                      "breakdown": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "description": "Breakdown key, as listed for the meter in the usage meter catalog.",
+                              "example": "storage"
+                            },
+                            "quantity": {
+                              "type": "number",
+                              "description": "Usage in the base unit of the meter."
+                            }
+                          },
+                          "required": ["key", "quantity"]
+                        },
+                        "description": "Usage split by the breakdown of the meter. Empty for meters without one."
+                      },
+                      "variants": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "variant": {
+                              "type": "string",
+                              "description": "Variant, as listed for the meter in the usage meter catalog.",
+                              "example": "uncached"
+                            },
+                            "quantity": {
+                              "type": "number",
+                              "description": "Usage in the base unit of the meter."
+                            },
+                            "breakdown": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "description": "Breakdown key, as listed for the meter in the usage meter catalog.",
+                                    "example": "storage"
+                                  },
+                                  "quantity": {
+                                    "type": "number",
+                                    "description": "Usage in the base unit of the meter."
+                                  }
+                                },
+                                "required": ["key", "quantity"]
+                              },
+                              "description": "Usage split by the breakdown of the meter. Empty for meters without one."
+                            }
+                          },
+                          "required": ["variant", "quantity", "breakdown"]
+                        },
+                        "description": "Usage per variant. Empty for meters without variants."
+                      }
+                    },
+                    "required": ["quantity", "breakdown", "variants"],
+                    "description": "Usage over the whole window."
+                  },
+                  "buckets": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "start_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "description": "Start of the bucket, inclusive."
+                        },
+                        "end_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "description": "End of the bucket, exclusive."
+                        },
+                        "quantity": {
+                          "type": "number",
+                          "description": "Usage in the base unit of the meter."
+                        },
+                        "breakdown": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "description": "Breakdown key, as listed for the meter in the usage meter catalog.",
+                                "example": "storage"
+                              },
+                              "quantity": {
+                                "type": "number",
+                                "description": "Usage in the base unit of the meter."
+                              }
+                            },
+                            "required": ["key", "quantity"]
+                          },
+                          "description": "Usage split by the breakdown of the meter. Empty for meters without one."
+                        },
+                        "variants": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "variant": {
+                                "type": "string",
+                                "description": "Variant, as listed for the meter in the usage meter catalog.",
+                                "example": "uncached"
+                              },
+                              "quantity": {
+                                "type": "number",
+                                "description": "Usage in the base unit of the meter."
+                              },
+                              "breakdown": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "description": "Breakdown key, as listed for the meter in the usage meter catalog.",
+                                      "example": "storage"
+                                    },
+                                    "quantity": {
+                                      "type": "number",
+                                      "description": "Usage in the base unit of the meter."
+                                    }
+                                  },
+                                  "required": ["key", "quantity"]
+                                },
+                                "description": "Usage split by the breakdown of the meter. Empty for meters without one."
+                              }
+                            },
+                            "required": ["variant", "quantity", "breakdown"]
+                          },
+                          "description": "Usage per variant. Empty for meters without variants."
+                        }
+                      },
+                      "required": ["start_at", "end_at", "quantity", "breakdown", "variants"]
+                    },
+                    "description": "Usage per bucket, in time order. The first and last buckets are cut to the window. Buckets without usage have a quantity of 0."
+                  }
+                },
+                "required": [
+                  "start_at",
+                  "end_at",
+                  "granularity",
+                  "aggregation",
+                  "summary",
+                  "buckets"
+                ]
+              }
+            },
+            "required": ["type", "id", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
+      "V2ListOrganizationUsageMeterTopProjectsResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["organization_usage_meter_project"]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "Project ref.",
+                  "example": "abcdefghijklmnopqrst"
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "description": "Project name, or null when the project no longer exists.",
+                      "example": "My project",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "parent_project_ref": {
+                      "description": "Project the branch was branched from, or null when the project is not a branch.",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "quantity": {
+                      "type": "number",
+                      "description": "Usage in the base unit of the meter."
+                    },
+                    "breakdown": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "Breakdown key, as listed for the meter in the usage meter catalog.",
+                            "example": "storage"
+                          },
+                          "quantity": {
+                            "type": "number",
+                            "description": "Usage in the base unit of the meter."
+                          }
+                        },
+                        "required": ["key", "quantity"]
+                      },
+                      "description": "Usage split by the breakdown of the meter. Empty for meters without one."
+                    },
+                    "variants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "variant": {
+                            "type": "string",
+                            "description": "Variant, as listed for the meter in the usage meter catalog.",
+                            "example": "uncached"
+                          },
+                          "quantity": {
+                            "type": "number",
+                            "description": "Usage in the base unit of the meter."
+                          },
+                          "breakdown": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "description": "Breakdown key, as listed for the meter in the usage meter catalog.",
+                                  "example": "storage"
+                                },
+                                "quantity": {
+                                  "type": "number",
+                                  "description": "Usage in the base unit of the meter."
+                                }
+                              },
+                              "required": ["key", "quantity"]
+                            },
+                            "description": "Usage split by the breakdown of the meter. Empty for meters without one."
+                          }
+                        },
+                        "required": ["variant", "quantity", "breakdown"]
+                      },
+                      "description": "Usage per variant. Empty for meters without variants."
+                    }
+                  },
+                  "required": ["name", "parent_project_ref", "quantity", "breakdown", "variants"]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          },
+          "links": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "description": "URL path to the first page if available.",
+                "example": "/v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10",
+                "type": "string",
+                "nullable": true
+              },
+              "prev": {
+                "description": "URL path to the previous page.",
+                "example": "/v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[before]=019adf7d-4513-74c5-bb9a-f1bc0f7a95d7",
+                "type": "string",
+                "nullable": true
+              },
+              "next": {
+                "description": "URL path to the next page.",
+                "example": "/v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[after]=019adf7d-4513-7062-b292-78b86cc470a4",
+                "type": "string",
+                "nullable": true
+              },
+              "last": {
+                "description": "URL path to the last page if available.",
+                "example": "/v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[after]=019adf7d-4513-71ba-b264-21900edb4295",
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": ["prev", "next"]
+          }
+        },
+        "required": ["data", "links"]
+      },
+      "UsageMeterCatalogResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["usage_meter"]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "Stable meter identifier. Never renamed or reused.",
+                  "example": "replica_compute_hours"
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "display_name": {
+                      "type": "string",
+                      "description": "Customer-facing meter name."
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "What the meter measures."
+                    },
+                    "service": {
+                      "type": "string",
+                      "enum": [
+                        "database",
+                        "storage",
+                        "realtime",
+                        "functions",
+                        "auth",
+                        "networking",
+                        "observability"
+                      ],
+                      "description": "Product the meter belongs to."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["counter", "gauge_max", "gauge_last"],
+                      "description": "How hourly values combine. `counter` values add up, `gauge_max` values are peaks, and `gauge_last` values are cycle-to-date totals where only the latest hour counts."
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "hour",
+                        "byte",
+                        "gigabyte",
+                        "iops",
+                        "mbps",
+                        "connection",
+                        "message",
+                        "event",
+                        "invocation",
+                        "minute",
+                        "user",
+                        "image"
+                      ],
+                      "description": "Base unit of recorded quantities."
+                    },
+                    "display_unit": {
+                      "type": "string",
+                      "description": "Unit to show to customers.",
+                      "example": "GB"
+                    },
+                    "display_divisor": {
+                      "type": "number",
+                      "description": "Divide a quantity in the base unit by this to get the display unit.",
+                      "example": 1000000000
+                    },
+                    "cycle_display_unit": {
+                      "description": "Unit of the billing-cycle total for meters billed in unit-hours, or null for other meters.",
+                      "example": "GB-hours",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "hour_value": {
+                      "type": "string",
+                      "enum": ["max_in_hour", "last_in_hour", null],
+                      "description": "How the value of an hour is reduced for meters that record a level, or null for other meters.",
+                      "nullable": true
+                    },
+                    "cycle_aggregation": {
+                      "type": "string",
+                      "enum": ["sum", "max", "last"],
+                      "description": "How hourly values are aggregated over a billing cycle."
+                    },
+                    "display_aggregation": {
+                      "type": "string",
+                      "enum": ["sum", "max", "last"],
+                      "description": "What to show as current usage: the cycle-to-date sum, the peak so far, or the latest level."
+                    },
+                    "resource_type": {
+                      "type": "string",
+                      "enum": ["database", "none"],
+                      "description": "What the resource identifier of a usage record refers to."
+                    },
+                    "variants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "Variant identifier, unique within the meter.",
+                            "example": "large"
+                          },
+                          "display_name": {
+                            "type": "string",
+                            "description": "Customer-facing variant name.",
+                            "example": "Large"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["active", "deprecated"],
+                            "description": "Whether the variant is still produced."
+                          }
+                        },
+                        "required": ["id", "display_name", "status"]
+                      },
+                      "description": "Priced variants of the meter."
+                    },
+                    "breakdown": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Name of the breakdown.",
+                          "example": "egress_source"
+                        },
+                        "description": {
+                          "type": "string",
+                          "description": "What the breakdown splits the quantity by."
+                        },
+                        "keys": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "description": "Breakdown key.",
+                                "example": "storage"
+                              },
+                              "display_name": {
+                                "type": "string",
+                                "description": "Customer-facing name of the key.",
+                                "example": "Storage"
+                              }
+                            },
+                            "required": ["key", "display_name"]
+                          },
+                          "description": "Keys a usage record can carry in this breakdown."
+                        }
+                      },
+                      "required": ["name", "description", "keys"],
+                      "description": "Display-only split of the quantity, or null when the meter has none.",
+                      "nullable": true
+                    },
+                    "price_unit": {
+                      "type": "object",
+                      "properties": {
+                        "unit": {
+                          "type": "string",
+                          "description": "Unit the meter is priced in.",
+                          "example": "GB"
+                        }
+                      },
+                      "required": ["unit"],
+                      "description": "The unit the meter is priced in, or null when not known.",
+                      "nullable": true
+                    },
+                    "replaced_by": {
+                      "description": "Identifier of the meter that replaces this one, for deprecated meters.",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "docs_url": {
+                      "description": "Documentation of the meter, if any.",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "deprecated"],
+                      "description": "Whether the meter is still produced."
+                    }
+                  },
+                  "required": [
+                    "display_name",
+                    "description",
+                    "service",
+                    "kind",
+                    "unit",
+                    "display_unit",
+                    "display_divisor",
+                    "cycle_display_unit",
+                    "hour_value",
+                    "cycle_aggregation",
+                    "display_aggregation",
+                    "resource_type",
+                    "variants",
+                    "breakdown",
+                    "price_unit",
+                    "replaced_by",
+                    "docs_url",
+                    "status"
+                  ]
                 }
               },
               "required": ["type", "id", "attributes"]

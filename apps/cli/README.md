@@ -41,7 +41,7 @@ pnpm dev -- hello
 For convenience, create a shell alias instead of using `pnpm dev` directly. For example in `.zshrc`:
 
 ```sh
-alias supabase-dev="bun /absolute/path/to/dx-lab/apps/cli/src/main.ts"
+alias supabase-dev="node --conditions=@supabase/source /absolute/path/to/dx-lab/apps/cli/src/main.ts"
 ```
 
 ## Build

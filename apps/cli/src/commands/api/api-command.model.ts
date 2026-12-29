@@ -1,4 +1,5 @@
 import type { OperationId } from "@supabase/api/effect";
+import type { SearchHintsInput } from "../../command-internal/search-hints.ts";
 
 /** Where a generated command's input lands in the API request. */
 export type ApiCommandBinding =
@@ -89,6 +90,10 @@ export interface ApiCommandEntry {
   };
   /** Concrete invocation examples maintained by the CLI command policy. */
   readonly examples?: readonly { readonly command: string; readonly description: string }[];
+  /** Search hints maintained by the CLI command policy; they annotate the command and change no help. */
+  readonly searchHints?: SearchHintsInput;
+  /** Search hints for single flags, by flag name, maintained by the CLI command policy. */
+  readonly flagSearchHints?: Readonly<Record<string, SearchHintsInput>>;
   readonly flags: readonly ApiCommandFlag[];
   readonly bindings: readonly ApiCommandBinding[];
   readonly wait?: ApiCommandWait;
@@ -101,4 +106,13 @@ export type ApiPollRead = Pick<ApiCommandEntry, "operationId" | "definition" | "
 export interface ApiPollTarget extends ApiPollRead {
   /** Operation id of the generated command that inspects the state after a failed or timed-out wait. */
   readonly inspect: string;
+}
+
+export const DEFAULT_WAIT_TIMEOUT = "10m";
+
+/** A command's `--wait`: the wait declared on its entry and the entry of the operation it polls. */
+export interface ResolvedWait {
+  readonly wait: ApiCommandWait;
+  readonly readEntry: ApiPollRead;
+  readonly statusEntry: ApiCommandEntry;
 }

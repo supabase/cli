@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -10,7 +10,7 @@ import {
   Option,
   Path,
   Predicate,
-  type Redacted,
+  Redacted,
   Schema,
   Stdio,
 } from "effect";
@@ -39,8 +39,22 @@ import {
 import { ProfileFlag, YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import type { SsoAddFlags } from "./add.command.ts";
-import { ssoAdd } from "./add.handler.ts";
+import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts";
+import { ssoAddDelivery, type SsoAddFlags } from "./add.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const ssoAdd = (flags: SsoAddFlags) =>
+  CommandExecutor.use((executor) => executor.run(ssoAddDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["sso", "add"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const OTHER_REF = "qrstuvwxyzabcdefghij";
 
@@ -94,11 +108,12 @@ const nonWslFileSystem = Layer.effect(
         file === "/proc/sys/kernel/osrelease" ? Effect.succeed(false) : real.exists(file),
     }),
   ),
-).pipe(Layer.provide(BunServices.layer));
+).pipe(Layer.provide(Platform.layer));
 
 const tempRoot = useTempWorkdir("supabase-sso-add-int-");
 
 interface SetupOpts {
+  readonly onCache?: Effect.Effect<void>;
   format?: "text" | "json" | "stream-json";
   outputFlag?: "env" | "pretty" | "json" | "toml" | "yaml";
   status?: number;
@@ -155,7 +170,7 @@ function setup(opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const analytics = mockAnalytics();
   const telemetry = mockTelemetryStateTracked();
-  const cache = mockLinkedProjectCacheTracked();
+  const cache = mockLinkedProjectCacheTracked(opts.onCache);
 
   const status = opts.status ?? 201;
   const body = opts.body ?? RESPONSE_PROVIDER;
@@ -251,6 +266,25 @@ function cliArgsFor(flags: SsoAddFlags): ReadonlyArray<string> {
 }
 
 describe("sso add integration", () => {
+  it.effect("delivers POST success before interruption during cache fill", () => {
+    const started = Promise.withResolvers<void>();
+    const { layer, out, cache } = setup({
+      format: "json",
+      onCache: Effect.sync(started.resolve).pipe(
+        Effect.andThen(Effect.interruptible(Effect.never)),
+      ),
+    });
+    return Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(ssoAdd(defaultFlags));
+      yield* Effect.promise(() => started.promise);
+      const delivered = out.stdoutText;
+      yield* Fiber.interrupt(fiber);
+      expect(delivered).toContain(RESPONSE_PROVIDER.id);
+      expect(out.stdoutText).toBe(delivered);
+      expect(cache.cacheCount).toBe(1);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("POSTs to /v1/projects/{ref}/config/auth/sso/providers with type=saml", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
@@ -468,7 +502,7 @@ describe("sso add integration", () => {
   it.effect(
     "required emulation: a bare --domains consuming --type fails the required-flag check, no POST",
     () => {
-      const { layer, api } = setup({
+      const { layer, api, analytics, telemetry } = setup({
         cliArgs: ["sso", "add", "--domains", "--type", "saml"],
       });
       return Effect.gen(function* () {
@@ -480,6 +514,10 @@ describe("sso add integration", () => {
           expect(dump).toContain('required flag(s) "type" not set');
         }
         expect(api.requests.length).toBe(0);
+        expect(
+          analytics.captured.filter(({ event }) => event === EventCommandExecuted),
+        ).toHaveLength(1);
+        expect(telemetry.flushed).toBe(true);
       }).pipe(Effect.provide(layer));
     },
   );
@@ -862,7 +900,7 @@ describe("sso add integration", () => {
         const req = api.requests.find((r) => r.method === "POST");
         expect(req?.body).toHaveProperty("metadata_xml", expect.stringContaining("<md/>"));
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects non-UTF8 metadata file", () =>
@@ -880,7 +918,7 @@ describe("sso add integration", () => {
           expect(Cause.pretty(exit.cause)).toContain("SsoAddMetadataFileError");
         }
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("sends metadata_url verbatim when --skip-url-validation", () => {
@@ -959,7 +997,7 @@ describe("sso add integration", () => {
         const req = api.requests.find((r) => r.method === "POST");
         expect(req?.body).toHaveProperty("attribute_mapping.keys.a.default", 3);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("sends domains array verbatim", () => {
@@ -1012,7 +1050,10 @@ describe("sso add integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* ssoAdd(defaultFlags);
-      expect(out.messages.some((m) => m.type === "success")).toBe(true);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        message: "",
+        id: expect.any(String),
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -1111,7 +1152,7 @@ describe("sso add integration", () => {
         const req = api.requests.find((r) => r.method === "POST");
         expect(req?.body).toHaveProperty("attribute_mapping.keys.a.default", 42);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("metadata URL fetch failure surfaces as add metadata file error", () => {
@@ -1252,7 +1293,7 @@ describe("sso add integration", () => {
           expect(Cause.pretty(exit.cause)).toContain("SsoAddAttributeMappingFileError");
         }
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("an attribute mapping with an unknown key fails before the POST", () =>
@@ -1273,7 +1314,7 @@ describe("sso add integration", () => {
         }
         expect(api.requests).toHaveLength(0);
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("a transport failure surfaces as a network error naming the operation", () => {
@@ -1301,7 +1342,11 @@ describe("sso add integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  const writeProfileYaml = Effect.fnUntraced(function* (name: string, apiUrl: string) {
+  const writeProfileYaml = Effect.fnUntraced(function* (
+    name: string,
+    apiUrl: string,
+    projectHost = "supabase.co",
+  ) {
     const fs = yield* FileSystem.FileSystem;
     const pathService = yield* Path.Path;
     const path = pathService.join(tempRoot.current, name);
@@ -1311,7 +1356,7 @@ describe("sso add integration", () => {
         `name: ${name.replace(/\.[^.]*$/, "")}`,
         `api_url: ${apiUrl}`,
         `dashboard_url: ${apiUrl}/dashboard`,
-        "project_host: supabase.co",
+        `project_host: ${projectHost}`,
       ].join("\n"),
     );
     return path;
@@ -1336,9 +1381,13 @@ describe("sso add integration", () => {
             `http://reconciled.example/v1/projects/${VALID_REF}/config/auth/sso/providers`,
           );
           expect(posts[0]?.body).toHaveProperty("domains", ["--profile"]);
+          expect(cache.cacheCount).toBe(1);
           expect(cache.cachedApiUrl).toBe("http://reconciled.example");
+          expect(
+            `Bearer ${Redacted.value(Option.getOrThrow(cache.cachedAccessToken ?? Option.none()))}`,
+          ).toBe(posts[0]?.headers["authorization"]);
         }).pipe(Effect.provide(layer));
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1366,7 +1415,7 @@ describe("sso add integration", () => {
         if (Exit.isFailure(exit)) {
           const dump = Cause.pretty(exit.cause);
           expect(dump).toContain("ProfileLoadError");
-          expect(dump).toContain(`failed to read profile: unsupported config file type ""`);
+          expect(dump).toContain(`unknown profile "--metadata-url"`);
         }
         expect(api.requests.length).toBe(0);
       }).pipe(Effect.provide(layer));
@@ -1389,7 +1438,61 @@ describe("sso add integration", () => {
           `http://second.example/v1/projects/${VALID_REF}/config/auth/sso/providers`,
         );
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect(
+    "profile emulation: dedicated-scope URLs use the reconciled profile's project host",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* writeProfileYaml(
+          "first-host.yml",
+          "http://first.example",
+          "first.test",
+        );
+        const second = yield* writeProfileYaml(
+          "second-host.yml",
+          "http://second.example",
+          "second.test",
+        );
+        const { layer, out } = setup({
+          cliArgs: ["sso", "add", "--type", "saml", "--profile", first, "--profile", second],
+          profileFlag: first,
+          body: {
+            ...RESPONSE_PROVIDER,
+            saml: { ...RESPONSE_PROVIDER.saml, dedicated_scope: true },
+          },
+        });
+        return yield* Effect.gen(function* () {
+          yield* ssoAdd(defaultFlags);
+          expect(out.stdoutText).toContain(
+            `https://${VALID_REF}.second.test/auth/v1/sso/${RESPONSE_PROVIDER.id}/saml/acs`,
+          );
+          expect(out.stdoutText).not.toContain("supabase.co/auth");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(Platform.layer)),
+  );
+
+  it.effect("profile emulation: warns about the reconciled profile's ignored keys", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const first = yield* writeProfileYaml("first-warn.yml", "http://first.example");
+      const second = yield* writeProfileYaml("second-warn.yml", "http://second.example");
+      yield* fs.writeFileString(
+        second,
+        `${yield* fs.readFileString(second)}\nstudio_image: studio:latest\n`,
+      );
+      const { layer, out } = setup({
+        cliArgs: ["sso", "add", "--type", "saml", "--profile", first, "--profile", second],
+        profileFlag: first,
+      });
+      return yield* Effect.gen(function* () {
+        yield* ssoAdd(defaultFlags);
+        expect(out.stderrText).toContain(
+          `WARN: Profile file ${second}: studio_image is ignored and will be removed in v4.`,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   /* Without `Effect.interruptible`, the cache fill waits on the Keychain read and this hangs. */
@@ -1430,7 +1533,7 @@ describe("sso add integration", () => {
           ),
           Effect.provide(layer),
         );
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1499,7 +1602,7 @@ describe("sso add integration", () => {
             `${DEFAULT_API_URL}/v1/projects/${VALID_REF}/config/auth/sso/providers`,
           );
         }).pipe(Effect.provide(layer));
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 });
 

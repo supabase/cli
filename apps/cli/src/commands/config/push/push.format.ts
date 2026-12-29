@@ -2,6 +2,7 @@ import type { ConfigChange } from "@supabase/config";
 
 import { configFileName, DEFAULT_CONFIG_FILE } from "../../../command-internal/config-advice.ts";
 import { sanitizeInlineName } from "../../../command-internal/http-errors.ts";
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 import {
   configEnvOriginList,
   configEnvOriginPayload,
@@ -285,7 +286,7 @@ export function pushNotes(input: PushNotesInput): string {
   if (input.remoteOnly > 0) {
     const n = input.remoteOnly;
     lines.push(
-      `Note: ${configPlural(n, "remote property", "remote properties")} ${n === 1 ? "is" : "are"} not declared in ${input.configPath ?? DEFAULT_CONFIG_FILE.path} and ${n === 1 ? "was" : "were"} left unchanged (config push no longer resets undeclared properties to their defaults; run \`supabase config diff\` to inspect).`,
+      `Note: ${configPlural(n, "remote property", "remote properties")} ${n === 1 ? "is" : "are"} not declared in ${escapeControlCharacters(input.configPath ?? DEFAULT_CONFIG_FILE.path)} and ${n === 1 ? "was" : "were"} left unchanged (config push no longer resets undeclared properties to their defaults; run \`supabase config diff\` to inspect).`,
     );
   }
 

@@ -1,5 +1,4 @@
-import { BunFileSystem } from "@effect/platform-bun";
-import { Config, Effect, FileSystem, Schema } from "effect";
+import { Config, Effect } from "effect";
 import { defaultClientConditions, defaultServerConditions } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
 import { E2eSequencer } from "./tests/e2e-sequencer.ts";
@@ -32,33 +31,8 @@ const E2E_EXCLUSIVE_FILES = [
   "src/commands/db/start/start.roles.e2e.test.ts",
 ];
 
-const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
-
-const textModule = (filePath: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(yield* fs.readFile(filePath));
-    return `export default ${yield* encodeJsonString(text)};`;
-  });
-
-function textImportPlugin() {
-  return {
-    name: "text-import-loader",
-    load(id: string) {
-      const [filePath] = id.split("?", 2);
-      if (filePath?.endsWith("/Dockerfile") !== true && filePath?.endsWith(".md") !== true) {
-        return undefined;
-      }
-
-      return Effect.runPromise(
-        textModule(filePath).pipe(
-          Effect.catchTag("PlatformError", (error) => Effect.die(error.cause)),
-          Effect.provide(BunFileSystem.layer),
-        ),
-      );
-    },
-  };
-}
+/** E2e files that run the CLI from source under Node, which only the `e2e-node` project covers. */
+const NODE_SOURCE_FILES = ["src/shared/cli/node-source.e2e.test.ts"];
 
 // Workspace packages such as @supabase/config publish a `bun` export condition
 // pointing at their TypeScript source; without it, Vite falls through to `default`
@@ -69,7 +43,6 @@ const workspacePackageSsrResolve = { conditions: [...defaultServerConditions, "b
 export default defineConfig({
   resolve: workspacePackageResolve,
   ssr: { resolve: workspacePackageSsrResolve },
-  plugins: [textImportPlugin()],
   test: {
     passWithNoTests: true,
     // Vitest reads `sequence.sequencer` from the root config only; the sequencer
@@ -120,7 +93,7 @@ export default defineConfig({
           name: "e2e",
           env: UNSET_STACK_SELECTORS,
           include: ["**/*.e2e.test.ts"],
-          exclude: [...configDefaults.exclude, ...E2E_EXCLUSIVE_FILES],
+          exclude: [...configDefaults.exclude, ...E2E_EXCLUSIVE_FILES, ...NODE_SOURCE_FILES],
           fileParallelism: e2eWorkers > 1,
           maxWorkers: e2eWorkers,
           setupFiles: ["tests/e2e-setup.ts"],
@@ -139,6 +112,19 @@ export default defineConfig({
           maxWorkers: 1,
           sequence: { groupOrder: 2 },
           setupFiles: ["tests/e2e-setup.ts"],
+          globalSetup: ["../../packages/stack/tests/docker-volume-run.ts"],
+          testTimeout: 120_000,
+          hookTimeout: 120_000,
+        },
+      },
+      {
+        test: {
+          // Runs the CLI from source under Node, with no build; CI runs it in its own job.
+          name: "e2e-node",
+          env: UNSET_STACK_SELECTORS,
+          include: NODE_SOURCE_FILES,
+          fileParallelism: false,
+          maxWorkers: 1,
           globalSetup: ["../../packages/stack/tests/docker-volume-run.ts"],
           testTimeout: 120_000,
           hookTimeout: 120_000,

@@ -2,7 +2,7 @@
 
 Maintainer runbook for building and releasing `@supabase/config`.
 
-## Build (CLI-2232)
+## Build
 
 `pnpm --filter @supabase/config build` (or `pnpm run build` from this package) runs
 `scripts/build.ts`, in order:
@@ -35,7 +35,7 @@ package's declaration output between the PR base and head commits and is advisor
 hard gate is a release-time tarball diff — `tools/config-release-gate.ts`, run by the `plan` job in
 `.github/workflows/release-config.yml`; see "Releases" below.
 
-### Publishing the tarball (CLI-2234)
+### Publishing the tarball
 
 A `.npmignore` file exists at this package's root — even though its own rules exclude almost
 nothing `files` in package.json doesn't already exclude — because npm's packlist walk otherwise
@@ -46,7 +46,7 @@ content) stops npm from consulting `.gitignore` at all; `files` still governs wh
 Verify `npm pack --dry-run` and `pnpm pack --dry-run` produce equivalent content after touching
 either file.
 
-## Releases (CLI-2233)
+## Releases
 
 This package has its own release train, independent of the CLI's — a `fix:`/`feat:` commit
 elsewhere in the monorepo never releases `@supabase/config`, and vice versa.
@@ -92,26 +92,25 @@ elsewhere in the monorepo never releases `@supabase/config`, and vice versa.
   confirm it matches its prior state. Add the matching GitHub release with `--latest=false`, since
   a config release must never become the repo's `latest` release.
 
-### Standing release configuration (set up under CLI-2169)
+### Standing release configuration
 
-The one-time go-live setup is complete. These are the standing invariants — verify them if a
-release fails unexpectedly, and restore them if repo or npm settings are ever rebuilt:
+Verify these invariants if a release fails unexpectedly, and restore them if repo or npm settings
+are ever rebuilt:
 
 1. **The `config-release` GitHub environment has required reviewers.** An environment referenced
    by a workflow is auto-created WITHOUT protection rules — the plan job asserts the rule exists
    and refuses to plan a real release without it, so a stripped environment fails closed rather
    than publishing unreviewed.
 2. **npm trusted publishing is configured** for the package (repo `supabase/cli`, workflow
-   `release-config.yml`, environment `config-release`); no `NPM_TOKEN` exists anywhere. Trusted
-   publishing can only be configured on a package that already exists, so the package was seeded
-   with a manually published `0.0.0` placeholder (no `dist/`), and the bootstrap token was
-   revoked immediately after.
+   `release-config.yml`, environment `config-release`); no `NPM_TOKEN` exists anywhere. The
+   `0.0.0` version on npm is a placeholder with no `dist/`: trusted publishing can only be
+   configured on a package that already exists.
 3. **The baseline tag `config-v0.0.0` matches that placeholder** — the tag oracle and the registry
    must always agree on the last released version. With no baseline tag, semantic-release would
    cut `1.0.0` with release notes generated from the entire monorepo history — a whole-history
    changelog as both the approval artifact and the public GH release body — so
    `scripts/release-plan.ts` refuses to plan in that state (escape hatch:
-   `CONFIG_RELEASE_ALLOW_NO_BASELINE=1`). Seeding it was a hand-pushed tag, same as the
+   `CONFIG_RELEASE_ALLOW_NO_BASELINE=1`). To seed the tag, push it by hand as in the
    recovery procedure above.
 4. **The "Protect `config-v*` release tags" ruleset** restricts creating, moving, and deleting
    `config-v*` tags to the `supabase-cli-releaser` App (the same App the release workflows mint

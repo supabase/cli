@@ -1,0 +1,112 @@
+{
+  "revision": "4f1c07dddc336f024d7ab41f862e166fc87bb63d",
+  "argv": ["sso"],
+  "cases": {
+    "list/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected error listing identity providers: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "list/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "list/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:55699/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T12:29:15.036Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T12:29:15.037Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "show/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nUnexpected error fetching identity provider: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "show/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "show/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:55703/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T12:29:15.323Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T12:29:15.323Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "add/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Add an SSO provider on project abcdefghijklmnopqrst\nUnexpected error adding identity provider: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "add/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "add/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:55707/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T12:29:15.620Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T12:29:15.621Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Update SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\nunexpected error fetching identity provider: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "PUT /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "update/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:55711/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T12:29:15.929Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T12:29:15.930Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "remove/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove SSO provider 0b0d48f6-878b-4190-88d7-2ca33ed800bc on project abcdefghijklmnopqrst\nUnexpected error removing identity provider: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/config/auth/sso/providers/0b0d48f6-878b-4190-88d7-2ca33ed800bc",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "remove/json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "This needs a Supabase account. You can't sign up or log in for your human, so stop and:\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:0/sign-up\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\n  3. Re-run your command\n",
+      "requests": []
+    },
+    "remove/stream-json/missing-token": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"This needs a Supabase account. You can't sign up or log in for your human, so stop and:\\n  1. If your human has no Supabase account, ask them to sign up at http://127.0.0.1:55715/sign-up\\n  2. Ask them to run `supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`) in their own terminal\\n  3. Re-run your command\",\"timestamp\":\"2026-12-22T12:29:16.213Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-22T12:29:16.213Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

@@ -12,9 +12,11 @@ import { withManagedHandler } from "../../../command-internal/command-executor.t
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { branchesDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -41,6 +43,14 @@ export const branchesDeleteDeclaration = {
 };
 
 export const branchesDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove a preview branch I no longer need",
+      "tear down a preview environment",
+      "clean up old branches",
+    ],
+    keywords: ["remove branch", "destroy"],
+  }),
   Command.withDescription("Delete a preview branch by its name or ID."),
   Command.withShortDescription("Delete a preview branch"),
   withPermissions(
@@ -58,4 +68,5 @@ export const branchesDeleteCommand = Command.make("delete", config).pipe(
     runtime: managementApiRuntime(["branches", "delete"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("destructive"),
 );

@@ -104,6 +104,19 @@ export const DATA_DUMP_KEPT_SCHEMAS: ReadonlyArray<ManagedSchema> = [
 ];
 
 /**
+ * Tables inside {@link DATA_DUMP_KEPT_SCHEMAS} that a default `--data-only` dump skips: the platform
+ * migration histories, plus tables `postgres` has no INSERT on so a restore would fail. pg_dump
+ * ignores patterns matching nothing, so older storage versions without them are fine.
+ */
+export const DATA_DUMP_EXCLUDED_TABLES: ReadonlyArray<string> = [
+  "auth.schema_migrations",
+  "storage.migrations",
+  "supabase_functions.migrations",
+  "storage.buckets_vectors",
+  "storage.vector_indexes",
+];
+
+/**
  * Every managed schema except {@link DATA_DUMP_KEPT_SCHEMAS}, listed by hand because `--dry-run`
  * prints it and its order predates this registry; a unit test checks it matches the derived set.
  */

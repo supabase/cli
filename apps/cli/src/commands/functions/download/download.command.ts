@@ -14,8 +14,10 @@ import { withManagedHandler } from "../../../command-internal/command-executor.t
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
 import { functionsDownload, resolveDownloadProject } from "./download.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   functionName: Argument.String("Function name").pipe(
@@ -68,6 +70,14 @@ export const downloadExecution = {
 };
 
 export const functionsDownloadCommand = Command.make("download", config).pipe(
+  withSearchHints({
+    intents: [
+      "get the source code of a deployed function",
+      "copy edge functions from the hosted project to my machine",
+      "retrieve function code I deployed earlier",
+    ],
+    keywords: ["fetch function"],
+  }),
   withSidebar({ title: "Download a function" }),
   Command.withDescription(
     "Download the source code for a Function from the linked Supabase project. If no function name is provided, downloads all functions.",
@@ -102,4 +112,5 @@ export const functionsDownloadCommand = Command.make("download", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("destructive"),
 );

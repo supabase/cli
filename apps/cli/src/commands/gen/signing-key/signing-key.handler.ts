@@ -24,6 +24,7 @@ import {
   type StoredSigningKeyJwk,
 } from "../gen.signing-keys-config.ts";
 import type { GenSigningKeyFlags } from "./signing-key.command.ts";
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 import {
   GenSigningKeyCancelledError,
   GenSigningKeyConfigParseError,
@@ -56,7 +57,7 @@ interface SigningKeyJwk {
 }
 
 interface ResolvedSigningKeysConfig {
-  readonly configDisplayPath: string;
+  readonly configFilePath: string;
   readonly configFormat: "toml" | "json";
   readonly configured: Option.Option<{
     actualPath: string;
@@ -158,7 +159,7 @@ const loadSigningKeysConfig = Effect.fnUntraced(function* (cwd: string) {
   );
   if (Option.isNone(paths.signingKeysPath)) {
     return {
-      configDisplayPath: paths.configDisplayPath,
+      configFilePath: paths.configFilePath,
       configFormat: paths.configFormat,
       configured: Option.none(),
     } satisfies ResolvedSigningKeysConfig;
@@ -183,7 +184,7 @@ const loadSigningKeysConfig = Effect.fnUntraced(function* (cwd: string) {
       )
     : Option.some([{ ...DEFAULT_SIGNING_KEY }]);
   return {
-    configDisplayPath: paths.configDisplayPath,
+    configFilePath: paths.configFilePath,
     configFormat: paths.configFormat,
     configured: Option.some({ actualPath, displayPath, existingKeys }),
   } satisfies ResolvedSigningKeysConfig;
@@ -250,7 +251,7 @@ export const genSigningKey = Effect.fn("gen.signing-key")(function* (flags: GenS
           : '[auth]\nsigning_keys_path = "./signing_keys.json"';
       const appendCommand = `supabase gen signing-key --algorithm ${flags.algorithm} --append`;
       yield* emitSuccessTrailer(
-        `\nTo enable JWT signing keys in your local project:\n1. Set the keys path in your ${emphasize(signingKeysConfig.configDisplayPath)}\n\n${snippet}\n\n2. Run ${emphasize(appendCommand)} to create ${emphasize(defaultPath)}\n\nTo save this key by hand instead, wrap it in [ ] in that file.\n\n`,
+        `\nTo enable JWT signing keys in your local project:\n1. Set the keys path in your ${emphasize(escapeControlCharacters(signingKeysConfig.configFilePath))}\n\n${snippet}\n\n2. Run ${emphasize(appendCommand)} to create ${emphasize(defaultPath)}\n\nTo save this key by hand instead, wrap it in [ ] in that file.\n\n`,
       );
       return;
     }

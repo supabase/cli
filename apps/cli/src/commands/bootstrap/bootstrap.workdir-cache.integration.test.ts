@@ -1,7 +1,7 @@
 import { ProjectRefResolver } from "../../config/project-ref.service.ts";
 import { commandTargetLayer } from "../../shared/output/command-target.layer.ts";
 import { legacyProjectStateLayer } from "../../shared/config/legacy-project-state.layer.ts";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path, Schedule } from "effect";
 
@@ -205,7 +205,7 @@ describe("bootstrap linked-project cache location", () => {
           Layer.provide(flagsLayer),
           Layer.provide(debugLogger),
           Layer.provide(runtime),
-          Layer.provide(BunServices.layer),
+          Layer.provide(Platform.layer),
         );
         const cacheLayer = linkedProjectCacheLayer.pipe(
           Layer.provide(configLayer),
@@ -217,17 +217,17 @@ describe("bootstrap linked-project cache location", () => {
             identityStitchLayer.pipe(
               Layer.provide(mockAnalytics().layer),
               Layer.provide(mockTelemetryRuntime({ consent: "denied" })),
-              Layer.provide(BunServices.layer),
+              Layer.provide(Platform.layer),
             ),
           ),
           // The cache also fires org/project groupIdentify, reading Analytics directly.
           Layer.provide(mockAnalytics().layer),
-          Layer.provide(BunServices.layer),
+          Layer.provide(Platform.layer),
         );
 
         const layer = Layer.mergeAll(
-          BunServices.layer,
-          legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
+          Platform.layer,
+          legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
           out.layer,
           Layer.mock(ProjectRefResolver, {}),
           commandTargetLayer.pipe(Layer.provide(out.layer)),
@@ -253,7 +253,7 @@ describe("bootstrap linked-project cache location", () => {
           cliConfigValuesLayer.pipe(
             Layer.provide(
               Layer.mergeAll(
-                BunServices.layer,
+                Platform.layer,
                 out.layer,
                 Layer.succeed(
                   CliConfigFlagInputs,
@@ -356,6 +356,6 @@ describe("bootstrap linked-project cache location", () => {
           `GET /v1/projects/${VALID_REF}`,
         ]);
         assertPermissionDrift({ command: "bootstrap", requests: api.requests, exact: true });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

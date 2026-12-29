@@ -14,11 +14,13 @@ import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
 } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * `db query` needs its own `--output`/`-o` (`json|table|csv`), but Effect CLI keeps one global
@@ -48,6 +50,14 @@ const config = {
 export type DbQueryFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbQueryCommand = Command.make("query", config).pipe(
+  withSearchHints({
+    intents: [
+      "execute a sql statement from the terminal",
+      "select rows from a table",
+      "execute sql against local or remote database",
+    ],
+    keywords: ["select", "adhoc sql"],
+  }),
   Command.withDescription("Execute a SQL query against the database."),
   Command.withShortDescription("Execute a SQL query against the database"),
   Command.withHandler((flags) =>
@@ -58,6 +68,7 @@ export const dbQueryCommand = Command.make("query", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact({ default: "destructive", when: [{ flag: "read-only", impact: "read" }] }),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

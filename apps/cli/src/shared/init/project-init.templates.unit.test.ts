@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Predicate } from "effect";
 import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "@supabase/config";
@@ -125,6 +125,15 @@ const NATIVE_DB_POOL = `max_rows = 1000
 # pool size is unchanged.
 # db_pool = 10`;
 
+/* Only the native template documents `recovery_codes`. */
+const NATIVE_MFA_RECOVERY_CODES = `# Configure MFA via Recovery Codes
+# Users need another verified factor, such as TOTP, before generating codes.
+# [auth.mfa.recovery_codes]
+# enroll_enabled = true
+# verify_enabled = true
+
+# Use an external OAuth provider.`;
+
 const renderExpectedNativeEject = renderExpectedInitOutput.pipe(
   Effect.map((eject) =>
     eject
@@ -138,6 +147,7 @@ const renderExpectedNativeEject = renderExpectedInitOutput.pipe(
       .replace(SCAFFOLD_SMS_SIGNUP_COMMENT, NATIVE_SMS_SIGNUP_COMMENT)
       .replace("secure_password_change = false", NATIVE_REQUIRE_CURRENT_PASSWORD)
       .replace("max_rows = 1000", NATIVE_DB_POOL)
+      .replace("# Use an external OAuth provider.", NATIVE_MFA_RECOVERY_CODES)
       .replace("rows returns from", "rows returned from")
       .replace("(SIWS, EIP-4361)", "(SIWS)")
       .replace(
@@ -181,7 +191,7 @@ describe("project init templates", () => {
       expect(lines(renderTomlTemplate("demo-project", true))).toEqual(
         lines(yield* renderExpectedNativeEject),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("models every template action in the scaffold, so it cannot silently drift", () =>
@@ -191,7 +201,7 @@ describe("project init templates", () => {
       // to match before shipping.
       const unresolvedActions = (yield* renderExpectedInitOutput).match(/\{\{[^}]*\}\}/g) ?? [];
       expect(new Set(unresolvedActions)).toEqual(new Set(["{{ .Code }}"]));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it("renders the SMS and MFA phone OTP templates as GoTrue templates, not raw template escapes", () => {
@@ -231,7 +241,7 @@ describe("project init templates", () => {
       expect(loaded?.document).toHaveProperty("auth.email.enable_signup", true);
       expect(loaded?.document).toHaveProperty("auth.sms.enable_signup", false);
       expect(loaded?.deprecatedPaths).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it("renders a config with no keys the schema does not recognize", () => {
@@ -326,7 +336,7 @@ describe("project init templates", () => {
   it.effect("matches the .gitignore scaffold", () =>
     Effect.gen(function* () {
       expect(INIT_GITIGNORE_TEMPLATE).toBe(yield* readVendoredTemplate("gitignore"));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("matches the VS Code extensions scaffold", () =>
@@ -334,7 +344,7 @@ describe("project init templates", () => {
       expect(VSCODE_EXTENSIONS_TEMPLATE).toBe(
         yield* readVendoredTemplate("vscode-extensions.json.golden"),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("matches the VS Code settings scaffold", () =>
@@ -342,7 +352,7 @@ describe("project init templates", () => {
       expect(VSCODE_SETTINGS_TEMPLATE).toBe(
         yield* readVendoredTemplate("vscode-settings.json.golden"),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.each([
@@ -367,7 +377,7 @@ describe("project init templates", () => {
   it.effect("matches the IntelliJ scaffold", () =>
     Effect.gen(function* () {
       expect(INTELLIJ_DENO_TEMPLATE).toBe(yield* readVendoredTemplate("idea-deno.xml"));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
 

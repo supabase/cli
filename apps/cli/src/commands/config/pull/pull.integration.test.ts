@@ -1,4 +1,8 @@
-import { BunServices } from "@effect/platform-bun";
+import {
+  configTestOutput as mockOutput,
+  configPull,
+} from "../../../../tests/helpers/config-execution.ts";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { type V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -19,7 +23,6 @@ import { ChildProcessSpawner } from "effect/process";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import {
-  mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
   mockStdin,
@@ -49,12 +52,7 @@ import { configPullRun } from "../../../command-internal/config-pull-run.ts";
 import { GLOBAL_OUTPUT_FORMATS, YesFlag } from "../../../command-internal/global-flags.ts";
 import type { RemoteValue } from "../../../command-internal/target/remote-value.ts";
 import { Output } from "../../../shared/output/output.service.ts";
-import {
-  configPull,
-  openConfigPullSource,
-  runConfigPull,
-  type ConfigPullSource,
-} from "./pull.handler.ts";
+import { openConfigPullSource, runConfigPull, type ConfigPullSource } from "./pull.handler.ts";
 import type { ConfigPullFlags } from "./pull.command.ts";
 
 // Setup mirrors ../diff/diff.integration.test.ts: same temp workdir helper, mocked
@@ -263,6 +261,7 @@ const BRANCH_BY_NAME = {
   name: "staging",
   project_ref: BRANCH_REF,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: true,
   status: "MIGRATIONS_PASSED",
@@ -274,6 +273,7 @@ const BRANCH_BY_NAME = {
 /** V1GetABranchConfig body for the UUID `--remote` lookup. */
 const BRANCH_CONFIG = {
   ref: BRANCH_REF,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -312,7 +312,7 @@ function withConfirmSideEffect(
           ),
       };
     }),
-  ).pipe(Layer.provide(base), Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(base), Layer.provide(Platform.layer));
 }
 
 /**
@@ -403,7 +403,7 @@ function setup(opts: SetupOpts = {}) {
       opts.toml === undefined ? Effect.void : writeProjectFile("config.toml", opts.toml),
       opts.dotenv === undefined ? Effect.void : writeProjectFile(".env", opts.dotenv),
     ]),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
   const out = mockOutput({
     format: opts.format ?? "text",
     promptConfirmResponses: opts.confirm,
@@ -489,7 +489,7 @@ function setup(opts: SetupOpts = {}) {
     mockStdin(opts.stdinIsTty ?? false),
     Layer.succeed(YesFlag, opts.yes ?? false),
     // Listed after `buildTestRuntime` so it overrides the real spawner
-    // BunServices.layer provides (last-wins).
+    // Platform.layer provides (last-wins).
     gitStatus.layer,
     projectFiles,
     configValuesLayer({ output: outputLayer }),
@@ -774,7 +774,7 @@ describe("config pull integration", () => {
       expect(out.promptConfirmCalls).toHaveLength(1);
       // No [remotes.*] suffix for a root-bound write.
       expect(out.promptConfirmCalls[0]?.message).toBe(
-        `Apply 1 change(s) to ${path.join("supabase", "config.toml")}?`,
+        `Apply 1 change(s) to ${path.join(tempRoot.current, "supabase", "config.toml")}?`,
       );
       expect(out.stdoutText).toContain("not written (declined)");
     }).pipe(Effect.provide(layer));
@@ -918,7 +918,7 @@ describe("config pull integration", () => {
         }
         expect((yield* fs.stat(configPath)).mtime).toEqual(beforeStat.mtime);
         expect(yield* readConfig).toBe(beforeStat.contents);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -938,7 +938,7 @@ describe("config pull integration", () => {
         }
         expect(api.requests).toHaveLength(0);
         expect(yield* fs.exists(missing)).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -1005,7 +1005,7 @@ describe("config pull integration", () => {
         const path = yield* Path.Path;
         yield* configPull({ ...noFlags, remote: branchRemote("staging") });
         expect(out.promptConfirmCalls[0]?.message).toBe(
-          `Apply 1 change(s) to ${path.join("supabase", "config.toml")} [remotes.prod]?`,
+          `Apply 1 change(s) to ${path.join(tempRoot.current, "supabase", "config.toml")} [remotes.prod]?`,
         );
       }).pipe(Effect.provide(layer));
     },
@@ -1986,7 +1986,7 @@ describe("config pull integration", () => {
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain(
-          `failed to parse ${path.join("supabase", "config.toml")}`,
+          `failed to parse ${path.join(tempRoot.current, "supabase", "config.toml")}`,
         );
       }
       expect(api.requests).toHaveLength(0);
@@ -2223,6 +2223,25 @@ describe("config pull integration", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  for (const dryRun of [true, false]) {
+    it.effect(
+      `withholds the entire ${dryRun ? "dry-run" : "no-change"} report if cleanup fails`,
+      () => {
+        const { layer, out } = setup({
+          toml: dryRun ? 'project_id = "test"\n[api]\nmax_rows = 500\n' : 'project_id = "test"\n',
+          ...(dryRun ? {} : { v2: { status: 200, body: {} } }),
+        });
+        const error = new Error("cleanup failed");
+        const required = Layer.effectDiscard(Effect.addFinalizer(() => Effect.die(error)));
+        return Effect.gen(function* () {
+          const exit = yield* Effect.exit(configPull({ ...noFlags, dryRun }, required));
+          expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(error);
+          expect(out.stdoutText).toBe("");
+        }).pipe(Effect.provide(layer));
+      },
+    );
+  }
 
   it.effect("--dry-run in text mode renders the full change-by-change preview", () => {
     const before = 'project_id = "test"\n[api]\nmax_rows = 500\n';
@@ -2770,7 +2789,7 @@ describe("config pull integration", () => {
           loaded: { ...source.loaded, rawDocument: brokenRawDocument },
           text: brokenText,
         };
-        yield* runConfigPull({
+        const result = yield* runConfigPull({
           target: { ref: VALID_REF, branch: undefined },
           remoteLabel: undefined,
           dryRun: false,
@@ -2785,7 +2804,7 @@ describe("config pull integration", () => {
         expect(after).toContain("[auth.sms.twilio]");
         expect(after).toContain("enabled = true");
         expect(out.stdoutText).not.toContain("would_invalidate");
-        expect(out.stdoutText).toContain("1 change written.");
+        expect(result.output.message).toContain("1 change written.");
       }).pipe(Effect.provide(layer));
     },
   );

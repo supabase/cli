@@ -20,7 +20,6 @@ import {
   type CachedLinkedProject,
   parseCachedLinkedProject,
 } from "../../shared/config/link-snapshot.ts";
-import { dashboardUrl } from "../../command-internal/profile.ts";
 import { mapTenantApiKeysError } from "../../command-internal/get-tenant-api-keys.ts";
 import { sanitizeInlineName } from "../../command-internal/http-errors.ts";
 import { fetchPoolerUrl, linkServicesCore } from "../../command-internal/link-services-core.ts";
@@ -57,6 +56,7 @@ import {
   resolveLinkBranchRef,
 } from "../../command-internal/target/branch-resolution.ts";
 import type { LinkFlags } from "./link.command.ts";
+import { appendPathWithoutCredentials } from "../../command-internal/append-path-without-credentials.ts";
 
 // Classify a `getProject` failure: a 404 means the project is a branch (resolve
 // to `None`, link continues); any other status surfaces the body; transport
@@ -281,9 +281,7 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
     if (status === "INACTIVE") {
       return yield* new ProjectPausedError({
         message: "project is paused",
-        suggestion: `An admin must unpause it from the Supabase dashboard at ${dashboardUrl(
-          cliSettings.profile,
-        )}/project/${ref}`,
+        suggestion: `An admin must unpause it from the Supabase dashboard at ${appendPathWithoutCredentials(cliSettings.dashboardUrl, `project/${ref}`)}`,
       });
     }
     if (status !== "ACTIVE_HEALTHY") {

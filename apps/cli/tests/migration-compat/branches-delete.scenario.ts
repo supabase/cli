@@ -23,6 +23,7 @@ export const branchesDelete = {
         [`GET /v1/branches/${branch}`]: {
           body: {
             ref: branch,
+            region: "us-east-1",
             postgres_version: "15",
             postgres_engine: "15",
             release_channel: "ga",

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { runSupabaseEffect } from "../../../../tests/helpers/cli.ts";
@@ -154,7 +154,7 @@ enabled = false
             { cwd: root, home, exitTimeoutMs: AUX_TIMEOUT_MS },
           );
           expect(sync.exitCode, sync.stderr).toBe(0);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(Platform.layer)),
       ),
     { timeout: TEST_TIMEOUT_MS },
   );

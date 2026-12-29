@@ -98,13 +98,11 @@ export const canonicalPathForContainment: (
     for (;;) {
       const ancestorCanonical = yield* canonicalizeExistingPath(current, depth);
       if (ancestorCanonical !== undefined) {
-        return tail.reduceRight((acc, name) => pathService.join(acc, name), ancestorCanonical);
+        return pathService.join(ancestorCanonical, ...tail.toReversed());
       }
       const parent = pathService.dirname(current);
       if (parent === current) {
-        return pathService.resolve(
-          tail.reduceRight((acc, name) => pathService.join(acc, name), current),
-        );
+        return pathService.resolve(current, ...tail.toReversed());
       }
       tail.push(pathService.basename(current));
       current = parent;

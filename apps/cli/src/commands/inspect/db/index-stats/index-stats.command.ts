@@ -8,12 +8,21 @@ import {
   INSPECT_DB_PERMISSIONS,
   type InspectDbFlags,
   inspectDbDeclaration,
-  withInspectDbTargetPolicy,
+  withInspectDbReadPolicy,
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbIndexStatsCommand = Command.make("index-stats", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "check whether my indexes are being used",
+      "find unused indexes",
+      "see how large each index is",
+    ],
+    keywords: ["indexes", "index size", "unused index"],
+  }),
   withSidebar({ title: "Show sizes of individual indexes" }),
   Command.withDescription(
     "Show combined index size, usage percent, scan counts, and unused status.",
@@ -26,5 +35,5 @@ export const inspectDbIndexStatsCommand = Command.make("index-stats", INSPECT_DB
   }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(INSPECT_DB_FLAGS),
-  withInspectDbTargetPolicy,
+  withInspectDbReadPolicy,
 );

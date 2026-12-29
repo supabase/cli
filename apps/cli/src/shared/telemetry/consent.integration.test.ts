@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -99,7 +99,7 @@ describe("writeTelemetryConfig", () => {
         ),
       ).toEqual(config);
       expect(yield* temporaryFiles(dir)).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("cleans the temporary file when cancelled during replacement backoff", () =>
@@ -121,7 +121,7 @@ describe("writeTelemetryConfig", () => {
       yield* Fiber.interrupt(publishing);
       expect(yield* fs.readFileString(configPath)).toBe("previous config");
       expect(yield* temporaryFiles(dir)).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("preserves the normalized platform error when retries exhaust", () =>
@@ -151,11 +151,11 @@ describe("writeTelemetryConfig", () => {
       if (Exit.isFailure(result)) {
         expect(Cause.pretty(result.cause)).toContain("EACCES");
         expect(Cause.pretty(result.cause)).toContain(configPath);
-        const defect = Cause.findDefect(result.cause);
-        expect(Result.isSuccess(defect)).toBe(true);
-        if (Result.isSuccess(defect)) {
-          expect(defect.success).toBeInstanceOf(PlatformError.PlatformError);
-          const platformError = defect.success;
+        const failure = Cause.findError(result.cause);
+        expect(Result.isSuccess(failure)).toBe(true);
+        if (Result.isSuccess(failure)) {
+          expect(failure.success).toBeInstanceOf(PlatformError.PlatformError);
+          const platformError = failure.success;
           if (platformError instanceof PlatformError.PlatformError) {
             expect(platformError.reason.description).toContain("injected replacement failure");
             expect(platformError.reason.description).toContain("EACCES");
@@ -172,7 +172,7 @@ describe("writeTelemetryConfig", () => {
       expect(yield* Ref.get(calls)).toBe(13);
       expect(yield* fs.readFileString(configPath)).toBe("previous config");
       expect(yield* temporaryFiles(dir)).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("does not retry unrelated errors or failures on another platform", () =>
@@ -199,7 +199,7 @@ describe("writeTelemetryConfig", () => {
         expect(yield* fs.readFileString(configPath)).toBe("previous config");
         expect(yield* temporaryFiles(dir)).toEqual([]);
       }
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("removes a partially written temporary file when writing fails", () =>
@@ -221,6 +221,6 @@ describe("writeTelemetryConfig", () => {
       expect(Exit.isFailure(result)).toBe(true);
       expect(yield* fs.readFileString(configPath)).toBe("previous config");
       expect(yield* temporaryFiles(dir)).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });

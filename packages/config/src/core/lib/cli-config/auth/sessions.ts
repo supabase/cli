@@ -14,14 +14,16 @@ const defaultSessions = {};
 export const sessions = Schema.Struct({
   timebox: Schema.optionalKey(
     Schema.String.annotate({
-      description: "The timebox for the user session.",
+      description:
+        'Maximum length of a user session, as a number with a unit (h, m or s; there is no day unit), for example "168h" or "1h30m". Use "0s" for no limit; negative values are rejected on push. Sent to the Management API as `sessions_timebox`, in hours.',
       tags,
       links,
     }),
   ),
   inactivity_timeout: Schema.optionalKey(
     Schema.String.annotate({
-      description: "The inactivity timeout for the user session.",
+      description:
+        'How long a session can stay inactive before it expires, as a number with a unit (h, m or s; there is no day unit), for example "8h" or "1h30m". Use "0s" for no limit; negative values are rejected on push. Sent to the Management API as `sessions_inactivity_timeout`, in hours.',
       tags,
       links,
     }),

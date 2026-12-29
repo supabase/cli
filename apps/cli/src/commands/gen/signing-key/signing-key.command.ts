@@ -12,7 +12,9 @@ import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.t
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { genSigningKey } from "./signing-key.handler.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const ALGORITHM_VALUES = ["ES256", "RS256"] as const;
 
@@ -42,6 +44,14 @@ const genSigningKeyRuntimeLayer = Layer.mergeAll(
 );
 
 export const genSigningKeyCommand = Command.make("signing-key", config).pipe(
+  withSearchHints({
+    intents: [
+      "create a private key for signing auth tokens",
+      "generate a jwt signing key to import in the dashboard",
+      "make an ES256 or RS256 key pair",
+    ],
+    keywords: ["jwks", "es256", "rs256"],
+  }),
   Command.withDescription(
     "Securely generate a private JWT signing key for use in the CLI or to import in the dashboard.\n\n" +
       "Supported algorithms:\n\n" +
@@ -71,4 +81,5 @@ export const genSigningKeyCommand = Command.make("signing-key", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "destructive", when: [{ flag: "append", impact: "write" }] }),
 );

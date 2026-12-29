@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   ConfigProvider,
@@ -686,7 +686,7 @@ const layers = (
   });
   return Layer.mergeAll(
     cliConfigValuesTestLayer,
-    BunServices.layer,
+    Platform.layer,
     runtimeInfo,
     output.layer,
     telemetry.layer,
@@ -822,7 +822,7 @@ describe("experimental stack start", () => {
       expect(output.stderrText).toContain(
         "Env name cannot start with SUPABASE_, skipping: SUPABASE_TOML\n",
       );
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects a malformed Functions env file before changing composition", () =>
@@ -843,13 +843,15 @@ describe("experimental stack start", () => {
         `failed to parse environment file: ${path.join(root, "supabase", "functions", ".env")} (unexpected character '-' in variable name)`,
       );
       expect(fixture.composed).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("fails a removed config key with its replacement as the suggestion", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-removed-key-" });
+      const configPath = path.join(root, "supabase", "config.toml");
       yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
       yield* fs.writeFileString(
         `${root}/supabase/config.toml`,
@@ -862,11 +864,11 @@ describe("experimental stack start", () => {
       );
       expect(normalizeCliError(error)).toMatchObject({
         code: "ExperimentalStackStartError",
-        message: "inbucket in supabase/config.toml is no longer supported. Use local_smtp instead.",
-        suggestion: "Update supabase/config.toml, then rerun the command.",
+        message: `inbucket in ${configPath} is no longer supported. Use local_smtp instead.`,
+        suggestion: `Update ${configPath}, then rerun the command.`,
       });
       expect(fixture.composed).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   const bucketLimitConfig = [
@@ -906,7 +908,7 @@ describe("experimental stack start", () => {
         });
         expect(error.message).toBe(bucketLimitMessage);
         expect(fixture.created).toBe(0);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects a bucket file_size_limit when an existing stack has no saved services", () =>
@@ -926,7 +928,7 @@ describe("experimental stack start", () => {
         message: bucketLimitMessage,
       });
       expect(fixture.composed).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -944,7 +946,7 @@ describe("experimental stack start", () => {
         yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
         expect(fixture.composed).toBe(2);
         expect(fixture.compositionStarts).toBe(2);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("refuses an unreadable Auth email template before creating a stack", () =>
@@ -966,7 +968,7 @@ describe("experimental stack start", () => {
         message: expect.stringContaining("auth.email.template.invite.content_path"),
       });
       expect(fixture.composed).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -1019,7 +1021,7 @@ describe("experimental stack start", () => {
           expect(result.message).toContain(reason);
           expect(created).toBe(false);
         }
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("composes the stack with the api.tls pair only while api.tls is enabled", () =>
@@ -1039,7 +1041,7 @@ describe("experimental stack start", () => {
         key: KONG_LOCAL_TLS_KEY,
       });
       expect(yield* start('project_id = "start-tls"\n')).toBeUndefined();
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("names this project's stacks on other branches when creating one", () =>
@@ -1084,7 +1086,7 @@ describe("experimental stack start", () => {
       expect(infoMessages(output)).toContain(
         "Creating a new stack for this branch. This project has stacks on other branches: --stack bbbbbbbb (ordinary-workspace).",
       );
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects malformed configuration before creating a stack", () =>
@@ -1113,7 +1115,7 @@ describe("experimental stack start", () => {
       );
       expect(result).toMatchObject({ reason: "invalid-config" });
       expect(created).toBe(false);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -1156,7 +1158,7 @@ describe("experimental stack start", () => {
           message: expect.stringContaining("Native artifacts are unsupported on win32/x64"),
         });
         expect(created).toBe(false);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   describe("listen address", () => {
@@ -1227,7 +1229,7 @@ describe("experimental stack start", () => {
             "127.0.0.1",
           ]);
           expect(wideWarnings(reverted)).toEqual([]);
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.effect(
@@ -1247,7 +1249,7 @@ describe("experimental stack start", () => {
             id: fixture.stack.id,
             runtime: "native",
           });
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.effect("widens a native stack from SUPABASE_LOCAL_LISTEN_ADDRESS alone", () =>
@@ -1261,7 +1263,7 @@ describe("experimental stack start", () => {
         );
         expect(fixture.listenAddressRequests).toEqual(["0.0.0.0"]);
         expect(wideWarnings(output)).toHaveLength(1);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.effect("rejects an unsupported listen address before creating a stack", () =>
@@ -1280,7 +1282,7 @@ describe("experimental stack start", () => {
           message: expect.stringContaining("listen_address"),
         });
         expect(fixture.created).toBe(0);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.effect(
@@ -1307,7 +1309,7 @@ describe("experimental stack start", () => {
           expect(wide.listenAddressRequests).toEqual(["0.0.0.0"]);
           expect(wideWarnings(unsetOutput)).toEqual([]);
           expect(wideWarnings(wideOutput)).toEqual([]);
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.effect(
@@ -1339,7 +1341,7 @@ describe("experimental stack start", () => {
             Effect.provide(layers(root, fixture, mockOutput(), false, false, undefined, "docker")),
           );
           expect(yield* fs.exists(`${root}/supabase/supabase.lock`)).toBe(true);
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.effect(
@@ -1369,7 +1371,7 @@ describe("experimental stack start", () => {
           });
           // The failed start never reached the stack.
           expect(fixture.listenAddressRequests).toEqual(["0.0.0.0"]);
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
   });
 
@@ -1431,7 +1433,7 @@ describe("experimental stack start", () => {
           type: "info",
           message: expect.stringContaining("`supabase stack destroy --stack feature`"),
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("applies capability selection across repeated starts", () =>
@@ -1512,7 +1514,7 @@ describe("experimental stack start", () => {
       yield* fixture.stack.composition.stop;
       yield* stackStart(flags(excluded)).pipe(Effect.provide(layers(root, fixture)));
       expect(fixture.composed).toBe(5);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("reports connection details and lazy services once the stack is ready", () =>
@@ -1574,7 +1576,7 @@ describe("experimental stack start", () => {
       expect(byPrefix.stdoutText).toContain(
         `Run supabase status --env --workdir ${workdir} --stack ${fixture.stack.id} to export`,
       );
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("keeps storage uploads under SUPABASE_HOME and never touches supabase/.temp", () =>
@@ -1594,7 +1596,7 @@ describe("experimental stack start", () => {
 
       expect(yield* fs.exists(`${root}/.supabase/stacks/${fixture.stack.id}/uploads`)).toBe(true);
       expect(legacyStateAccesses(recorder.accessed)).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("returns the connection env for an already-running stack in JSON", () =>
@@ -1618,7 +1620,7 @@ describe("experimental stack start", () => {
         MCP_URL: "http://127.0.0.1:23457/mcp",
         DB_URL: "postgresql://postgres:postgres@127.0.0.1:23456/postgres",
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("returns the connection env for a resumed stack in JSON", () =>
@@ -1647,7 +1649,7 @@ describe("experimental stack start", () => {
         DB_URL: "postgresql://postgres:postgres@127.0.0.1:23456/postgres",
         API_URL: "http://127.0.0.1:23457",
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("names the services that failed when the composition start fails", () =>
@@ -1679,7 +1681,7 @@ describe("experimental stack start", () => {
         message: "Composition start had failures",
         detail: "analytics (analytics-member-1): Service health timed out",
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("points at running stacks when PostgreSQL runs out of shared memory segments", () =>
@@ -1705,7 +1707,7 @@ describe("experimental stack start", () => {
           /`supabase stack list`.*`supabase stack stop --stack <id>`.*`supabase stack prune --dry-run`/,
         ),
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -1740,7 +1742,7 @@ describe("experimental stack start", () => {
             /`supabase stack list`.*`supabase stack stop --stack <id>`.*`supabase stack prune --dry-run`/,
           ),
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("loads Functions env only when Functions are selected", () =>
@@ -1809,7 +1811,7 @@ describe("experimental stack start", () => {
       const refreshedStatus = yield* refreshed.status;
       if (refreshedStatus.config.service === "functions")
         expect(refreshedStatus.config.config.env).toEqual({ CUSTOM_VALUE: "changed" });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects Studio without REST before changing the composition", () =>
@@ -1827,7 +1829,7 @@ describe("experimental stack start", () => {
       expect(result).toMatchObject({ reason: "flags" });
       expect(fixture.stopped).toBe(0);
       expect(fixture.composed).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("applies signing-key file changes only after the stack is stopped", () =>
@@ -1863,7 +1865,7 @@ describe("experimental stack start", () => {
       expect(fixture.savedCredentials.gotrueJwtKeys).not.toBe(savedKeys);
       expect(fixture.savedCredentials.anonKey).not.toBe(savedAnonKey);
       expect(fixture.members.find(({ service }) => service === "auth")?.service).toBe("auth");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -1890,7 +1892,7 @@ describe("experimental stack start", () => {
         expect(fixture.composed).toBe(2);
         expect(fixture.members.map(({ id }) => id)).toEqual(firstIds);
         expect(fixture.catalogApplied).toBe(1);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("applies the project overlay once when a later start adds a service", () =>
@@ -1907,7 +1909,7 @@ describe("experimental stack start", () => {
 
       expect(fixture.members.some(({ service }) => service === "storage")).toBe(true);
       expect(fixture.catalogOverlays).toEqual([true, false]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("creates the supabase_functions schema once when restarting a stack without it", () =>
@@ -1935,7 +1937,7 @@ describe("experimental stack start", () => {
       );
       expect(database.schemaCreations).toBe(1);
       expect(fixture.catalogApplied).toBe(1);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -1970,7 +1972,7 @@ describe("experimental stack start", () => {
         );
         expect(stopped).toMatchObject({ reason: "invalid-config" });
         expect(fixture.composed).toBe(1);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects a partially active stack", () =>
@@ -2002,7 +2004,7 @@ describe("experimental stack start", () => {
       });
       expect(fixture.stopped).toBe(0);
       expect(fixture.composed).toBe(1);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects a stack whose database alone was started", () =>
@@ -2034,7 +2036,7 @@ describe("experimental stack start", () => {
       expect(fixture.compositionStarts).toBe(1);
       expect(fixture.composed).toBe(1);
       expect(fixture.stopped).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2096,7 +2098,7 @@ describe("experimental stack start", () => {
             "Resuming the saved stack services. Run `supabase stack stop`, then `supabase stack start` to apply configuration or service-selection changes.",
         });
         expect(output.messages).toContainEqual({ type: "success", message: "Stack is ready." });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2134,7 +2136,7 @@ describe("experimental stack start", () => {
         expect(output.messages.map(({ message }) => message)).not.toContain(
           "Stack is already running with its current services. Run `supabase stack stop`, then `supabase stack start` to apply configuration or service-selection changes.",
         );
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2166,7 +2168,7 @@ describe("experimental stack start", () => {
           expect(fixture.stopped).toBe(1);
           expect(fixture.composed).toBe(1);
         }
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("applies changed service configuration after the stack is stopped", () =>
@@ -2191,7 +2193,7 @@ describe("experimental stack start", () => {
       const status = yield* rest.status;
       expect(status.config.service === "rest" ? status.config.config.maxRows : undefined).toBe(500);
       expect(fixture.composed).toBe(2);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2237,7 +2239,7 @@ describe("experimental stack start", () => {
           Effect.provide(layers(root, fixture, secondOutput)),
         );
         expect(secondOutput.messages.some(({ message }) => message.includes("→"))).toBe(false);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("passes requested creations to a live owner, which ignores them", () =>
@@ -2275,7 +2277,7 @@ describe("experimental stack start", () => {
       expect(result).toBe(fixture.stack.id);
       expect(requested).toEqual([expect.any(Array)]);
       expect(fixture.composed).toBe(1);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("re-plans when the owner it observed running is gone by the time the stack opens", () =>
@@ -2319,7 +2321,7 @@ describe("experimental stack start", () => {
       );
 
       expect(output.messages.map(({ message }) => message)).toContain("api: 23457 → 54999");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("adds endpoint_changes to the json and stream-json success payloads", () =>
@@ -2365,7 +2367,7 @@ describe("experimental stack start", () => {
       yield* stackStart(flags(onlyRest)).pipe(Effect.provide(layer));
       const event = yield* machineEnvelope(stdio.stdout.at(-1));
       expect(event.data).toMatchObject({ endpoint_changes: expected });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2415,7 +2417,7 @@ describe("experimental stack start", () => {
           Array.isArray(data?.endpoint_changes) ? data.endpoint_changes : [],
         );
         expect(change.keys).not.toContain("studio.http");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2446,7 +2448,7 @@ describe("experimental stack start", () => {
           message: expect.stringContaining("[api] port: saved"),
           suggestion: `Run \`supabase stack stop --stack ${fixture.stack.id}\`, then \`supabase stack start --stack ${fixture.stack.id}\` to apply the new ports.`,
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2486,7 +2488,7 @@ describe("experimental stack start", () => {
           Effect.provide(Layer.merge(layers(root, fixture, running), liveIdleOwner(root, fixture))),
         );
         expect(running.stderrText).not.toContain(warning);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("warns once about reserved Functions env names when it restarts a stopped stack", () =>
@@ -2507,7 +2509,7 @@ describe("experimental stack start", () => {
       yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture, output)));
       const warning = "Env name cannot start with SUPABASE_, skipping: SUPABASE_SKIP\n";
       expect(output.stderrText.split(warning).length - 1).toBe(1);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2538,7 +2540,7 @@ describe("experimental stack start", () => {
           expect.arrayContaining([expect.objectContaining({ key: "[api] port" })]),
         );
         expect(envelope).not.toHaveProperty("recreate_command");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2570,7 +2572,7 @@ describe("experimental stack start", () => {
         expect(envelope.recreate_command).toBe(
           `supabase stack destroy --stack ${fixture.stack.id}`,
         );
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2578,6 +2580,7 @@ describe("experimental stack start", () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-claim-conflict-" });
         yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
         yield* fs.writeFileString(`${root}/supabase/config.toml`, 'project_id = "claim"\n');
@@ -2611,11 +2614,11 @@ describe("experimental stack start", () => {
 
         expect(error).toMatchObject({
           message: expect.stringContaining("Cannot bind api at 0.0.0.0:54999"),
-          suggestion: expect.stringMatching(
-            /`api\.port` in supabase\/config\.toml.*already saved this port.*previous automatic port is released/,
+          suggestion: expect.stringContaining(
+            `\`api.port\` in ${path.join(root, "supabase", "config.toml")} (or SUPABASE_API_PORT) to a free port. The stack already saved this port (any previous automatic port is released), so the next start uses it once it is free.`,
           ),
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2648,7 +2651,7 @@ describe("experimental stack start", () => {
           reason: "invalid-config",
           message: expect.stringContaining("[api] port: saved 54321, requested 54999"),
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2685,7 +2688,7 @@ describe("experimental stack start", () => {
         expect(error).toBeInstanceOf(StackCommandStartError);
         if (error instanceof StackCommandStartError)
           expect(error.message).not.toContain("[api] port");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2715,7 +2718,7 @@ describe("experimental stack start", () => {
           reason: "invalid-config",
           message: expect.stringContaining("[api] port: saved automatic, requested 54999"),
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   // A saved fixed shared-API port going back to automatic is an incompatible endpoint path, like
@@ -2739,7 +2742,7 @@ describe("experimental stack start", () => {
       // Does not throw: every sibling sharing the "api" port reports a purely-endpoint
       // incompatible path, so the whole composition re-plans instead of rejecting the start.
       yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2775,7 +2778,7 @@ describe("experimental stack start", () => {
           expect(error.suggestion).toContain(
             "Revert the settings listed to their saved values to keep the stack and its data",
           );
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2810,7 +2813,7 @@ describe("experimental stack start", () => {
           reason: "invalid-config",
           message: expect.stringContaining("SUPABASE_API_PORT: saved 54321, requested 54999"),
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2842,7 +2845,7 @@ describe("experimental stack start", () => {
           ),
         });
         expect(error).toMatchObject({ suggestion: expect.stringContaining("database data") });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -2867,7 +2870,7 @@ describe("experimental stack start", () => {
         }
         expect(pins.get("database")).toEqual(database15);
         expect(pins.get("rest")).toEqual(selection.rest);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   const retiredOrioledbPin = (pin: ArtifactPin): ArtifactPin => ({
@@ -2935,7 +2938,7 @@ describe("experimental stack start", () => {
             `${target.revert} to keep the stack and its data, or run \`supabase stack destroy --stack ${fixture.stack.id}\``,
           ),
         });
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
   it.effect("offers no revert to an OrioleDB build the catalog no longer pins", () =>
@@ -2966,7 +2969,7 @@ describe("experimental stack start", () => {
           "This CLI release starts a different [db] orioledb_version than the saved stack.",
         ),
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -3013,7 +3016,7 @@ describe("experimental stack start", () => {
           );
           expect(error.suggestion).toContain(`supabase stack destroy --stack ${fixture.stack.id}`);
         }
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("emits structured stack_changes and recreate_command on the JSON error envelope", () =>
@@ -3051,7 +3054,7 @@ describe("experimental stack start", () => {
         },
       ]);
       expect(envelope.recreate_command).toBe(`supabase stack destroy --stack ${fixture.stack.id}`);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("emits the same structured error fields on the stream-json terminal event", () =>
@@ -3088,7 +3091,7 @@ describe("experimental stack start", () => {
         },
       ]);
       expect(event.recreate_command).toBe(`supabase stack destroy --stack ${fixture.stack.id}`);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("always suggests the full ID for a named stack, naming the stack as plain text", () =>
@@ -3130,7 +3133,7 @@ describe("experimental stack start", () => {
       expect(error).toBeInstanceOf(StackCommandStartError);
       if (error instanceof StackCommandStartError)
         expect(error.suggestion).not.toContain("--stack feature-a");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("reuses the saved database member when the selected pin is unchanged", () =>
@@ -3151,7 +3154,7 @@ describe("experimental stack start", () => {
       yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
       expect(fixture.members.find(({ service }) => service === "database")?.id).toBe(database.id);
       expect(fixture.composed).toBe(2);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   const unreachableDocker = [
@@ -3217,7 +3220,7 @@ describe("experimental stack start", () => {
                     hostRunning: false,
                   }),
               });
-              const api = stackApiLayer.pipe(Layer.provide(BunServices.layer));
+              const api = stackApiLayer.pipe(Layer.provide(Platform.layer));
 
               const error = yield* stackStart(flags()).pipe(
                 Effect.flip,
@@ -3242,7 +3245,7 @@ describe("experimental stack start", () => {
               expect(stacks).toEqual([]);
             }),
           );
-        }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+        }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
   }
 
@@ -3278,7 +3281,7 @@ describe("experimental stack start", () => {
           expect(fixture.hostStopped).toBe(1);
           expect(fixture.hostDestroyed).toBe(0);
         }
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });
 
@@ -3382,7 +3385,7 @@ describe("experimental stack start service lock", () => {
       yield* second.run;
       expect(yield* lockText(root)).toBe(written);
       expect(resolvedReports(second.output)).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("resolves a version override through the release host and runs the stack on it", () =>
@@ -3403,7 +3406,7 @@ describe("experimental stack start service lock", () => {
       expect(lock.services.auth.resolved).toEqual(selection.auth);
       expect(memberPin(stack, "rest")).toEqual(lock.services.rest.resolved);
       expect(resolvedReports(output)[0]).toContain("v99.0.0-r1");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("goes back to the bundled version when the override is removed", () =>
@@ -3426,7 +3429,7 @@ describe("experimental stack start service lock", () => {
         rest: undefined,
       });
       expect(resolvedReports(output)[0]).toContain("specifier linked ≠ locked v99.0.0");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("restores the linked version when the override is removed, without a new probe", () =>
@@ -3456,7 +3459,7 @@ describe("experimental stack start service lock", () => {
         linked: { version: "v99.0.0" },
         resolved: { upstreamVersion: "v99.0.0", revision: 1 },
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("warns when the checkout targets another remote than the lock observed", () =>
@@ -3481,7 +3484,7 @@ describe("experimental stack start service lock", () => {
         type: "warn",
         message: `lock observed ${LINKED_MAIN.project}, this checkout targets ${LINKED_MAIN.project}/${LINKED_BRANCH_REF}; run supabase stack update`,
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("warns when this CLI bundles a newer revision of a locked version, offline", () =>
@@ -3517,7 +3520,7 @@ describe("experimental stack start service lock", () => {
         type: "warn",
         message: `This CLI bundles newer revisions of locked versions: ${kind} ${upstreamVersion}-r0 → ${upstreamVersion}-r${revision}. Run supabase stack outdated to review, supabase stack update to adopt them.`,
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("fails with invalid-config on a missing signing keys file, writing no lock", () =>
@@ -3529,7 +3532,7 @@ describe("experimental stack start service lock", () => {
 
       expect(error).toMatchObject({ reason: "invalid-config" });
       expect(yield* fs.exists(lockPath(root))).toBe(false);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live(
@@ -3561,7 +3564,7 @@ describe("experimental stack start service lock", () => {
           ),
         });
         expect(error.message).not.toContain("[db]");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live(
@@ -3584,7 +3587,7 @@ describe("experimental stack start service lock", () => {
           resolved: { upstreamVersion: "17.0.0.000-orioledb", revision: 0 },
         });
         expect(memberPin(stack, "database")).toEqual(lock.services.database.resolved);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("re-resolves the database when db.major_version changes", () =>
@@ -3603,7 +3606,7 @@ describe("experimental stack start service lock", () => {
         resolved: database15,
       });
       expect(resolvedReports(output)[0]).toContain("db.major_version 15 ≠ locked 17");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("fails a frozen start on a missing or stale lock and leaves the project untouched", () =>
@@ -3652,7 +3655,7 @@ describe("experimental stack start service lock", () => {
       expect(yield* fs.exists(leasePath(root))).toBe(false);
       expect(stack.composed).toBe(composed);
       expect(host.requests).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("fails a frozen start on a stale lock while the stack is running", () =>
@@ -3675,7 +3678,7 @@ describe("experimental stack start service lock", () => {
       expect(yield* lockText(root)).toBe(written);
       expect(stack.composed).toBe(composed);
       expect(host.requests).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live.each([
@@ -3728,7 +3731,7 @@ describe("experimental stack start service lock", () => {
       expect(causeDeclaration(error)).toMatchObject({ fingerprint_suffix: row.suffix });
       expect(yield* fs.exists(lockPath(root))).toBe(false);
       expect(stack.composed).toBe(0);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("resolves and warns to commit when CI starts without a lock, then freezes it", () =>
@@ -3756,7 +3759,7 @@ describe("experimental stack start service lock", () => {
       expect(stale.message).toContain("supabase/supabase.lock is stale for: rest");
       expect(yield* lockText(root)).toBe(written);
       expect(host.requests).toEqual([]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("uses a teammate's committed lock as-is, with no probe, link or login", () =>
@@ -3779,7 +3782,7 @@ describe("experimental stack start service lock", () => {
       expect(yield* lockText(teammate)).toBe(yield* lockText(author));
       expect(memberPin(stack, "rest")).toMatchObject({ upstreamVersion: "v99.0.0", revision: 1 });
       expect(yield* fs.exists(`${teammate}/supabase/.link.json`)).toBe(false);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("serializes concurrent starts on the project lease so the versions resolve once", () =>
@@ -3796,7 +3799,7 @@ describe("experimental stack start service lock", () => {
       expect(new Set(sums).size).toBe(sums.length);
       expect(resolvedReports(first.output).length + resolvedReports(second.output).length).toBe(1);
       expect(memberPin(first.stack, "rest")).toEqual(memberPin(second.stack, "rest"));
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("applies default to every service and lets an entry override it", () =>
@@ -3814,7 +3817,7 @@ describe("experimental stack start service lock", () => {
         specifier: "v99.0.0-r1",
         resolved: { upstreamVersion: "v99.0.0", revision: 1 },
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects orioledb_version next to a different database version", () =>
@@ -3828,7 +3831,7 @@ describe("experimental stack start service lock", () => {
         reason: "invalid-config",
         message: expect.stringContaining("conflicts with local.services.database.version"),
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("rejects a database version of another Postgres major than db.major_version", () =>
@@ -3842,7 +3845,7 @@ describe("experimental stack start service lock", () => {
         reason: "invalid-config",
         message: expect.stringContaining("requires db.major_version"),
       });
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("re-resolves a lock whose database pin was edited to contradict its own entry", () =>
@@ -3869,7 +3872,7 @@ describe("experimental stack start service lock", () => {
           selection.database,
         );
       }
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("fails on a malformed or newer lock whether or not the start is frozen", () =>
@@ -3891,6 +3894,6 @@ describe("experimental stack start service lock", () => {
           expect(yield* lockText(root)).toBe(contents);
         }
       }
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });

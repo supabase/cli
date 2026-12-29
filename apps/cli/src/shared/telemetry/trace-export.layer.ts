@@ -155,10 +155,12 @@ const externalParent = optionalEnv("TRACEPARENT").pipe(
 /** Records a failure's tag and SQLSTATE on the span, since exported exception events keep only the type. */
 class ObservedSpan implements Tracer.Span {
   readonly _tag = "Span";
-  constructor(
-    private readonly span: Tracer.Span,
-    private readonly onEnd: (span: Tracer.Span) => void,
-  ) {}
+  private readonly span: Tracer.Span;
+  private readonly onEnd: (span: Tracer.Span) => void;
+  constructor(span: Tracer.Span, onEnd: (span: Tracer.Span) => void) {
+    this.span = span;
+    this.onEnd = onEnd;
+  }
   get name() {
     return this.span.name;
   }

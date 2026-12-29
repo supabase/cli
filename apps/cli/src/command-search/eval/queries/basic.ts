@@ -1,0 +1,66 @@
+import type { QuerySet } from "../query-set.ts";
+
+export const basicQueries = {
+  id: "basic",
+  queries: [
+    { q: "reset my local database", expect: ["db reset"], kind: "command" },
+    { q: "apply migrations to production", expect: ["db push"], kind: "command" },
+    { q: "deploy my migrations to the remote project", expect: ["db push"], kind: "command" },
+    { q: "create a new migration file", expect: ["migration new"], kind: "command" },
+    { q: "undo the last migration", expect: ["migration down", "db reset --last"], kind: "flag" },
+    {
+      q: "roll back the last two migrations",
+      expect: ["migration down --last", "migration down"],
+      kind: "flag",
+    },
+    { q: "deploy an edge function", expect: ["functions deploy"], kind: "command" },
+    { q: "run functions locally", expect: ["functions serve"], kind: "command" },
+    { q: "test an edge function on my machine", expect: ["functions serve"], kind: "command" },
+    {
+      q: "set environment variables for functions in production",
+      expect: ["secrets set"],
+      kind: "command",
+    },
+    { q: "generate typescript types from my schema", expect: ["gen types"], kind: "command" },
+    { q: "restore database to a point in time", expect: ["backups restore"], kind: "command" },
+    { q: "recover data from yesterday", expect: ["backups restore"], kind: "command" },
+    { q: "create a preview branch", expect: ["branches create"], kind: "command" },
+    { q: "make a staging environment", expect: ["branches create"], kind: "command" },
+    { q: "reset without running seed", expect: ["db reset --no-seed"], kind: "flag" },
+    { q: "preview which migrations would run", expect: ["db push --dry-run"], kind: "flag" },
+    { q: "push migrations and seed data", expect: ["db push --include-seed"], kind: "flag" },
+    {
+      q: "deploy function without jwt verification",
+      expect: ["functions deploy --no-verify-jwt"],
+      kind: "flag",
+    },
+    { q: "deploy functions without docker", expect: ["functions deploy --use-api"], kind: "flag" },
+    {
+      q: "delete remote functions that no longer exist locally",
+      expect: ["functions deploy --prune"],
+      kind: "flag",
+    },
+    { q: "load secrets from a .env file", expect: ["secrets set --env-file"], kind: "flag" },
+    { q: "generate python types", expect: ["gen types --lang=python"], kind: "flag" },
+    {
+      q: "debug a function with the inspector",
+      expect: ["functions serve --inspect-mode", "functions serve --inspect"],
+      kind: "flag",
+    },
+    { q: "branch with production data", expect: ["branches create --with-data"], kind: "flag" },
+    {
+      q: "functions",
+      expect: ["functions", "functions deploy", "functions serve"],
+      kind: "command",
+    },
+    {
+      q: "what can I do with migrations",
+      expect: ["migration", "migration new", "migration down"],
+      kind: "command",
+    },
+    { q: "deplyo function", expect: ["functions deploy"], kind: "command" },
+    { q: "genrate types", expect: ["gen types"], kind: "command" },
+    { q: "invite a teammate to my organization", negative: true },
+    { q: "rotate the jwt secret", negative: true },
+  ],
+} satisfies QuerySet;

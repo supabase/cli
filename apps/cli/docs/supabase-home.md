@@ -55,6 +55,7 @@ Managed stack documents and runtime artifacts are shared through the global CLI 
   cli-latest
   login-sessions/
     <session-id>.json
+  profile
   relay-login-arm.json
   stack-nudge.json
   telemetry.json
@@ -68,6 +69,8 @@ Managed stack documents and runtime artifacts are shared through the global CLI 
   tmp/
   artifacts/
 ```
+
+`profile` holds the profile saved by `supabase login --profile`; see [profile.md](profile.md).
 
 `state.json` is the single durable stack record. It contains the canonical project root, branch
 context, and stack name that make up stack identity, together with sticky port intents and

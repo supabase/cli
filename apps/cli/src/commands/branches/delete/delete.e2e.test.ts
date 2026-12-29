@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, FileSystem, Schema } from "effect";
 
@@ -69,6 +69,7 @@ it.live(
                 }
                 return Response.json({
                   ref: branch,
+                  region: "us-east-1",
                   postgres_version: "15",
                   postgres_engine: "15",
                   release_channel: "ga",
@@ -207,5 +208,5 @@ it.live(
           Effect.sync(() => releaseDelete.resolve(new Response(null, { status: 503 }))),
         ),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
 );

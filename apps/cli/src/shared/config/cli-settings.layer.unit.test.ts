@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../runtime/platform.ts";
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Redacted } from "effect";
 import {
   mockCliProjectContext,
@@ -31,12 +31,12 @@ function buildLayer(
   });
   const envLayer = processEnvLayer(opts.env ?? {});
   const discoveredCliProjectContextLayer = cliProjectContextLayer.pipe(
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
     Layer.provide(runtimeInfoLayer),
     Layer.provide(envLayer),
   );
   const discoveredCliSettingsLayer = cliSettingsLayer.pipe(
-    Layer.provide(BunServices.layer),
+    Layer.provide(Platform.layer),
     Layer.provide(runtimeInfoLayer),
     Layer.provide(discoveredCliProjectContextLayer),
     Layer.provide(
@@ -49,7 +49,7 @@ function buildLayer(
   );
 
   return Layer.mergeAll(
-    BunServices.layer,
+    Platform.layer,
     runtimeInfoLayer,
     envLayer,
     discoveredCliProjectContextLayer,
@@ -79,7 +79,7 @@ describe("cliSettingsLayer", () => {
             buildLayer(path, { cwd, providerEnv: { [optOut]: "1", SUPABASE_DEBUG: "true" } }),
           ),
         );
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     );
   }
 
@@ -91,19 +91,19 @@ describe("cliSettingsLayer", () => {
         const cliSettings = yield* CliSettings;
         const cliProjectContext = yield* CliProjectContext;
 
-        expect(cliSettings.apiUrl).toBe("https://ambient.example");
+        expect(cliSettings.telemetryDebug).toEqual(Option.some("from-ambient"));
         expect(Option.isNone(cliProjectContext.paths)).toBe(true);
       }).pipe(
         Effect.provide(
           buildLayer(path, {
             cwd: tempDir,
             env: {
-              SUPABASE_API_URL: "https://ambient.example",
+              SUPABASE_TELEMETRY_DEBUG: "from-ambient",
             },
           }),
         ),
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -126,7 +126,7 @@ describe("cliSettingsLayer", () => {
         );
         yield* fs.writeFileString(
           path.join(repoRoot, "supabase", ".env"),
-          "SUPABASE_API_URL=https://repo.example\n",
+          "SUPABASE_TELEMETRY_DEBUG=from-repo\n",
         );
         yield* fs.writeFileString(
           path.join(packageRoot, "supabase", "config.toml"),
@@ -134,11 +134,11 @@ describe("cliSettingsLayer", () => {
         );
         yield* fs.writeFileString(
           path.join(packageRoot, "supabase", ".env"),
-          "SUPABASE_API_URL=https://shared.example\nSUPABASE_DASHBOARD_URL=https://dashboard.example\n",
+          "SUPABASE_TELEMETRY_DEBUG=from-shared\nSUPABASE_TELEMETRY_DISABLED=from-shared-disabled\n",
         );
         yield* fs.writeFileString(
           path.join(packageRoot, "supabase", ".env.local"),
-          "SUPABASE_API_URL=https://local.example\n",
+          "SUPABASE_TELEMETRY_DEBUG=from-local\n",
         );
 
         const { cliSettings, cliProjectContext } = yield* Effect.gen(function* () {
@@ -148,13 +148,13 @@ describe("cliSettingsLayer", () => {
           };
         }).pipe(Effect.provide(buildLayer(path, { cwd })));
 
-        expect(cliSettings.apiUrl).toBe("https://local.example");
-        expect(cliSettings.dashboardUrl).toBe("https://dashboard.example");
+        expect(cliSettings.telemetryDebug).toEqual(Option.some("from-local"));
+        expect(cliSettings.telemetryDisabled).toEqual(Option.some("from-shared-disabled"));
         expect(Option.isSome(cliProjectContext.paths)).toBe(true);
         if (Option.isSome(cliProjectContext.paths)) {
           expect(cliProjectContext.paths.value.projectRoot).toBe(packageRoot);
         }
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("lets ambient env override discovered project env", () =>
@@ -171,7 +171,7 @@ describe("cliSettingsLayer", () => {
       );
       yield* fs.writeFileString(
         path.join(projectRoot, "supabase", ".env"),
-        "SUPABASE_API_URL=https://from-dotenv.example\nSUPABASE_ACCESS_TOKEN=sbp_dotenv\n",
+        "SUPABASE_TELEMETRY_DEBUG=from-dotenv\nSUPABASE_ACCESS_TOKEN=sbp_dotenv\n",
       );
       yield* fs.writeFileString(
         path.join(projectRoot, "supabase", ".env.local"),
@@ -183,19 +183,19 @@ describe("cliSettingsLayer", () => {
           buildLayer(path, {
             cwd: projectRoot,
             env: {
-              SUPABASE_API_URL: "https://from-ambient.example",
+              SUPABASE_TELEMETRY_DEBUG: "from-ambient",
               SUPABASE_ACCESS_TOKEN: "sbp_ambient",
             },
           }),
         ),
       );
 
-      expect(cliSettings.apiUrl).toBe("https://from-ambient.example");
+      expect(cliSettings.telemetryDebug).toEqual(Option.some("from-ambient"));
       expect(Option.isSome(cliSettings.accessToken)).toBe(true);
       if (Option.isSome(cliSettings.accessToken)) {
         expect(Redacted.value(cliSettings.accessToken.value)).toBe("sbp_ambient");
       }
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("has no PostHog key when nothing is injected or overridden", () =>
@@ -207,12 +207,12 @@ describe("cliSettingsLayer", () => {
       );
 
       expect(Option.isNone(cliSettings.telemetryPosthogKey)).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("preserves empty runtime settings as present options", () => {
     const settingsLayer = cliSettingsLayer.pipe(
-      Layer.provide(BunServices.layer),
+      Layer.provide(Platform.layer),
       Layer.provide(mockRuntimeInfo({ cwd: "/test/cwd", homeDir: "/test/home" })),
       Layer.provide(mockCliProjectContext()),
       Layer.provide(
@@ -253,7 +253,7 @@ describe("cliSettingsLayer", () => {
       );
 
       expect(cliSettings.telemetryPosthogKey).toEqual(Option.some("phc_env_override"));
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("uses SUPABASE_HOME (trimmed) when configured", () =>
@@ -268,7 +268,7 @@ describe("cliSettingsLayer", () => {
       );
 
       expect(cliSettings.supabaseHome).toBe(supabaseHome);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   for (const value of ["", "   "]) {
@@ -286,7 +286,7 @@ describe("cliSettingsLayer", () => {
           );
 
           expect(cliSettings.supabaseHome).toBe(path.join(homeDir, ".supabase"));
-        }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+        }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     );
   }
 
@@ -308,6 +308,6 @@ describe("cliSettingsLayer", () => {
 
       expect(cliSettings.telemetryPosthogHost).toBe("https://build-posthog.example");
       expect(cliSettings.telemetryPosthogKey).toEqual(Option.some("phc_build_key"));
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

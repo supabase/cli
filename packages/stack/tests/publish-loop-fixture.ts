@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, FileSystem, Layer } from "effect";
 import * as StackNamespace from "../src/StackNamespace.ts";
 
@@ -37,4 +37,4 @@ const program = Effect.scoped(
   ),
 );
 
-await Effect.runPromise(program);
+NodeRuntime.runMain(program);

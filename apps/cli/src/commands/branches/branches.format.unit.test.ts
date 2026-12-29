@@ -18,6 +18,7 @@ describe("renderBranchesListTable", () => {
         name: "feat-1",
         project_ref: "abcdefghijklmnopqrst",
         parent_project_ref: "parent-ref-aaaaaaaaa",
+        region: "us-east-1",
         is_default: false,
         git_branch: "feat-1",
         persistent: false,
@@ -47,6 +48,7 @@ describe("renderBranchesListTable", () => {
         name: "with|pipe",
         project_ref: "ref",
         parent_project_ref: "parent",
+        region: "us-east-1",
         is_default: false,
         git_branch: "git|pipe",
         persistent: false,
@@ -67,6 +69,7 @@ describe("renderBranchesListTable", () => {
         name: "n",
         project_ref: "ref",
         parent_project_ref: "parent",
+        region: "us-east-1",
         is_default: false,
         persistent: false,
         status: "MIGRATIONS_PASSED",
@@ -84,6 +87,7 @@ describe("renderBranchGetTable", () => {
   it("masks db_user, db_pass, jwt_secret as ****** when undefined", () => {
     const out = renderBranchGetTable({
       ref: "abcdefghijklmnopqrst",
+      region: "us-east-1",
       postgres_version: "15",
       postgres_engine: "15",
       release_channel: "ga",
@@ -100,6 +104,7 @@ describe("renderBranchGetTable", () => {
   it("uses provided db_user / db_pass / jwt_secret when set", () => {
     const out = renderBranchGetTable({
       ref: "abcdefghijklmnopqrst",
+      region: "us-east-1",
       postgres_version: "15",
       postgres_engine: "15",
       release_channel: "ga",
@@ -243,6 +248,7 @@ describe("parsePoolerConnectionString", () => {
 describe("toStandardEnvs", () => {
   const detail = {
     ref: "abcdefghijklmnopqrst",
+    region: "us-east-1",
     postgres_version: "15",
     postgres_engine: "15",
     release_channel: "ga",

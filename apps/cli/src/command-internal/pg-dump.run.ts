@@ -16,6 +16,7 @@ import { getRegistryImageUrl } from "./docker-registry.ts";
 import { BundledPostgresClient, resolveBundledPostgresRuntime } from "./bundled-postgres-client.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { INLINE_ROOT_CERT_ENV } from "./pg-dump.env.ts";
+import { DATA_DUMP_EXCLUDED_TABLES } from "./supabase-managed.ts";
 
 /**
  * Runs a pg_dump/pg_dumpall bash script in a one-shot container, streaming stdout
@@ -422,14 +423,7 @@ export const streamPgDumpWithClient = Effect.fn("streamPgDumpWithClient")(functi
       ...excludedSchemas.flatMap((schema) => ["--exclude-schema", schema]),
       ...(includedSchemas === undefined ? [] : ["--schema", includedSchemas]),
       ...(params.script.includes("--data-only")
-        ? [
-            "--exclude-table",
-            "auth.schema_migrations",
-            "--exclude-table",
-            "storage.migrations",
-            "--exclude-table",
-            "supabase_functions.migrations",
-          ]
+        ? DATA_DUMP_EXCLUDED_TABLES.flatMap((table) => ["--exclude-table", table])
         : []),
       ...extraFlags,
       "--host",

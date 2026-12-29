@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -19,7 +19,22 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { encryptionGetRootKey } from "./get-root-key.handler.ts";
+import {
+  encryptionGetRootKeyDelivery,
+  type EncryptionGetRootKeyFlags,
+} from "./get-root-key.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const encryptionGetRootKey = (flags: EncryptionGetRootKeyFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(encryptionGetRootKeyDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["encryption", "get-root-key"])]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -72,9 +87,10 @@ describe("encryption get-root-key integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* encryptionGetRootKey(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("");
-      expect(success?.data).toEqual({ root_key: "abc123rootkey" });
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        root_key: "abc123rootkey",
+        message: "",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -82,8 +98,12 @@ describe("encryption get-root-key integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* encryptionGetRootKey(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toEqual({ root_key: "abc123rootkey" });
+      expect(out.events).toMatchObject([
+        {
+          type: "result",
+          data: { root_key: "abc123rootkey", message: "" },
+        },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

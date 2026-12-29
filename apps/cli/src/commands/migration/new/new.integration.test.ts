@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -42,7 +42,7 @@ function nonMaterializingFsLayer(
             : real.writeFile(filePath, data, options),
       });
     }),
-  ).pipe(Layer.provide(BunServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 }
 
 function setup(workdir: string, opts: SetupOpts = {}) {
@@ -61,7 +61,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     }),
     mockStdin(opts.isTTY ?? true, opts.piped),
     mockCommandSettings({ workdir }),
-    BunServices.layer,
+    Platform.layer,
     ...(opts.openDoesNotMaterialize === true || opts.writeDoesNotMaterialize === true
       ? [nonMaterializingFsLayer(workdir, opts)]
       : []),

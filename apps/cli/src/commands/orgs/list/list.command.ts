@@ -18,6 +18,8 @@ import {
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { orgsList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {};
 export type OrgsListFlags = CliCommand.Command.Config.Infer<typeof config>;
@@ -46,6 +48,10 @@ export const orgsListDelivery = {
 };
 
 export const orgsListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: ["find my organization id", "see which organizations I am a member of"],
+    keywords: ["org id", "slug"],
+  }),
   Command.withDescription("List all organizations the logged-in user belongs."),
   Command.withShortDescription("List all organizations"),
   withPermissions({ operations: [{ operationId: "v1-list-all-organizations", kind: "required" }] }),
@@ -54,4 +60,5 @@ export const orgsListCommand = Command.make("list", config).pipe(
     runtime: managementApiRuntime(["orgs", "list"]),
   }),
   withTargetPolicy({ group: "account", consent: "none" }),
+  withImpact("read"),
 );

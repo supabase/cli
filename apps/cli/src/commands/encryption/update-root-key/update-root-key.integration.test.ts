@@ -22,7 +22,28 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { encryptionUpdateRootKey } from "./update-root-key.handler.ts";
+import {
+  encryptionUpdateRootKeyDelivery,
+  type EncryptionUpdateRootKeyFlags,
+} from "./update-root-key.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { Output } from "../../../shared/output/output.service.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const encryptionUpdateRootKey = (flags: EncryptionUpdateRootKeyFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(encryptionUpdateRootKeyDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["encryption", "update-root-key"]),
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -165,6 +186,28 @@ describe("encryption update-root-key integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("does not cache or mutate when the password prompt is interrupted", () => {
+    const { layer, api, linkedProjectCache, out } = setup({ stdinIsTty: true });
+    return Effect.gen(function* () {
+      let prompts = 0;
+      const exit = yield* encryptionUpdateRootKey(baseFlags).pipe(
+        Effect.updateService(Output, (output) => ({
+          ...output,
+          promptPassword: () => {
+            prompts++;
+            return Effect.interrupt;
+          },
+        })),
+        Effect.exit,
+      );
+      expect(prompts).toBe(1);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(linkedProjectCache.cached).toBe(false);
+      expect(api.requests).toEqual([]);
+      expect(out.stderrText).not.toContain("Finished");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("sends an empty root key when piped stdin is empty", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
@@ -178,10 +221,7 @@ describe("encryption update-root-key integration", () => {
     const { layer, out } = setup({ format: "json", pipedInput: "new-key" });
     return Effect.gen(function* () {
       yield* encryptionUpdateRootKey(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("");
-      expect(success?.data).toEqual({ root_key: "new-key" });
-      expect(out.stdoutText).toBe("");
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({ root_key: "new-key", message: "" });
       expect(out.stderrText).toBe(
         unverifiedTargetBanner() + `Confirmed by --yes: ${ACTION} on project ${VALID_REF}\n`,
       );
@@ -192,8 +232,12 @@ describe("encryption update-root-key integration", () => {
     const { layer, out } = setup({ format: "stream-json", pipedInput: "new-key" });
     return Effect.gen(function* () {
       yield* encryptionUpdateRootKey(baseFlags);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toEqual({ root_key: "new-key" });
+      expect(out.events).toMatchObject([
+        {
+          type: "result",
+          data: { root_key: "new-key", message: "" },
+        },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

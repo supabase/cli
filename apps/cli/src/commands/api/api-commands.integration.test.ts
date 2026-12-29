@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import type { OperationOutput } from "@supabase/api/effect";
 import {
@@ -320,7 +320,7 @@ const tempRoot = useTempWorkdir("supabase-api-commands-int-");
 /** What the real root needs around a leaf that is not part of the command tree under test. */
 const cliServices = (workdir: string, args: ReadonlyArray<string>) =>
   Layer.mergeAll(
-    BunServices.layer,
+    Platform.layer,
     CliOutput.layer(textCliOutputFormatter()),
     Layer.succeed(ExperimentalFlag, false),
     mockTelemetryRuntime({ configDir: workdir }),
@@ -1194,7 +1194,7 @@ describe("generated warehouse commands", () => {
             },
           ]);
           expect(decodeJson(out.stdoutText)).toEqual(response);
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -1786,7 +1786,7 @@ describe("generated warehouse commands", () => {
         expect(bodiesOf(sent)).toEqual([
           { data: { type: "warehouse_setup", attributes: { schema: "file" } } },
         ]);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("rejects an unknown key in --body as a usage error and sends nothing", () => {
@@ -1901,7 +1901,7 @@ describe("generated warehouse commands", () => {
               path.join(tempRoot.current, "supabase", ".temp", "linked-project.json"),
             ),
           ).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -3186,7 +3186,7 @@ describe("generated warehouse commands", () => {
       args: ReadonlyArray<string> = ["warehouse"],
     ) =>
       withConfigEnv(env, resolveApiCommandFeatures({ args, cwd })).pipe(
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
       );
 
     const withConfig = (config: string) =>
@@ -3195,7 +3195,7 @@ describe("generated warehouse commands", () => {
         const path = yield* Path.Path;
         yield* fs.makeDirectory(path.join(tempRoot.current, "supabase"), { recursive: true });
         yield* fs.writeFileString(path.join(tempRoot.current, "supabase", "config.toml"), config);
-      }).pipe(Effect.provide(BunServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
 
     it.effect("is off by default and absent from the tree and completion", () =>
       Effect.gen(function* () {
@@ -3223,20 +3223,6 @@ describe("generated warehouse commands", () => {
       }),
     );
 
-    it.effect("completes the group and its subcommands after help", () =>
-      Effect.gen(function* () {
-        const env = { SUPABASE_EXPERIMENTAL_WAREHOUSE_ENABLED: "1" };
-        const names = (args: ReadonlyArray<string>) =>
-          Effect.gen(function* () {
-            const apiFeatures = yield* resolve(env, tempRoot.current, args);
-            const completion = respondToComplete(rootCommandForFeatures({ apiFeatures }), args);
-            return completion?.candidates.map((candidate) => candidate.name) ?? [];
-          });
-        expect(yield* names(["__complete", "help", "ware"])).toContain("warehouse");
-        expect(yield* names(["__complete", "help", "warehouse", "en"])).toContain("enable");
-      }),
-    );
-
     it.effect("is on with experimental.warehouse.enabled in the project config", () =>
       Effect.gen(function* () {
         yield* withConfig("[experimental.warehouse]\nenabled = true\n");
@@ -3251,12 +3237,13 @@ describe("generated warehouse commands", () => {
         args: ["__complete", "ware"],
         features: ["warehouse"],
       },
-      {
-        name: "help completion of the group",
-        args: ["__complete", "help", "ware"],
-        features: ["warehouse"],
-      },
-      { name: "help for the group", args: ["help", "warehouse"], features: ["warehouse"] },
+      // `help <noun>` is not a command, so it reaches no group and reads no group's setting.
+      { name: "help completion of a group", args: ["__complete", "help", "ware"], features: [] },
+      { name: "help for a group", args: ["help", "warehouse"], features: [] },
+      // A bare `help` prints the root help, so it reads every setting the root help does.
+      { name: "bare help", args: ["help"], features: ["warehouse"] },
+      { name: "bare help after a flag", args: ["--debug", "help"], features: ["warehouse"] },
+      { name: "help for the help group", args: ["help", "--help"], features: [] },
       { name: "inspection parent help", args: ["inspect"], features: [] },
       {
         name: "Warehouse inspection",

@@ -75,7 +75,7 @@ export const loadStorageConfig = Effect.fn("Storage.loadConfig")(function* (
       "CliConfigParseError",
       (cause) =>
         new StorageConfigError({
-          message: describeConfigParseError(cliSettings.workdir, cause),
+          message: describeConfigParseError(cause),
         }),
     ),
     Effect.mapError((cause) =>

@@ -113,6 +113,10 @@
               "template": "Your code is {{ .Code }}",
               "verify_enabled": false
             },
+            "recovery_codes": {
+              "enroll_enabled": false,
+              "verify_enabled": false
+            },
             "totp": {
               "enroll_enabled": false,
               "verify_enabled": false
@@ -503,6 +507,10 @@
           "max_frequency": "5s",
           "otp_length": 6,
           "template": "Your code is {{ .Code }}",
+          "verify_enabled": false
+        },
+        "recovery_codes": {
+          "enroll_enabled": false,
           "verify_enabled": false
         },
         "totp": {

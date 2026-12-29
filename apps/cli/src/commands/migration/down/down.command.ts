@@ -15,8 +15,10 @@ import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   // `--last` is conceptually a uint (default 1); Effect has no uint type, so negatives are
@@ -52,6 +54,13 @@ export const migrationDownDeclaration = {
 };
 
 export const migrationDownCommand = Command.make("down", config).pipe(
+  withSearchHints({
+    intents: [
+      "reset the database back the last N migrations (drops all data)",
+      "replay migrations minus the most recent N, wiping user schemas",
+    ],
+    keywords: ["last n versions", "most recent migrations"],
+  }),
   withManagedHandler({
     ...migrationDownDeclaration,
     runtime: migrationDbRuntime(["migration", "down"]),
@@ -62,6 +71,7 @@ export const migrationDownCommand = Command.make("down", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact("destructive"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

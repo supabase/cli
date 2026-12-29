@@ -1,5 +1,6 @@
 import { legacyProjectStatePaths } from "../config/legacy-project-state.paths.ts";
 import { bitbucketCloneDir } from "../../command-internal/bitbucket-pipeline.ts";
+import { startLocalStackSuggestion } from "../../command-internal/connect-errors.ts";
 import {
   inferFunctionsManifest,
   type CliConfig,
@@ -12,12 +13,8 @@ import {
   defaultSecretKey,
   edgeRuntimeNofileUlimit,
 } from "../stack-constants.ts";
-import {
-  createHmac,
-  createPrivateKey,
-  sign as signJwtBytes,
-  type JsonWebKeyInput,
-} from "node:crypto";
+import { createHmac, type JsonWebKeyInput } from "node:crypto";
+import { signJwtWithJwk, type Jwk } from "../../command-internal/local-jwt.ts";
 import { styleText } from "node:util";
 import {
   Clock,
@@ -339,7 +336,7 @@ type SigningKeyJwk = JsonWebKeyInput["key"] & {
   readonly crv?: string;
   readonly x?: string;
   readonly y?: string;
-  readonly alg?: "ES256" | "RS256";
+  readonly alg?: string;
   readonly key_ops?: ReadonlyArray<string>;
 };
 
@@ -494,7 +491,7 @@ function encodeBase64Url(input: string) {
   return Buffer.from(input).toString("base64url");
 }
 
-function toJsonWebKey(signingKey: SigningKeyJwk): JsonWebKeyInput["key"] {
+function toJsonWebKey(signingKey: SigningKeyJwk): Jwk {
   return {
     ...signingKey,
     ...(signingKey.key_ops === undefined ? {} : { key_ops: [...signingKey.key_ops] }),
@@ -513,35 +510,17 @@ function generateSymmetricJwt(secret: string, role: string) {
   return `${data}.${signature}`;
 }
 
-function generateAsymmetricJwt(signingKey: SigningKeyJwk, role: string, now: number) {
-  const algorithm = signingKey.alg;
-  if (algorithm !== "ES256" && algorithm !== "RS256") {
-    throw new Error(`unsupported algorithm: ${String(algorithm)}`);
-  }
-
-  const header = {
-    alg: algorithm,
-    typ: "JWT",
-    ...(signingKey.kid === undefined ? {} : { kid: signingKey.kid }),
-  };
-  const payload = {
-    iss: "supabase-demo",
-    role,
-    exp: Math.floor(now / 1000) + 60 * 60 * 24 * 365 * 10,
-  };
-  const encodedHeader = encodeBase64Url(JSON.stringify(header));
-  const encodedPayload = encodeBase64Url(JSON.stringify(payload));
-  const data = `${encodedHeader}.${encodedPayload}`;
-  const key = createPrivateKey({
-    key: toJsonWebKey(signingKey),
-    format: "jwk",
-  });
-  const signature = signJwtBytes("sha256", Buffer.from(data), {
-    key,
-    ...(algorithm === "ES256" ? { dsaEncoding: "ieee-p1363" as const } : {}),
-  }).toString("base64url");
-  return `${data}.${signature}`;
-}
+const generateAsymmetricJwt = (signingKey: SigningKeyJwk, role: string) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    Effect.try({
+      try: () =>
+        signJwtWithJwk(
+          toJsonWebKey(signingKey),
+          jwtPayload(role, Math.floor(now / 1000) + 60 * 60 * 24 * 365 * 10),
+        ),
+      catch: nativeFailure,
+    }),
+  );
 
 function parseSigningKeys(content: string): ReadonlyArray<SigningKeyJwk> {
   const decoded = JSON.parse(content);
@@ -628,13 +607,13 @@ const resolveLocalAuthArtifacts = Effect.fn("functions.serve.resolveLocalAuthArt
   const anonKey =
     auth.anon_key === undefined || auth.anon_key.length === 0
       ? firstSigningKey !== undefined
-        ? generateAsymmetricJwt(firstSigningKey, "anon", yield* Clock.currentTimeMillis)
+        ? yield* generateAsymmetricJwt(firstSigningKey, "anon")
         : generateSymmetricJwt(jwtSecret, "anon")
       : auth.anon_key;
   const serviceRoleKey =
     auth.service_role_key === undefined || auth.service_role_key.length === 0
       ? firstSigningKey !== undefined
-        ? generateAsymmetricJwt(firstSigningKey, "service_role", yield* Clock.currentTimeMillis)
+        ? yield* generateAsymmetricJwt(firstSigningKey, "service_role")
         : generateSymmetricJwt(jwtSecret, "service_role")
       : auth.service_role_key;
   const shouldUseJwtSecretFallback = signingKeysPath.length === 0;
@@ -1294,7 +1273,10 @@ const streamContainerLogs = Effect.fn("functions.serve.streamContainerLogs")(fun
 
 /* Fails when the db container is missing or can't be inspected; returns its user-defined network, if
    any, so serve keeps the edge runtime on the stack's network. */
-const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (projectId: string) {
+const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (
+  projectId: string,
+  projectRoot: string,
+) {
   const dbId = localDockerId("db", projectId);
   // A spawn failure (neither `docker` nor `podman` on PATH) must keep its
   // cause: blanking stderr here would demote it to a bare "failed to inspect
@@ -1313,7 +1295,10 @@ const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (pr
   }
 
   if (result.stderr.includes("No such container") || result.stderr.includes("No such object")) {
-    return yield* new ServeLocalDbNotRunningError({ message: "supabase start is not running." });
+    return yield* new ServeLocalDbNotRunningError({
+      message: "The local stack is not running.",
+      suggestion: startLocalStackSuggestion(projectRoot),
+    });
   }
 
   const message =
@@ -1717,14 +1702,10 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
       // Streamed in via `docker cp` between create and start: embedding the template in the
       // `sh -c` argv hits Windows ENAMETOOLONG (#5711), and a single-file host bind mounts as
       // an empty directory on daemons that cannot see this host's filesystem (#6254, #4190).
-      const serveMainArchive = yield* Effect.tryPromise({
-        try: () =>
-          containerArchiveBytes({
-            ...dockerMultilineEnv?.files,
-            [serveMainFile]: serveMainTemplate,
-          }),
-        catch: nativeFailure,
-      });
+      const serveMainArchive = yield* containerArchiveBytes({
+        ...dockerMultilineEnv?.files,
+        [serveMainFile]: serveMainTemplate,
+      }).pipe(Effect.mapError(nativeFailure));
       const containerProjectRoot = toDockerPath(input.projectRoot, path);
       const nofile = edgeRuntimeNofileUlimit(input.platform);
       if (nofile.clampWarning !== undefined) {
@@ -1829,7 +1810,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    const existingDbNetworkId = yield* inspectLocalDb(projectId);
+    const existingDbNetworkId = yield* inspectLocalDb(projectId, input.dependencies.projectRoot);
     const networkMode = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(input.networkId),
       envNetworkId: yield* supabaseEnvStringWithProjectFallback(

@@ -8,7 +8,7 @@
 /**
  * A compute's runtime: its own Dockerfile, or one of the catalog base images, kept in sync with
  * `./stacks/` — a runtime offered here with no starter files there scaffolds an empty compute,
- * which `compute-stacks.macro.ts` refuses at build time.
+ * which `scripts/generate-embedded-content.ts` refuses at generation time.
  */
 export const COMPUTE_RUNTIMES = ["dockerfile", "node", "deno"] as const;
 

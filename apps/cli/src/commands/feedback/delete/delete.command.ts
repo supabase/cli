@@ -8,7 +8,9 @@ import { commandFeedbackClientLayer, feedbackCliConfigLayer } from "../feedback.
 import { FEEDBACK_OUTPUT_FORMATS } from "../feedback-output.ts";
 import { feedbackDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   token: Argument.String("token").pipe(
@@ -37,6 +39,14 @@ export const feedbackDeleteHandler = (args: FeedbackDeleteArgs) =>
   );
 
 export const feedbackDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove feedback I sent earlier",
+      "retract a message I sent to the Supabase team",
+      "delete my feedback using the token",
+    ],
+    keywords: ["retract"],
+  }),
   Command.withDescription("Delete previously submitted feedback using its deletion token."),
   Command.withShortDescription("Delete previously submitted feedback"),
   Command.withExamples([
@@ -54,4 +64,5 @@ export const feedbackDeleteCommand = Command.make("delete", config).pipe(
   Command.provide(commandFeedbackClientLayer),
   Command.provide(feedbackCliConfigLayer),
   withTargetPolicy({ group: "account", consent: "no" }),
+  withImpact("destructive"),
 );

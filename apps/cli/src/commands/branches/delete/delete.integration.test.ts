@@ -46,6 +46,7 @@ const BRANCH_UUID = "11111111-1111-4111-8111-111111111111";
 // call, so it must be UUID-shaped.
 const BRANCH_CONFIG = {
   ref: BRANCH_UUID,
+  region: "us-east-1",
   postgres_version: "15",
   postgres_engine: "15",
   release_channel: "ga",
@@ -82,6 +83,7 @@ const branchListing = (projectRef: string, name: string) => ({
   name,
   project_ref: projectRef,
   parent_project_ref: VALID_REF,
+  region: "us-east-1",
   is_default: false,
   persistent: false,
   status: "MIGRATIONS_PASSED",
@@ -390,6 +392,7 @@ describe("branches delete integration", () => {
         name: "my-feature",
         project_ref: RESOLVED_BRANCH_UUID,
         parent_project_ref: PARENT_REF,
+        region: "us-east-1",
         is_default: false,
         persistent: false,
         status: "MIGRATIONS_PASSED",

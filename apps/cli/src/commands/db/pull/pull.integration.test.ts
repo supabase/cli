@@ -1,5 +1,5 @@
 import { unusedStackServices } from "../../../../tests/helpers/unused-stack.ts";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -481,15 +481,15 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         yield* fs.writeFileString(path.join(workdir, file), content);
       }
     }),
-  ).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]));
+  ).pipe(Layer.provide([Platform.layer, Platform.cryptoLayer]));
 
   const projectHttp = recordingProjectHttpClient(VALID_REF);
   const engineLayer = Layer.mergeAll(
     unusedStackServices,
     // Listed first so the fake service layers below (`Layer.mergeAll` is last-wins)
     // override its real implementations, matching `start.integration.test.ts`.
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     pgDeltaEngine,
     edge,
     docker,
@@ -1479,7 +1479,7 @@ describe("db pull", () => {
       expect(error.message).toBe(`No schema changes found (debug bundle: ${debugDir})`);
       expect(streamText(s.out, "stderr")).toContain(`Debug information saved to`);
       expect(streamText(s.out, "stderr")).toContain(debugDir);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("asks once before writing and records the migration on yes (tty)", () => {
@@ -2284,7 +2284,7 @@ describe("db pull", () => {
         expect(pgDeltaRun.dockerDaemon?.stepCalls("cp-out")).toHaveLength(1);
         expect(yield* publishedTars()).toHaveLength(2);
         expect(yield* publishedTars()).toEqual(expect.arrayContaining(migraTars));
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
     });
   });
 });
@@ -2331,7 +2331,7 @@ describe("db pull permissions through the real resolver and cache", () => {
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide([BunServices.layer, BunCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });
@@ -2364,7 +2364,7 @@ describe("db pull permissions through the real resolver and cache", () => {
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide([BunServices.layer, BunCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });
@@ -2390,7 +2390,7 @@ describe("db pull permissions through the real resolver and cache", () => {
         });
       }).pipe(
         Effect.scoped,
-        Effect.provide([BunServices.layer, BunCrypto.layer]),
+        Effect.provide([Platform.layer, Platform.cryptoLayer]),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     },
@@ -2433,7 +2433,7 @@ describe("db pull permissions through the real resolver and cache", () => {
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide([BunServices.layer, BunCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });

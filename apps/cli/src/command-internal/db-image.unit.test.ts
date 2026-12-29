@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 import { orioledbVersions } from "@supabase/stack/internal/artifacts";
@@ -38,7 +38,7 @@ const resolve = (workdir: string, majorVersion: number, orioledbVersion?: string
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     return yield* resolveDbImage(fs, path, workdir, majorVersion, orioledbVersion);
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide(Platform.layer));
 
 describe("resolveDbImage", () => {
   beforeEach(() => {
@@ -61,7 +61,7 @@ describe("resolveDbImage", () => {
         configImage: currentPostgres,
         effectiveMajorVersion: 17,
       });
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("rewrites to the OrioleDB image on a 15/17 project", () =>
@@ -84,7 +84,7 @@ describe("resolveDbImage", () => {
         configImage: "supabase/postgres:orioledb-15.1.0.55",
         effectiveMajorVersion: 17,
       });
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   describe("pinned version with the slim-images flag on", () => {
@@ -104,7 +104,7 @@ describe("resolveDbImage", () => {
           configImage: "supabase/postgres:17.0.0.000-orioledb",
           effectiveMajorVersion: 17,
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer));
     });
 
     it.effect("rewrites the current PG15 default tag to its catalog-pinned slim image", () => {
@@ -118,7 +118,7 @@ describe("resolveDbImage", () => {
           configImage: pg15Image,
           effectiveMajorVersion: 15,
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer));
     });
 
     it.effect("keeps a historical PG15 pin on docker.io", () => {
@@ -131,7 +131,7 @@ describe("resolveDbImage", () => {
           configImage: "supabase/postgres:15.8.1.100",
           effectiveMajorVersion: 15,
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer));
     });
 
     it.effect("reports the pinned image's major when it differs from the configured one", () =>
@@ -143,7 +143,7 @@ describe("resolveDbImage", () => {
           configImage: "supabase/postgres:15.8.1.100",
           effectiveMajorVersion: 15,
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     );
 
     it.effect("rewrites a current PG15 pin to its catalog-pinned slim image", () => {
@@ -158,7 +158,7 @@ describe("resolveDbImage", () => {
           configImage: pg15Image,
           effectiveMajorVersion: 15,
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer));
     });
 
     it.effect("keeps a historical default-major pin on docker.io", () => {
@@ -171,7 +171,7 @@ describe("resolveDbImage", () => {
           configImage: "supabase/postgres:17.9.9.999",
           effectiveMajorVersion: 17,
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer));
     });
 
     it.effect("rewrites the current Dockerfile pin to its catalog-pinned slim image", () => {
@@ -186,7 +186,7 @@ describe("resolveDbImage", () => {
           configImage: currentPostgres,
           effectiveMajorVersion: 17,
         });
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer));
     });
   });
 });

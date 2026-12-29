@@ -28,8 +28,17 @@ import { inspectDbTrafficProfileCommand } from "./traffic-profile/traffic-profil
 import { inspectDbUnusedIndexesCommand } from "./unused-indexes/unused-indexes.command.ts";
 import { inspectDbVacuumStatsCommand } from "./vacuum-stats/vacuum-stats.command.ts";
 import { inspectDbXidAgeCommand } from "./xid-age/xid-age.command.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 export const inspectDbCommand = Command.make("db").pipe(
+  withSearchHints({
+    intents: [
+      "diagnose slow queries, locks, bloat and index problems",
+      "check postgres health with pg_stat views",
+      "find performance problems in my database",
+    ],
+    keywords: ["pg_stat", "perf"],
+  }),
   withSidebar({ title: "Inspect database statistics" }),
   Command.withDescription(
     "Tools to inspect your Supabase database. They inspect the local database by default; pass --remote for the linked project, or --remote=<ref|branch|url> for another database.",

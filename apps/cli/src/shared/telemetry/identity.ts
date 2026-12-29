@@ -1,9 +1,26 @@
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Option, Stdio } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { escapeControlCharacters } from "../output/escape-control-characters.ts";
+import { writeStdio } from "../output/output.layer.ts";
 import { readTelemetryConfig, writeTelemetryConfig } from "./consent.ts";
 import type { ConsentState, TelemetryConfig } from "./types.ts";
 
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
+
+const saveBestEffort = (config: TelemetryConfig, configDir: string) =>
+  writeTelemetryConfig(config, configDir).pipe(
+    Effect.as(true),
+    Effect.catchTag("PlatformError", () =>
+      Effect.flatMap(Stdio.Stdio, (stdio) =>
+        writeStdio(
+          stdio,
+          "stderr",
+          `Warning: could not save telemetry state in ${escapeControlCharacters(configDir)}; set SUPABASE_TELEMETRY_DISABLED=1 to opt out\n`,
+        ).pipe(Effect.ignore, Effect.as(false)),
+      ),
+    ),
+    Effect.orDie,
+  );
 
 export const resolveIdentity = Effect.fnUntraced(function* (configDir: string) {
   const crypto = yield* SecureRandom.SecureRandom;
@@ -17,12 +34,13 @@ export const resolveIdentity = Effect.fnUntraced(function* (configDir: string) {
       session_id: yield* crypto.uuidV4(),
       session_last_active: now,
     };
-    yield* writeTelemetryConfig(newConfig, configDir);
+    const saved = yield* saveBestEffort(newConfig, configDir);
     return {
       deviceId: newConfig.device_id,
       sessionId: newConfig.session_id,
       distinctId: undefined,
       isFirstRun: true,
+      saved,
     };
   }
 
@@ -30,7 +48,7 @@ export const resolveIdentity = Effect.fnUntraced(function* (configDir: string) {
   const isSessionExpired = now - currentConfig.session_last_active > SESSION_TIMEOUT_MS;
   const sessionId = isSessionExpired ? yield* crypto.uuidV4() : currentConfig.session_id;
 
-  yield* writeTelemetryConfig(
+  const saved = yield* saveBestEffort(
     { ...currentConfig, session_id: sessionId, session_last_active: now },
     configDir,
   );
@@ -39,6 +57,7 @@ export const resolveIdentity = Effect.fnUntraced(function* (configDir: string) {
     sessionId,
     distinctId: currentConfig.distinct_id,
     isFirstRun: false,
+    saved,
   };
 });
 

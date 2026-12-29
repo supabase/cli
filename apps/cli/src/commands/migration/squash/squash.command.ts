@@ -19,8 +19,10 @@ import { migrationSquashRuntime } from "../migration.layers.ts";
 import { migrationSquash } from "./squash.handler.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   version: Flag.String("version").pipe(
@@ -74,6 +76,14 @@ export const migrationSquashDeclaration = {
 };
 
 export const migrationSquashCommand = Command.make("squash", config).pipe(
+  withSearchHints({
+    intents: [
+      "combine many migration files into one",
+      "clean up and shrink migration history",
+      "merge old migrations into a single baseline",
+    ],
+    keywords: ["consolidate", "baseline", "collapse"],
+  }),
   withManagedHandler({ ...migrationSquashDeclaration, runtime: migrationSquashRuntime }),
   Command.withDescription("Squash migrations to a single file."),
   Command.withShortDescription("Squash migrations to a single file"),
@@ -86,6 +96,7 @@ export const migrationSquashCommand = Command.make("squash", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact("destructive"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

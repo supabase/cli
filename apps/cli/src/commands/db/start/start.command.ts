@@ -9,11 +9,13 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { dbStart } from "./start.handler.ts";
 import { dbStartRuntimeLayer } from "./start.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
 } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   fromBackup: Flag.String("from-backup").pipe(
@@ -25,6 +27,13 @@ const config = {
 export type DbStartFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbStartCommand = Command.make("start", config).pipe(
+  withSearchHints({
+    intents: [
+      "start only the local postgres without the other services",
+      "boot a standalone local database",
+    ],
+    keywords: ["standalone"],
+  }),
   withSidebar({ title: "Start only the local database" }),
   Command.withDescription("Starts local Postgres database."),
   Command.withShortDescription("Starts local Postgres database"),
@@ -35,6 +44,7 @@ export const dbStartCommand = Command.make("start", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions({
     operations: [],

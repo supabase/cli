@@ -19,8 +19,10 @@ import { migrationRepair } from "./repair.handler.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   versions: Argument.String("version").pipe(
@@ -28,6 +30,7 @@ const config = {
     Argument.variadic(),
   ),
   status: Flag.Literals("status", ["applied", "reverted"] as const).pipe(
+    withFlagSearchHints({ intents: ["mark a migration as applied or reverted"] }),
     Flag.withDescription("Version status to update."),
   ),
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -65,6 +68,14 @@ export const migrationRepairDeclaration = {
 };
 
 export const migrationRepairCommand = Command.make("repair", config).pipe(
+  withSearchHints({
+    intents: [
+      "fix a mismatch between local and remote migration history",
+      "mark a migration as applied or reverted",
+      "resolve out of sync migration versions",
+    ],
+    keywords: ["out of sync", "mismatch", "history table"],
+  }),
   withManagedHandler({
     ...migrationRepairDeclaration,
     runtime: migrationDbRuntime(["migration", "repair"]),
@@ -75,6 +86,7 @@ export const migrationRepairCommand = Command.make("repair", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact("destructive"),
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(

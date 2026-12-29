@@ -1,0 +1,924 @@
+{
+  "revision": "258be9c205f5a48f6b357b6fcf0a983f41e1378d",
+  "argv": ["domains"],
+  "cases": {
+    "get/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected get hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected get hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:41:38.251Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected get hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:41:38.348Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"},\"timestamp\":\"2026-12-21T16:41:38.437Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:41:38.538Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected get hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:41:39.038Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/ok": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nCustom hostname setup completed. Project is now accessible at shop.example.com.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected get hostname status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/removed": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "--include-raw-output was removed.\nUse -o json instead.\n",
+      "requests": []
+    },
+    "get/text/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nCustom hostname setup completed. Project is now accessible at shop.example.com.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/text/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected activate hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "activate/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected activate hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:41:40.870Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected activate hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:41:40.968Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"},\"timestamp\":\"2026-12-21T16:41:41.055Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "activate/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:41:41.153Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected activate hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:41:41.644Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/ok": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\nCustom hostname setup completed. Project is now accessible at shop.example.com.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\nunexpected activate hostname status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/removed": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "--include-raw-output was removed.\nUse -o json instead.\n",
+      "requests": []
+    },
+    "activate/text/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\nCustom hostname setup completed. Project is now accessible at shop.example.com.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "activate/text/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Activate the custom hostname on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/activate",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected re-verify hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "reverify/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected re-verify hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:41:43.533Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected re-verify hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:41:43.784Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/stream-json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"},\"timestamp\":\"2026-12-21T16:41:43.900Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "reverify/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"5_services_reconfigured\",\"custom_hostname\":\"shop.example.com\",\"data\":{\"success\":true,\"errors\":[],\"messages\":[],\"result\":{\"id\":\"id-1\",\"hostname\":\"shop.example.com\",\"ssl\":{\"status\":\"active\",\"validation_records\":[]},\"ownership_verification\":{\"type\":\"txt\",\"name\":\"n\",\"value\":\"v\"},\"custom_origin_server\":\"abc.supabase.co\",\"status\":\"active\"}},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:41:44.048Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected re-verify hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:41:44.567Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/text/ok": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nCustom hostname setup completed. Project is now accessible at shop.example.com.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nunexpected re-verify hostname status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/text/removed": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "--include-raw-output was removed.\nUse -o json instead.\n",
+      "requests": []
+    },
+    "reverify/text/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nCustom hostname setup completed. Project is now accessible at shop.example.com.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/text/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"custom_hostname\": \"shop.example.com\",\n  \"data\": {\n    \"errors\": [],\n    \"messages\": [],\n    \"result\": {\n      \"custom_origin_server\": \"abc.supabase.co\",\n      \"hostname\": \"shop.example.com\",\n      \"id\": \"id-1\",\n      \"ownership_verification\": {\n        \"name\": \"n\",\n        \"type\": \"txt\",\n        \"value\": \"v\"\n      },\n      \"ssl\": {\n        \"status\": \"active\",\n        \"validation_records\": []\n      },\n      \"status\": \"active\"\n    },\n    \"success\": true\n  },\n  \"status\": \"5_services_reconfigured\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/text/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "customhostname: shop.example.com\ndata:\n    errors: []\n    messages: []\n    result:\n        customoriginserver: abc.supabase.co\n        hostname: shop.example.com\n        id: id-1\n        ownershipverification:\n            name: \"n\"\n            type: txt\n            value: v\n        ssl:\n            status: active\n            validationerrors: null\n            validationrecords: []\n        status: active\n        verificationerrors: null\n    success: true\nstatus: 5_services_reconfigured\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/text/raw-toml": {
+      "exitCode": 0,
+      "stdout": "CustomHostname = \"shop.example.com\"\nStatus = \"5_services_reconfigured\"\n\n[Data]\n  Errors = []\n  Messages = []\n  Success = true\n  [Data.Result]\n    CustomOriginServer = \"abc.supabase.co\"\n    Hostname = \"shop.example.com\"\n    Id = \"id-1\"\n    Status = \"active\"\n    [Data.Result.OwnershipVerification]\n      Name = \"n\"\n      Type = \"txt\"\n      Value = \"v\"\n    [Data.Result.Ssl]\n      Status = \"active\"\n      ValidationRecords = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "reverify/text/raw-env": {
+      "exitCode": 0,
+      "stdout": "CUSTOM_HOSTNAME=\"shop.example.com\"\nDATA_ERRORS=\"\"\nDATA_MESSAGES=\"\"\nDATA_RESULT_CUSTOM_ORIGIN_SERVER=\"abc.supabase.co\"\nDATA_RESULT_HOSTNAME=\"shop.example.com\"\nDATA_RESULT_ID=\"id-1\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_NAME=\"n\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_TYPE=\"txt\"\nDATA_RESULT_OWNERSHIP_VERIFICATION_VALUE=\"v\"\nDATA_RESULT_SSL_STATUS=\"active\"\nDATA_RESULT_SSL_VALIDATION_RECORDS=\"\"\nDATA_RESULT_STATUS=\"active\"\nDATA_SUCCESS=\"true\"\nSTATUS=\"5_services_reconfigured\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/custom-hostname/reverify",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"Deleted custom hostname config successfully.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected delete hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"Deleted custom hostname config successfully.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected delete hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"Deleted custom hostname config successfully.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:41:46.407Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected delete hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:41:46.504Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"},\"timestamp\":\"2026-12-21T16:41:46.589Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "delete/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"Deleted custom hostname config successfully.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-21T16:41:46.683Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DomainsUnexpectedStatusError\",\"message\":\"unexpected delete hostname status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-21T16:41:47.172Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/ok": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nunexpected delete hostname status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/removed": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "--include-raw-output was removed.\nUse -o json instead.\n",
+      "requests": []
+    },
+    "delete/text/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/raw-json": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/raw-toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "delete/text/raw-env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete the custom hostname config on project abcdefghijklmnopqrst\nDeleted custom hostname config successfully.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/custom-hostname",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "create/stream-json/removed": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--include-raw-output was removed.\",\"suggestion\":\"Use -o json instead.\"},\"timestamp\":\"2026-12-21T16:41:48.169Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "create/text/removed": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "--include-raw-output was removed.\nUse -o json instead.\n",
+      "requests": []
+    }
+  }
+}
