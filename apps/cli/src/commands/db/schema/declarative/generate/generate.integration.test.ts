@@ -39,6 +39,7 @@ import {
   mockContainerCliSpawner,
 } from "../../../../../../tests/helpers/local-reset.ts";
 import {
+  mockAnalytics,
   mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
@@ -88,9 +89,26 @@ import { PgDeltaEngine, PgDeltaEngineError } from "../../../shared/pgdelta-engin
 import { DeclarativeShadowDbError } from "../../../shared/pgdelta.errors.ts";
 import { DeclarativeSeam } from "../../../shared/pgdelta.seam.service.ts";
 import { DeclarativeNotEnabledError } from "../declarative.errors.ts";
-import type { DbSchemaDeclarativeGenerateFlags } from "./generate.command.ts";
-import { dbSchemaDeclarativeGenerate } from "./generate.handler.ts";
+import { generateDeclaration, type DbSchemaDeclarativeGenerateFlags } from "./generate.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../../../shared/runtime/command-runtime.layer.ts";
 import { selection } from "../../../../../../tests/helpers/pins.ts";
+
+const dbSchemaDeclarativeGenerate = (flags: DbSchemaDeclarativeGenerateFlags) =>
+  CommandExecutor.use((executor) => executor.run(generateDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      mockAnalytics().layer,
+      commandRuntimeLayer(["db", "schema", "declarative", "generate"]).pipe(
+        Layer.provide(Platform.cryptoLayer),
+      ),
+    ]),
+  );
 
 interface SetupOpts {
   experimental?: boolean;
@@ -792,6 +810,9 @@ describe("db schema declarative generate integration", () => {
       expect(yield* fs.readFileString(path.join(destination, "keep.sql"))).toBe("select 'keep';");
       expect(yield* fs.exists(path.join(destination, ".pgdelta-export.json"))).toBe(false);
       expect(s.out.rawChunks.some((chunk) => chunk.text.includes("Skipped writing"))).toBe(true);
+      expect(stripAnsi(s.out.stdoutText)).toBe(
+        "Finished supabase db schema declarative generate.\n",
+      );
     }).pipe(Effect.provide(s.layer));
   });
 

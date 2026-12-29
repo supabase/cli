@@ -1485,7 +1485,7 @@ describe("withCommandTelemetry", () => {
   });
 
   it.live(
-    "records an opted-in --exit-code drift (exit 2) truthfully, without failure metadata",
+    "records a delivered --exit-code drift (exit 2) truthfully, without failure metadata",
     () => {
       const analytics = mockContextualAnalytics();
       const processControl = mockProcessControl();
@@ -1494,7 +1494,7 @@ describe("withCommandTelemetry", () => {
         const pc = yield* ProcessControl;
         yield* pc.setExitCode(2);
       }).pipe(
-        withCommandTelemetry({ exitCodeTwoIsResult: true }),
+        withCommandTelemetry({ resultExitCode: Effect.succeed(2) }),
         Effect.provide(
           Layer.mergeAll(
             analytics.layer,
@@ -1521,7 +1521,7 @@ describe("withCommandTelemetry", () => {
   it.live(
     "still collapses another command's process-controlled exit 2 to 1 (unknown classification)",
     () => {
-      // Only commands that opt in with `exitCodeTwoIsResult` get the drift-signal exception —
+      // Only a delivered report gets the drift-signal exception:
       // any other command setting exit code 2 without failing the Effect keeps today's
       // behavior: collapse to 1 and fall back to the unknown classification.
       const analytics = mockContextualAnalytics();
