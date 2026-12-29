@@ -6,8 +6,11 @@ import { aqua, bold } from "../../../../command-internal/colors.ts";
 import { validateWorkdirIsDirectory } from "../../../../command-internal/workdir-validation.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { CliConfigValues } from "../../../../config/cli-config-values.service.ts";
-import { renderComputeDetails } from "../compute.format.ts";
-import { emitComputeMachineOutput, computeMachineOutputRequested } from "../compute.output.ts";
+import { renderComputeDetails } from "../../../../shared/compute/compute-format.ts";
+import {
+  emitComputeMachineOutput,
+  computeMachineOutputRequested,
+} from "../../../../shared/compute/compute-output.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import { RuntimeInfo } from "../../../../shared/runtime/runtime-info.service.ts";
 import { Tty } from "../../../../shared/runtime/tty.service.ts";
@@ -54,7 +57,11 @@ import {
   MissingComputeNameError,
   ComputeDirectoryExistsError,
 } from "../../../../shared/compute/compute.errors.ts";
-import { loadComputeProject, validateComputeName, type ComputeProject } from "../compute.shared.ts";
+import {
+  loadComputeProject,
+  validateComputeName,
+  type ComputeProject,
+} from "../../../../shared/compute/compute-project.ts";
 import type { ComputeNewFlags } from "./new.command.ts";
 import { ComputeNewWorkdirError } from "./new.errors.ts";
 

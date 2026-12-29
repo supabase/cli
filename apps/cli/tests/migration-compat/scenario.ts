@@ -211,8 +211,8 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     // Historical agent hints can appear on either stream and link to an ephemeral port.
     const normalizeHint = (text: string) =>
       normalizeFixture(text).replaceAll(`${origin}/sign-up`, "http://127.0.0.1:0/sign-up");
-    const stdout = normalizeHint(decoder.decode(Buffer.concat(out)));
-    const stderr = normalizeHint(decoder.decode(Buffer.concat(err)));
+    let stdout = normalizeHint(decoder.decode(Buffer.concat(out)));
+    let stderr = normalizeHint(decoder.decode(Buffer.concat(err)));
     const missing = Object.keys(testCase.routes).filter(
       (key) => testCase.routes[key]?.required && !requests.includes(key),
     );
@@ -236,10 +236,16 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       const versions = (yield* db.sql(
         "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version",
       )).trim();
-      if (versions !== testCase.history.expected)
+      const { expected } = testCase.history;
+      const valid = expected === "<version>" ? /^\d{14}$/u.test(versions) : versions === expected;
+      if (!valid)
         return yield* new ScenarioError({
           message: `${testCase.name}: unexpected migration history: ${versions}`,
         });
+      if (expected === "<version>") {
+        stdout = stdout.replaceAll(versions, expected);
+        stderr = stderr.replaceAll(versions, expected);
+      }
     }
     const comparableStdout = yield* Effect.try({
       try: () => {

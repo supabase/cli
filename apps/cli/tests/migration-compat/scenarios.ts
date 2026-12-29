@@ -1,5 +1,11 @@
 import { projectsDelete, backupsRestore } from "./destructive-projects.scenario.ts";
 import { dbSchema } from "./db-schema.scenario.ts";
+import {
+  dbPullPreflight,
+  dbTransfer,
+  dbTransferPull,
+  dbTransferValidation,
+} from "./db-transfer.scenario.ts";
 import { dbAdvisors, dbLint } from "./db-diagnostics.scenario.ts";
 import {
   branchesSelector,
@@ -67,6 +73,10 @@ export const scenarios: readonly Scenario[] = [
   dbAdvisors,
   dbLint,
   dbSchema,
+  dbPullPreflight,
+  dbTransfer,
+  dbTransferPull,
+  dbTransferValidation,
   functionsDelete,
   functionsDeploy,
   functionsDownload,

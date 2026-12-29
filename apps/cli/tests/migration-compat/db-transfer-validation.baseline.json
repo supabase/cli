@@ -1,0 +1,80 @@
+{
+  "revision": "6c351ef5ee28fe98afa1cab7e5021959ebb7efb1",
+  "argv": [
+    "db"
+  ],
+  "cases": {
+    "push/--local/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "pull/--declarative/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DbPullEngineConflictError\",\"message\":\"if any flags in the group [declarative diff-engine] are set none of the others can be; [declarative diff-engine] were all set\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "pull/--use-pg-delta/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--use-pg-delta was removed.\",\"suggestion\":\"Use --declarative to pull the declarative schema. The diff engine is chosen with --diff-engine or experimental.pgdelta.enabled in the config file.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "push/--local/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"},\"timestamp\":\"2026-12-28T17:07:48.651Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "pull/--declarative/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DbPullEngineConflictError\",\"message\":\"if any flags in the group [declarative diff-engine] are set none of the others can be; [declarative diff-engine] were all set\"},\"timestamp\":\"2026-12-28T17:07:48.688Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "pull/--use-pg-delta/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--use-pg-delta was removed.\",\"suggestion\":\"Use --declarative to pull the declarative schema. The diff engine is chosen with --diff-engine or experimental.pgdelta.enabled in the config file.\"},\"timestamp\":\"2026-12-28T17:07:48.724Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "push/--local/yaml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "pull/--declarative/yaml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "pull/--use-pg-delta/yaml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "push/--local/toml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "pull/--declarative/toml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "pull/--use-pg-delta/toml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    }
+  }
+}

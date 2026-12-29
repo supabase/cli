@@ -61,7 +61,10 @@ interface OutputShape {
       initialValue?: string;
     },
   ) => Effect.Effect<string, NonInteractiveError>;
-  readonly promptPassword: (message: string) => Effect.Effect<string, NonInteractiveError>;
+  readonly promptPassword: (
+    message: string,
+    opts?: { readonly preserveWhitespace?: boolean },
+  ) => Effect.Effect<string, NonInteractiveError>;
   readonly promptConfirm: (
     message: string,
     opts?: { defaultValue?: boolean },
