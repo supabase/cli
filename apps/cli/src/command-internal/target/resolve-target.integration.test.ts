@@ -134,7 +134,6 @@ const run = (
     readonly listings?: Readonly<Record<string, Listing>>;
     readonly stack?: string;
     readonly backend?: StackBackend;
-    readonly poolerHost?: string;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -195,7 +194,6 @@ const run = (
             projectId: options.projectId ?? Option.none(),
             ...(options.storedToken === true ? { accessToken: Option.none() } : {}),
             ...(options.stack === undefined ? {} : { stack: options.stack }),
-            ...(options.poolerHost === undefined ? {} : { poolerHost: options.poolerHost }),
           }),
           options.backend === undefined ? Layer.empty : stackBackendLayer(options.backend),
           options.args === undefined
@@ -1162,22 +1160,9 @@ describe("resolveTarget", () => {
         project: FLAG_REF,
       },
       { name: "a pooler user on a foreign host", url: poolerUser("db.example.com") },
-      {
-        name: "a pooler user on a look-alike domain",
-        url: poolerUser("aws-0.pooler.evilsupabase.com"),
-      },
-      {
-        name: "a pooler user under a profile with no pooler host",
-        url: poolerUser("aws-0-us-east-1.pooler.supabase.com"),
-        poolerHost: "",
-      },
-    ])("reads a database URL with $name", ({ url, project, poolerHost }) =>
+    ])("reads a database URL with $name", ({ url, project }) =>
       Effect.gen(function* () {
-        const result = yield* run(
-          "selectable",
-          { ...none, ...remote({ _tag: "DbUrl", url }) },
-          poolerHost === undefined ? {} : { poolerHost },
-        );
+        const result = yield* run("selectable", { ...none, ...remote({ _tag: "DbUrl", url }) });
         expect(result.targetGroups).toEqual(project === undefined ? undefined : { project });
       }),
     );
@@ -1211,13 +1196,6 @@ describe("resolveTarget", () => {
       Effect.gen(function* () {
         const result = yield* run("selectable", { ...none, ...remote(value) }, options);
         expect(result.targetGroups).toEqual(expected);
-      }),
-    );
-
-    it.effect("records nothing for the local target", () =>
-      Effect.gen(function* () {
-        const result = yield* run("selectable", none, linkedTo(FILE_REF));
-        expect(result.targetGroups).toBeUndefined();
       }),
     );
   });

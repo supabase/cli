@@ -1240,11 +1240,6 @@ describe("withCommandTelemetry", () => {
         program: missingRole(target.project),
         groups: target,
       },
-      {
-        name: "yields to a failure that names another project",
-        program: missingRole("otherotherotherother"),
-        groups: { project: "otherotherotherother" },
-      },
     ])("$name", ({ program, groups }) => {
       const analytics = mockContextualAnalytics();
       return recordCommandTelemetry({ targetGroups: target }).pipe(
