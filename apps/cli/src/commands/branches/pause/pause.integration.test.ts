@@ -251,9 +251,9 @@ describe("branches pause integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("asks to pause production for the main branch and stops when declined", () => {
+  it.effect("asks to pause production when given its project ref and stops when declined", () => {
     const out = mockOutput({ format: "text", interactive: true, promptConfirmResponses: [false] });
-    const api = buildApi({ namedLookup: MAIN_BRANCH_LOOKUP });
+    const api = buildApi({});
     const layer = Layer.mergeAll(
       buildRuntime({
         out,
@@ -266,7 +266,7 @@ describe("branches pause integration", () => {
     );
     return Effect.gen(function* () {
       const error = yield* Effect.flip(
-        runBranchesPause({ ...baseFlags, name: Option.some("main") }),
+        runBranchesPause({ ...baseFlags, name: Option.some(VALID_REF) }),
       );
       expect(error).toBeInstanceOf(HostedMutationDeclinedError);
       expect(out.promptConfirmCalls.map((call) => call.message)).toEqual([
