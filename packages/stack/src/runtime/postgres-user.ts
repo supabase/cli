@@ -35,7 +35,10 @@ type Environment = Readonly<Record<string, string | undefined>>;
 const sandboxes = [
   {
     name: "Claude Code sandbox",
-    detect: (env: Environment) => (env["CLAUDECODE"] ?? "") !== "" && env["IS_SANDBOX"] === "yes",
+    /* In a Modal Sandbox, "1" keeps the Modal scan so an existing database keeps its user. */
+    detect: (env: Environment) =>
+      (env["CLAUDECODE"] ?? "") !== "" &&
+      (env["IS_SANDBOX"] === "yes" || (env["IS_SANDBOX"] === "1" && !env["MODAL_SANDBOX_ID"])),
     preferredUsers: ["ubuntu"],
   },
   {
