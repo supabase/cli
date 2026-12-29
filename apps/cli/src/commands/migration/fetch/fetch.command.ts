@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -5,9 +6,8 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose, withCondition } from "../../../command-internal/command-permissions/model.ts";
 import { dbConfig } from "../../../command-internal/db-config.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { migrationDbRuntimeLayer } from "../migration.layers.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { migrationFetchRuntime } from "../migration.layers.ts";
 import { migrationFetch } from "./fetch.handler.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
@@ -22,6 +22,15 @@ const config = targetFlags({ subject: "database", dbUrl: true });
 
 export type MigrationFetchFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const migrationFetchDeclaration = {
+  config,
+  output: Schema.Struct({
+    files: Schema.Array(Schema.String),
+    message: Schema.Literal("Migration history fetched"),
+  }),
+  handler: migrationFetch,
+};
+
 export const migrationFetchCommand = Command.make("fetch", config).pipe(
   withSearchHints({
     intents: [
@@ -33,10 +42,10 @@ export const migrationFetchCommand = Command.make("fetch", config).pipe(
   }),
   Command.withDescription("Fetch migration files from history table."),
   Command.withShortDescription("Fetch migration files from history table"),
-  Command.withHandler((flags) =>
-    migrationFetch(flags).pipe(withCommandTelemetry(), withJsonErrorHandling),
-  ),
-  Command.provide(migrationDbRuntimeLayer(["migration", "fetch"])),
+  withManagedHandler({
+    ...migrationFetchDeclaration,
+    runtime: migrationFetchRuntime,
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({

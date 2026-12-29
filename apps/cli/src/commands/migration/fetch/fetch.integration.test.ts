@@ -53,9 +53,11 @@ import { CommandTarget } from "../../../shared/output/command-target.service.ts"
 import { TargetSelectorConflictError } from "../../../command-internal/target/target.errors.ts";
 import { OperationCanceledError } from "../migration.errors.ts";
 import { MigrationFetchWriteError } from "./fetch.errors.ts";
-import { migrationFetch } from "./fetch.handler.ts";
-import type { MigrationFetchFlags } from "./fetch.command.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationFetchDeclaration, type MigrationFetchFlags } from "./fetch.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationFetch = testMigration("fetch", migrationFetchDeclaration);
 
 const SELECT_SQL =
   "SELECT version, coalesce(name, '') as name, statements FROM supabase_migrations.schema_migrations";
@@ -251,7 +253,7 @@ const tmp = useTempWorkdir();
 
 describe("migration fetch", () => {
   it.effect("writes migration files joined with the separator when the dir is empty", () => {
-    const { layer } = setup(tmp.current, {
+    const { layer, out, telemetry } = setup(tmp.current, {
       rows: [
         {
           version: "20240101000000",
@@ -262,6 +264,8 @@ describe("migration fetch", () => {
     });
     return Effect.gen(function* () {
       yield* migrationFetch(flags());
+      expect(out.stdoutText).toBe("");
+      expect(telemetry.flushCount).toBe(1);
       expect(yield* listMigrations(tmp.current)).toEqual(["20240101000000_init.sql"]);
       expect(yield* readMigration(tmp.current, "20240101000000_init.sql")).toBe(
         "create table a;\ncreate index b;\n",
@@ -293,15 +297,18 @@ describe("migration fetch", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("cancels with context canceled when the overwrite prompt is declined", () => {
-    const { layer } = setup(tmp.current, {
+  it.effect("caches the linked ref but leaves files untouched on declined overwrite", () => {
+    const { layer, cache } = setup(tmp.current, {
       confirm: false,
       rows: [{ version: "20240101000000", name: "init", statements: ["create table a"] }],
     });
     return Effect.gen(function* () {
       yield* seedExistingMigration(tmp.current);
-      const error = yield* migrationFetch(flags()).pipe(Effect.flip);
+      const error = yield* migrationFetch(flags({ remote: Option.some({ _tag: "Linked" }) })).pipe(
+        Effect.flip,
+      );
       expect(error).toBeInstanceOf(OperationCanceledError);
+      expect(cache.cachedRef).toBe(VALID_REF);
       expect(yield* listMigrations(tmp.current)).toEqual(["existing.sql"]);
     }).pipe(Effect.provide(layer));
   });
@@ -429,18 +436,15 @@ describe("migration fetch", () => {
       yield* seedExistingMigration(tmp.current);
       yield* migrationFetch(flags());
       expect(out.stderrText).toContain("[Y/n]");
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "Migration history fetched",
-          data: { files: [yield* migrationPath(tmp.current, "20240101000000_init.sql")] },
-        }),
-      );
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        files: [yield* migrationPath(tmp.current, "20240101000000_init.sql")],
+        message: "Migration history fetched",
+      });
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("honors a piped no in json mode (cancels the overwrite, no auto-accept)", () => {
-    const { layer } = setup(tmp.current, {
+    const { layer, out, telemetry } = setup(tmp.current, {
       format: "json",
       isTTY: false,
       pipedInput: "n\n",
@@ -450,9 +454,32 @@ describe("migration fetch", () => {
       yield* seedExistingMigration(tmp.current);
       const error = yield* migrationFetch(flags()).pipe(Effect.flip);
       expect(error).toBeInstanceOf(OperationCanceledError);
+      expect(out.failures).toHaveLength(1);
+      expect(telemetry.flushCount).toBe(1);
       expect(yield* listMigrations(tmp.current)).toEqual(["existing.sql"]);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "preserves the first file and reports only failure when the next write is rejected",
+    () => {
+      const { layer, out, telemetry } = setup(tmp.current, {
+        format: "stream-json",
+        rows: [
+          { version: "1", name: "one", statements: ["select 1"] },
+          { version: "2", name: "../invalid", statements: [] },
+        ],
+      });
+      return Effect.gen(function* () {
+        const error = yield* migrationFetch(flags()).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(MigrationFetchWriteError);
+        expect(yield* readMigration(tmp.current, "1_one.sql")).toBe("select 1;\n");
+        expect(out.failures).toHaveLength(1);
+        expect(out.events).toEqual([]);
+        expect(telemetry.flushCount).toBe(1);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("rejects a hostile version/name from the history table (path traversal guard)", () => {
     // A tampered remote `schema_migrations` row could use `..`/separators to

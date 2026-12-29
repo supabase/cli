@@ -1,0 +1,38 @@
+{
+  "revision": "ff97143d4f82cdc587d423bdee987297f0d763ce",
+  "argv": [
+    "--workdir",
+    "<workdir>",
+    "migration",
+    "fetch",
+    "<db>",
+    "-o",
+    "yaml"
+  ],
+  "cases": {
+    "json/yes": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] yes\n",
+      "requests": []
+    },
+    "json/no": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"OperationCanceledError\",\"message\":\"context canceled\"}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] no\n",
+      "requests": []
+    },
+    "stream-json/yes": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] yes\n",
+      "requests": []
+    },
+    "stream-json/no": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"OperationCanceledError\",\"message\":\"context canceled\"},\"timestamp\":\"2026-12-29T17:04:32.512Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] no\n",
+      "requests": []
+    }
+  }
+}

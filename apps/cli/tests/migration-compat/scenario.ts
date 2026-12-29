@@ -46,6 +46,7 @@ export interface ScenarioCase {
   readonly localStorage?: boolean;
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
+  readonly stdin?: string;
   readonly files?: Readonly<Record<string, string>>;
   readonly removedFiles?: readonly string[];
   readonly shadowDatabase?: boolean;
@@ -165,7 +166,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       }),
       {
         cwd: home,
-        stdin: "ignore",
+        stdin: testCase.stdin === undefined ? "ignore" : Stream.make(Buffer.from(testCase.stdin)),
         extendEnv: false,
         env: {
           PATH: home,

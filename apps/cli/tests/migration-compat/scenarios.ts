@@ -25,6 +25,8 @@ import {
   migrationHistoryDatabase,
   migrationHistoryRefusal,
   migrationHistorySquash,
+  migrationFetch,
+  migrationFetchMixed,
 } from "./migration-history.scenario.ts";
 import { inspectDbHostedRef } from "./inspect-db-hosted-ref.scenario.ts";
 import { inspectDb } from "./inspect-db.scenario.ts";
@@ -80,6 +82,8 @@ export const scenarios: readonly Scenario[] = [
   functionsDownload,
   functionsDownloadRemoved,
   functionsNew,
+  migrationFetch,
+  migrationFetchMixed,
   migrationHistory,
   migrationHistoryDatabase,
   migrationHistoryRefusal,

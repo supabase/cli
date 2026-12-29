@@ -1,0 +1,81 @@
+{
+  "revision": "ff97143d4f82cdc587d423bdee987297f0d763ce",
+  "argv": [
+    "--workdir",
+    "<workdir>"
+  ],
+  "cases": {
+    "json/yes": {
+      "exitCode": 0,
+      "stdout": "{\"files\":[\"<workdir>/supabase/migrations/20240101000000_one.sql\"],\"message\":\"Migration history fetched\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] y\n",
+      "requests": []
+    },
+    "json/no": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"_tag\":\"Error\",\"error\":{\"code\":\"OperationCanceledError\",\"message\":\"context canceled\"}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] n\n",
+      "requests": []
+    },
+    "json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"files\":[],\"message\":\"Migration history fetched\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "json/partial-write": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"_tag\":\"Error\",\"error\":{\"code\":\"MigrationFetchWriteError\",\"message\":\"failed to write migration: invalid version/name in history table: 20240102000000_../invalid\"}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] y\n",
+      "requests": []
+    },
+    "stream-json/yes": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"files\":[\"<workdir>/supabase/migrations/20240101000000_one.sql\"],\"message\":\"Migration history fetched\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-29T17:02:33.312Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] y\n",
+      "requests": []
+    },
+    "stream-json/no": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"type\":\"error\",\"error\":{\"code\":\"OperationCanceledError\",\"message\":\"context canceled\"},\"timestamp\":\"2026-12-29T17:02:33.932Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] n\n",
+      "requests": []
+    },
+    "stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"files\":[],\"message\":\"Migration history fetched\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-29T17:02:34.556Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "stream-json/partial-write": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"type\":\"error\",\"error\":{\"code\":\"MigrationFetchWriteError\",\"message\":\"failed to write migration: invalid version/name in history table: 20240102000000_../invalid\"},\"timestamp\":\"2026-12-29T17:02:35.175Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nOverwrite local migrations with the history from custom Postgres (<socket>:5432)? [Y/n] y\n",
+      "requests": []
+    },
+    "json/invalid-flags": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/invalid-flags": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"},\"timestamp\":\"2026-12-29T17:02:35.298Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "yaml/invalid-flags": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "toml/invalid-flags": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    }
+  }
+}

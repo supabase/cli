@@ -87,6 +87,65 @@ export const migrationHistoryFailures = {
 const commands = ["list", "repair", "squash", "up", "down"] as const;
 const formats = ["json", "stream-json", "yaml", "toml"] as const;
 
+const fetched = `${setup} INSERT INTO supabase_migrations.schema_migrations VALUES ('${first}', 'one', ARRAY['select 42']);`;
+const fetchHistory = {
+  yes: { seed: fetched, files, expected: first },
+  no: { seed: fetched, files, expected: first },
+  empty: { seed: setup, files: {}, expected: "" },
+  "partial-write": {
+    seed: `${fetched} INSERT INTO supabase_migrations.schema_migrations VALUES ('${second}', '../invalid', ARRAY['select 2']);`,
+    files,
+    expected: `${first}\n${second}`,
+  },
+};
+
+export const migrationFetch: Scenario = {
+  name: "migration-fetch",
+  argv: ["--workdir", "<workdir>"],
+  cases: [
+    ...(["json", "stream-json"] as const).flatMap((format) =>
+      (["yes", "no", "empty", "partial-write"] as const).map((action) => ({
+        name: `${format}/${action}`,
+        format,
+        args: [
+          action === "no" ? "migrations" : "migration",
+          "fetch",
+          "<db>",
+          "--output-format",
+          "<format>",
+        ],
+        routes: {},
+        stdin: action === "no" ? "n\n" : "y\n",
+        history: fetchHistory[action],
+        exitCode: action === "no" || action === "partial-write" ? 1 : 0,
+      })),
+    ),
+    ...formats.map((format) => ({
+      name: `${format}/invalid-flags`,
+      format,
+      args: ["migrations", "fetch", "--local", "--remote", "--output-format", "<format>"],
+      routes: {},
+      exitCode: 1,
+    })),
+  ],
+};
+
+export const migrationFetchMixed: Scenario = {
+  name: "migration-fetch-mixed",
+  argv: ["--workdir", "<workdir>", "migration", "fetch", "<db>", "-o", "yaml"],
+  cases: (["json", "stream-json"] as const).flatMap((format) =>
+    (["yes", "no"] as const).map((answer) => ({
+      name: `${format}/${answer}`,
+      args: ["--output-format", format],
+      format: answer === "yes" ? "text" : format,
+      routes: {},
+      stdin: `${answer}\n`,
+      history: fetchHistory[answer],
+      exitCode: answer === "yes" ? 0 : 1,
+    })),
+  ),
+};
+
 export const migrationHistoryDatabase: Scenario = {
   name: "migration-history-database",
   argv: ["--workdir", "<workdir>", "migration"],
