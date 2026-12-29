@@ -1,0 +1,28 @@
+{
+  "revision": "6c351ef5ee28fe98afa1cab7e5021959ebb7efb1",
+  "argv": [
+    "--workdir",
+    "<workdir>",
+    "db",
+    "pull",
+    "--yes",
+    "--diff-engine=pg-delta",
+    "<db>",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "migration/json": {
+      "exitCode": 0,
+      "stdout": "{\"declarative\":false,\"schemaWritten\":\"<workdir>/supabase/migrations/<version>_remote_schema.sql\",\"schemaFiles\":[\"<workdir>/supabase/migrations/<version>_remote_schema.sql\"],\"remoteHistoryUpdated\":true,\"engine\":\"pg-delta\",\"message\":\"Schema pulled.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nCreating shadow database...\nInitialising schema...\nSeeding globals from roles.sql...\nDiffing schemas...\nConfirmed by --yes: Update the remote migration history table on custom Postgres (<socket>:5432)\nSchema written to supabase/migrations/<version>_remote_schema.sql\nRepaired migration history: [<version>] => applied\n",
+      "requests": []
+    },
+    "migration/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"declarative\":false,\"schemaWritten\":\"<workdir>/supabase/migrations/<version>_remote_schema.sql\",\"schemaFiles\":[\"<workdir>/supabase/migrations/<version>_remote_schema.sql\"],\"remoteHistoryUpdated\":true,\"engine\":\"pg-delta\",\"message\":\"Schema pulled.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T17:09:15.232Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nCreating shadow database...\nInitialising schema...\nSeeding globals from roles.sql...\nDiffing schemas...\nConfirmed by --yes: Update the remote migration history table on custom Postgres (<socket>:5432)\nSchema written to supabase/migrations/<version>_remote_schema.sql\nRepaired migration history: [<version>] => applied\n",
+      "requests": []
+    }
+  }
+}

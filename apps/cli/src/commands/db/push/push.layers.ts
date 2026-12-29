@@ -1,74 +1,39 @@
-import { Layer } from "effect";
+import { Context, Effect, Layer, type Scope } from "effect";
 
-import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { commandCredentialsLayer } from "../../../auth/command-credentials.layer.ts";
-import { httpClientLayer } from "../../../auth/http-debug.layer.ts";
-import { commandPlatformApiFactoryLayer } from "../../../auth/command-platform-api-factory.layer.ts";
-import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
-import { projectRefLayer } from "../../../config/project-ref.layer.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { dbConfigLayer } from "../../../command-internal/db-config.layer.ts";
 import { dbConnectionLayer } from "../../../command-internal/db-connection.sql-pg.layer.ts";
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
 import { identityStitchLayer } from "../../../command-internal/identity-stitch.ts";
-import { linkedProjectCacheLayer } from "../../../telemetry/linked-project-cache.layer.ts";
+import { lazyManagementApiServices } from "../../../command-internal/management-api-runtime.layer.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 
-/**
- * Runtime layer for `supabase db push`. Same shape as `db lint`: it spans the local default
- * and `--remote` DB access, so it composes the Postgres
- * connection, the db-config resolver, project-ref resolution, and the
- * linked-project cache.
- *
- * Like `db lint`, it uses the lazy `commandPlatformApiFactoryLayer` (not the eager
- * management-API runtime) so the auth-free `--local` path never resolves an access
- * token at layer-build time. `commandSettingsLayer` is provided to each consumer that
- * needs it, since `Layer.provide` does not share to siblings; the single
- * `identityStitchLayer` reference is shared so the factory, the cache, and the db-config
- * resolver share one `stitchAttempted` guard.
- */
-const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
-const httpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
-const credentials = commandCredentialsLayer.pipe(
-  Layer.provide(cliSettings),
-  Layer.provide(debugLoggerLayer),
+class PushCompletionScope extends Context.Service<PushCompletionScope, Scope.Scope>()(
+  "supabase/db/push/CompletionScope",
+) {}
+
+// Acquire settings under the executor so it records profile failures. The registered
+// project drains after required cleanup, so its cache must live through completion.
+const projectServices = Layer.effectContext(
+  PushCompletionScope.use((scope) =>
+    Layer.buildWithScope(
+      commandProjectLayer.pipe(Layer.provideMerge(lazyManagementApiServices)),
+      scope,
+    ),
+  ),
 );
 
-const platformApiFactory = commandPlatformApiFactoryLayer.pipe(
-  Layer.provide(credentials),
-  Layer.provide(cliSettings),
-  Layer.provide(debugLoggerLayer),
-  Layer.provide(identityStitchLayer),
-);
-
-const projectRef = projectRefLayer.pipe(
-  Layer.provide(platformApiFactory),
-  Layer.provide(cliSettings),
-);
-
-const linkedProjectCache = linkedProjectCacheLayer.pipe(
-  Layer.provide(credentials),
-  Layer.provide(cliSettings),
-  Layer.provide(httpClient),
-  Layer.provide(identityStitchLayer),
-);
-
-const dbConfig = dbConfigLayer.pipe(
-  Layer.provide(cliSettings),
-  Layer.provide(dbConnectionLayer),
-  Layer.provide(debugLoggerLayer),
-  Layer.provide(identityStitchLayer),
-);
-
-export const dbPushRuntimeLayer = Layer.mergeAll(
-  dbConfig,
-  dbConnectionLayer,
-  cliSettings,
-  httpClient,
-  credentials,
-  projectRef,
-  linkedProjectCache,
-  platformApiFactory,
-  identityStitchLayer,
-  telemetryStateLayer,
-  commandRuntimeLayer(["db", "push"]),
-);
+export const dbPushRuntime = {
+  required: dbConfigLayer.pipe(
+    Layer.provide(debugLoggerLayer),
+    Layer.provideMerge(dbConnectionLayer),
+    Layer.provideMerge(projectServices),
+  ),
+  completion: Layer.mergeAll(
+    Layer.effect(PushCompletionScope, Effect.scope),
+    identityStitchLayer,
+    telemetryStateLayer,
+    commandRuntimeLayer(["db", "push"]),
+  ),
+};
