@@ -391,7 +391,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         projectRef = created.ref;
         createdPassword = created.dbPassword;
         yield* output.raw(
-          `Created project ${projectRef}. Use --remote=${projectRef} for subsequent commands.\n`,
+          `Created project ${projectRef}: ${created.projectUrl}. Use --remote=${projectRef} for subsequent commands.\n`,
           "stderr",
         );
         yield* waitForProjectHealth(

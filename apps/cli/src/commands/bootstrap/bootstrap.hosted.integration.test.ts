@@ -764,6 +764,9 @@ describe("hosted bootstrap", () => {
         suggestion: expect.stringContaining(`--remote=${COMPUTE_PROJECT_REF}`),
       });
       expect(test.out.stderrText).toContain("requires Compute access");
+      expect(test.out.stderrText).toContain(
+        `https://supabase.com/dashboard/project/${COMPUTE_PROJECT_REF}`,
+      );
       expect(test.http.routeKeys.filter((route) => route === "POST /v1/projects")).toHaveLength(1);
       expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
     }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
