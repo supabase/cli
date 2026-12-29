@@ -143,13 +143,6 @@ export const functionsDeployCommand = Command.make("deploy", config).pipe(
           {
             operationId: "v1-list-all-functions",
             kind: "required",
-            when: [{ flag: "no-verify-jwt", is: false }],
-            context:
-              "on the API path (--use-api, --use-docker=false, or Docker not running), when an enabled function has no verify_jwt in the config file",
-          },
-          {
-            operationId: "v1-list-all-functions",
-            kind: "required",
             when: [{ flag: "prune", is: true }],
           },
           {
@@ -165,6 +158,11 @@ export const functionsDeployCommand = Command.make("deploy", config).pipe(
             when: [...dockerPath],
             context:
               "Docker is running, a bundle differs from the deployed copy, and that function is already deployed (or a create answered with a duplicated slug)",
+          },
+          {
+            operationId: "v1-list-all-functions",
+            kind: "required",
+            context: "Every deploy API|Docker to retrieve the 'source_sha256' and compare changes",
           },
           {
             operationId: "v1-bulk-update-functions",

@@ -99,7 +99,6 @@ const apiPathFlags = {
   "use-api": true,
   "use-docker": true,
   prune: false,
-  "no-verify-jwt": false,
 } as const;
 
 const dockerPathFlags = { ...apiPathFlags, "use-api": false } as const;
@@ -350,7 +349,7 @@ describe("functions deploy", () => {
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
-  it.effect("skips the function list on --use-api --no-verify-jwt", () => {
+  it.effect("always do function list on --use-api", () => {
     const { api, layer } = apiDeployHarness(deployedHelloWorld, [
       "functions",
       "deploy",
@@ -366,25 +365,17 @@ describe("functions deploy", () => {
       yield* functionsDeploy({ ...baseFlags, noVerifyJwt: true });
 
       expect(requestLines(api.requests)).toEqual([
+        // Required for source change check
+        `GET https://api.supabase.com/v1/projects/${VALID_REF}/functions`,
         `POST https://api.supabase.com/v1/projects/${VALID_REF}/functions/deploy`,
       ]);
-      const flags = { ...apiPathFlags, "no-verify-jwt": true };
+      const flags = { ...apiPathFlags };
       assertPermissionDrift({
         command: "functions deploy",
         activeFlags: flags,
         requests: api.requests,
         exact: true,
       });
-      expect(() =>
-        assertPermissionDrift({
-          command: "functions deploy",
-          activeFlags: flags,
-          requests: [
-            ...api.requests,
-            { method: "GET", url: `https://api.supabase.com/v1/projects/${VALID_REF}/functions` },
-          ],
-        }),
-      ).toThrow(/condition doesn't hold/);
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
@@ -2262,7 +2253,7 @@ describe("functions deploy", () => {
     });
   });
 
-  it.effect("lists remote functions only for --prune when --no-verify-jwt is passed", () => {
+  it.effect("lists remote functions twice when --prune is passed", () => {
     const out = mockOutput({ format: "text" });
     const api = mockCommandPlatformApi({
       handler: (request) => {
@@ -2307,12 +2298,13 @@ describe("functions deploy", () => {
 
       expect(requestLines(api.requests)).toEqual([
         `GET https://api.supabase.com/v1/projects/${VALID_REF}/functions`,
+        `GET https://api.supabase.com/v1/projects/${VALID_REF}/functions`,
         `POST https://api.supabase.com/v1/projects/${VALID_REF}/functions/deploy`,
         `DELETE https://api.supabase.com/v1/projects/${VALID_REF}/functions/remote-only`,
       ]);
       assertPermissionDrift({
         command: "functions deploy",
-        activeFlags: { ...apiPathFlags, "no-verify-jwt": true, prune: true },
+        activeFlags: { ...apiPathFlags, prune: true },
         requests: api.requests,
         exact: true,
       });
