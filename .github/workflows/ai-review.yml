@@ -321,7 +321,7 @@ jobs:
               fetch(req) {
                 const { pathname, search } = new URL(req.url);
                 if (req.method !== "POST" || !["/v1/messages", "/v1/messages/count_tokens"].includes(pathname)) {
-                  console.error(`blocked ${req.method} ${pathname}`);
+                  console.error("blocked", req.method, pathname);
                   return new Response(null, { status: 403 });
                 }
                 const { method, headers, body, signal } = req;
