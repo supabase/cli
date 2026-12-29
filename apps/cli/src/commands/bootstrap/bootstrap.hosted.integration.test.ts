@@ -1,4 +1,6 @@
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { vi } from "vitest";
+import * as ShellQuote from "../../command-internal/shell-quote.ts";
 import { createHash } from "node:crypto";
 import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
@@ -939,7 +941,9 @@ describe("hosted bootstrap", () => {
       expect(error).toBeInstanceOf(expected);
       expect(error).toMatchObject({
         suggestion: expect.stringContaining(
-          "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status web",
+          process.platform === "win32"
+            ? "$env:SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED='true'; supabase compute status web"
+            : "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status web",
         ),
       });
       expect(test.http.routeKeys).toContain(`POST ${computeRoute("/web/deploy")}`);
@@ -1476,31 +1480,36 @@ describe("hosted bootstrap failures", () => {
     }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
-  it.effect.each([{ status: 503 }, { transportError: "connection refused" }])(
-    "reports recovery when HTTP readiness fails (%s)",
-    (failure) =>
-      Effect.gen(function* () {
-        const test = yield* fixture({
-          ...deploymentRoutes(),
-          "GET /compute/v1/web/health": failure,
-        });
-        const error = yield* bootstrapHosted(STARTER, flags(), {
-          readinessSchedule: IMMEDIATE,
-        }).pipe(Effect.provide(test.layer), Effect.flip);
-        expect(error).toBeInstanceOf(BootstrapHealthError);
-        expect(error).toMatchObject("status" in failure ? { status: 503 } : { transport: true });
-        expect(error.message).toContain(
-          `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web`,
-        );
-        expect(error.message).toContain(
-          `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status web --remote=${COMPUTE_PROJECT_REF}`,
-        );
-        expect(test.opened).toEqual([]);
-        expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
-        expect(
-          test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
-        ).toHaveLength(1);
-      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
+  it.effect.each([
+    { platform: "posix" as const, failure: { status: 503 } },
+    { platform: "windows" as const, failure: { transportError: "connection refused" } },
+  ])("reports recovery when HTTP readiness fails (%s)", ({ platform, failure }) =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.spyOn(ShellQuote, "currentShellPlatform").mockReturnValue(platform)),
+        (spy) => Effect.sync(() => spy.mockRestore()),
+      );
+      const test = yield* fixture({
+        ...deploymentRoutes(),
+        "GET /compute/v1/web/health": failure,
+      });
+      const error = yield* bootstrapHosted(STARTER, flags(), {
+        readinessSchedule: IMMEDIATE,
+      }).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(error).toBeInstanceOf(BootstrapHealthError);
+      expect(error).toMatchObject("status" in failure ? { status: 503 } : { transport: true });
+      expect(error.message).toContain(`https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web`);
+      expect(error.message).toContain(
+        platform === "windows"
+          ? `$env:SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED='true'; supabase compute status web --remote=${COMPUTE_PROJECT_REF}`
+          : `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status web --remote=${COMPUTE_PROJECT_REF}`,
+      );
+      expect(test.opened).toEqual([]);
+      expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
+      expect(
+        test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
+      ).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect.each([400, 408, 500, 201])(

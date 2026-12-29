@@ -47,6 +47,7 @@ import {
 } from "./bootstrap.templates.ts";
 import { loadLiteralCliConfig } from "../../config/cli-config-literal.ts";
 import { parseComputeSecretsScope } from "../../shared/compute/compute-runtimes.ts";
+import { currentShellPlatform } from "../../command-internal/shell-quote.ts";
 import { waitForProjectHealth } from "./bootstrap.health.ts";
 import { applyHostedMigrations, prepareHostedMigrations } from "./bootstrap.migrations.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
@@ -99,8 +100,12 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       const http = yield* HttpClient.HttpClient;
       const dnsResolver = yield* DnsResolverFlag;
       const manifest = starter.hosted;
+      const computeOptIn =
+        currentShellPlatform() === "windows"
+          ? "$env:SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED='true';"
+          : "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true";
       const statusCommand = (ref: string) =>
-        `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status ${manifest.compute} --remote=${ref}`;
+        `${computeOptIn} supabase compute status ${manifest.compute} --remote=${ref}`;
       yield* validateComputeName(manifest.compute);
       const readinessPath = manifest.readinessPath ?? "/";
       const launchPath = manifest.launchPath ?? "/";

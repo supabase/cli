@@ -48,8 +48,23 @@ state without installing again. It does not download source, request secrets,
 apply SQL, change buckets, probe HTTP readiness, or open a browser. It prints a URL
 for an active public app with a positive instance count that is not being deleted.
 Building, failed, private, stopped and deleting apps are also reported without
-changes; use `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status <name> --remote=<ref>`
-to inspect them. Keep the environment prefix so the command works from a fresh directory.
+changes. To inspect them from any directory, enable Compute for the recovery command.
+Replace the placeholders with your Compute name and project reference.
+Use these commands in a POSIX shell.
+
+```sh
+SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status <name> --remote=<ref>
+SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute list --remote=<ref>
+```
+
+Use these commands in PowerShell. The environment setting remains enabled for
+the rest of the PowerShell session.
+
+```powershell
+$env:SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED='true'; supabase compute status <name> --remote=<ref>
+$env:SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED='true'; supabase compute list --remote=<ref>
+```
+
 Structured output includes
 `existing`, `build_state`, `exposure`, `declared_instances` and `deleting`, with `url` only when
 available. Existing apps use the Compute base URL; only a new deployment uses
@@ -68,8 +83,8 @@ bootstrap when needed.
 An error can leave resources already created. There is no rollback or automatic
 recovery record. After a lost project-create response, inspect `supabase projects
 list` and confirm the request has settled before creating another project. For a
-bucket or deploy failure, inspect Storage, migration history and `supabase compute
-list --remote=<project-ref>` before retrying. Do not retry an uncertain create just
+bucket or deploy failure, inspect Storage, migration history and the Compute list
+using the enabled command for your shell above before retrying. Do not retry an uncertain create just
 because a list is temporarily empty. Preserve existing resources and finish from
 reviewed template source if needed. Bootstrap checks the Compute name again after
 upload, but another caller can still claim it before deployment. Prevent concurrent
