@@ -2,12 +2,12 @@ import { Effect, Option, Path } from "effect";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { emitSuccessTrailer } from "../../../../shared/cli/success-trailer.ts";
 import { aqua } from "../../../../command-internal/colors.ts";
-import { renderComputeDetails } from "../compute.format.ts";
+import { renderComputeDetails } from "../../../../shared/compute/compute-format.ts";
 import {
   emitComputeMachineOutput,
   rejectComputeEnvOutput,
   computeRemoteSuffix,
-} from "../compute.output.ts";
+} from "../../../../shared/compute/compute-output.ts";
 import { CommandPlatformApi } from "../../../../auth/command-platform-api.service.ts";
 import { displayPath } from "../../../../shared/compute/compute-paths.ts";
 import { deleteCompute, getCompute } from "../../../../shared/compute/compute-api.ts";
@@ -24,7 +24,7 @@ import {
   describeComputeForReporting,
   loadComputeProjectForReporting,
   validateComputeName,
-} from "../compute.shared.ts";
+} from "../../../../shared/compute/compute-project.ts";
 import type { ComputeDeleteFlags } from "./delete.command.ts";
 
 /**
