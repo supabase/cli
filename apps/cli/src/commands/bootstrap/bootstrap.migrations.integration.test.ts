@@ -59,7 +59,10 @@ const fixture = Effect.fn("HostedMigrationFixture")(function* (
                   options.failHistoryInsert &&
                   statement.sql.startsWith("INSERT INTO supabase_migrations.schema_migrations")
                 ) {
-                  return yield* new DbExecError({ message: "duplicate migration version" });
+                  return yield* new DbExecError({
+                    message: "duplicate migration version",
+                    code: "23505",
+                  });
                 }
                 executed.push(statement);
               }
@@ -161,6 +164,28 @@ describe("hosted migration history", () => {
       expect(error.message).toContain(filename);
       expect(error.message).toContain("relation missing");
     }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
+  );
+
+  it.effect.each([undefined, "ECONNRESET", "EPIPE"])(
+    "guides a same-project retry when a sent migration has an uncertain outcome: %s",
+    (code) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({
+          batchError: new DbExecError({
+            message: "Connection terminated unexpectedly",
+            code,
+            statementIndex: 8,
+          }),
+        });
+        const error = yield* test.apply.pipe(Effect.flip);
+        expect(error._tag).toBe("DbConnectError");
+        expect(error.message).toContain(filename);
+        expect(error.message).toContain("may already have committed");
+        expect(error.message).toContain("Connection terminated unexpectedly");
+        expect(error).toMatchObject({
+          suggestion: expect.stringMatching(/retry.*same project.*migration history/i),
+        });
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("skips migrations already applied by the normal migration runner", () =>

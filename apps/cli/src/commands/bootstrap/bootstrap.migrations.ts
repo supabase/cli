@@ -1,4 +1,6 @@
 import { Effect, FileSystem, Path } from "effect";
+import { isSqlState } from "../../command-internal/connect-errors.ts";
+import { DbConnectError } from "../../command-internal/db-connection.errors.ts";
 import {
   DbConnection,
   type DbBatchStatement,
@@ -130,19 +132,25 @@ export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations
         operations.push({ sql: session.restoreRoleSql });
       }
       operations.push({ sql: "COMMIT" });
-      yield* session
-        .execBatch(operations)
-        .pipe(
-          Effect.mapError((error) =>
-            error._tag === "DbConnectError"
-              ? error
-              : invalid(
-                  error.statementIndex === 5 && error.code === "22012"
-                    ? "Migration history changed during hosted bootstrap. Retry to reconcile the current history."
-                    : `Hosted migration ${path.basename(migration.file)} failed: ${error.message}`,
-                ),
-          ),
-        );
+      yield* session.execBatch(operations).pipe(
+        Effect.mapError((error) => {
+          if (error._tag === "DbConnectError") return error;
+          const uncertainOutcome =
+            error.code === undefined || error.code === "EPIPE" || !isSqlState(error.code);
+          if (uncertainOutcome) {
+            return new DbConnectError({
+              message: `Hosted migration ${path.basename(migration.file)} has an uncertain outcome and may already have committed: ${error.message}`,
+              suggestion:
+                "Retry hosted bootstrap against the same project with the original migrations. The retry checks migration history before applying or skipping each migration.",
+            });
+          }
+          return invalid(
+            error.statementIndex === 5 && error.code === "22012"
+              ? "Migration history changed during hosted bootstrap. Retry to reconcile the current history."
+              : `Hosted migration ${path.basename(migration.file)} failed: ${error.message}`,
+          );
+        }),
+      );
     }
   },
   Effect.scoped,
