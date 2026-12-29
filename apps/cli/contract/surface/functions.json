@@ -97,7 +97,7 @@
       "flags": [
         {
           "name": "force",
-          "description": "Deploy Functions even if their source did not change."
+          "description": "Redeploy even when the source did not change."
         },
         {
           "name": "import-map",

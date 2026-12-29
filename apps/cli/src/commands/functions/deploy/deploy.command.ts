@@ -40,7 +40,7 @@ const config = {
     Flag.withDefault(false),
   ),
   force: Flag.Boolean("force").pipe(
-    Flag.withDescription("Deploy Functions even if their source did not change."),
+    Flag.withDescription("Redeploy even when the source did not change."),
     Flag.withDefault(false),
   ),
   importMap: Flag.String("import-map").pipe(
