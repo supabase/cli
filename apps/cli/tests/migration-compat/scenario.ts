@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { historyDatabase } from "./history-database.ts";
+import { startStackOwner } from "./stack-owner.ts";
 import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
 import {
   normalizePgPort,
@@ -43,6 +44,7 @@ export interface ScenarioCase {
   /** The profile's `project_host`. Defaults to `example.invalid`. */
   readonly projectHost?: string;
   readonly stack?: boolean;
+  readonly runningStack?: boolean;
   readonly localStorage?: boolean;
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
@@ -134,6 +136,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       yield* fs.writeFileString(file, contents);
       seededFiles.set(relative, file);
     }
+    const stack = testCase.runningStack ? yield* startStackOwner(home, workdir) : undefined;
     const db = testCase.history ? yield* historyDatabase() : undefined;
     if (db && testCase.history) {
       yield* db.sql(testCase.history.seed);
@@ -231,6 +234,7 @@ esac
     const normalizeHint = (text: string) =>
       normalizeFixture(text).replaceAll(`${origin}/sign-up`, "http://127.0.0.1:0/sign-up");
     let stdout = normalizeHint(decoder.decode(Buffer.concat(out)));
+    if (stack) stdout = stack.normalize(stdout);
     let stderr = normalizeHint(decoder.decode(Buffer.concat(err)));
     const missing = Object.keys(testCase.routes).filter(
       (key) => testCase.routes[key]?.required && !requests.includes(key),
