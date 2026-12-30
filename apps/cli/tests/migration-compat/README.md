@@ -2,7 +2,7 @@
 
 These tests verify current machine output against captures from a pre-migration CLI. The standard
 CLI E2E project only reads baselines. Recording is a separate local command and refuses CI.
-The recorder owns the migration-history capture files byte for byte; the formatter excludes them.
+The recorder writes `*.baseline.json` files. The formatter skips them to preserve the recorded bytes.
 
 Database-backed migration-history cases are skipped on Windows. On Unix they require `pg_config` on `PATH`, and
 `initdb`, `pg_isready`, `postgres`, and `psql` in its reported `--bindir`. Run as a non-root user.
