@@ -859,7 +859,7 @@ describe("pruneRedundantDockerBinds — child binds covered by a parent bind", (
 
 describe("calculateSourceChecksum", () => {
   // These vectors mirror the Management API's `deployFunction` tests, so both sides must keep
-  // producing the same checksums. The API vectors omit `static_patterns`, hence the cast.
+  // producing the same checksums. Some vectors omit required metadata fields, hence the cast.
   const metadataOf = (metadata: Record<string, unknown>) =>
     metadata as unknown as Parameters<typeof calculateSourceChecksum>[0];
 
