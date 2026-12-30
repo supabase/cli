@@ -1798,24 +1798,27 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
     ),
   );
 
-  const sourceSha256 = yield* calculateSourceChecksum(metadata, files);
-  if (!forceBundle && remote?.source_sha256 === sourceSha256) {
-    if (remote?.verify_jwt !== metadata?.verify_jwt) {
-      yield* output.raw(
-        `Metadata changes found in Function: ${config.slug}, skipping upload\n`,
-        "stderr",
-      );
-      return {
-        status: "MetadataOnly" as const,
-        fn: {
-          ...remote,
-          verify_jwt: metadata.verify_jwt,
-        },
-      };
-    }
+  if (!forceBundle && remote !== undefined) {
+    const sourceSha256 = yield* calculateSourceChecksum(metadata, files);
 
-    yield* output.raw(`No change found in Function: ${config.slug}\n`, "stderr");
-    return { status: "Skipped" as const };
+    if (remote.source_sha256 === sourceSha256) {
+      if (remote.verify_jwt !== metadata.verify_jwt) {
+        yield* output.raw(
+          `Metadata changes found in Function: ${config.slug}, skipping upload\n`,
+          "stderr",
+        );
+        return {
+          status: "MetadataOnly" as const,
+          fn: {
+            ...remote,
+            verify_jwt: metadata.verify_jwt,
+          },
+        };
+      }
+
+      yield* output.raw(`No change found in Function: ${config.slug}\n`, "stderr");
+      return { status: "Skipped" as const };
+    }
   }
 
   yield* output.raw(`Uploading Function: ${config.slug}\n`, "stderr");
