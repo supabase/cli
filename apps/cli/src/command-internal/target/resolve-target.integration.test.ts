@@ -1151,6 +1151,7 @@ describe("resolveTarget", () => {
     ])("records only the project ref from a database URL with $name", ({ url, project }) =>
       Effect.gen(function* () {
         const result = yield* run("selectable", { ...none, ...remote({ _tag: "DbUrl", url }) });
+        expect(succeeded(result.exit)).toMatchObject({ kind: "db-url" });
         expect(result.targetProject).toBe(project);
       }),
     );
