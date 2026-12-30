@@ -1,0 +1,61 @@
+{
+  "revision": "6c351ef5ee28fe98afa1cab7e5021959ebb7efb1",
+  "argv": [
+    "test",
+    "new",
+    "--workdir",
+    "<workdir>",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "json/default": {
+      "exitCode": 0,
+      "stdout": "{\"path\":\"supabase/tests/compat_test.sql\",\"template\":\"pgtap\",\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/nested": {
+      "exitCode": 0,
+      "stdout": "{\"path\":\"supabase/tests/nested/compat_test.sql\",\"template\":\"pgtap\",\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TestNewInvalidNameError\",\"message\":\"invalid test name: \\\"../escape\\\" must not escape the supabase/tests directory\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/exists": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TestNewFileExistsError\",\"message\":\"supabase/tests/compat_test.sql already exists.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/default": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"path\":\"supabase/tests/compat_test.sql\",\"template\":\"pgtap\",\"message\":\"\"},\"timestamp\":\"2026-12-28T16:29:13.602Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/nested": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"path\":\"supabase/tests/nested/compat_test.sql\",\"template\":\"pgtap\",\"message\":\"\"},\"timestamp\":\"2026-12-28T16:29:13.639Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TestNewInvalidNameError\",\"message\":\"invalid test name: \\\"../escape\\\" must not escape the supabase/tests directory\"},\"timestamp\":\"2026-12-28T16:29:13.674Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/exists": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TestNewFileExistsError\",\"message\":\"supabase/tests/compat_test.sql already exists.\"},\"timestamp\":\"2026-12-28T16:29:13.708Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}
