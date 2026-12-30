@@ -1222,51 +1222,6 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  describe("a recorded target", () => {
-    const targetProject = "abcdefghijklmnopqrst";
-    const failedProject = "zyxwvutsrqponmlkjihg";
-    const missingRole = Effect.fail(
-      new DbConfigLoginRoleMissingPrivilegedRoleError({
-        message: "missing role",
-        suggestion: "use a password",
-        projectRef: failedProject,
-      }),
-    );
-
-    it.live.each([
-      { name: "becomes the project of a success", program: Effect.void, project: targetProject },
-      {
-        name: "gives way to the project a failure names",
-        program: missingRole,
-        project: failedProject,
-      },
-    ])("$name", ({ program, project }) => {
-      const analytics = mockContextualAnalytics();
-      return recordCommandTelemetry({ targetProject }).pipe(
-        Effect.andThen(program),
-        withCommandTelemetry(),
-        Effect.provide(
-          Layer.mergeAll(
-            analytics.layer,
-            mockProcessControl().layer,
-            mockOutput({ format: "text" }).layer,
-            Stdio.layerTest({ args: Effect.succeed(["migration", "list"]) }),
-            commandRuntimeLayer(["migration", "list"]).pipe(Layer.provide(Platform.cryptoLayer)),
-          ),
-        ),
-        Effect.exit,
-        Effect.tap(() =>
-          Effect.sync(() => {
-            const properties = analytics.captured[0]?.properties;
-            expect(properties?.["groups"]).toEqual({ project });
-            expect(properties).not.toHaveProperty("targetProject");
-          }),
-        ),
-        Effect.asVoid,
-      );
-    });
-  });
-
   it.live("preserves the command failure when telemetry capture defects", () => {
     const failure = new DbDumpRunError({ message: "command failure" });
 
@@ -1693,6 +1648,7 @@ describe("withCommandTelemetry", () => {
               { project: "abcdefghijklmnopqrst" },
               { project: "abcdefghijklmnopqrst" },
             ]);
+            expect(captured[0]?.properties).not.toHaveProperty("targetProject");
           }),
         ),
       ),
