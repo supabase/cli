@@ -24,6 +24,6 @@ export function moveSqlBehindDoubleDash(
     return [...args.toSpliced(sqlIndex, 1), "--", args[sqlIndex]!];
   }
 
-  // there's a --, but the SQL value is before it
-  return [...args.toSpliced(sqlIndex, 1), args[sqlIndex]!];
+  // there's a --, but the SQL value is before it; move it to immediately after the --
+  return args.toSpliced(doubleDashIndex + 1, 0, args[sqlIndex]!).toSpliced(sqlIndex, 1);
 }

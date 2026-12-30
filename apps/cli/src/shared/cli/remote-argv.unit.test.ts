@@ -537,6 +537,11 @@ describe("prepareCliArgs SQL starting with a comment", () => {
       expected: ["db", "query", "--", SQL],
     },
     {
+      name: "moves the SQL ahead of the operands that follow --",
+      args: ["db", "query", SQL, "--", "extra"],
+      expected: ["db", "query", "--", SQL, "extra"],
+    },
+    {
       name: "leaves SQL that is already behind --",
       args: ["db", "query", "--", SQL],
       expected: ["db", "query", "--", SQL],
