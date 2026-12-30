@@ -133,6 +133,38 @@ describe("Edge Runtime functions source version", () => {
       expect(yield* changed).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  it.live("checks eight files of a folder at a time", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-functions-many-" });
+      for (let i = 0; i < 20; i++) yield* fs.writeFileString(path.join(root, `f${i}.ts`), "1");
+      const files = makeNodeFileSystem(fs);
+      let running = 0;
+      let most = 0;
+      yield* sourceTreeVersion({
+        root,
+        filesRoot: root,
+        config: {
+          entrypointPath: path.join(root, "f0.ts"),
+          importMapPath: "",
+          importMapDiscoveredByRuntime: false,
+          staticFiles: [],
+          verifyJWT: false,
+        },
+        fs: {
+          ...files,
+          lstat: (file) =>
+            Effect.suspend(() => {
+              most = Math.max(most, ++running);
+              return files.lstat(file);
+            }).pipe(Effect.ensuring(Effect.sync(() => running--))),
+        },
+      });
+      expect(most).toBe(8);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
 describe("Edge Runtime functions source version with static files", () => {
   it.live("changes when a static file outside the functions root is edited or added", () =>
