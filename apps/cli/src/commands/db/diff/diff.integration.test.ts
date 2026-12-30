@@ -176,6 +176,8 @@ interface SetupOpts {
   readonly neverConnectableShadow?: boolean;
   // Versions in the target's migration history.
   readonly appliedVersions?: ReadonlyArray<string>;
+  // Fails the read of the target's migration history with this message.
+  readonly failHistoryReadWith?: string;
   // Fails the write to the target's migration history with this message.
   readonly failHistoryWriteWith?: string;
   // Docker reports every container's health check as unable to exec, as on a nested or sandboxed host.
@@ -238,7 +240,10 @@ const SHADOW_PORT = 54320;
  * retry loop.
  */
 function fakeShadowDbConnection(
-  opts: Pick<SetupOpts, "neverConnectableShadow" | "appliedVersions" | "failHistoryWriteWith"> = {},
+  opts: Pick<
+    SetupOpts,
+    "neverConnectableShadow" | "appliedVersions" | "failHistoryReadWith" | "failHistoryWriteWith"
+  > = {},
 ) {
   const connectedDatabases: Array<string> = [];
   const recordedMigrations: Array<ReadonlyArray<unknown>> = [];
@@ -261,6 +266,9 @@ function fakeShadowDbConnection(
             // The shadow replays migrations into its own history; only the target's matters here.
             if (cfg.port === SHADOW_PORT) return Effect.succeed([]);
             if (sql.startsWith("SELECT version FROM supabase_migrations.schema_migrations")) {
+              if (opts.failHistoryReadWith !== undefined) {
+                return Effect.fail(new DbExecError({ message: opts.failHistoryReadWith }));
+              }
               return Effect.succeed((opts.appliedVersions ?? []).map((version) => ({ version })));
             }
             if (sql.startsWith("INSERT INTO supabase_migrations.schema_migrations")) {
@@ -413,6 +421,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
   const shadowDbConnection = fakeShadowDbConnection({
     neverConnectableShadow: opts.neverConnectableShadow ?? false,
     appliedVersions: opts.appliedVersions,
+    failHistoryReadWith: opts.failHistoryReadWith,
     failHistoryWriteWith: opts.failHistoryWriteWith,
   });
 
@@ -2518,6 +2527,21 @@ describe("db diff", () => {
         }).pipe(Effect.provide(s.layer));
       });
     }
+
+    it.effect("does not suggest a repair when the history cannot be read", () => {
+      const s = setup(tmp.current, {
+        diffSql: "create table newer ();\n",
+        failHistoryReadWith: "connection reset by peer",
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([]);
+        expect(stderr(s.out)).toContain(
+          "Warning: The new migration was not recorded as applied: connection reset by peer\n",
+        );
+        expect(stderr(s.out)).not.toContain("migration repair");
+      }).pipe(Effect.provide(s.layer));
+    });
 
     it.effect("keeps the file and succeeds with a warning when recording fails", () => {
       const s = setup(tmp.current, {

@@ -170,20 +170,24 @@ const recordLocalMigrations = Effect.fnUntraced(function* (
       const onlyWrittenAreUnapplied =
         unapplied.length === written.length &&
         written.every(({ version }) => unapplied.includes(version));
-      if (onlyWrittenAreUnapplied) {
-        yield* updateMigrationHistory(session, fs, path, written);
-      }
+      if (!onlyWrittenAreUnapplied) return;
+      yield* updateMigrationHistory(session, fs, path, written).pipe(
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            const versions = written.map(({ version }) => version).join(" ");
+            const stackFlags =
+              (yield* currentStackBackend).kind === "stack" ? yield* selectedStackFlags : "";
+            yield* warnOnStderr(
+              `The new migration was not recorded as applied: ${error.message}\nTo record it, run \`supabase migration repair --status applied ${versions}${stackFlags}\``,
+            );
+          }),
+        ),
+      );
     }),
   ).pipe(
+    // No repair command here: an older migration may be unapplied.
     Effect.catch((error) =>
-      Effect.gen(function* () {
-        const versions = written.map(({ version }) => version).join(" ");
-        const stackFlags =
-          (yield* currentStackBackend).kind === "stack" ? yield* selectedStackFlags : "";
-        yield* warnOnStderr(
-          `The new migration was not recorded as applied: ${error.message}\nTo record it, run \`supabase migration repair --status applied ${versions}${stackFlags}\``,
-        );
-      }),
+      warnOnStderr(`The new migration was not recorded as applied: ${error.message}`),
     ),
   );
 });
