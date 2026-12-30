@@ -27,7 +27,6 @@ interface DenoApi {
     size: number;
     mtime?: Date | null;
   }>;
-  lstatSync(path: string): Awaited<ReturnType<DenoApi["lstat"]>>;
   realPath(path: string): Promise<string>;
   readDir(path: string): AsyncIterable<{ name: string }>;
   readTextFile(path: string): Promise<string>;
@@ -343,14 +342,8 @@ function verifyHybridJWT(
 }
 
 const denoFileSystem: FunctionFileSystem = {
-  lstat: (path, mode) =>
-    (mode === "sync"
-      ? Effect.try({
-          try: () => Deno.lstatSync(path),
-          catch: (cause) => new BootstrapOperationError({ cause }),
-        })
-      : foreign(() => Deno.lstat(path))
-    ).pipe(
+  lstat: (path) =>
+    foreign(() => Deno.lstat(path)).pipe(
       Effect.mapError((cause) => new FunctionFileSystemError({ cause })),
       Effect.map((info) => ({
         isDirectory: info.isDirectory,

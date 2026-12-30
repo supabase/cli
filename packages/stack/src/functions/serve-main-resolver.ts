@@ -1,4 +1,4 @@
-import { Clock, Data, Effect, Hash, Option, Schema } from "effect";
+import { Data, Effect, Hash, Option, Schema } from "effect";
 import { dirname, join } from "./serve-main-deps.ts";
 
 interface FunctionOverride {
@@ -45,10 +45,7 @@ interface FunctionFileInfo {
 
 /** The tiny filesystem surface needed by request-time function discovery. */
 export interface FunctionFileSystem {
-  readonly lstat: (
-    path: string,
-    mode?: "sync" | "async",
-  ) => Effect.Effect<FunctionFileInfo, FunctionFileSystemError>;
+  readonly lstat: (path: string) => Effect.Effect<FunctionFileInfo, FunctionFileSystemError>;
   readonly realPath: (path: string) => Effect.Effect<string, FunctionFileSystemError>;
   readonly readDirectory: (
     path: string,
@@ -405,30 +402,25 @@ export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(functi
   }
 
   const walked = new Set<string>();
-  let stats = 0;
-  let blockedMs = 0;
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     if (walked.has(next)) continue;
     walked.add(next);
-    for (const child of yield* options.fs.readDirectory(next)) {
-      if (untrackedDirectories.has(child)) continue;
-      const path = join(next, child);
-      /* An awaited stat is about ten times slower, so one in 32 is enough to let other requests run.
-         On a slow mount, where blocking costs over 1 ms per 32, the rest of the walk is awaited. */
-      const slow = blockedMs > 2;
-      const mode = slow || stats++ % 32 === 0 ? "async" : "sync";
-      const started = yield* Clock.currentTimeMillis;
-      const info = yield* options.fs.lstat(path, mode);
-      if (mode === "sync") blockedMs += (yield* Clock.currentTimeMillis) - started;
-      else if (!slow) blockedMs = Math.max(0, blockedMs - 1);
-      if (info.isDirectory) pending.push(path);
-      else if (!info.isSymbolicLink) record(path, info);
-      else {
-        const { target, info: targetInfo } = yield* follow(path);
-        if (targetInfo?.isDirectory) pending.push(target);
-        else if (targetInfo !== undefined) record(path, targetInfo);
-      }
-    }
+    yield* Effect.forEach(
+      yield* options.fs.readDirectory(next),
+      Effect.fnUntraced(function* (child) {
+        if (untrackedDirectories.has(child)) return;
+        const path = join(next, child);
+        const info = yield* options.fs.lstat(path);
+        if (info.isDirectory) pending.push(path);
+        else if (!info.isSymbolicLink) record(path, info);
+        else {
+          const { target, info: targetInfo } = yield* follow(path);
+          if (targetInfo?.isDirectory) pending.push(target);
+          else if (targetInfo !== undefined) record(path, targetInfo);
+        }
+      }),
+      { concurrency: 8, discard: true },
+    );
   }
   return (Hash.string(files.sort().join("\n")) >>> 0).toString(36);
 });
