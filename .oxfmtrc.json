@@ -23,6 +23,8 @@
     "apps/cli/tests/migration-compat/postgres-config-standalone.baseline.json",
     "apps/cli/tests/migration-compat/postgres-config-mixed-failures.baseline.json",
     "apps/cli/tests/migration-compat/encryption.baseline.json",
+    "apps/cli/tests/migration-compat/migration-fetch.baseline.json",
+    "apps/cli/tests/migration-compat/migration-fetch-mixed.baseline.json",
     "apps/cli/tests/migration-compat/migration-history-database.baseline.json",
     "apps/cli/tests/migration-compat/migration-history-refusal.baseline.json",
     "apps/cli/tests/migration-compat/migration-history-squash.baseline.json",

@@ -3,6 +3,9 @@ import { Effect, Layer } from "effect";
 import { httpClientLayer } from "../../auth/http-debug.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { stdinLayer } from "../../shared/runtime/stdin.layer.ts";
+import { OutputFlag } from "../../command-internal/global-flags.ts";
+import { machineErrorContextLayer } from "../../shared/output/machine-error-context.layer.ts";
+import { isMachineResourceFormat } from "../../shared/output/resource-format.ts";
 import { commandSettingsLayer } from "../../config/command-settings.layer.ts";
 import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
 import { dbConfigLayer } from "../../command-internal/db-config.layer.ts";
@@ -39,7 +42,7 @@ const dbConfig = dbConfigLayer.pipe(
 );
 
 /**
- * Database services shared by managed migration commands and legacy fetch.
+ * Database services shared by managed migration commands.
  *
  * `identityStitchLayer` is provided by the same reference to `dbConfig` and the
  * linked resolver so Effect memoizes one shared identity-stitch attempt.
@@ -55,9 +58,6 @@ const migrationDbCompletion = (commandPath: ReadonlyArray<string>) =>
     commandRuntimeLayer(commandPath),
   );
 
-export const migrationDbRuntimeLayer = (commandPath: ReadonlyArray<string>) =>
-  Layer.merge(migrationDbCompletion(commandPath), stdinLayer);
-
 const migrationProjectCompletion = (commandPath: ReadonlyArray<string>) =>
   commandProjectLayer.pipe(Layer.provideMerge(migrationDbCompletion(commandPath)));
 
@@ -65,6 +65,19 @@ export const migrationDbRuntime = (commandPath: ReadonlyArray<string>) => ({
   required: stdinLayer,
   completion: migrationProjectCompletion(commandPath),
 });
+
+// With a machine -o flag, fetch historically omitted the target from --output-format errors.
+export const migrationFetchRuntime = {
+  required: Layer.merge(
+    stdinLayer,
+    Layer.unwrap(
+      Effect.map(OutputFlag, (flag) =>
+        isMachineResourceFormat(flag) ? Layer.fresh(machineErrorContextLayer) : Layer.empty,
+      ),
+    ),
+  ),
+  completion: migrationProjectCompletion(["migration", "fetch"]),
+};
 
 const httpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
 

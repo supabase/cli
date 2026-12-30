@@ -9,9 +9,9 @@ const E2E_TIMEOUT_MS = 30_000;
 describe("supabase migration fetch", () => {
   // Exercises the real Stdin wiring; in-process tests inject a mock Stdin and can't
   // catch a missing real-stdin layer.
-  it.live(
-    "reads a piped 'n' answer to the overwrite prompt and cancels",
-    () =>
+  it.live.each([[], ["-o", "json"], ["-o", "yaml"]].map((args) => ({ args })))(
+    "reads a piped 'n' answer and cancels with flags $args",
+    ({ args }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -27,12 +27,16 @@ describe("supabase migration fetch", () => {
           "select 1;\n",
         );
 
-        const { exitCode, stderr } = yield* runSupabaseEffect(["migration", "fetch"], {
-          cwd: workdir,
-          stdin: "n\n",
-        });
+        const { exitCode, stdout, stderr } = yield* runSupabaseEffect(
+          ["migration", "fetch", ...args],
+          {
+            cwd: workdir,
+            stdin: "n\n",
+          },
+        );
 
         expect(exitCode).toBe(1);
+        expect(stdout).toBe("");
         expect(stripAnsi(stderr)).toContain("[Y/n]");
         // A declined prompt exits with a lone "context canceled" line and no --debug hint.
         const lines = stripAnsi(stderr).trimEnd().split("\n");

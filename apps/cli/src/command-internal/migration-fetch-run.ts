@@ -53,7 +53,7 @@ export const runMigrationFetch = Effect.fn("MigrationFetch.run")(function* (
   const projectEnv = yield* loadProjectEnvValues(fs, path, cliSettings.workdir);
   const yes = yield* resolveYesWithProjectEnv(projectEnv);
 
-  // The cache write is attached to the body so a declined prompt returns before it runs.
+  // Both fetch and pull attempt the linked cache write when the body exits, even on decline.
   let cacheLinkedRef: Effect.Effect<void> | undefined;
   if (target.kind === "linked") {
     const linkedProjectCache = yield* LinkedProjectCache;

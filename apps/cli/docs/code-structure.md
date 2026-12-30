@@ -69,7 +69,7 @@ interruption. The executor caches a resolved ref before flushing. If resolution 
 
 For handlers that select a database target, choose from [the target resolvers](../src/command-internal/target/resolve-target.ts):
 
-- Use `resolveTarget` when the command needs no cache write or a later decision controls it. For example, `migration fetch` skips caching when the user declines an overwrite.
+- Use `resolveTarget` when the command needs no cache write or the operation manages its own cache. For example, `runMigrationFetch` attempts to cache the linked ref even when the user declines an overwrite.
 - Use `resolveTargetAndRegisterLinkedProject` when resolving a linked target warrants a cache attempt even if the handler later fails, as in `migration repair`. The executor owns the write. Local targets, database URLs, and failed resolutions register nothing.
 
 For an in-handler registration, the executor caches the ref after delivering a successful
