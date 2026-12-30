@@ -113,7 +113,7 @@ import {
   type DbSession,
   type PgConnInput,
 } from "../../../command-internal/db-connection.service.ts";
-import { DbConnectError } from "../../../command-internal/db-connection.errors.ts";
+import { DbConnectError, DbExecError } from "../../../command-internal/db-connection.errors.ts";
 import { DockerRunError } from "../../../command-internal/docker-run.errors.ts";
 import { DockerRun, type DockerRunOpts } from "../../../command-internal/docker-run.service.ts";
 import { EdgeRuntimeScriptError } from "../../../command-internal/edge-runtime-script.errors.ts";
@@ -174,6 +174,10 @@ interface SetupOpts {
   readonly failWriteMatching?: (path: string) => boolean;
   // Refuses every connect to the shadow's port, so `waitForPostgresReady` keeps polling.
   readonly neverConnectableShadow?: boolean;
+  // Versions in the target's migration history.
+  readonly appliedVersions?: ReadonlyArray<string>;
+  // Fails the write to the target's migration history with this message.
+  readonly failHistoryWriteWith?: string;
   // Docker reports every container's health check as unable to exec, as on a nested or sandboxed host.
   readonly execFailedHealth?: boolean;
   // `CommandSettings.projectId`; defaults to `Option.some("test")`. Pass
@@ -233,8 +237,11 @@ const SHADOW_PORT = 54320;
  * connects untouched — this keeps a provisioning fiber suspended in `waitForPostgresReady`'s
  * retry loop.
  */
-function fakeShadowDbConnection(opts: { readonly neverConnectableShadow?: boolean } = {}) {
+function fakeShadowDbConnection(
+  opts: Pick<SetupOpts, "neverConnectableShadow" | "appliedVersions" | "failHistoryWriteWith"> = {},
+) {
   const connectedDatabases: Array<string> = [];
+  const recordedMigrations: Array<ReadonlyArray<unknown>> = [];
   const execCalls: Array<string> = [];
   const shadowConnectRefused = Deferred.makeUnsafe<void>();
   const layer = Layer.succeed(DbConnection, {
@@ -250,7 +257,20 @@ function fakeShadowDbConnection(opts: { readonly neverConnectableShadow?: boolea
             Effect.sync(() => {
               execCalls.push(sql);
             }),
-          query: () => Effect.succeed([]),
+          query: (sql, params = []) => {
+            // The shadow replays migrations into its own history; only the target's matters here.
+            if (cfg.port === SHADOW_PORT) return Effect.succeed([]);
+            if (sql.startsWith("SELECT version FROM supabase_migrations.schema_migrations")) {
+              return Effect.succeed((opts.appliedVersions ?? []).map((version) => ({ version })));
+            }
+            if (sql.startsWith("INSERT INTO supabase_migrations.schema_migrations")) {
+              if (opts.failHistoryWriteWith !== undefined) {
+                return Effect.fail(new DbExecError({ message: opts.failHistoryWriteWith }));
+              }
+              recordedMigrations.push(params);
+            }
+            return Effect.succeed([]);
+          },
           execBatch: (statements) => sequentialExecBatch(session)(statements),
           extensionExists: () => Effect.succeed(false),
           copyToCsv: () => Effect.succeed(new Uint8Array()),
@@ -259,7 +279,7 @@ function fakeShadowDbConnection(opts: { readonly neverConnectableShadow?: boolea
         return session;
       }),
   });
-  return { layer, connectedDatabases, execCalls, shadowConnectRefused };
+  return { layer, connectedDatabases, execCalls, shadowConnectRefused, recordedMigrations };
 }
 
 const STACK_SQL_PORT = 54329;
@@ -392,6 +412,8 @@ function setup(workdir: string, opts: SetupOpts = {}) {
   const dockerDaemon = opts.statefulDocker === true ? mockDockerDaemonCliSpawner() : undefined;
   const shadowDbConnection = fakeShadowDbConnection({
     neverConnectableShadow: opts.neverConnectableShadow ?? false,
+    appliedVersions: opts.appliedVersions,
+    failHistoryWriteWith: opts.failHistoryWriteWith,
   });
 
   const explicitDiffCalls: PgDeltaExplicitDiffInput[] = [];
@@ -699,6 +721,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     dockerDaemon,
     shadowConnectedDatabases: shadowDbConnection.connectedDatabases,
     shadowExecCalls: shadowDbConnection.execCalls,
+    recordedMigrations: shadowDbConnection.recordedMigrations,
     shadowConnectRefused: shadowDbConnection.shadowConnectRefused,
     projectHttp,
   };
@@ -2417,6 +2440,104 @@ describe("db diff", () => {
         "remote.sql",
       ]);
     }).pipe(Effect.provide(s.layer));
+  });
+
+  describe("recording a -f migration as applied", () => {
+    const OLDER = { "supabase/migrations/19690101000000_older.sql": "create table older ();\n" };
+    const file = Option.some("newer");
+
+    it.effect("records it in the local history when it is the only unapplied migration", () => {
+      const s = setup(tmp.current, {
+        diffSql: "create table newer ();\n",
+        files: OLDER,
+        appliedVersions: ["19690101000000"],
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([
+          ["19700101000000", "newer", ["create table newer ()"]],
+        ]);
+      }).pipe(Effect.provide(s.layer));
+    });
+
+    it.effect("records every file of a multi-unit plan", () => {
+      const s = setup(tmp.current, {
+        diffFiles: [
+          { name: "ignored", sql: "alter type mood add value 'ok';" },
+          { name: "ignored", sql: "insert into t values ('ok');" },
+        ],
+        diffSuffixes: ["_1", "_2"],
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([
+          ["19700101000000", "newer_1", ["alter type mood add value 'ok'"]],
+          ["19700101000001", "newer_2", ["insert into t values ('ok')"]],
+        ]);
+      }).pipe(Effect.provide(s.layer));
+    });
+
+    it.effect("records it when the history has a version with no local file", () => {
+      const s = setup(tmp.current, {
+        diffSql: "create table newer ();\n",
+        appliedVersions: ["19690101000000"],
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([
+          ["19700101000000", "newer", ["create table newer ()"]],
+        ]);
+      }).pipe(Effect.provide(s.layer));
+    });
+
+    const NOT_RECORDED: ReadonlyArray<{
+      readonly name: string;
+      readonly opts?: SetupOpts;
+      readonly flags: Partial<DbDiffFlags>;
+    }> = [
+      { name: "an older migration is unapplied", opts: { files: OLDER }, flags: { file } },
+      { name: "the target is remote", flags: { file, remote: REMOTE_LINKED } },
+      {
+        name: "the target is a local database URL",
+        opts: { isLocal: true },
+        flags: {
+          file,
+          dbUrl: Option.some("postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
+        },
+      },
+      { name: "the engine is migra", flags: { file, useMigra: Option.some(true) } },
+      { name: "-f is not passed", flags: {} },
+    ];
+    for (const testCase of NOT_RECORDED) {
+      it.effect(`does not record it when ${testCase.name}`, () => {
+        const s = setup(tmp.current, { diffSql: "create table newer ();\n", ...testCase.opts });
+        return Effect.gen(function* () {
+          yield* dbDiff(flags(testCase.flags));
+          expect(s.recordedMigrations).toEqual([]);
+          expect(stderr(s.out)).not.toContain("was not recorded as applied");
+        }).pipe(Effect.provide(s.layer));
+      });
+    }
+
+    it.effect("keeps the file and succeeds with a warning when recording fails", () => {
+      const s = setup(tmp.current, {
+        diffSql: "create table newer ();\n",
+        failHistoryWriteWith: "connection reset by peer",
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([]);
+        expect(stderr(s.out)).toContain(
+          "Warning: The new migration was not recorded as applied: failed to update migration table: connection reset by peer\nTo record it, run `supabase migration repair --status applied 19700101000000`\n",
+        );
+        const path = yield* Path.Path;
+        expect(
+          yield* readFileText(
+            path.join(tmp.current, "supabase", "migrations", "19700101000000_newer.sql"),
+          ),
+        ).toBe("create table newer ();\n");
+      }).pipe(Effect.provide(s.layer));
+    });
   });
 
   it.effect("explicit --from local --to remote prints the diff to stdout", () => {

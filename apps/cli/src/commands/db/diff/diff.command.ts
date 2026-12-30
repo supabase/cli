@@ -206,7 +206,8 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
   withTargetPolicy({
     group: "selectable",
     consent: "none",
-    consentExemptReason: "reads the target and writes only local migration files",
+    consentExemptReason:
+      "only reads a hosted target; writes local migration files and the local migration history",
   }),
   withImpact({
     default: "read",

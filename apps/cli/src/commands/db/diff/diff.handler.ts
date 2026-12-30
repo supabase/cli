@@ -23,6 +23,11 @@ import {
   type DbConfigValues,
 } from "../../../command-internal/db-config.read.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
+import {
+  listRemoteMigrations,
+  loadLocalVersions,
+  migrationVersionFromPath,
+} from "../../../command-internal/migration-history.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import {
   resolveTarget,
@@ -39,7 +44,7 @@ import { parseTargetSelector } from "../../../command-internal/target/target-sel
 import { withUnresolvedBranchSuggestion } from "../../../command-internal/target/unresolved-branch-suggestion.ts";
 import { getHostname } from "../../../command-internal/hostname.ts";
 import { makeDir } from "../../../command-internal/make-dir.ts";
-import type { PgConnInput } from "../../../command-internal/db-connection.service.ts";
+import { DbConnection, type PgConnInput } from "../../../command-internal/db-connection.service.ts";
 import {
   rewriteDumpHostForToolContainer,
   toolContainerUsesHostNetwork,
@@ -56,6 +61,7 @@ import {
 import {
   passedStackSelectorFlag,
   rejectStackSelectorOnLegacy,
+  selectedStackFlags,
 } from "../../../command-internal/stack-target.ts";
 import {
   stackPrepareShadowSource,
@@ -92,6 +98,7 @@ import { LoadPgDeltaSqlFiles } from "../shared/pgdelta-files.ts";
 import { writePgDeltaMigrations } from "../shared/pgdelta-migrations.write.ts";
 import { type PgDeltaContext, isPgDeltaDebugEnabled } from "../../../command-internal/pgdelta.ts";
 import { prepareShadowSource } from "../shared/shadow-source.ts";
+import { updateMigrationHistory } from "../pull/pull.sync.ts";
 import type { DbDiffFlags } from "./diff.command.ts";
 import {
   classifyExplicitRef,
@@ -131,6 +138,55 @@ const declarativeBaselineNote = (displayPath: string, nextSteps: string) =>
 
 const declarativeFilesIgnoredNote = (displayPath: string, nextSteps: string) =>
   `Note: db diff compares supabase/migrations with the target database; declarative schema files in ${displayPath} are not read. ${nextSteps}\n`;
+
+/**
+ * Records the migrations a local `-f` diff just wrote as applied, since the database they were
+ * diffed from already has their changes. Does nothing unless they are the only unapplied local
+ * migrations. The files are already on disk, so a failure is a warning, not an error.
+ */
+const recordLocalMigrations = Effect.fnUntraced(function* (
+  conn: PgConnInput,
+  workdir: string,
+  writtenFiles: ReadonlyArray<string>,
+) {
+  const connection = yield* DbConnection;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dnsResolver = yield* DnsResolverFlag;
+  const written = writtenFiles.map((file) => ({
+    path: file,
+    version: migrationVersionFromPath(file),
+  }));
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const session = yield* connection.connect(conn, { isLocal: true, dnsResolver });
+      const applied = yield* listRemoteMigrations(session);
+      const local = yield* loadLocalVersions(
+        fs,
+        path,
+        path.join(workdir, "supabase", "migrations"),
+      );
+      const unapplied = local.filter((version) => !applied.includes(version));
+      const onlyWrittenAreUnapplied =
+        unapplied.length === written.length &&
+        written.every(({ version }) => unapplied.includes(version));
+      if (onlyWrittenAreUnapplied) {
+        yield* updateMigrationHistory(session, fs, path, written);
+      }
+    }),
+  ).pipe(
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        const versions = written.map(({ version }) => version).join(" ");
+        const stackFlags =
+          (yield* currentStackBackend).kind === "stack" ? yield* selectedStackFlags : "";
+        yield* warnOnStderr(
+          `The new migration was not recorded as applied: ${error.message}\nTo record it, run \`supabase migration repair --status applied ${versions}${stackFlags}\``,
+        );
+      }),
+    ),
+  );
+});
 
 const EXPLICIT_REF_VALUES_MESSAGE = (flag: "--from" | "--to") =>
   `${flag} takes local, migrations, remote, a project ref, a branch name or a postgresql:// URL`;
@@ -848,6 +904,11 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
           .writeFileString(migrationPath, out)
           .pipe(Effect.mapError((cause) => new DbDiffWriteError({ message: cause.message })));
         writtenFiles.push(migrationPath);
+      }
+      // Only pg-delta always diffs the live database; migra can diff declarative files whose
+      // changes the database does not have.
+      if (diffTarget.kind === "local" && useDelta) {
+        yield* recordLocalMigrations(resolved.conn, cliSettings.workdir, writtenFiles);
       }
       yield* output.raw(`${warnDiff}\n`, "stderr");
     }
