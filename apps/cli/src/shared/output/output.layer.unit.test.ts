@@ -1295,12 +1295,26 @@ describe("Output", () => {
       const layer = jsonOutputLayer.pipe(Layer.provide(mock.layer));
       return Effect.gen(function* () {
         const out = yield* Output;
-        yield* out.fail({ code: "E_TEST", message: "failed", detail: "details" });
+        yield* out.fail({
+          code: "E_TEST",
+          message: "failed",
+          detail: "details",
+          sqlState: "42703",
+          hint: "server hint",
+          position: 8,
+        });
         expect(mock.stdout).toHaveLength(1);
         const parsed = yield* decodeJson(mock.stdout[0]!);
         expect(parsed).toEqual({
           _tag: "Error",
-          error: { code: "E_TEST", message: "failed", detail: "details" },
+          error: {
+            code: "E_TEST",
+            message: "failed",
+            detail: "details",
+            sqlState: "42703",
+            hint: "server hint",
+            position: 8,
+          },
         });
       }).pipe(Effect.provide(layer));
     });
@@ -1646,9 +1660,16 @@ describe("Output", () => {
       const layer = streamJsonOutputLayer.pipe(Layer.provide(mock.layer));
       return Effect.gen(function* () {
         const out = yield* Output;
-        yield* out.fail({ code: "E_FAIL", message: "boom", suggestion: "try again" });
+        yield* out.fail({
+          code: "E_FAIL",
+          message: "boom",
+          suggestion: "try again",
+          sqlState: "42703",
+          hint: "server hint",
+          position: 8,
+        });
         expect(mock.stdout).toEqual([
-          '{"type":"error","error":{"code":"E_FAIL","message":"boom","suggestion":"try again"},"timestamp":"1970-01-01T00:00:00.000Z"}\n',
+          '{"type":"error","error":{"code":"E_FAIL","message":"boom","suggestion":"try again","sqlState":"42703","hint":"server hint","position":8},"timestamp":"1970-01-01T00:00:00.000Z"}\n',
         ]);
       }).pipe(Effect.provide(layer));
     });
