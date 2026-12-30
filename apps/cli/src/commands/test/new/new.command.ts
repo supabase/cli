@@ -1,6 +1,6 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { FlagDocumentation } from "../../../command-internal/flag-documentation.ts";
-import { Layer } from "effect";
+import { Layer, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -9,8 +9,11 @@ import { commandSettingsLayer } from "../../../config/command-settings.layer.ts"
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
+import { bold } from "../../../command-internal/colors.ts";
 import { testNew } from "./new.handler.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -41,6 +44,24 @@ const testNewRuntimeLayer = Layer.mergeAll(
   commandRuntimeLayer(["test", "new"]),
 );
 
+const TestNewResult = Schema.Struct({
+  path: Schema.String,
+  template: Schema.Literals(TEMPLATE_VALUES),
+  message: Schema.Literal(""),
+});
+
+export const testNewDelivery = {
+  config,
+  output: TestNewResult,
+  handler: testNew,
+  hooks: {
+    onResultReady: (
+      { output }: { output: typeof TestNewResult.Type },
+      { ux }: ResultReadyContext,
+    ) => ux.writeStdoutLine(() => `Created new ${output.template} test at ${bold(output.path)}.`),
+  },
+};
+
 export const testNewCommand = Command.make("new", config).pipe(
   withSearchHints({
     intents: [
@@ -54,16 +75,10 @@ export const testNewCommand = Command.make("new", config).pipe(
   Command.withDescription("Create a new test file."),
   Command.withShortDescription("Create a new test file"),
   withPermissions({ operations: [], noApiEffectFlags: ["template"] }),
-  Command.withHandler((flags) =>
-    testNew(flags).pipe(
-      withCommandTelemetry({
-        flags,
-        config,
-      }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(testNewRuntimeLayer),
+  withManagedHandler({
+    ...testNewDelivery,
+    runtime: { required: Layer.empty, completion: testNewRuntimeLayer },
+  }),
   withTargetPolicy({ group: "local-only", consent: "none" }),
   withImpact("write"),
 );

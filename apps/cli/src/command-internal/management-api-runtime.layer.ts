@@ -137,13 +137,11 @@ export function managementApiRuntimeLayer(subcommand: ReadonlyArray<string>) {
   // may yield from its top-level `Effect.fn` body — a service missing from `ManagementApiServices`
   // below becomes a type error here instead of a `Service not found` runtime panic. Reusing
   // `built`'s own E and R keeps this check scoped to exposed services only.
-  const _serviceCoverageCheck: Layer.Layer<
+  return built satisfies Layer.Layer<
     ManagementApiServices,
     Layer.Error<typeof built>,
     Layer.Services<typeof built>
-  > = built;
-
-  return built;
+  >;
 }
 
 /**
@@ -175,33 +173,37 @@ type ManagementApiServices =
  * factory's client and the linked-project cache share one stitcher.
  */
 export function lazyManagementApiRuntimeLayer(subcommand: ReadonlyArray<string>) {
-  const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
-  const httpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
-  const credentials = commandCredentialsLayer.pipe(
-    Layer.provide(cliSettings),
-    Layer.provide(debugLoggerLayer),
-  );
-  const platformApiFactory = commandPlatformApiFactoryLayer.pipe(
-    Layer.provide(credentials),
-    Layer.provide(cliSettings),
-    Layer.provide(debugLoggerLayer),
-  );
-  const built = Layer.mergeAll(
-    platformApiFactory,
-    httpClient,
-    credentials,
-    cliSettings,
-    projectRefLayer.pipe(Layer.provide(platformApiFactory), Layer.provide(cliSettings)),
-    linkedProjectCacheLayer.pipe(
-      Layer.provide(credentials),
-      Layer.provide(cliSettings),
-      Layer.provide(httpClient),
-    ),
+  return Layer.mergeAll(
+    lazyManagementApiServices,
     telemetryStateLayer,
     commandRuntimeLayer([...subcommand]),
   );
-  return built;
 }
+
+const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
+const httpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
+const credentials = commandCredentialsLayer.pipe(
+  Layer.provide(cliSettings),
+  Layer.provide(debugLoggerLayer),
+);
+const platformApiFactory = commandPlatformApiFactoryLayer.pipe(
+  Layer.provide(credentials),
+  Layer.provide(cliSettings),
+  Layer.provide(debugLoggerLayer),
+);
+/** Managed commands keep telemetry and command runtime in the completion layer. */
+export const lazyManagementApiServices = Layer.mergeAll(
+  platformApiFactory,
+  httpClient,
+  credentials,
+  cliSettings,
+  projectRefLayer.pipe(Layer.provide(platformApiFactory), Layer.provide(cliSettings)),
+  linkedProjectCacheLayer.pipe(
+    Layer.provide(credentials),
+    Layer.provide(cliSettings),
+    Layer.provide(httpClient),
+  ),
+);
 
 type LazyManagementApiRuntime = ReturnType<typeof lazyManagementApiRuntimeLayer>;
 export type LazyManagementApiRuntimeRequirements =

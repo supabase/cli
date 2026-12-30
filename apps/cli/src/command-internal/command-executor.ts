@@ -85,9 +85,9 @@ export interface ResultReadyContext {
  * Add a hook when a command needs to act at a distinct point in its lifecycle,
  * for example after result delivery or when the invocation ends.
  */
-interface ManagedHooks<Flags, A, E> {
-  /** May reject parsed input before required services are acquired or a project is resolved. */
-  readonly onFlagsParsed?: (flags: Flags) => Effect.Effect<void, E | RemovedSurfaceError>;
+interface ManagedHooks<Flags, A, E, HR> {
+  /** Only ambient and completion services are available before required acquisition. */
+  readonly onFlagsParsed?: (flags: Flags) => Effect.Effect<void, E | RemovedSurfaceError, HR>;
   /**
    * Runs once in every output mode after the handler returns and required cleanup succeeds.
    * Failure or interruption before that point skips the hook.
@@ -113,14 +113,25 @@ export interface V3ResultEncodeContext {
   readonly outputFlag: (typeof GLOBAL_OUTPUT_FORMATS)[number] | undefined;
 }
 
-/** Applied only after delivery. Report 1 counts as a process-controlled failure, 2 as drift.
- * Failure raises the reason in text mode and sets status 1 without another machine record. */
+/**
+ * The executor applies the exit status after delivery. Reports with `preserveExitCodeOnClosedStdout`
+ * keep their status if the stdout reader closes while the executor writes the machine result.
+ * Report 1 counts as a process-controlled failure, 2 as drift.
+ * Failure raises the reason in text mode and sets status 1 without another machine record.
+ */
 export type ManagedExit<Reason> =
-  | { readonly _tag: "Report"; readonly code: 1 | 2 }
+  | {
+      readonly _tag: "Report";
+      readonly code: 1 | 2;
+      readonly preserveExitCodeOnClosedStdout?: boolean;
+    }
   | { readonly _tag: "Failure"; readonly reason: Reason };
 
 export const ManagedExit = {
-  report: (code: 1 | 2): ManagedExit<never> => ({ _tag: "Report", code }),
+  report: (
+    code: 1 | 2,
+    options?: { readonly preserveExitCodeOnClosedStdout: boolean },
+  ): ManagedExit<never> => ({ _tag: "Report", code, ...options }),
   failure: <Reason>(reason: Reason): ManagedExit<Reason> => ({ _tag: "Failure", reason }),
 };
 
@@ -160,10 +171,11 @@ type Declaration<
   PE,
   PR,
   Reason,
+  HR,
 > = Handler<Flags, Project, A & ManagedResult<S, Reason>, E, R, PE, PR> & {
   readonly output: S;
   readonly config: Readonly<Record<string, Param.Any>>;
-  readonly hooks?: ManagedHooks<Flags, NoInfer<A>, E>;
+  readonly hooks?: ManagedHooks<Flags, NoInfer<A>, E, HR>;
 };
 
 type ProjectTrackingServices<Resolve> = Resolve extends undefined ? never : LinkedProjectCache;
@@ -191,8 +203,9 @@ interface CommandExecutorShape {
     PR = never,
     Resolve = undefined,
     Reason = never,
+    HR = never,
   >(
-    declaration: Declaration<Flags, Project, S, A, E, R, PE, PR, Reason> & {
+    declaration: Declaration<Flags, Project, S, A, E, R, PE, PR, Reason, HR> & {
       readonly resolveProject?: Resolve;
     },
     flags: Flags,
@@ -208,6 +221,7 @@ interface CommandExecutorShape {
     | RemovedSurfaceError,
     | Exclude<Exclude<Exclude<R | PR, CommandUX>, Scope.Scope>, LA>
     | LR
+    | HR
     | ExecutionServices
     | ProjectTrackingServices<Resolve>
   >;
@@ -397,7 +411,14 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         const encoded = yield* Schema.encodeEffect(declaration.output)(result.output).pipe(
           Effect.orDie,
         );
-        yield* writeTerminal(() => output.result(encoded));
+        // An optional result can represent a successful operation with no machine record.
+        if (encoded !== undefined) {
+          const delivery = writeTerminal(() => output.result(encoded));
+          // Only opt-in reports retain their status when the reader closes the pipe.
+          yield* result.exit?._tag === "Report" && result.exit.preserveExitCodeOnClosedStdout
+            ? ignoreStdoutClosed(delivery)
+            : delivery;
+        }
       }
       const { exit } = result;
       if (!exit) return;
@@ -477,8 +498,9 @@ export const withManagedHandler = <
   PR = never,
   Resolve = undefined,
   Reason = never,
+  HR = never,
 >(
-  declaration: Declaration<Flags, Project, S, A, E, R, PE, PR, Reason> & {
+  declaration: Declaration<Flags, Project, S, A, E, R, PE, PR, Reason, HR> & {
     readonly resolveProject?: Resolve;
     readonly runtime: ExecutionRuntime<LA, LE, LR, CA, CE, CR>;
   },
@@ -486,7 +508,7 @@ export const withManagedHandler = <
   flow(
     Command.withHandler((flags: Flags) =>
       CommandExecutor.use((executor) =>
-        executor.run<Flags, Project, S, A, E, R, LA, LE, LR, PE, PR, Resolve, Reason>(
+        executor.run<Flags, Project, S, A, E, R, LA, LE, LR, PE, PR, Resolve, Reason, HR>(
           declaration,
           flags,
           declaration.runtime.required,

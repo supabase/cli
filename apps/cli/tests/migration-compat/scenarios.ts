@@ -1,4 +1,11 @@
 import { projectsDelete, backupsRestore } from "./destructive-projects.scenario.ts";
+import { dbSchema } from "./db-schema.scenario.ts";
+import {
+  dbPullPreflight,
+  dbTransfer,
+  dbTransferPull,
+  dbTransferValidation,
+} from "./db-transfer.scenario.ts";
 import { dbAdvisors, dbLint } from "./db-diagnostics.scenario.ts";
 import {
   branchesSelector,
@@ -32,10 +39,12 @@ import {
 import { configOperations } from "./config.scenario.ts";
 import { domains } from "./domains.scenario.ts";
 import { encryption } from "./encryption.scenario.ts";
+import { fileTransfer } from "./file-transfer.scenario.ts";
 import { snippets } from "./snippets.scenario.ts";
 import { sso, ssoFailures } from "./sso.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
+import { inspectReport, testNew } from "./local-artifacts.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { logsSources } from "./logs-sources.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
@@ -65,6 +74,11 @@ export const scenarios: readonly Scenario[] = [
   backupsRestore,
   dbAdvisors,
   dbLint,
+  dbSchema,
+  dbPullPreflight,
+  dbTransfer,
+  dbTransferPull,
+  dbTransferValidation,
   functionsDelete,
   functionsDeploy,
   functionsDownload,
@@ -76,8 +90,11 @@ export const scenarios: readonly Scenario[] = [
   migrationHistorySquash,
   inspectDb,
   inspectDbHostedRef,
+  inspectReport,
+  testNew,
   migrationNew,
   networkRestrictions,
+  fileTransfer,
   snippets,
   sslEnforcement,
   sso,

@@ -22,8 +22,11 @@ import {
   NotebooksNetworkError,
   NotebooksPaginationError,
 } from "./notebooks.errors.ts";
-import { notebooksPullHandler } from "./pull/pull.command.ts";
-import { notebooksPushHandler } from "./push/push.command.ts";
+import {
+  decodeNotebookResult,
+  notebooksPullHandler,
+  notebooksPushHandler,
+} from "../../../tests/helpers/notebooks-execution.ts";
 import {
   BRANCH_PROJECT_REF,
   branchRow,
@@ -272,12 +275,8 @@ describe("notebook file preservation", () => {
     return Effect.gen(function* () {
       yield* run("pull");
       expect(http.requests).toHaveLength(1);
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          data: expect.objectContaining({ skipped: names.length }),
-        }),
-      );
+      expect(yield* decodeNotebookResult(out.stdoutText)).toMatchObject({ skipped: names.length });
+      expect(out.stderrText).not.toContain("Skipped");
     }).pipe(Effect.provide(layer));
   });
 
@@ -536,15 +535,14 @@ describe.each(commands)("notebooks %s command wiring", (command) => {
   });
 
   it.effect.each(["json", "stream-json"] as const)(
-    "emits %s failures with a nonzero exit code and telemetry",
+    "fails the effect, emits a %s error and records failure telemetry",
     (format) => {
-      const { layer, out, process, analytics, cache, telemetry } = setup(command, {
+      const { layer, out, analytics, cache, telemetry } = setup(command, {
         format,
         routes: { [`GET ${notebooksRoute()}`]: { status: 403, body: { message: "denied" } } },
       });
       return Effect.gen(function* () {
-        yield* run(command);
-        expect(process.exitCode).toBe(1);
+        yield* Effect.flip(run(command));
         expect(out.messages).toContainEqual(
           expect.objectContaining({ type: "fail", message: expect.stringContaining("403") }),
         );
@@ -569,12 +567,9 @@ describe.each(commands)("notebooks %s command wiring", (command) => {
       const { layer, out, analytics } = setup(command, { format });
       return Effect.gen(function* () {
         yield* run(command);
-        expect(out.messages).toContainEqual(
-          expect.objectContaining({
-            type: "success",
-            data: expect.objectContaining({ project_ref: NOTEBOOKS_PROJECT_REF }),
-          }),
-        );
+        const data = expect.objectContaining({ project_ref: NOTEBOOKS_PROJECT_REF, message: "" });
+        if (format === "json") expect(yield* decodeNotebookResult(out.stdoutText)).toEqual(data);
+        else expect(out.events).toEqual([expect.objectContaining({ type: "result", data })]);
         expect(out.promptSelectCalls).toEqual([]);
         expect(out.progressEvents).toEqual([]);
         expect(analytics.captured).toContainEqual({
