@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -11,11 +11,13 @@ import { dbConfig } from "../../../../../command-internal/db-config.layer.ts";
 import { linkedProjectCache } from "../../../../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../../../../config/cli-config-flags.ts";
 import { CliConfigKeys } from "../../../../../config/cli-config-keys.ts";
-import { withJsonErrorHandling } from "../../../../../shared/output/json-error-handling.ts";
-import { Output } from "../../../../../shared/output/output.service.ts";
+import {
+  CommandExecutor,
+  type ResultReadyContext,
+} from "../../../../../command-internal/command-executor.ts";
 import { aqua } from "../../../../../command-internal/colors.ts";
 import { parseSchemaFlags } from "../../../../../command-internal/schema-flags.ts";
-import { withCommandTelemetry } from "../../../../../telemetry/command-telemetry.ts";
+import { commandProjectLayer } from "../../../../../command-internal/command-project.service.ts";
 import {
   dbSchemaDeclarativeSharedBase,
   dbSchemaDeclarativeSharedFlags,
@@ -75,6 +77,19 @@ export type DbSchemaDeclarativeGenerateFlags = CliCommand.Command.Config.Infer<t
   readonly strictCoverage: boolean;
 };
 
+export const generateDeclaration = {
+  config: { ...config, ...dbSchemaDeclarativeSharedFlags },
+  handler: (flags: DbSchemaDeclarativeGenerateFlags) =>
+    dbSchemaDeclarativeGenerate(flags).pipe(
+      Effect.as({ output: { message: "Finished supabase db schema declarative generate." } }),
+    ),
+  output: Schema.Struct({ message: Schema.String }),
+  hooks: {
+    onResultReady: (_: unknown, { ux }: ResultReadyContext) =>
+      ux.writeStdoutLine(() => `Finished ${aqua("supabase db schema declarative generate")}.`),
+  },
+};
+
 export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", config).pipe(
   withSearchHints({
     intents: [
@@ -115,28 +130,14 @@ export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", confi
         noCache: shared.noCache,
         strictCoverage: shared.strictCoverage,
       };
-      return yield* dbSchemaDeclarativeGenerate(merged).pipe(
-        // Printed on stdout in text mode; in json/stream-json the bare human line would corrupt
-        // the payload, so emit a structured result instead (machine stdout is payload-only).
-        Effect.tap(() =>
-          Effect.gen(function* () {
-            const output = yield* Output;
-            if (output.format === "text") {
-              yield* output.raw(`Finished ${aqua("supabase db schema declarative generate")}.\n`);
-              return;
-            }
-            yield* output.success("Finished supabase db schema declarative generate.");
-          }),
-        ),
-        withCommandTelemetry({
-          flags: merged,
-          config: { ...config, ...dbSchemaDeclarativeSharedFlags },
-        }),
-        withJsonErrorHandling,
+      return yield* CommandExecutor.use((executor) =>
+        executor.run(generateDeclaration, merged, Layer.empty),
       );
     }),
   ),
-  Command.provide(dbSchemaDeclarativeGenerateRuntimeLayer),
+  Command.provide(
+    commandProjectLayer.pipe(Layer.provideMerge(dbSchemaDeclarativeGenerateRuntimeLayer)),
+  ),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   pgDeltaAccess.annotate,

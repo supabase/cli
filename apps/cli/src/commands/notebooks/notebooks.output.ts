@@ -1,92 +1,27 @@
-import { Effect, Option } from "effect";
-import { OutputFlag } from "../../command-internal/global-flags.ts";
+import { Effect, Layer, Option, Schema } from "effect";
+import { OutputFlag, OutputFormatFlag } from "../../command-internal/global-flags.ts";
 import {
   encodeSortedJson,
   encodeToml,
   encodeYaml,
 } from "../../command-internal/output.encoders.ts";
+import type {
+  ResultReadyContext,
+  V3ResultEncodeContext,
+} from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { managementApiRuntime } from "../../command-internal/management-api-runtime.layer.ts";
+import { quietProgressTextOutputLayer } from "../../output/quiet-progress-text-output.layer.ts";
+import { machineErrorContextLayer } from "../../shared/output/machine-error-context.layer.ts";
+import { outputLayerFor } from "../../shared/output/output.layer.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { NotebooksEnvNotSupportedError } from "./notebooks.errors.ts";
 
-/**
- * The `-o`/`--output` policy for notebooks payloads: which formats answer with
- * a payload, how that payload is encoded, and an up-front refusal of `-o env`.
- *
- * Knowingly duplicated from `commands/experimental/compute/compute.output.ts`,
- * which carries the same policy for the compute family. None of it is
- * notebooks-specific, so the honest shape is one `command-internal` helper
- * parameterized by each family's env-not-supported error.
- *
- * It is kept as a copy so adding `notebooks` does not edit a command family
- * that already ships — the two copies are independent, and a bug introduced
- * here cannot reach `compute`. Fold them together when a third family wants the
- * same policy, at which point the shared version can be reviewed on its own
- * rather than inside a feature PR.
- *
- * Until then the copies are expected to agree: a change to the allowlist or to
- * the encoding here almost certainly belongs in `compute.output.ts` too.
- */
-
-/**
- * Which `-o` values these commands answer with a payload.
- *
- * An allowlist, not a denylist, so an unrecognized future `-o` value falls
- * through to text instead of silently serializing as TOML. `env` is included
- * so it reaches the refusal below rather than being treated as unrecognized.
- */
-const PAYLOAD_FORMATS = new Set(["json", "yaml", "toml", "env"]);
-
-function emitsPayloadFor(outputFlagFormat: string | undefined): boolean {
-  return outputFlagFormat !== undefined && PAYLOAD_FORMATS.has(outputFlagFormat);
-}
-
-export const emitNotebooksMachineOutput = Effect.fnUntraced(function* (
-  payload: Record<string, unknown>,
-) {
-  const output = yield* Output;
-  const outputFlagFormat = Option.getOrUndefined(yield* OutputFlag);
-
-  if (!emitsPayloadFor(outputFlagFormat)) {
-    return false;
-  }
-
-  if (outputFlagFormat === "env") {
-    // Unreachable when the command called `rejectNotebooksEnvOutput` first,
-    // which is where the refusal belongs; here as the backstop that stops a new
-    // command silently emitting TOML for `-o env`.
-    return yield* new NotebooksEnvNotSupportedError({
-      message: "--output env flag is not supported",
-    });
-  }
-
-  if (outputFlagFormat === "json") {
-    yield* output.raw(encodeSortedJson(payload));
-    return true;
-  }
-  if (outputFlagFormat === "yaml") {
-    yield* output.raw(encodeYaml(payload));
-    return true;
-  }
-  yield* output.raw(encodeToml(payload));
-  return true;
-});
-
-/**
- * Whether a machine-readable stdout was requested via `-o`. Callers that emit
- * human lines *before* their payload need this: the `-o` branch runs at the end,
- * by which point those lines would already be on stdout.
- */
 export const notebooksMachineOutputRequested = Effect.fnUntraced(function* () {
-  return emitsPayloadFor(Option.getOrUndefined(yield* OutputFlag));
+  const flag = Option.getOrUndefined(yield* OutputFlag);
+  return flag === "json" || flag === "yaml" || flag === "toml" || flag === "env";
 });
 
-/**
- * Refuses `-o env` before the command does anything.
- *
- * Every notebooks payload has structure a flat `KEY=value` list cannot hold.
- * Refused up front rather than at emit time, since for `push` that would mean
- * failing only after the remote project has already changed.
- */
 export const rejectNotebooksEnvOutput = Effect.fnUntraced(function* () {
   if (Option.getOrUndefined(yield* OutputFlag) === "env") {
     return yield* new NotebooksEnvNotSupportedError({
@@ -94,3 +29,130 @@ export const rejectNotebooksEnvOutput = Effect.fnUntraced(function* () {
     });
   }
 });
+
+// With both flags, v3 ran the operation with quiet text but reported failures through
+// the outer machine layer, without the operation's target. Keep those scopes separate.
+export function notebooksRuntime(leaf: "pull" | "push") {
+  const runtime = managementApiRuntime(["notebooks", leaf]);
+  const mixed = Effect.gen(function* () {
+    const format = Option.getOrUndefined(yield* OutputFormatFlag);
+    return format && format !== "text" && (yield* notebooksMachineOutputRequested())
+      ? format
+      : undefined;
+  });
+  return {
+    required: runtime.required.pipe(
+      Layer.provideMerge(
+        Layer.unwrap(
+          Effect.map(mixed, (format) =>
+            format
+              ? Layer.merge(machineErrorContextLayer, quietProgressTextOutputLayer)
+              : Layer.empty,
+          ),
+        ),
+      ),
+    ),
+    completion: Layer.merge(
+      commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+      Layer.unwrap(Effect.map(mixed, (format) => (format ? outputLayerFor(format) : Layer.empty))),
+    ),
+  };
+}
+
+const common = { project_ref: Schema.String, notebooks_dir: Schema.String };
+const names = Schema.Array(Schema.String);
+const pull = Schema.Struct({
+  ...common,
+  pulled: names,
+  preserved_locally: names,
+  created: names,
+  deleted_locally: names,
+  skipped: Schema.Finite,
+  message: Schema.String,
+});
+const push = Schema.Struct({
+  ...common,
+  created: names,
+  updated: names,
+  deleted: names,
+  pulled: names,
+  message: Schema.String,
+});
+
+export const notebookResult = Effect.fnUntraced(function* <T extends Record<string, unknown>>(
+  payload: T,
+) {
+  const text = (yield* Output).format === "text" && !(yield* notebooksMachineOutputRequested());
+  return { output: { ...payload, message: "" }, hookData: { payload, text } };
+});
+
+function onV3ResultEncode(
+  { hookData: { payload: hookData } }: { hookData: { payload: Record<string, unknown> } },
+  { outputFlag }: V3ResultEncodeContext,
+) {
+  if (outputFlag === "json") return encodeSortedJson(hookData);
+  if (outputFlag === "yaml") return encodeYaml(hookData);
+  if (outputFlag === "toml") return encodeToml(hookData);
+  return undefined;
+}
+
+export const notebooksPullOutput = {
+  output: pull,
+  hooks: {
+    onV3ResultEncode,
+    onResultReady: Effect.fnUntraced(function* (
+      { output, hookData }: { output: typeof pull.Type; hookData: { text: boolean } },
+      { ux }: ResultReadyContext,
+    ) {
+      if (!hookData.text) return;
+      const {
+        pulled,
+        notebooks_dir: dir,
+        skipped,
+        preserved_locally: preserved,
+        deleted_locally: deleted,
+        created,
+      } = output;
+      yield* ux.writeStdoutLine(
+        pulled.length === 0
+          ? "No notebooks to pull."
+          : `Pulled ${pulled.length} notebook(s) into ${dir}`,
+      );
+      if (skipped > 0)
+        yield* ux.writeStderrLine(
+          `Skipped ${skipped} notebook(s) whose name cannot be a file name.`,
+        );
+      if (preserved.length)
+        yield* ux.writeStdoutLine(`Kept ${preserved.length} existing local notebook(s) unchanged.`);
+      if (deleted.length) yield* ux.writeStdoutLine(`Deleted ${deleted.length} local notebook(s).`);
+      if (created.length)
+        yield* ux.writeStdoutLine(`Created ${created.length} notebook(s) in the project.`);
+    }),
+  },
+};
+
+export const notebooksPushOutput = {
+  output: push,
+  hooks: {
+    onV3ResultEncode,
+    onResultReady: Effect.fnUntraced(function* (
+      { output, hookData }: { output: typeof push.Type; hookData: { text: boolean } },
+      { ux }: ResultReadyContext,
+    ) {
+      if (!hookData.text) return;
+      const { created, updated, deleted, pulled, project_ref: ref, notebooks_dir: dir } = output;
+      const count = created.length + updated.length;
+      yield* ux.writeStdoutLine(
+        count === 0
+          ? `No notebooks in ${dir} to push.`
+          : `Pushed ${count} notebook(s) to ${ref} (${created.length} created, ${updated.length} updated)`,
+      );
+      if (deleted.length)
+        yield* ux.writeStdoutLine(`Deleted ${deleted.length} notebook(s) from the project.`);
+      if (pulled.length)
+        yield* ux.writeStdoutLine(
+          `Wrote ${pulled.length} notebook(s) into the notebooks directory.`,
+        );
+    }),
+  },
+};

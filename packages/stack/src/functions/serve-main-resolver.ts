@@ -405,18 +405,22 @@ export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(functi
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     if (walked.has(next)) continue;
     walked.add(next);
-    for (const child of yield* options.fs.readDirectory(next)) {
-      if (untrackedDirectories.has(child)) continue;
-      const path = join(next, child);
-      const info = yield* options.fs.lstat(path);
-      if (info.isDirectory) pending.push(path);
-      else if (!info.isSymbolicLink) record(path, info);
-      else {
-        const { target, info: targetInfo } = yield* follow(path);
-        if (targetInfo?.isDirectory) pending.push(target);
-        else if (targetInfo !== undefined) record(path, targetInfo);
-      }
-    }
+    yield* Effect.forEach(
+      yield* options.fs.readDirectory(next),
+      Effect.fnUntraced(function* (child) {
+        if (untrackedDirectories.has(child)) return;
+        const path = join(next, child);
+        const info = yield* options.fs.lstat(path);
+        if (info.isDirectory) pending.push(path);
+        else if (!info.isSymbolicLink) record(path, info);
+        else {
+          const { target, info: targetInfo } = yield* follow(path);
+          if (targetInfo?.isDirectory) pending.push(target);
+          else if (targetInfo !== undefined) record(path, targetInfo);
+        }
+      }),
+      { concurrency: 8, discard: true },
+    );
   }
   return (Hash.string(files.sort().join("\n")) >>> 0).toString(36);
 });

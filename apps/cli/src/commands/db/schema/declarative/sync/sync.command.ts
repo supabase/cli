@@ -1,14 +1,16 @@
 import { FlagDocumentation } from "../../../../../command-internal/flag-documentation.ts";
-import { Effect } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../../../../command-internal/command-permissions/model.ts";
 import { withCliConfigFlags } from "../../../../../config/cli-config-flags.ts";
-import { withJsonErrorHandling } from "../../../../../shared/output/json-error-handling.ts";
+import {
+  CommandExecutor,
+  type ResultReadyContext,
+} from "../../../../../command-internal/command-executor.ts";
 import { parseSchemaFlags } from "../../../../../command-internal/schema-flags.ts";
-import { withCommandTelemetry } from "../../../../../telemetry/command-telemetry.ts";
 import {
   dbSchemaDeclarativeSharedBase,
   dbSchemaDeclarativeSharedFlags,
@@ -83,12 +85,29 @@ export type DbSchemaDeclarativeSyncFlags = CliCommand.Command.Config.Infer<typeo
   readonly strictCoverage: boolean;
 };
 
-export const withDbSchemaDeclarativeSyncTelemetry = (merged: DbSchemaDeclarativeSyncFlags) =>
-  withCommandTelemetry({
-    flags: merged,
-    config: { ...config, ...dbSchemaDeclarativeSharedFlags },
-    exitCodeTwoIsResult: true,
-  });
+export const syncDeclaration = {
+  config: { ...config, ...dbSchemaDeclarativeSharedFlags },
+  handler: dbSchemaDeclarativeSync,
+  output: Schema.UndefinedOr(
+    Schema.Struct({
+      changed: Schema.Boolean,
+      sql: Schema.String,
+      destructive: Schema.Array(Schema.String),
+      message: Schema.String,
+    }),
+  ),
+  hooks: {
+    onResultReady: (
+      { output }: Effect.Success<ReturnType<typeof dbSchemaDeclarativeSync>>,
+      { ux }: ResultReadyContext,
+    ) =>
+      output?.changed
+        ? ux.writeStderrLine("Exiting 2: schema changes found (--exit-code).", {
+            suppressInMachineMode: true,
+          })
+        : Effect.void,
+  },
+};
 
 export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   withSearchHints({
@@ -130,9 +149,8 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         noCache: shared.noCache,
         strictCoverage: shared.strictCoverage,
       };
-      return yield* dbSchemaDeclarativeSync(merged).pipe(
-        withDbSchemaDeclarativeSyncTelemetry(merged),
-        withJsonErrorHandling,
+      return yield* CommandExecutor.use((executor) =>
+        executor.run(syncDeclaration, merged, Layer.empty),
       );
     }),
   ),

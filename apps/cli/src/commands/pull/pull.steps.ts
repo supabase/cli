@@ -1,6 +1,7 @@
 import { Effect, Option, Stdio } from "effect";
 
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
+import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { aqua, bold, yellow } from "../../command-internal/colors.ts";
 import { functionsLocalConfigLoader } from "../../command-internal/functions-local-config.ts";
@@ -74,6 +75,7 @@ export const pullDbStep = Effect.fnUntraced(function* (context: PullStepContext)
     password: Option.none(),
   };
   return yield* runDbPull(flags, context.target, { preapproved: context.preapproved }).pipe(
+    Effect.ensuring(TelemetryState.use((state) => state.flush)),
     Effect.map((outcome): PullDbStepOutcome => ({
       kind: "applied",
       outcome,

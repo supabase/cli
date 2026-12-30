@@ -1,0 +1,50 @@
+{
+  "revision": "6c351ef5ee28fe98afa1cab7e5021959ebb7efb1",
+  "argv": [
+    "inspect",
+    "report",
+    "--agent=no",
+    "--output-dir",
+    "<workdir>",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "json/success": {
+      "exitCode": 0,
+      "stdout": "{\"outputDir\":\"<workdir>/<date>\",\"files\":[{\"name\":\"bloat\",\"path\":\"<workdir>/<date>/bloat.csv\"},{\"name\":\"blocking\",\"path\":\"<workdir>/<date>/blocking.csv\"},{\"name\":\"calls\",\"path\":\"<workdir>/<date>/calls.csv\"},{\"name\":\"db_stats\",\"path\":\"<workdir>/<date>/db_stats.csv\"},{\"name\":\"index_stats\",\"path\":\"<workdir>/<date>/index_stats.csv\"},{\"name\":\"locks\",\"path\":\"<workdir>/<date>/locks.csv\"},{\"name\":\"long_running_queries\",\"path\":\"<workdir>/<date>/long_running_queries.csv\"},{\"name\":\"outliers\",\"path\":\"<workdir>/<date>/outliers.csv\"},{\"name\":\"replication_slots\",\"path\":\"<workdir>/<date>/replication_slots.csv\"},{\"name\":\"role_stats\",\"path\":\"<workdir>/<date>/role_stats.csv\"},{\"name\":\"table_stats\",\"path\":\"<workdir>/<date>/table_stats.csv\"},{\"name\":\"toast_sizes\",\"path\":\"<workdir>/<date>/toast_sizes.csv\"},{\"name\":\"traffic_profile\",\"path\":\"<workdir>/<date>/traffic_profile.csv\"},{\"name\":\"unused_indexes\",\"path\":\"<workdir>/<date>/unused_indexes.csv\"},{\"name\":\"vacuum_stats\",\"path\":\"<workdir>/<date>/vacuum_stats.csv\"},{\"name\":\"xid_age\",\"path\":\"<workdir>/<date>/xid_age.csv\"}],\"rules\":[{\"name\":\"No old locks\",\"status\":\"unknown column: stmt\",\"matches\":\"-\"},{\"name\":\"No ungranted locks\",\"status\":\"unknown column: stmt\",\"matches\":\"-\"},{\"name\":\"No unused indexes\",\"status\":\"unknown column: index\",\"matches\":\"-\"},{\"name\":\"No duplicate indexes\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"Check cache hit is within acceptable bounds\",\"status\":\"✔\",\"matches\":\"-\"},{\"name\":\"No large tables with sequential scans more than 10% of rows\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"No large tables waiting on autovacuum\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"No tables yet to be vacuumed\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"No tables with more than 20% dead rows\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"No inactive replication slots\",\"status\":\"unknown column: slot_name\",\"matches\":\"-\"},{\"name\":\"No blocked queries\",\"status\":\"unknown column: blocked_pid\",\"matches\":\"-\"},{\"name\":\"No queries running longer than 5 minutes\",\"status\":\"unknown column: pid\",\"matches\":\"-\"},{\"name\":\"No tables or indexes with bloat ratio above 4x\",\"status\":\"unknown column: name\",\"matches\":\"-\"}],\"message\":\"inspect report\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "json/query-error": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbCopyError\",\"message\":\"failed to copy output: error: fixture query denied\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "json/unlinked": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\",\"suggestion\":\"Pass --remote=<ref>, or run supabase link <ref>.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"outputDir\":\"<workdir>/<date>\",\"files\":[{\"name\":\"bloat\",\"path\":\"<workdir>/<date>/bloat.csv\"},{\"name\":\"blocking\",\"path\":\"<workdir>/<date>/blocking.csv\"},{\"name\":\"calls\",\"path\":\"<workdir>/<date>/calls.csv\"},{\"name\":\"db_stats\",\"path\":\"<workdir>/<date>/db_stats.csv\"},{\"name\":\"index_stats\",\"path\":\"<workdir>/<date>/index_stats.csv\"},{\"name\":\"locks\",\"path\":\"<workdir>/<date>/locks.csv\"},{\"name\":\"long_running_queries\",\"path\":\"<workdir>/<date>/long_running_queries.csv\"},{\"name\":\"outliers\",\"path\":\"<workdir>/<date>/outliers.csv\"},{\"name\":\"replication_slots\",\"path\":\"<workdir>/<date>/replication_slots.csv\"},{\"name\":\"role_stats\",\"path\":\"<workdir>/<date>/role_stats.csv\"},{\"name\":\"table_stats\",\"path\":\"<workdir>/<date>/table_stats.csv\"},{\"name\":\"toast_sizes\",\"path\":\"<workdir>/<date>/toast_sizes.csv\"},{\"name\":\"traffic_profile\",\"path\":\"<workdir>/<date>/traffic_profile.csv\"},{\"name\":\"unused_indexes\",\"path\":\"<workdir>/<date>/unused_indexes.csv\"},{\"name\":\"vacuum_stats\",\"path\":\"<workdir>/<date>/vacuum_stats.csv\"},{\"name\":\"xid_age\",\"path\":\"<workdir>/<date>/xid_age.csv\"}],\"rules\":[{\"name\":\"No old locks\",\"status\":\"unknown column: stmt\",\"matches\":\"-\"},{\"name\":\"No ungranted locks\",\"status\":\"unknown column: stmt\",\"matches\":\"-\"},{\"name\":\"No unused indexes\",\"status\":\"unknown column: index\",\"matches\":\"-\"},{\"name\":\"No duplicate indexes\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"Check cache hit is within acceptable bounds\",\"status\":\"✔\",\"matches\":\"-\"},{\"name\":\"No large tables with sequential scans more than 10% of rows\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"No large tables waiting on autovacuum\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"No tables yet to be vacuumed\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"No tables with more than 20% dead rows\",\"status\":\"unknown column: name\",\"matches\":\"-\"},{\"name\":\"No inactive replication slots\",\"status\":\"unknown column: slot_name\",\"matches\":\"-\"},{\"name\":\"No blocked queries\",\"status\":\"unknown column: blocked_pid\",\"matches\":\"-\"},{\"name\":\"No queries running longer than 5 minutes\",\"status\":\"unknown column: pid\",\"matches\":\"-\"},{\"name\":\"No tables or indexes with bloat ratio above 4x\",\"status\":\"unknown column: name\",\"matches\":\"-\"}],\"message\":\"inspect report\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-28T16:29:14.212Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "stream-json/query-error": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbCopyError\",\"message\":\"failed to copy output: error: fixture query denied\"},\"timestamp\":\"2026-12-28T16:29:14.261Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "stream-json/unlinked": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\",\"suggestion\":\"Pass --remote=<ref>, or run supabase link <ref>.\"},\"timestamp\":\"2026-12-28T16:29:14.303Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}
