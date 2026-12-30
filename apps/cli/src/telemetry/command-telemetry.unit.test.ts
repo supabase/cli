@@ -45,7 +45,7 @@ import {
   recordFailureBeforeHandler,
   withCommandTelemetry,
 } from "./command-telemetry.ts";
-import { recordCommandTelemetry, type TargetGroups } from "./command-telemetry-attributes.ts";
+import { recordCommandTelemetry } from "./command-telemetry-attributes.ts";
 import { stackBackendLayer } from "../command-internal/stack-backend.ts";
 import {
   QUERY_OUTPUT_FORMATS,
@@ -1223,26 +1223,26 @@ describe("withCommandTelemetry", () => {
   });
 
   describe("a recorded target", () => {
-    const target = { project: "abcdefghijklmnopqrst", organization: "orgidorgidorgidorgid" };
-    const missingRole = (projectRef: string) =>
-      Effect.fail(
-        new DbConfigLoginRoleMissingPrivilegedRoleError({
-          message: "missing role",
-          suggestion: "use a password",
-          projectRef,
-        }),
-      );
+    const targetProject = "abcdefghijklmnopqrst";
+    const failedProject = "zyxwvutsrqponmlkjihg";
+    const missingRole = Effect.fail(
+      new DbConfigLoginRoleMissingPrivilegedRoleError({
+        message: "missing role",
+        suggestion: "use a password",
+        projectRef: failedProject,
+      }),
+    );
 
     it.live.each([
-      { name: "becomes the groups of a success", program: Effect.void, groups: target },
+      { name: "becomes the project of a success", program: Effect.void, project: targetProject },
       {
-        name: "keeps its organization when the failure names the same project",
-        program: missingRole(target.project),
-        groups: target,
+        name: "gives way to the project a failure names",
+        program: missingRole,
+        project: failedProject,
       },
-    ])("$name", ({ program, groups }) => {
+    ])("$name", ({ program, project }) => {
       const analytics = mockContextualAnalytics();
-      return recordCommandTelemetry({ targetGroups: target }).pipe(
+      return recordCommandTelemetry({ targetProject }).pipe(
         Effect.andThen(program),
         withCommandTelemetry(),
         Effect.provide(
@@ -1258,8 +1258,8 @@ describe("withCommandTelemetry", () => {
         Effect.tap(() =>
           Effect.sync(() => {
             const properties = analytics.captured[0]?.properties;
-            expect(properties?.["groups"]).toEqual(groups);
-            expect(properties).not.toHaveProperty("targetGroups");
+            expect(properties?.["groups"]).toEqual({ project });
+            expect(properties).not.toHaveProperty("targetProject");
           }),
         ),
         Effect.asVoid,
@@ -1644,9 +1644,9 @@ describe("withCommandTelemetry", () => {
         upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
       },
     });
-    const runGated = (failure = gatedFailure, targetGroups?: TargetGroups) => {
+    const runGated = (failure = gatedFailure, targetProject?: string) => {
       const analytics = mockContextualAnalytics();
-      return recordCommandTelemetry(targetGroups === undefined ? {} : { targetGroups }).pipe(
+      return recordCommandTelemetry(targetProject === undefined ? {} : { targetProject }).pipe(
         Effect.andThen(Effect.fail(failure)),
         withCommandTelemetry(),
         Effect.provide(
@@ -1686,7 +1686,7 @@ describe("withCommandTelemetry", () => {
     );
 
     it.live("tags both events with the recorded target when the upgrade URL names no project", () =>
-      runGated(gatedFailure, { project: "abcdefghijklmnopqrst" }).pipe(
+      runGated(gatedFailure, "abcdefghijklmnopqrst").pipe(
         Effect.tap((captured) =>
           Effect.sync(() => {
             expect(captured.map((event) => event.properties?.["groups"])).toEqual([

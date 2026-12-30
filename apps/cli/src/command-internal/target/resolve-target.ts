@@ -61,7 +61,7 @@ const recordDbUrlProject = Effect.fnUntraced(function* (url: string) {
   const { hostname, searchParams } = new URL(url);
   if (searchParams.has("host") || searchParams.has("user")) return;
   if (!isHostedDbHost(hostname, projectHost, poolerHost)) return;
-  yield* recordTargetProject({ ref });
+  yield* recordTargetProject(ref);
 });
 
 /** The selector that picked a remote target, named the way the user typed it. */

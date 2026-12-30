@@ -104,6 +104,6 @@ export function resolveProjectTarget(
 ) {
   if (options === undefined) return Effect.map(resolveHosted(flags), (target) => target.ref);
   return "parent" in options
-    ? resolveParent(flags).pipe(Effect.tap((ref) => recordTargetProject({ ref })))
+    ? resolveParent(flags).pipe(Effect.tap(recordTargetProject))
     : resolveHosted(flags);
 }

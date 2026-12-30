@@ -41,10 +41,7 @@ import {
   ErrorActionabilityId,
   statusCodeActionability,
 } from "../../shared/telemetry/error-actionability.ts";
-import {
-  CommandTelemetryAttributes,
-  type TargetGroups,
-} from "../../telemetry/command-telemetry-attributes.ts";
+import { CommandTelemetryAttributes } from "../../telemetry/command-telemetry-attributes.ts";
 import type { RemoteValue } from "./remote-value.ts";
 import { resolveTarget } from "./resolve-target.ts";
 import { type StackBackend, stackBackendLayer } from "../stack-backend.ts";
@@ -119,11 +116,7 @@ const run = (
     readonly linked?: boolean;
     readonly projectId?: Option.Option<string>;
     readonly savedRef?: string;
-    readonly cache?: {
-      readonly ref: string;
-      readonly name?: string;
-      readonly organization_id?: string;
-    };
+    readonly cache?: { readonly ref: string; readonly name?: string };
     readonly args?: ReadonlyArray<string>;
     readonly command?: ReadonlyArray<string>;
     readonly format?: OutputFormat;
@@ -137,7 +130,7 @@ const run = (
   } = {},
 ) =>
   Effect.gen(function* () {
-    let targetGroups: TargetGroups | undefined;
+    let targetProject: string | undefined;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: "resolve-target-" });
@@ -205,7 +198,7 @@ const run = (
       Effect.provideService(CommandTelemetryAttributes, {
         record: (values) =>
           Effect.sync(() => {
-            targetGroups = values.targetGroups ?? targetGroups;
+            targetProject = values.targetProject ?? targetProject;
           }),
       }),
       Effect.withTracer(tracer),
@@ -215,7 +208,7 @@ const run = (
     const attributes = spans.find((span) => span.name === "Target.resolve")?.attributes;
     return {
       exit,
-      targetGroups,
+      targetProject,
       stdout: out.stdoutText,
       stderr: out.stderrText,
       warnings: stripAnsi(out.stderrText)
@@ -1143,13 +1136,8 @@ describe("resolveTarget", () => {
   );
 
   describe("the project recorded for the post-run events", () => {
-    const ORG_ID = "orgidorgidorgidorgid";
     const poolerUser = (host: string) =>
       `postgresql://postgres.${FLAG_REF}:hunter2@${host}:6543/postgres`;
-    const linkedTo = (ref: string) => ({
-      savedRef: FILE_REF,
-      cache: { ref, organization_id: ORG_ID },
-    });
 
     it.effect.each([
       { name: "a direct host", url: SECRET_URL, project: "abcdefghijklmnopqrst" },
@@ -1163,40 +1151,30 @@ describe("resolveTarget", () => {
     ])("records only the project ref from a database URL with $name", ({ url, project }) =>
       Effect.gen(function* () {
         const result = yield* run("selectable", { ...none, ...remote({ _tag: "DbUrl", url }) });
-        expect(result.targetGroups).toEqual(project === undefined ? undefined : { project });
-        expect(stringifyJson(result.targetGroups ?? {})).not.toContain("hunter2");
+        expect(result.targetProject).toBe(project);
       }),
     );
 
     it.effect.each([
+      { name: "the linked project", value: { _tag: "Linked" } as const, project: FILE_REF },
       {
-        name: "the linked project, with its organization",
-        value: { _tag: "Linked" } as const,
-        options: linkedTo(FILE_REF),
-        expected: { project: FILE_REF, organization: ORG_ID },
-      },
-      {
-        name: "another project, without an organization",
+        name: "another project",
         value: { _tag: "Ref", ref: FLAG_REF } as const,
-        options: linkedTo(FILE_REF),
-        expected: { project: FLAG_REF },
+        project: FLAG_REF,
       },
       {
-        name: "a branch under the linked project by its own ref, with the organization",
+        name: "a branch by its own ref",
         value: { _tag: "Branch", name: "feature-x" } as const,
-        options: { ...linkedTo(FILE_REF), branches: [fileBranch("feature-x")] },
-        expected: { project: BRANCH_REF, organization: ORG_ID },
+        project: BRANCH_REF,
       },
-      {
-        name: "a linked ref the cached project does not name, without an organization",
-        value: { _tag: "Linked" } as const,
-        options: linkedTo(STALE_REF),
-        expected: { project: FILE_REF },
-      },
-    ])("records $name", ({ value, options, expected }) =>
+    ])("records $name", ({ value, project }) =>
       Effect.gen(function* () {
-        const result = yield* run("selectable", { ...none, ...remote(value) }, options);
-        expect(result.targetGroups).toEqual(expected);
+        const result = yield* run(
+          "selectable",
+          { ...none, ...remote(value) },
+          { savedRef: FILE_REF, branches: [fileBranch("feature-x")] },
+        );
+        expect(result.targetProject).toBe(project);
       }),
     );
   });
