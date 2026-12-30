@@ -1,6 +1,9 @@
 /** Matches a token that starts like a long flag but has whitespace where the flag's name would be. */
 const SQL_STARTING_WITH_COMMENT = /^--[^=]*\s/;
 
+export const isSqlStartingWithComment = (token: string): boolean =>
+  SQL_STARTING_WITH_COMMENT.test(token);
+
 export function moveSqlBehindDoubleDash(
   args: ReadonlyArray<string>,
   consumesNextToken: (token: string) => boolean,
@@ -8,7 +11,7 @@ export function moveSqlBehindDoubleDash(
   // Find an argument that matches the pattern and isn't the value of a preceding flag.
   const sqlIndex = args.findIndex(
     (arg, index) =>
-      SQL_STARTING_WITH_COMMENT.test(arg) && (index === 0 || !consumesNextToken(args[index - 1]!)),
+      isSqlStartingWithComment(arg) && (index === 0 || !consumesNextToken(args[index - 1]!)),
   );
   const doubleDashIndex = args.findIndex((arg) => arg === "--");
   if (sqlIndex === -1 || (doubleDashIndex !== -1 && doubleDashIndex < sqlIndex)) {

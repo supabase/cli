@@ -79,7 +79,7 @@ import {
   remoteOperandCapacity,
   type RemoteArgvLeaf,
 } from "./remote-argv.ts";
-import { moveSqlBehindDoubleDash } from "./sql-operand-argv.ts";
+import { isSqlStartingWithComment, moveSqlBehindDoubleDash } from "./sql-operand-argv.ts";
 import { commandInternals } from "../../docs/docs-introspection.ts";
 import { SuccessTrailer, successTrailerLayer } from "./success-trailer.ts";
 import { TerminalResponse } from "./terminal-response.service.ts";
@@ -223,6 +223,8 @@ function valueTakingFlagTokenPredicateForArgv(
   return (token) => isGlobalValueFlagToken(token) || leafPredicate(token);
 }
 
+const isDbQuery = (path: ReadonlyArray<string>): boolean => path[1] === "db" && path[2] === "query";
+
 /** How the resolved command reads operands; `undefined` unless `--remote` is given and accepted. */
 export function remoteArgvLeafFor(
   rootCommand: Command.Command.Any,
@@ -243,6 +245,7 @@ export function remoteArgvLeafFor(
         shortClusterConsumesNextToken(token, isValueTakingToken)
       );
     },
+    ...(isDbQuery(path) && { isDashedOperand: isSqlStartingWithComment }),
   };
 }
 
@@ -252,7 +255,7 @@ function moveDbQuerySql(
   args: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
   const path = resolvedCommandPathForArgv(rootCommand, extractCommandPath(args));
-  if (path[1] === "db" && path[2] === "query") {
+  if (isDbQuery(path)) {
     return moveSqlBehindDoubleDash(args, valueTakingFlagTokenPredicateForArgv(rootCommand, args));
   }
   return args;
@@ -268,12 +271,11 @@ export function prepareCliArgs(
   rootCommand: Command.Command.Any,
   rawArgs: ReadonlyArray<string>,
 ): CliArgsShape {
-  const argsWithSqlMoved = moveDbQuerySql(rootCommand, rawArgs);
-  const leaf = remoteArgvLeafFor(rootCommand, argsWithSqlMoved);
-  if (leaf === undefined) return { args: argsWithSqlMoved };
-  const args = joinRemoteOperands(argsWithSqlMoved, leaf);
+  const leaf = remoteArgvLeafFor(rootCommand, rawArgs);
+  if (leaf === undefined) return { args: moveDbQuerySql(rootCommand, rawArgs) };
+  const args = joinRemoteOperands(rawArgs, leaf);
   return {
-    args,
+    args: moveDbQuerySql(rootCommand, args),
     bareRemoteOperand: bareRemoteOperand(args, leaf),
     remoteConflict: hasConflictingRemotes(args, leaf),
   };

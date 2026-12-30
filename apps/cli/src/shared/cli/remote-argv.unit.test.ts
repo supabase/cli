@@ -527,6 +527,11 @@ describe("prepareCliArgs SQL starting with a comment", () => {
       expected: ["db", "query", "--remote", "--", SQL],
     },
     {
+      name: "does not join --remote to a word that comes after the SQL",
+      args: ["db", "query", "--remote", SQL, "feature-x"],
+      expected: ["db", "query", "--remote", "feature-x", "--", SQL],
+    },
+    {
       name: "moves the SQL behind a -- that follows it",
       args: ["db", "query", SQL, "--"],
       expected: ["db", "query", "--", SQL],
