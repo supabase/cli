@@ -1,4 +1,4 @@
-import { Data, Effect, Hash, Option, Schema } from "effect";
+import { Clock, Data, Effect, Hash, Option, Schema } from "effect";
 import { dirname, join } from "./serve-main-deps.ts";
 
 interface FunctionOverride {
@@ -406,14 +406,21 @@ export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(functi
 
   const walked = new Set<string>();
   let stats = 0;
+  let blockedMs = 0;
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     if (walked.has(next)) continue;
     walked.add(next);
     for (const child of yield* options.fs.readDirectory(next)) {
       if (untrackedDirectories.has(child)) continue;
       const path = join(next, child);
-      /* An awaited stat is about ten times slower; one in 32 is enough to let other requests run. */
-      const info = yield* options.fs.lstat(path, stats++ % 32 === 0 ? "async" : "sync");
+      /* An awaited stat is about ten times slower, so one in 32 is enough to let other requests run.
+         On a slow mount, where blocking costs over 1 ms per 32, the rest of the walk is awaited. */
+      const slow = blockedMs > 2;
+      const mode = slow || stats++ % 32 === 0 ? "async" : "sync";
+      const started = yield* Clock.currentTimeMillis;
+      const info = yield* options.fs.lstat(path, mode);
+      if (mode === "sync") blockedMs += (yield* Clock.currentTimeMillis) - started;
+      else if (!slow) blockedMs = Math.max(0, blockedMs - 1);
       if (info.isDirectory) pending.push(path);
       else if (!info.isSymbolicLink) record(path, info);
       else {

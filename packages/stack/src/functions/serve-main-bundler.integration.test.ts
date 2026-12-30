@@ -38,6 +38,8 @@ type SourceFixture = {
   /* More names in the functions root: `f<number>.ts` can be read, any other is gone by the time it is stat'ed. */
   readonly names?: ReadonlyArray<string>;
   readonly stats?: Array<{ readonly path: string; readonly mode: "sync" | "async" }>;
+  /* Sync stats of these block for 1 ms each, on a clock that nothing else moves. */
+  readonly slow?: ReadonlyArray<string>;
   /* Makes every directory listing fail, as an unreadable source tree does. */
   readonly unreadable?: boolean;
   readonly logs?: Array<ReadonlyArray<unknown>>;
@@ -58,8 +60,10 @@ const serveSandboxed = (
     };
     const bundled = defaultFunctionsBootstrap;
     let serveOptions: ServeOptions | undefined;
+    let nowMs = 0;
     const stat = (path: string, mode: "sync" | "async") => {
       source?.stats?.push({ path, mode });
+      if (mode === "sync" && source?.slow?.some((name) => path.endsWith(`/${name}`))) nowMs += 1;
       const isDirectory = path === "/functions" || path === "/functions/hello";
       const isFile = namedFile.test(path) || path === "/functions/hello/index.ts";
       if (!isDirectory && !isFile) throw new MissingFixture();
@@ -101,6 +105,13 @@ const serveSandboxed = (
           serveOptions = options;
         },
       },
+      ...(source === undefined
+        ? {}
+        : {
+            Date: new Proxy(Date, {
+              get: (target, key) => (key === "now" ? () => nowMs : Reflect.get(target, key)),
+            }),
+          }),
       EdgeRuntime: {
         applySupabaseTag: () => undefined,
         userWorkers: {
@@ -727,7 +738,7 @@ const dateAt = (epochMs: number) => DateTime.toDateUtc(DateTime.makeUnsafe(epoch
 describe("stack-owned functions bootstrap worker reuse", () => {
   const serve = (
     env: Record<string, string>,
-    fixture: Pick<SourceFixture, "unreadable" | "logs" | "names" | "stats"> = {},
+    fixture: Pick<SourceFixture, "unreadable" | "logs" | "names" | "stats" | "slow"> = {},
   ) =>
     Effect.gen(function* () {
       let modifiedAtMs = 1_767_225_600_000;
@@ -785,6 +796,32 @@ describe("stack-owned functions bootstrap worker reuse", () => {
       expect(stats.filter(({ path }) => namedFile.test(path)).map(({ mode }) => mode)).toEqual(
         Array.from({ length: 256 }, (_, i) => (i % 32 === 0 ? "async" : "sync")),
       );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("awaits the rest of the walk once sync stats turn slow, even after many fast ones", () =>
+    Effect.gen(function* () {
+      const stats: Array<{ readonly path: string; readonly mode: "sync" | "async" }> = [];
+      const names = Array.from({ length: 256 }, (_, i) => `f${i}.ts`);
+      /* One slow stat per batch is tolerated; from f200 on every one is slow. */
+      const slow = names.filter((_, i) => i % 32 === 1 || i >= 200);
+      const { invoke } = yield* serve({}, { names, stats, slow });
+      yield* invoke;
+      expect(stats.filter(({ path }) => namedFile.test(path)).map(({ mode }) => mode)).toEqual(
+        names.map((_, i) => (i % 32 === 0 || i > 201 ? "async" : "sync")),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("gives a fresh worker when a file is gone by its sync stat", () =>
+    Effect.gen(function* () {
+      const stats: Array<{ readonly path: string; readonly mode: "sync" | "async" }> = [];
+      const { invoke, created } = yield* serve({}, { names: ["f0.ts", "gone.ts"], stats });
+      const response = yield* invoke;
+      expect(stats).toContainEqual({ path: "/functions/gone.ts", mode: "sync" });
+      expect(response.status).toBe(200);
+      expect(created[0]).not.toHaveProperty("poolKey");
+      expect(created[0]?.forceCreate).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
