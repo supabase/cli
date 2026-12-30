@@ -1,5 +1,5 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
-import { Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -9,15 +9,25 @@ import { branchTarget } from "../../command-internal/branch-target.ts";
 import { lazyPlatformApiFactoryLayer } from "../../auth/lazy-platform-api-factory.layer.ts";
 import { commandSettingsLayer } from "../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
-import { RESOURCE_OUTPUT_FORMATS } from "../../command-internal/output-formats.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+  type V3ResultEncodeContext,
+} from "../../command-internal/command-executor.ts";
 import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
 import { STATUS_FIELDS } from "../../command-internal/status-values.ts";
 import { stringSliceFlag } from "../../command-internal/string-slice-flag.ts";
 import { telemetryStateLayer } from "../../telemetry/telemetry-state.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { machineErrorContextLayer } from "../../shared/output/machine-error-context.layer.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
+import { aqua } from "../../command-internal/colors.ts";
+import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
+import {
+  encodeEnv,
+  encodeSortedJson,
+  encodeToml,
+  encodeYaml,
+} from "../../command-internal/output.encoders.ts";
 import { status } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
@@ -73,6 +83,32 @@ export const statusSearchHints = {
   keywords: ["urls", "keys", "running", "anon key"],
 } satisfies SearchHintsInput;
 
+type StatusResult = Effect.Success<ReturnType<typeof status>>;
+export const statusDelivery = {
+  config,
+  handler: status,
+  output: Schema.Record(
+    Schema.String,
+    Schema.Union([Schema.String, Schema.Null, Schema.Record(Schema.String, Schema.String)]),
+  ),
+  hooks: {
+    onResultReady: ({ pretty }: StatusResult, { ux }: ResultReadyContext) =>
+      pretty === undefined
+        ? Effect.void
+        : ux.writeStderr(`${aqua("supabase")} local development setup is running.\n\n`),
+    onV3ResultEncode: (
+      { valuesWithLinkedState: values, pretty }: StatusResult,
+      { outputFlag }: V3ResultEncodeContext,
+    ) => {
+      if (outputFlag === "env") return encodeEnv(values) + "\n";
+      if (outputFlag === "json") return encodeSortedJson(values);
+      if (outputFlag === "toml") return encodeToml(values) + "\n";
+      if (outputFlag === "yaml") return encodeYaml(values);
+      return pretty === undefined ? undefined : renderStatusPretty(pretty.values, pretty.names);
+    },
+  },
+};
+
 export const statusCommand = Command.make("status", config).pipe(
   withSearchHints(statusSearchHints),
   withSidebar({ category: "general", title: "Retrieve container status" }),
@@ -101,16 +137,10 @@ export const statusCommand = Command.make("status", config).pipe(
       ),
     ),
   ),
-  Command.withHandler((flags) =>
-    status(flags).pipe(
-      withCommandTelemetry({
-        flags,
-        outputFormats: RESOURCE_OUTPUT_FORMATS,
-      }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(statusRuntimeLayer),
+  withManagedHandler({
+    ...statusDelivery,
+    runtime: { required: Layer.empty, completion: statusRuntimeLayer },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),

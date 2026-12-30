@@ -49,6 +49,7 @@ export interface ScenarioCase {
   readonly files?: Readonly<Record<string, string>>;
   readonly removedFiles?: readonly string[];
   readonly shadowDatabase?: boolean;
+  readonly runningDatabase?: boolean;
   readonly history?: {
     readonly seed: string;
     readonly files: Readonly<Record<string, string>>;
@@ -141,6 +142,21 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       for (const [name, contents] of Object.entries(testCase.history.files))
         yield* fs.writeFileString(join(dir, name), contents);
     }
+    if (testCase.runningDatabase) {
+      // Simulate an already-running database. Never forward commands to the host daemon.
+      const docker = join(home, "docker");
+      yield* fs.writeFileString(
+        docker,
+        `#!/bin/sh
+case "$1 $2" in
+  'container inspect') echo '{"Status":"running","Running":true,"Health":{"Status":"healthy"}}' ;;
+  'ps '*|'volume ls'|'container prune'|'network prune'|'volume prune') exit 0 ;;
+  *) echo "Unexpected Docker command: $*" >&2; exit 1 ;;
+esac
+`,
+      );
+      yield* fs.chmod(docker, 0o700);
+    }
     if (testCase.shadowDatabase) {
       const docker = Bun.which("docker");
       if (!docker)
@@ -170,6 +186,9 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
         extendEnv: false,
         env: {
           PATH: home,
+          ...(testCase.runningDatabase
+            ? { DOCKER_HOST: "unix:///missing-lifecycle-fixture.sock" }
+            : {}),
           HOME: home,
           TMPDIR: home,
           XDG_CONFIG_HOME: home,

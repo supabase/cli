@@ -21,10 +21,9 @@ import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { Analytics } from "../../shared/telemetry/analytics.service.ts";
 import { EventStackStarted } from "../../shared/telemetry/event-catalog.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { resolveStudioApiUrl } from "../../command-internal/api-url.ts";
 import { isBitbucketPipeline } from "../../command-internal/bitbucket-pipeline.ts";
-import { aqua, yellow } from "../../command-internal/colors.ts";
+import { yellow } from "../../command-internal/colors.ts";
 import { containerLoopbackRejection } from "../../command-internal/stack-listen-address.ts";
 import {
   apiTlsCertReadErrorMessage,
@@ -105,8 +104,7 @@ import {
   StatusInvalidConfigError,
   StatusListError,
 } from "../../command-internal/status-errors.ts";
-import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
-import { maybeShowStartStackNudge } from "../../command-internal/stack-nudge.ts";
+import { prepareStartStackNudge } from "../../command-internal/stack-nudge.ts";
 import {
   configEnabledServiceIds,
   gateStatusState,
@@ -125,8 +123,6 @@ import {
 import { partitionStartExcludeFlags } from "./start.exclude.ts";
 import {
   startAlreadyRunningMessage,
-  startCompletedMessage,
-  startSecurityNotice,
   START_STARTING_CONTAINERS_MESSAGE,
   START_WAITING_FOR_HEALTH_CHECKS_MESSAGE,
 } from "./start.format.ts";
@@ -415,7 +411,6 @@ function healthWarningText(error: HealthCheckTimeoutError): string {
 export const start = Effect.fn("start")(function* (flags: StartFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
   const analytics = yield* Analytics;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
@@ -426,7 +421,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
   // gates that function's `Pruned …:` stderr reports.
   const debug = yield* DebugFlag;
 
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     // 0. Change into the resolved workdir — unconditional, before `start`'s
     // own flag validation (see step 1).
     yield* validateWorkdirIsDirectory(cliSettings.workdir, fs).pipe(
@@ -663,15 +658,8 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       }
       const excluded = [...stopped, ...flags.exclude];
 
-      if (output.format === "text") {
-        // Distinct from, and stacks with, `startAlreadyRunningMessage()` above.
-        yield* output.raw(`${aqua("supabase")} local development setup is running.\n\n`, "stderr");
-        const { values: statusValues, names } = yield* buildStatusValues(excluded);
-        yield* output.raw(renderStatusPretty(statusValues, names));
-      } else {
-        const { values: statusValues } = yield* buildStatusValues(excluded);
-        yield* output.success("", statusValues);
-      }
+      const { values, names } = yield* buildStatusValues(excluded);
+      return { output: { ...values, message: "" }, names, alreadyRunning: true, nudge: undefined };
     });
 
     if (dbState !== undefined && !shouldRecoverStoppedStack) {
@@ -1602,7 +1590,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
               if (Result.isSuccess(storageHealthResult)) {
                 const seedResult = yield* seedBucketsRun({
                   projectRef: "",
-                  emitSummary: false,
                   interactive: false,
                   promptless: true,
                   resolvedConfig: {
@@ -1656,7 +1643,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         if (Result.isSuccess(healthResult) && isFreshVolume && storageContainerId !== undefined) {
           yield* seedBucketsRun({
             projectRef: "",
-            emitSummary: false,
             interactive: false,
             promptless: true,
             resolvedConfig: {
@@ -1689,20 +1675,10 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // purely from config, with no Docker query to contradict it.
     const statusExcluded = flags.exclude;
 
-    if (output.format === "text") {
-      yield* output.raw(startCompletedMessage(), "stderr");
-      // Unlike the already-running branch, no re-health-check or "stopped services" diffing —
-      // just the raw `--exclude` values against the config already resolved above. `values` is
-      // passed as `precomputedLocal` so this reuses the exact keys already baked into the
-      // containers `bringUp` just created.
-      const { values: statusValues, names } = yield* buildStatusValues(statusExcluded, values);
-      yield* output.raw(renderStatusPretty(statusValues, names));
-      yield* output.raw(startSecurityNotice(), "stderr");
-      if (!healthFailureIgnored) yield* maybeShowStartStackNudge(configFile);
-    } else {
-      const { values: statusValues } = yield* buildStatusValues(statusExcluded, values);
-      if (!healthFailureIgnored) yield* maybeShowStartStackNudge(configFile);
-      yield* output.success("", statusValues);
-    }
-  }).pipe(Effect.scoped, Effect.ensuring(telemetryState.flush));
+    // Reuse the exact keys baked into the containers during bring-up in every format.
+    const { values: statusValues, names } = yield* buildStatusValues(statusExcluded, values);
+    const nudge = healthFailureIgnored ? undefined : yield* prepareStartStackNudge(configFile);
+    if (nudge !== undefined && output.format !== "text") yield* output.info(nudge);
+    return { output: { ...statusValues, message: "" }, names, alreadyRunning: false, nudge };
+  }).pipe(Effect.scoped);
 });

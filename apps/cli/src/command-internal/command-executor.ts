@@ -74,6 +74,8 @@ export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("sup
 
 /** In machine modes, hooks can write diagnostics to stderr; stdout is reserved for the result. */
 export interface ResultReadyContext {
+  /** Preserve the interactive success marker without emitting a machine result. */
+  readonly success: (message: string) => Effect.Effect<void>;
   readonly ux: Pick<
     CommandUXShape,
     "writeStdout" | "writeStdoutLine" | "writeStderr" | "writeStderrLine" | "table"
@@ -139,6 +141,8 @@ type ResultSchema = Schema.Codec<unknown, unknown>;
 interface ManagedResult<S extends ResultSchema, Reason = unknown> {
   readonly output: S["Type"];
   readonly hookData?: unknown;
+  /** Emit after the result so stream-json readers see the result event first. */
+  readonly warning?: string | undefined;
   readonly exit?: ManagedExit<Reason> | undefined;
 }
 
@@ -391,6 +395,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       const onResultReady = declaration.hooks?.onResultReady;
       if (onResultReady) {
         yield* onResultReady(result, {
+          success: (message) => (isMachine(output) ? Effect.void : output.success(message)),
           ux: {
             writeStdout: ux.writeStdout,
             table: ux.table,
@@ -420,6 +425,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
             : delivery;
         }
       }
+      if (result.warning !== undefined) yield* output.warn(result.warning);
       const { exit } = result;
       if (!exit) return;
       switch (exit._tag) {

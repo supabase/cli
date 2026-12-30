@@ -1,3 +1,4 @@
+import { commandExecutorLayer } from "../../../../command-internal/command-executor.ts";
 import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { CliOutput, Command } from "effect/cli";
@@ -234,6 +235,7 @@ const runStatusEnv = (input: {
     yield* Command.runWith(testRoot, { version: "0.0.0-test" })(input.argv).pipe(
       Effect.provide(
         Layer.mergeAll(
+          commandExecutorLayer,
           Platform.layer,
           Platform.cryptoLayer,
           CliOutput.layer(textCliOutputFormatter()),

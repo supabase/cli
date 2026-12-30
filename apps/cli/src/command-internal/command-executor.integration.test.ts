@@ -28,6 +28,9 @@ import { EventCommandExecuted, PropExitCode } from "../shared/telemetry/event-ca
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import { CommandProject, commandProjectLayer } from "./command-project.service.ts";
+import { startDelivery } from "../commands/start/start.command.ts";
+import { stopDelivery } from "../commands/stop/stop.command.ts";
+import { statusDelivery } from "../commands/status/status.command.ts";
 import { logoutCommand } from "../commands/logout/logout.command.ts";
 import type { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import { StdoutClosedError } from "../shared/output/errors.ts";
@@ -280,6 +283,53 @@ it.effect(
     }).pipe(
       Effect.provide(
         Layer.merge(commandExecutorLayer, collaborators(out)).pipe(
+          Layer.merge(analytics.layer),
+          Layer.merge(Stdio.layerTest({ args: Effect.succeed(args) })),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect.each([
+  {
+    name: "start",
+    delivery: startDelivery,
+    args: ["-x", "studio", "--ignore-health-check"],
+    expected: { exclude: "<redacted>", "ignore-health-check": true },
+  },
+  {
+    name: "stop",
+    delivery: stopDelivery,
+    args: ["--project-id", "private-project", "--no-backup"],
+    expected: { "project-id": "<redacted>", "no-backup": true },
+  },
+  {
+    name: "status",
+    delivery: statusDelivery,
+    args: ["--override-name", "api.url=PRIVATE", "--exclude", "studio"],
+    expected: { "override-name": "<redacted>", exclude: "<redacted>" },
+  },
+])(
+  "preserves $name flag telemetry without running the local stack",
+  ({ name, delivery, args, expected }) => {
+    const analytics = mockContextualAnalytics();
+    const config = delivery.config;
+    const command = Command.make(name, config).pipe(
+      withManagedHandler({
+        config,
+        output,
+        handler: () => Effect.succeed({ output: { value: "done" } }),
+        runtime: { required: Layer.empty, completion: commandRuntimeLayer([name]) },
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* Command.runWith(command, { version: "test" })(args);
+      const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+      expect(events.map(({ properties }) => properties.flags)).toEqual([expected]);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(commandExecutorLayer, collaborators(mockOutput({ format: "text" }))).pipe(
           Layer.merge(analytics.layer),
           Layer.merge(Stdio.layerTest({ args: Effect.succeed(args) })),
         ),
@@ -679,6 +729,36 @@ it.effect.each(deliveryCases)(
     );
   },
 );
+
+it.effect("writes a stream-json warning after the result without adding it to the payload", () => {
+  const stdout: string[] = [];
+  const stdio = Stdio.layerTest({
+    stdout: () =>
+      Sink.forEach((chunk: string | Uint8Array) =>
+        Effect.sync(() => {
+          stdout.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+        }),
+      ),
+  });
+  return Effect.gen(function* () {
+    yield* run(() => Effect.succeed({ output: { value: "ready" }, warning: "Check the address" }));
+    const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+    const records = yield* Effect.forEach(stdout.join("").trimEnd().split("\n"), (line) =>
+      decode(line),
+    );
+    expect(records).toEqual([
+      { type: "result", data: { value: "ready" }, timestamp: expect.any(String) },
+      { type: "log", level: "warn", message: "Check the address", timestamp: expect.any(String) },
+    ]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        runtime.pipe(Layer.provideMerge(collaborators(mockOutput({ format: "stream-json" })))),
+        streamJsonOutputLayer.pipe(Layer.provideMerge(stdio)),
+      ),
+    ),
+  );
+});
 
 it.effect.each(["json", "stream-json"] as const)(
   "emits the agent signup hint before the managed %s error",

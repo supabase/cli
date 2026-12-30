@@ -1,3 +1,7 @@
+import {
+  stackStatus,
+  lifecycleOutput as mockOutput,
+} from "../../../../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../../../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import {
@@ -21,7 +25,6 @@ import {
   type StackCredentials,
   StackError,
 } from "@supabase/stack/effect";
-import { mockOutput } from "../../../../../tests/helpers/mocks.ts";
 import { unusedGateway } from "../../../../../tests/helpers/unused-stack.ts";
 import {
   mockCommandSettings,
@@ -35,7 +38,6 @@ import {
   stackTargetResolverLayer,
 } from "../../../../command-internal/stack-target.ts";
 import type { StackStatusFlags } from "./status.command.ts";
-import { stackStatus } from "./status.handler.ts";
 import { WIDE_LISTEN_ADDRESS_WARNING } from "../../../../command-internal/stack-listen-address.ts";
 import { selection } from "../../../../../tests/helpers/pins.ts";
 import { seedLock } from "../../../../../tests/helpers/stack-lock.ts";
@@ -911,7 +913,9 @@ it.live("names the stacks a project had before `git init` and selects one by the
       reason: "not-found",
       message: `No managed stack named "${hexName}" exists for this project.`,
     });
-    expect(hexError.suggestion).toContain(`stacks on other branches: ${hint(hexNamed.id)}.`);
+    expect(hexError).toMatchObject({
+      suggestion: expect.stringContaining(`stacks on other branches: ${hint(hexNamed.id)}.`),
+    });
 
     const selected = yield* status(before.id.slice(0, 8));
     expect(selected.stdoutText).toMatch(/^Stack default · unavailable · /u);
@@ -931,7 +935,7 @@ it.effect("rejects environment export when the owner is unavailable", () =>
       expect(exit.cause.reasons.every(Cause.isFailReason)).toBe(true);
       const error = exit.cause.reasons.find(Cause.isFailReason)?.error;
       expect(error).toBeDefined();
-      if (error !== undefined) expect(error.reason).toBe("lifecycle");
+      expect(error).toMatchObject({ reason: "lifecycle" });
     }
   }),
 );
@@ -1144,7 +1148,7 @@ it.effect("keeps status usable with malformed project configuration", () =>
       outputFormat: "json",
     });
     yield* run.effect;
-    expect(run.out.stdoutText).toBe("");
+    expect(run.out.stdoutText.trim().split("\n")).toHaveLength(1);
     expect(run.out.messages.find((message) => message.type === "success")?.data).toMatchObject({
       owner: "reachable",
       config_drift: { status: "unavailable" },

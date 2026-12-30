@@ -1,3 +1,7 @@
+import {
+  start,
+  lifecycleOutput as mockOutput,
+} from "../../../tests/helpers/lifecycle-execution.ts";
 import { generateKeyPairSync } from "node:crypto";
 
 import * as Platform from "../../shared/runtime/platform.ts";
@@ -29,7 +33,6 @@ import { assert, vi } from "vitest";
 
 import {
   mockAnalytics,
-  mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
   mockStdin,
@@ -77,7 +80,6 @@ import { DbConnection, type DbSession } from "../../command-internal/db-connecti
 import { dockerRunLayer } from "../../command-internal/docker-run.layer.ts";
 import { START_EXCLUDABLE_KEYS } from "./start.exclude.ts";
 import type { StartFlags } from "./start.command.ts";
-import { start } from "./start.handler.ts";
 import { KONG_LOCAL_TLS_CERT, KONG_LOCAL_TLS_KEY } from "./templates/kong-local-tls.ts";
 import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-layer.ts";
 

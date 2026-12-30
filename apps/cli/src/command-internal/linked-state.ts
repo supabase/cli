@@ -205,14 +205,14 @@ export function linkedStateFields(state: LinkedState): Readonly<Record<string, s
  * `stream-json` structured success payload. See {@link linkedStateFields}
  * for the `-o` machine-format counterpart.
  */
-export interface LinkedStateJsonField {
+export type LinkedStateJsonField = {
   readonly project_ref: string;
   readonly branch?: string;
   readonly parent_project_ref?: string;
   readonly project_name?: string;
   readonly org_slug?: string;
   readonly org_id?: string;
-}
+};
 
 /**
  * Additive nested field for a `--output-format json`/`stream-json` structured

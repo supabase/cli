@@ -1,3 +1,4 @@
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { CliOutput, Command } from "effect/cli";
@@ -44,6 +45,7 @@ const setup = () =>
       analytics,
       output,
       layer: Layer.mergeAll(
+        commandExecutorLayer,
         Platform.layer,
         legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
         CliOutput.layer(textCliOutputFormatter()),
@@ -113,7 +115,10 @@ describe("stack command telemetry", () => {
           expect(new Set(runIds).size).toBe(2);
           expect(fixture.output.messages).toEqual(
             expect.arrayContaining([
-              expect.objectContaining({ type: "success", data: { found: false } }),
+              expect.objectContaining({
+                type: "success",
+                message: "No managed stack found for this context.",
+              }),
             ]),
           );
         }).pipe(Effect.provide(fixture.layer));

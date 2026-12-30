@@ -1,0 +1,318 @@
+{
+  "revision": "6a1739283b16866c1ea9a76df2876564c36197c6",
+  "argv": ["--workdir", "<workdir>"],
+  "cases": {
+    "status-json": {
+      "exitCode": 0,
+      "stdout": "{\"linked_project\":null,\"DB_URL\":\"postgresql://postgres:postgres@127.0.0.1:54322/postgres\",\"message\":\"\"}\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "start-json": {
+      "exitCode": 0,
+      "stdout": "{\"DB_URL\":\"postgresql://postgres:postgres@127.0.0.1:54322/postgres\",\"message\":\"\"}\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "stop-json": {
+      "exitCode": 0,
+      "stdout": "{\"project_id_filter\":\"lifecycle\",\"backup\":true,\"message\":\"Stopped supabase local development setup.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "db start-json": {
+      "exitCode": 0,
+      "stdout": "{\"status\":\"already-running\",\"message\":\"Postgres database is already running.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stop-invalid-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"StopMutuallyExclusiveError\",\"message\":\"if any flags in the group [project-id all] are set none of the others can be; [all project-id] were all set\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "override-json": {
+      "exitCode": 1,
+      "stdout": "{\"linked_project\":null,\"_tag\":\"Error\",\"error\":{\"code\":\"StatusOverrideParseError\",\"message\":\"invalid override-name entry, expected KEY=VALUE: bad\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "start-invalid-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"StartConfigLoadError\",\"message\":\"failed to read config: Invalid TOML document: invalid value (line 2, column 1)\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "seed-json": {
+      "exitCode": 0,
+      "stdout": "{\"buckets_created\":[],\"buckets_updated\":[],\"buckets_skipped\":[],\"vector_created\":[],\"vector_pruned\":[],\"vector_skipped\":false,\"objects_uploaded\":[],\"analytics_created\":[],\"analytics_pruned\":[],\"message\":\"\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\n",
+      "requests": []
+    },
+    "seed-invalid-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SeedConfigLoadError\",\"message\":\"failed to parse <workdir>/supabase/config.toml: Invalid TOML document: invalid value (line 2, column 1)\"}}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\n",
+      "requests": []
+    },
+    "backup-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DbStartFromBackupUnsupportedError\",\"message\":\"db start --from-backup is not supported when the stack backend is enabled.\",\"suggestion\":\"Omit --from-backup, or disable [experimental.stack] enabled to restore a Compose backup.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-stop-json": {
+      "exitCode": 0,
+      "stdout": "{\"found\":false,\"message\":\"No managed stack found for this context.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-status-json": {
+      "exitCode": 1,
+      "stdout": "{\"linked_project\":null,\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackStatusError\",\"message\":\"No managed stack exists for the selected project.\",\"suggestion\":\"Run supabase stack start first.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-env-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackStatusError\",\"message\":\"No managed stack exists for the selected project.\",\"suggestion\":\"Run supabase stack start first.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-start-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackStartError\",\"message\":\"failed to read config: Invalid TOML document: invalid value (line 2, column 1)\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-stop-json": {
+      "exitCode": 0,
+      "stdout": "{\"found\":false,\"message\":\"No managed stack found for this context.\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-status-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackStatusError\",\"message\":\"No managed stack exists for the selected project.\",\"suggestion\":\"Run supabase stack start first.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-env-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackStatusError\",\"message\":\"No managed stack exists for the selected project.\",\"suggestion\":\"Run supabase stack start first.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-start-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackStartError\",\"message\":\"failed to read config: Invalid TOML document: invalid value (line 2, column 1)\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "status-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"linked_project\":null,\"DB_URL\":\"postgresql://postgres:postgres@127.0.0.1:54322/postgres\",\"message\":\"\"},\"timestamp\":\"2026-12-29T20:31:08.533Z\"}\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "start-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"DB_URL\":\"postgresql://postgres:postgres@127.0.0.1:54322/postgres\",\"message\":\"\"},\"timestamp\":\"2026-12-29T20:31:08.739Z\"}\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "stop-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_id_filter\":\"lifecycle\",\"backup\":true,\"message\":\"Stopped supabase local development setup.\"},\"timestamp\":\"2026-12-29T20:31:08.945Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "db start-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"status\":\"already-running\",\"message\":\"Postgres database is already running.\"},\"timestamp\":\"2026-12-29T20:31:09.144Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stop-invalid-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"StopMutuallyExclusiveError\",\"message\":\"if any flags in the group [project-id all] are set none of the others can be; [all project-id] were all set\"},\"timestamp\":\"2026-12-29T20:31:09.194Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "override-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"linked_project\":null,\"type\":\"error\",\"error\":{\"code\":\"StatusOverrideParseError\",\"message\":\"invalid override-name entry, expected KEY=VALUE: bad\"},\"timestamp\":\"2026-12-29T20:31:09.234Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "start-invalid-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"StartConfigLoadError\",\"message\":\"failed to read config: Invalid TOML document: invalid value (line 2, column 1)\"},\"timestamp\":\"2026-12-29T20:31:09.272Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "seed-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"buckets_created\":[],\"buckets_updated\":[],\"buckets_skipped\":[],\"vector_created\":[],\"vector_pruned\":[],\"vector_skipped\":false,\"objects_uploaded\":[],\"analytics_created\":[],\"analytics_pruned\":[],\"message\":\"\"},\"timestamp\":\"2026-12-29T20:31:09.316Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\n",
+      "requests": []
+    },
+    "seed-invalid-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SeedConfigLoadError\",\"message\":\"failed to parse <workdir>/supabase/config.toml: Invalid TOML document: invalid value (line 2, column 1)\"},\"timestamp\":\"2026-12-29T20:31:09.356Z\"}\n",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\n",
+      "requests": []
+    },
+    "backup-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DbStartFromBackupUnsupportedError\",\"message\":\"db start --from-backup is not supported when the stack backend is enabled.\",\"suggestion\":\"Omit --from-backup, or disable [experimental.stack] enabled to restore a Compose backup.\"},\"timestamp\":\"2026-12-29T20:31:09.397Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-stop-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"found\":false,\"message\":\"No managed stack found for this context.\"},\"timestamp\":\"2026-12-29T20:31:09.436Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-status-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"linked_project\":null,\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackStatusError\",\"message\":\"No managed stack exists for the selected project.\",\"suggestion\":\"Run supabase stack start first.\"},\"timestamp\":\"2026-12-29T20:31:09.473Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-env-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackStatusError\",\"message\":\"No managed stack exists for the selected project.\",\"suggestion\":\"Run supabase stack start first.\"},\"timestamp\":\"2026-12-29T20:31:09.513Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-start-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackStartError\",\"message\":\"failed to read config: Invalid TOML document: invalid value (line 2, column 1)\"},\"timestamp\":\"2026-12-29T20:31:09.550Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-stop-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"found\":false,\"message\":\"No managed stack found for this context.\"},\"timestamp\":\"2026-12-29T20:31:09.588Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-status-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackStatusError\",\"message\":\"No managed stack exists for the selected project.\",\"suggestion\":\"Run supabase stack start first.\"},\"timestamp\":\"2026-12-29T20:31:09.625Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-env-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackStatusError\",\"message\":\"No managed stack exists for the selected project.\",\"suggestion\":\"Run supabase stack start first.\"},\"timestamp\":\"2026-12-29T20:31:09.663Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-start-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackStartError\",\"message\":\"failed to read config: Invalid TOML document: invalid value (line 2, column 1)\"},\"timestamp\":\"2026-12-29T20:31:09.701Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "status-o-env": {
+      "exitCode": 0,
+      "stdout": "LOCAL_URL=\"postgresql://postgres:postgres@127.0.0.1:54322/postgres\"\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "status-o-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"LOCAL_URL\": \"postgresql://postgres:postgres@127.0.0.1:54322/postgres\"\n}\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "status-o-yaml": {
+      "exitCode": 0,
+      "stdout": "LOCAL_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "status-o-toml": {
+      "exitCode": 0,
+      "stdout": "LOCAL_URL = \"postgresql://postgres:postgres@127.0.0.1:54322/postgres\"\n\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "start-text": {
+      "exitCode": 0,
+      "stdout": "\n\n╭───────────────────────────────────────────────────────────────╮\n│ ⛁ Database                                                    │\n├─────┬─────────────────────────────────────────────────────────┤\n│ URL │ postgresql://postgres:postgres@127.0.0.1:54322/postgres │\n╰─────┴─────────────────────────────────────────────────────────╯\n\n\n",
+      "stderr": "supabase start is already running.\nStopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\nsupabase local development setup is running.\n\n",
+      "requests": []
+    },
+    "start-legacy": {
+      "exitCode": 0,
+      "stdout": "\n\n╭───────────────────────────────────────────────────────────────╮\n│ ⛁ Database                                                    │\n├─────┬─────────────────────────────────────────────────────────┤\n│ URL │ postgresql://postgres:postgres@127.0.0.1:54322/postgres │\n╰─────┴─────────────────────────────────────────────────────────╯\n\n\n",
+      "stderr": "supabase start is already running.\nStopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\nsupabase local development setup is running.\n\n",
+      "requests": []
+    },
+    "stop-text": {
+      "exitCode": 0,
+      "stdout": "Stopping containers...\nStopped supabase local development setup.\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stop-legacy": {
+      "exitCode": 0,
+      "stdout": "Stopping containers...\nStopped supabase local development setup.\n",
+      "stderr": "",
+      "requests": []
+    },
+    "status-text": {
+      "exitCode": 0,
+      "stdout": "Not linked.\n\n\n╭───────────────────────────────────────────────────────────────╮\n│ ⛁ Database                                                    │\n├─────┬─────────────────────────────────────────────────────────┤\n│ URL │ postgresql://postgres:postgres@127.0.0.1:54322/postgres │\n╰─────┴─────────────────────────────────────────────────────────╯\n\n\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\nsupabase local development setup is running.\n\n",
+      "requests": []
+    },
+    "db start-text": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Postgres database is already running.\n",
+      "requests": []
+    },
+    "db start-legacy": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Postgres database is already running.\n",
+      "requests": []
+    },
+    "seed buckets-text": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\n",
+      "requests": []
+    },
+    "seed buckets-legacy": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Warning: --local isn't needed (local is the default) and will be removed in v4\n",
+      "requests": []
+    },
+    "status-mixed-json": {
+      "exitCode": 0,
+      "stdout": "DB_URL=\"postgresql://postgres:postgres@127.0.0.1:54322/postgres\"\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "status-mixed-stream-json": {
+      "exitCode": 0,
+      "stdout": "DB_URL=\"postgresql://postgres:postgres@127.0.0.1:54322/postgres\"\n",
+      "stderr": "Stopped services: [supabase_kong_lifecycle supabase_auth_lifecycle supabase_inbucket_lifecycle supabase_realtime_lifecycle supabase_rest_lifecycle supabase_storage_lifecycle supabase_pg_meta_lifecycle supabase_studio_lifecycle supabase_edge_runtime_lifecycle supabase_analytics_lifecycle supabase_vector_lifecycle]\n",
+      "requests": []
+    },
+    "stack-stop-text": {
+      "exitCode": 0,
+      "stdout": "│\n◆  No managed stack found for this context.\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

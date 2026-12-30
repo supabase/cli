@@ -1,15 +1,18 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
-import { Layer } from "effect";
+import { Layer, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../command-internal/command-executor.ts";
 import { commandSettingsLayer } from "../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { telemetryStateLayer } from "../../telemetry/telemetry-state.layer.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
+import { aqua } from "../../command-internal/colors.ts";
 import { stop } from "./stop.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
@@ -64,6 +67,22 @@ export const stopSharedSearchHints = {
   keywords: ["shutdown", "kill"],
 } satisfies SearchHintsInput;
 
+export const stopDelivery = {
+  config,
+  handler: stop,
+  output: Schema.Struct({
+    project_id_filter: Schema.String,
+    backup: Schema.Boolean,
+    message: Schema.String,
+  }),
+  hooks: {
+    onResultReady: (_result: unknown, { ux }: ResultReadyContext) =>
+      ux.writeStdoutLine(
+        () => `Stopped ${aqua("supabase", process.stdout)} local development setup.`,
+      ),
+  },
+};
+
 export const stopCommand = Command.make("stop", config).pipe(
   withSearchHints(
     mergeSearchHints(stopSharedSearchHints, {
@@ -84,10 +103,10 @@ export const stopCommand = Command.make("stop", config).pipe(
     operations: [],
     noApiEffectFlags: ["project-id", "backup", "no-backup", "all"],
   }),
-  Command.withHandler((flags) =>
-    stop(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(stopRuntimeLayer),
+  withManagedHandler({
+    ...stopDelivery,
+    runtime: { required: Layer.empty, completion: stopRuntimeLayer },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),

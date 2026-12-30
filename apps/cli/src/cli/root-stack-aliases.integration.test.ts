@@ -1,3 +1,4 @@
+import { commandExecutorLayer } from "../command-internal/command-executor.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Console, Effect, Layer, Option } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -17,6 +18,7 @@ import { stackModeStatusCommand } from "../commands/experimental/stack/status/st
 
 const layerFor = (args: ReadonlyArray<string>, console: Console.Console) =>
   Layer.mergeAll(
+    commandExecutorLayer,
     emptyEnv(),
     CliOutput.layer(textCliOutputFormatter()),
     Layer.succeed(CliArgs, { args }),

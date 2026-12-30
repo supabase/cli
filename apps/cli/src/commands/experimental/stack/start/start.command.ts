@@ -1,10 +1,13 @@
-import { Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../../command-internal/command-executor.ts";
 import { machineErrorContextLayer } from "../../../../shared/output/machine-error-context.layer.ts";
-import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
+import { StackEndpoints } from "../stack-results.ts";
 import { stringSliceFlag } from "../../../../command-internal/string-slice-flag.ts";
 import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import { frozenFlag } from "../stack.flags.ts";
@@ -73,6 +76,37 @@ export const stackStartSearchHints = {
   keywords: ["create", "resume", "runtime", "podman", "native", "named"],
 } satisfies SearchHintsInput;
 
+type StackStartResult = Effect.Success<ReturnType<typeof stackStart>>;
+export const stackStartDelivery = {
+  config,
+  handler: stackStart,
+  output: Schema.Struct({
+    id: Schema.String,
+    runtime: Schema.String,
+    endpoints: StackEndpoints,
+    lazy_services: Schema.Array(Schema.String),
+    env: Schema.Record(Schema.String, Schema.String),
+    endpoint_changes: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          endpoint: Schema.String,
+          keys: Schema.Array(Schema.String),
+          from: Schema.Finite,
+          to: Schema.Finite,
+        }),
+      ),
+    ),
+    message: Schema.String,
+  }),
+  hooks: {
+    onResultReady: ({ output, text }: StackStartResult, { ux, success }: ResultReadyContext) =>
+      Effect.gen(function* () {
+        if (output.message.length > 0) yield* success(output.message);
+        yield* ux.writeStdout(text);
+      }),
+  },
+};
+
 export const stackStartCommand = Command.make("start", config).pipe(
   withSearchHints(stackStartSearchHints),
   Command.withDescription(
@@ -96,9 +130,10 @@ export const stackStartCommand = Command.make("start", config).pipe(
     operations: [],
     noApiEffectFlags: ["exclude", "stack", "runtime", "preparation", "frozen", "eager"],
   }),
-  Command.withHandler((flags) =>
-    stackStart(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
+  withManagedHandler({
+    ...stackStartDelivery,
+    runtime: { required: Layer.empty, completion: Layer.empty },
+  }),
   // `stackStart`'s bucket-seeding path satisfies `promptYesNo`'s `Stdin` requirement here even
   // though it always passes `yes: true`/`interactive: false` and never reaches the prompt.
   // `machineErrorContextLayer` carries the structured incompatible-change payload onto the

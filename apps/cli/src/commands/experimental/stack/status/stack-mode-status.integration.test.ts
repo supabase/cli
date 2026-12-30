@@ -1,3 +1,8 @@
+import {
+  stackStatus,
+  stackModeStatus,
+  lifecycleOutput as mockOutput,
+} from "../../../../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../../../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import {
@@ -24,21 +29,17 @@ import {
   mockCommandSettings,
   mockTelemetryStateTracked,
 } from "../../../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockProcessControl } from "../../../../../tests/helpers/mocks.ts";
 import { selection } from "../../../../../tests/helpers/pins.ts";
 import { unusedGateway } from "../../../../../tests/helpers/unused-stack.ts";
 import { StackApi, StackTargetResolver } from "../../../../command-internal/stack-target.ts";
 import { OutputFlag } from "../../../../command-internal/global-flags.ts";
 import { writeProjectLink } from "../../../../shared/config/project-link.ts";
 import { projectStateModeLayer } from "../../../../shared/config/project-state-mode.ts";
-import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
 import { machineErrorContextLayer } from "../../../../shared/output/machine-error-context.layer.ts";
 import { jsonOutputLayer, streamJsonOutputLayer } from "../../../../shared/output/output.layer.ts";
 import { runtimeInfoLayer } from "../../../../shared/runtime/runtime-info.layer.ts";
 import type { StackStatusFlags } from "./status.command.ts";
 import { StackCommandStatusError } from "./status.errors.ts";
-import { stackStatus } from "./status.handler.ts";
-import { stackModeStatus } from "./stack-mode-status.handler.ts";
 
 const stackId = "a".repeat(64);
 const jwtSecret = "status-test-jwt-secret-with-at-least-32-chars";
@@ -188,7 +189,6 @@ const setup = (options: {
     const format = options.format ?? "text";
     const out = mockOutput({ format });
     const stdio = capturingStdio();
-    const processControl = mockProcessControl();
     const outputLayers =
       options.machineOutput && format !== "text"
         ? [
@@ -196,7 +196,6 @@ const setup = (options: {
               Layer.provide(stdio.layer),
             ),
             machineErrorContextLayer,
-            processControl.layer,
           ]
         : [out.layer];
     const layer = Layer.mergeAll(
@@ -250,7 +249,7 @@ const setup = (options: {
       Platform.cryptoLayer,
       runtimeInfoLayer,
     );
-    return { out, layer, stdio, processControl };
+    return { out, layer, stdio };
   }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 it.effect("text mode prints the linked block before the stack output", () =>
@@ -328,7 +327,7 @@ it.effect.each(["json", "stream-json"] as const)(
         missingStack: true,
         machineOutput: true,
       });
-      yield* stackModeStatus(flags()).pipe(withJsonErrorHandling, Effect.provide(layer));
+      yield* stackModeStatus(flags()).pipe(Effect.flip, Effect.provide(layer));
       expect(stdio.stdout).toHaveLength(1);
       const envelope = yield* Schema.decodeEffect(MachineEnvelope)(stdio.stdout[0] ?? "");
       expect(envelope.error).toMatchObject({ code: "ExperimentalStackStatusError" });

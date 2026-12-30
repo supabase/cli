@@ -52,6 +52,7 @@ import { orgsCreate, projectsCreate } from "./provisioning.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
+import { localLifecycle } from "./local-lifecycle.scenario.ts";
 import { servicesInventory } from "./services-inventory.scenario.ts";
 import { storage } from "./storage.scenario.ts";
 import type { Scenario } from "./scenario.ts";
@@ -122,6 +123,7 @@ export const scenarios: readonly Scenario[] = [
   whoami,
   storage,
   servicesInventory,
+  localLifecycle,
   {
     name: "storage-gate",
     argv: ["--output-format", "<format>", "storage"],

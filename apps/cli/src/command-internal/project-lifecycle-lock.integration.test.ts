@@ -1,3 +1,4 @@
+import { start, stop } from "../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path } from "effect";
@@ -6,9 +7,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 
 import { CommandPlatformApiFactory } from "../auth/command-platform-api-factory.service.ts";
-import { start } from "../commands/start/start.handler.ts";
 import type { StartFlags } from "../commands/start/start.command.ts";
-import { stop } from "../commands/stop/stop.handler.ts";
 import type { StopFlags } from "../commands/stop/stop.command.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";

@@ -1,3 +1,4 @@
+import { start } from "../../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, it } from "@effect/vitest";
 import {
@@ -42,7 +43,6 @@ import {
 } from "../../command-internal/global-flags.ts";
 import { DbConnection, type DbSession } from "../../command-internal/db-connection.service.ts";
 import { dockerRunLayer } from "../../command-internal/docker-run.layer.ts";
-import { start } from "./start.handler.ts";
 import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-layer.ts";
 
 const TARGET_REF = "abcdefghijklmnopqrst";

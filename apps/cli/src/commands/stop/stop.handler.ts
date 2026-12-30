@@ -4,7 +4,6 @@ import { ChildProcessSpawner } from "effect/process";
 import { emitSuccessTrailer } from "../../shared/cli/success-trailer.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { aqua } from "../../command-internal/colors.ts";
 import { DebugFlag } from "../../command-internal/global-flags.ts";
 import { cliProjectFilterValue } from "../../command-internal/docker-ids.ts";
@@ -89,14 +88,13 @@ const resolveSearchProjectIdFilter = Effect.fn("stop.resolveSearchProjectIdFilte
 export const stop = Effect.fn("stop")(function* (flags: StopFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
   // Threaded into `dockerRemoveAll` below — `--debug` gates that
   // function's `Pruned …:` stderr reports.
   const debug = yield* DebugFlag;
 
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     // A missing/non-directory `--workdir` must fail before any other validation, including the
     // `--project-id`/`--all` mutual-exclusivity check below.
     yield* validateWorkdirIsDirectory(cliSettings.workdir, fs).pipe(
@@ -173,17 +171,6 @@ export const stop = Effect.fn("stop")(function* (flags: StopFlags) {
       }),
     );
 
-    if (output.format === "text") {
-      // Written to stdout: `aqua` must target stdout's own TTY status, not stderr's; see
-      // `colors.ts`'s doc comment.
-      yield* output.raw(`Stopped ${aqua("supabase", process.stdout)} local development setup.\n`);
-    } else {
-      yield* output.success("Stopped supabase local development setup.", {
-        project_id_filter: searchProjectIdFilter,
-        backup: !deleteVolumes,
-      });
-    }
-
     // Only meaningful in text mode; json/stream-json payloads have no equivalent field for this hint.
     if (output.format === "text") {
       const remainingVolumes = yield* listVolumesByLabel(spawner, filterValue).pipe(
@@ -201,5 +188,12 @@ export const stop = Effect.fn("stop")(function* (flags: StopFlags) {
         );
       }
     }
-  }).pipe(Effect.scoped, Effect.ensuring(telemetryState.flush));
+    return {
+      output: {
+        project_id_filter: searchProjectIdFilter,
+        backup: !deleteVolumes,
+        message: "Stopped supabase local development setup.",
+      },
+    };
+  }).pipe(Effect.scoped);
 });
