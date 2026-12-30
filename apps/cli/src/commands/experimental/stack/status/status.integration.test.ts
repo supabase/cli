@@ -1148,8 +1148,10 @@ it.effect("keeps status usable with malformed project configuration", () =>
       outputFormat: "json",
     });
     yield* run.effect;
-    expect(run.out.stdoutText.trim().split("\n")).toHaveLength(1);
-    expect(run.out.messages.find((message) => message.type === "success")?.data).toMatchObject({
+    const result = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+      run.out.stdoutText,
+    );
+    expect(result).toMatchObject({
       owner: "reachable",
       config_drift: { status: "unavailable" },
     });

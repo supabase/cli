@@ -124,7 +124,10 @@ export const startDelivery = {
         );
         yield* ux.writeStdout(() => renderStatusPretty(result.output, result.names));
         if (!result.alreadyRunning) yield* ux.writeStderr(startSecurityNotice, textOnly);
-        if (result.nudge !== undefined) yield* ux.writeStderrLine(result.nudge, textOnly);
+        if (result.nudge !== undefined) {
+          yield* ux.writeStderrLine(result.nudge.message, textOnly);
+          yield* result.nudge.markShown;
+        }
       }),
   },
 };

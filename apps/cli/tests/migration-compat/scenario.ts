@@ -187,7 +187,7 @@ esac
         env: {
           PATH: home,
           ...(testCase.runningDatabase
-            ? { DOCKER_HOST: "unix:///missing-lifecycle-fixture.sock" }
+            ? { DOCKER_HOST: `unix://${join(home, "docker.sock")}` }
             : {}),
           HOME: home,
           TMPDIR: home,

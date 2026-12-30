@@ -1678,7 +1678,15 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // Reuse the exact keys baked into the containers during bring-up in every format.
     const { values: statusValues, names } = yield* buildStatusValues(statusExcluded, values);
     const nudge = healthFailureIgnored ? undefined : yield* prepareStartStackNudge(configFile);
-    if (nudge !== undefined && output.format !== "text") yield* output.info(nudge);
-    return { output: { ...statusValues, message: "" }, names, alreadyRunning: false, nudge };
+    if (nudge !== undefined && output.format !== "text") {
+      yield* output.info(nudge.message);
+      yield* nudge.markShown;
+    }
+    return {
+      output: { ...statusValues, message: "" },
+      names,
+      alreadyRunning: false,
+      nudge: output.format === "text" ? nudge : undefined,
+    };
   }).pipe(Effect.scoped);
 });

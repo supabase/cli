@@ -71,8 +71,7 @@ const nudgeAudience = Effect.gen(function* () {
 });
 
 /**
- * Prepares the stack nudge at most once every 7 days. The throttle state is best-effort: any read or
- * write failure is swallowed so it can never fail `start`.
+ * Throttle for 7 days only after the nudge write completes. State reads and writes are best-effort.
  */
 export const prepareStartStackNudge = Effect.fn("StackNudge.maybeShowStart")(function* (
   configFile: ConfigFileRef,
@@ -101,15 +100,22 @@ export const prepareStartStackNudge = Effect.fn("StackNudge.maybeShowStart")(fun
     audience === "agent"
       ? `${startStackNudgeMessage(configFile)}\n${startAgentAskLine(configFile)}`
       : startStackNudgeMessage(configFile);
-  // Write-then-rename so a symlink planted at the state path is replaced, never followed.
-  const tmpPath = `${statePath}.tmp.${yield* (yield* SecureRandom.SecureRandom).uuidV4()}`;
-  yield* Effect.gen(function* () {
-    const encoded = yield* Schema.encodeEffect(NudgeState)({ lastShownAt: now });
+  const random = yield* SecureRandom.SecureRandom;
+  const markShown = Effect.gen(function* () {
+    // Write-then-rename so a symlink planted at the state path is replaced, never followed.
+    const tmpPath = `${statePath}.tmp.${yield* random.uuidV4()}`;
+    const encoded = yield* Schema.encodeEffect(NudgeState)({
+      lastShownAt: yield* Clock.currentTimeMillis,
+    });
     yield* fs.makeDirectory(settings.supabaseHome, { recursive: true, mode: 0o700 });
-    yield* fs.writeFileString(tmpPath, encoded, { mode: 0o600 });
-    yield* fs.rename(tmpPath, statePath);
-  }).pipe(Effect.ensuring(fs.remove(tmpPath, { force: true }).pipe(Effect.ignore)), Effect.ignore);
-  return message;
+    yield* fs
+      .writeFileString(tmpPath, encoded, { mode: 0o600 })
+      .pipe(
+        Effect.andThen(fs.rename(tmpPath, statePath)),
+        Effect.ensuring(fs.remove(tmpPath, { force: true }).pipe(Effect.ignore)),
+      );
+  }).pipe(Effect.ignore);
+  return { message, markShown };
 });
 
 /** Shows the `init` nudge or confirmation to a human at a terminal or an agent. */
