@@ -22,7 +22,11 @@ import {
 } from "../notebooks.errors.ts";
 import { HostedMutationDeclinedError } from "../../../command-internal/hosted-consent/hosted-consent.errors.ts";
 import { notebookCreate, notebookRead, notebooksList } from "../notebooks.shared.ts";
-import { notebooksPushHandler as notebooksPush } from "./push.command.ts";
+import {
+  decodeNotebookResult,
+  notebooksPushHandler as notebooksPush,
+} from "../../../../tests/helpers/notebooks-execution.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { notebooksPush as notebooksPushCore } from "./push.handler.ts";
 import type { NotebooksPushFlags } from "./push.command.ts";
 
@@ -271,12 +275,12 @@ describe("notebooks push", () => {
       expect(out.promptSelectCalls).toHaveLength(0);
       expect(http.routeKeys).toEqual([`GET ${notebooksRoute()}`]);
       assertPermissionDrift({ command: "notebooks push", requests: http.driftRequests });
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          data: expect.objectContaining({ created: [], updated: [], deleted: [] }),
-        }),
-      );
+      expect(yield* decodeNotebookResult(out.stdoutText)).toMatchObject({
+        created: [],
+        updated: [],
+        deleted: [],
+        message: "",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -494,7 +498,7 @@ describeHostedConsent("notebooks push", {
         notebookName: Option.none(),
         remote: Option.some({ _tag: "Ref", ref: VALID_REF }),
         projectRef: Option.none(),
-      }).pipe(Effect.provide(http.layer)),
+      }).pipe(Effect.provide([http.layer, commandProjectLayer])),
       mutations: () => http.requests.filter((request) => request.method !== "GET").length,
     };
   },

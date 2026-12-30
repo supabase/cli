@@ -67,6 +67,23 @@ const aliasedCheckPolicy = Effect.fnUntraced(function* (checker: Checker, ref: t
   return undefined;
 });
 
+// Commands with parent flags merge them before passing a declaration to the executor.
+// Only its handler counts, not a check in a presentation hook or other property.
+const executorHandler = Effect.fnUntraced(function* (checker: Checker, ref: ts.Node) {
+  const decl = yield* declaration(checker, ref);
+  if (
+    !decl ||
+    !ts.isVariableDeclaration(decl) ||
+    !decl.initializer ||
+    !ts.isObjectLiteralExpression(decl.initializer)
+  )
+    return undefined;
+  for (const prop of decl.initializer.properties) {
+    if (ts.isPropertyAssignment(prop) && prop.name.getText() === "handler") return prop.initializer;
+  }
+  return undefined;
+});
+
 function checksIn(
   handler: ts.Node,
   checker: Checker,
@@ -88,11 +105,20 @@ function checksIn(
           if (key) checks.add(key);
         }
       }
-      if (followHandler && ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-        const decl = yield* declaration(checker, node.expression);
-        if (decl?.getSourceFile().fileName.endsWith(".handler.ts"))
-          yield* checksIn(decl, checker, checks, false);
+      if (!followHandler || !ts.isCallExpression(node)) continue;
+      const ref =
+        node.expression.getText() === "executor.run" && node.arguments[0]
+          ? yield* executorHandler(checker, node.arguments[0])
+          : node.expression;
+      if (!ref) continue;
+      if (ts.isArrowFunction(ref)) {
+        yield* checksIn(ref, checker, checks, true);
+        continue;
       }
+      if (!ts.isIdentifier(ref)) continue;
+      const decl = yield* declaration(checker, ref);
+      if (decl?.getSourceFile().fileName.endsWith(".handler.ts"))
+        yield* checksIn(decl, checker, checks, false);
     }
   });
 }

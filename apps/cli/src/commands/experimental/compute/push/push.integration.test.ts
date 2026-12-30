@@ -17,7 +17,7 @@ import { describeComputeTargetSelection } from "../../../../../tests/helpers/com
 import { assertPermissionDrift } from "../../../../../tests/helpers/permission-drift.ts";
 import { projectResponse } from "../../../../../tests/helpers/permission-real-layers.ts";
 import { ProjectRefNotLinkedError } from "../../../../config/project-ref.errors.ts";
-import { ComputeEnvNotSupportedError } from "../compute.errors.ts";
+import { ComputeEnvNotSupportedError } from "../../../../shared/compute/compute-command.errors.ts";
 import {
   NoComputeToDeployError,
   UnknownComputeExposureError,

@@ -17,7 +17,13 @@ import {
   describeDbTargetSelection,
 } from "../../../../tests/helpers/db-target-selection.ts";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
-import { mockOutput, mockStdin, mockTty } from "../../../../tests/helpers/mocks.ts";
+import {
+  mockAnalytics,
+  mockProcessControl,
+  mockOutput,
+  mockStdin,
+  mockTty,
+} from "../../../../tests/helpers/mocks.ts";
 import { branchListApi } from "../../../../tests/helpers/remote-selection.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import {
@@ -60,9 +66,25 @@ import {
   type PgConnInput,
   type DbSession,
 } from "../../../command-internal/db-connection.service.ts";
-import { dbPush } from "./push.handler.ts";
-import type { DbPushFlags } from "./push.command.ts";
+import { dbPushDeclaration, type DbPushFlags } from "./push.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { DbPushApplyError } from "./push.errors.ts";
+
+const dbPush = (flags: DbPushFlags) =>
+  CommandExecutor.use((executor) => executor.run(dbPushDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["db", "push"]).pipe(Layer.provide(Platform.cryptoLayer)),
+      mockAnalytics().layer,
+      mockProcessControl().layer,
+    ]),
+  );
 
 const LIST_MIGRATIONS =
   "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version";
@@ -113,6 +135,8 @@ function mockResolver(
 }
 
 function mockConnection(opts: {
+  interruptHistoryRead?: boolean;
+  onRelease?: () => void;
   remoteMigrations?: ReadonlyArray<string>;
   remoteSeeds?: Readonly<Record<string, string>>;
   vaultRows?: ReadonlyArray<{ id: string; name: string }>;
@@ -145,6 +169,7 @@ function mockConnection(opts: {
           Effect.suspend((): Effect.Effect<ReadonlyArray<Record<string, unknown>>, DbExecError> => {
             queries.push({ sql, params });
             if (sql === LIST_MIGRATIONS) {
+              if (opts.interruptHistoryRead) return Effect.interrupt;
               return Effect.succeed((opts.remoteMigrations ?? []).map((version) => ({ version })));
             }
             if (sql === SELECT_SEEDS) {
@@ -169,7 +194,9 @@ function mockConnection(opts: {
         // `exec`/`query` so this suite's recordings and failure injection still apply.
         execBatch: (statements) => sequentialExecBatch(session)(statements),
       };
-      return Effect.succeed(session);
+      return Effect.addFinalizer(() => Effect.sync(() => opts.onRelease?.())).pipe(
+        Effect.as(session),
+      );
     },
   });
   return {
@@ -197,6 +224,8 @@ function setup(
     isLocal?: boolean;
     projectRef?: string;
     linkedFails?: boolean;
+    interruptHistoryRead?: boolean;
+    onRelease?: () => void;
     remoteMigrations?: ReadonlyArray<string>;
     remoteSeeds?: Readonly<Record<string, string>>;
     vaultRows?: ReadonlyArray<{ id: string; name: string }>;
@@ -357,12 +386,37 @@ describe("db push", () => {
   );
 
   it.effect("emits a json result for an up-to-date run", () => {
-    const { layer, out } = setup(tmp.current, { toml: 'project_id = "test"\n', format: "json" });
+    const released: string[] = [];
+    const { layer, out } = setup(tmp.current, {
+      toml: 'project_id = "test"\n',
+      format: "json",
+      onRelease: () => released.push(out.stdoutText),
+    });
     return Effect.gen(function* () {
       yield* dbPush(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["upToDate"]).toBe(true);
-      expect(success?.data?.["migrations"]).toEqual([]);
+      expect(released).toEqual([""]);
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        upToDate: true,
+        migrations: [],
+        message: "Local database is up to date.",
+      });
+    });
+  });
+
+  it.effect("releases the session without a terminal record on interruption", () => {
+    const onRelease = vi.fn();
+    const { layer, out } = setup(tmp.current, {
+      toml: 'project_id = "test"\n',
+      format: "json",
+      interruptHistoryRead: true,
+      onRelease,
+    });
+    return Effect.gen(function* () {
+      const exit = yield* dbPush(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(onRelease).toHaveBeenCalledTimes(1);
+      expect(out.stdoutText).toBe("");
+      expect(out.failures).toEqual([]);
     });
   });
 
@@ -745,7 +799,10 @@ describe("db push", () => {
       return Effect.gen(function* () {
         yield* dbPush(linked).pipe(Effect.provide(layer));
         expect(out.promptConfirmCalls).toEqual([]);
-        expect(out.messages.find((m) => m.type === "success")?.data?.["upToDate"]).toBe(true);
+        expect(JSON.parse(out.stdoutText)).toMatchObject({
+          upToDate: true,
+          message: "Remote database is up to date.",
+        });
       });
     });
 
@@ -858,10 +915,11 @@ describe("db push", () => {
       yield* dbPush({ ...DEFAULT_FLAGS, includeSeed: Option.some(true) }).pipe(
         Effect.provide(layer),
       );
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["upToDate"]).toBe(false);
-      expect(success?.data?.["migrations"]).toEqual(["20240101000000_test.sql"]);
-      expect(success?.data?.["seeds"]).toEqual(["supabase/seed.sql"]);
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        upToDate: false,
+        migrations: ["20240101000000_test.sql"],
+        seeds: ["supabase/seed.sql"],
+      });
     });
   });
 
@@ -1349,8 +1407,7 @@ describe("db push", () => {
       expect(out.stderrText).toContain("Confirmed by --yes: Apply 1 migration");
       expect(linkedCache.cached).toBe(true);
       expect(linkedCache.cachedRef).toBe(VALID_REF);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["migrations"]).toEqual(["20240101000000_test.sql"]);
+      expect(JSON.parse(out.stdoutText)).toMatchObject({ migrations: ["20240101000000_test.sql"] });
     });
   });
 

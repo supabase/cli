@@ -1,4 +1,4 @@
-import { Clock, Effect, FileSystem, Option, Path, Predicate, Ref } from "effect";
+import { Clock, Effect, FileSystem, Option, Path, Predicate } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import {
@@ -15,7 +15,7 @@ import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
-import { aqua, yellow } from "../../../command-internal/colors.ts";
+import { aqua } from "../../../command-internal/colors.ts";
 import { startLocalStackSuggestion } from "../../../command-internal/connect-errors.ts";
 import {
   readDbConfig,
@@ -70,8 +70,7 @@ import {
   removeShadowDatabase,
   shadowRunInputFromLocalContainerInputs,
 } from "../../../command-internal/db-bootstrap/shadow-database.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { CommandProject } from "../../../command-internal/command-project.service.ts";
 import {
   resolveDiffEngine,
   schemaPathsTransitionWarning,
@@ -144,8 +143,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
   const resolver = yield* DbConfigResolver;
   const pgDelta = yield* PgDeltaEngine;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
-  const linkedProjectCache = yield* LinkedProjectCache;
+  const project = yield* CommandProject;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runtimeInfo = yield* RuntimeInfo;
@@ -154,11 +152,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
   const stackApi = yield* Effect.serviceOption(StackApi);
   const configValues = yield* CliConfigValues;
 
-  // Resolved linked ref, captured so the post-run finalizer caches the project
-  // (GET /v1/projects/{ref}).
-  const linkedRefForCache = yield* Ref.make(Option.none<string>());
-
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     // The engine flags (`use-migra use-pgadmin use-pg-delta`) are a mutually exclusive group;
     // "set" means the flag was explicitly passed (`Option.isSome`). `use-pg-schema` is rejected
     // unconditionally above, so it never reaches `engineSet`.
@@ -278,7 +272,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         const target = yield* hostedTarget(remote);
         const existing = hostedEndpoints.get(target.ref);
         if (existing !== undefined) return existing;
-        yield* Ref.set(linkedRefForCache, Option.some(target.ref));
+        yield* project.register(target.ref);
         mergedLinkedRef ??= target.ref;
         // Loaded before the temp-role mint, so a config error surfaces before that side effect.
         yield* loadCfg();
@@ -457,27 +451,25 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         yield* fs
           .writeFileString(target, result.sql)
           .pipe(Effect.mapError((cause) => new DbDiffWriteError({ message: cause.message })));
-        if (output.format !== "text") {
-          yield* output.success("Diff written.", {
+        return {
+          output: {
             diff: result.sql,
             file: target,
             schemas: flags.schema,
             engine: "pg-delta",
-          });
-        }
-        return;
+            message: "Diff written.",
+          },
+        };
       }
-      if (output.format !== "text") {
-        yield* output.success("Diff generated.", {
+      return {
+        output: {
           diff: result.sql,
           file: null,
           schemas: flags.schema,
           engine: "pg-delta",
-        });
-        return;
-      }
-      yield* output.raw(result.sql);
-      return;
+          message: "Diff generated.",
+        },
+      };
     }
 
     const usePgAdmin = Option.getOrElse(flags.usePgAdmin, () => false);
@@ -492,7 +484,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
     if (linkedRef !== undefined) {
       // Cached the moment the ref is known, not after `cfg`/`localInputs` below (both
       // fallible) resolve, so the project cache is still written even if a later step fails.
-      yield* Ref.set(linkedRefForCache, Option.some(linkedRef));
+      yield* project.register(linkedRef);
     }
     const cfg = yield* readDbConfig(fs, path, cliSettings.workdir, linkedRef);
     if (cfg.appliedRemote !== undefined) {
@@ -858,20 +850,10 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         writtenFiles.push(migrationPath);
       }
       yield* output.raw(`${warnDiff}\n`, "stderr");
-    } else if (output.format === "text") {
-      yield* output.raw(`${out}\n`);
     }
-    if (drops.length > 0) {
-      yield* output.raw(
-        diffResult.hazards === undefined
-          ? "Found drop statements in schema diff. Please double check if these are expected:\n"
-          : "Found destructive changes in schema diff. Please double check if these are expected:\n",
-        "stderr",
-      );
-      yield* output.raw(`${yellow(drops.join("\n"))}\n`, "stderr");
-    }
-    if (output.format !== "text") {
-      yield* output.success("Diff complete.", {
+    return {
+      hookData: { hasHazards: diffResult.hazards !== undefined },
+      output: {
         diff: out,
         // `file` keeps the first written path for released consumers that read the string field
         // (null when nothing was written); `files` lists every written migration path in write
@@ -884,19 +866,8 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         ...(ignoredDeclarativeAdvisory === undefined
           ? {}
           : { advisories: [ignoredDeclarativeAdvisory] }),
-      });
-    }
-  }).pipe(
-    Effect.ensuring(
-      Ref.get(linkedRefForCache).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (ref) => linkedProjectCache.cache(ref),
-          }),
-        ),
-      ),
-    ),
-    Effect.ensuring(telemetryState.flush),
-  );
+        message: "Diff complete.",
+      },
+    };
+  });
 });

@@ -22,7 +22,7 @@ import {
   ComputeRouteNotFoundError,
   ComputeUnavailableError,
 } from "../../../../shared/compute/compute.errors.ts";
-import { ComputeEnvNotSupportedError } from "../compute.errors.ts";
+import { ComputeEnvNotSupportedError } from "../../../../shared/compute/compute-command.errors.ts";
 import { computeStatus } from "./status.handler.ts";
 
 const CONFIG = `project_id = "demo"\n\n[compute.api]\nruntime = "node"\nsize = "2gb"\n`;

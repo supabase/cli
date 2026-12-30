@@ -17,7 +17,7 @@ import {
   DbPushMissingRemoteError,
   DbPushRolesError,
 } from "../commands/db/push/push.errors.ts";
-import { aqua, bold } from "./colors.ts";
+import { bold } from "./colors.ts";
 import { configFileName } from "./config-advice.ts";
 import type { DbConfigValues } from "./db-config.read.ts";
 import { DbConnection, type PgConnInput } from "./db-connection.service.ts";
@@ -81,11 +81,6 @@ export interface DbPushCoreInput {
   readonly toml: DbConfigValues;
   /** Consent the caller already obtained; `None` asks once after the plan (never for local). */
   readonly preapproved: Option.Option<HostedMutationConsent>;
-  /**
-   * Standalone `db push` emits a `--output-format` json/stream-json success result for its own
-   * invocation; `bootstrap` suppresses it since it emits its own top-level result instead.
-   */
-  readonly emitStructuredResult: boolean;
   /** Optional connect-only retry policy used by bootstrap; migration pushes are never replayed. */
   readonly connectRetry?: Schedule.Schedule<unknown, DbConnectError>;
 }
@@ -110,7 +105,6 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
     dnsResolver,
     toml,
     preapproved,
-    emitStructuredResult,
     seed,
     connectRetry,
   } = input;
@@ -123,9 +117,7 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
     yield* output.raw("DRY RUN: migrations will *not* be pushed to the database.\n", "stderr");
   }
 
-  const statusTarget = isLocal ? "Local database" : "Remote database";
-
-  yield* Effect.scoped(
+  return yield* Effect.scoped(
     Effect.gen(function* () {
       const connect = dbConn.connect(conn, { isLocal, dnsResolver });
       const session = yield* connectRetry === undefined
@@ -198,18 +190,7 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
       });
 
       if (pending.length === 0 && seeds.length === 0 && globals.length === 0) {
-        if (output.format === "text") {
-          yield* output.raw(`${statusTarget} is up to date.\n`);
-        } else if (emitStructuredResult) {
-          yield* output.success(`${statusTarget} is up to date.`, {
-            upToDate: true,
-            dryRun,
-            migrations: [],
-            seeds: [],
-            roles: [],
-          });
-        }
-        return;
+        return { upToDate: true, dryRun, migrations: [], seeds: [], roles: [] };
       }
 
       if (dryRun) {
@@ -283,17 +264,13 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
         }
       }
 
-      if (output.format === "text") {
-        yield* output.raw(`Finished ${aqua("supabase db push")}.\n`);
-      } else if (emitStructuredResult) {
-        yield* output.success("Finished supabase db push.", {
-          upToDate: false,
-          dryRun,
-          migrations: pending.map((p) => path.basename(p)),
-          seeds: seeds.map((s) => s.path),
-          roles: globals,
-        });
-      }
+      return {
+        upToDate: false,
+        dryRun,
+        migrations: pending.map((p) => path.basename(p)),
+        seeds: seeds.map((s) => s.path),
+        roles: globals,
+      };
     }),
   );
 });
