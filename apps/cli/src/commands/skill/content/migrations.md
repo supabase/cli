@@ -40,7 +40,7 @@ If the declarative schema directory holds `.sql` files, read "Declarative schema
 - `supabase db diff -f "$MIGRATION_NAME"` saves the complete diff as a new migration. The value is a name, not a path, and `-f` does not filter objects. It can write more than one file; JSON output lists every path in `files`. With no changes it prints `No schema changes found` and writes nothing.
 - `db diff --remote="$PROJECT_REF"` previews hosted-only schema changes; it only reads the hosted database, so it needs no approval. Do not capture them with `db diff -f --remote`: that migration is not recorded in the remote history, so the next push reruns it on the hosted database. Use `db pull` (see the history section).
 - Read every generated file. Tell the user about any CLI warning on drop or destructive statements.
-- After `db diff -f` on the local database, the local database already has these changes, so `migration up` would likely fail. Check the migration with `supabase db reset`, only after the user confirms local data can be discarded.
+- `db diff -f` also marks the migration applied in the local database, so `migration up` skips it, unless an older local migration is unapplied. Check the migration with `supabase db reset`, only after the user confirms local data can be discarded.
 - Enable row level security on every new table in an exposed schema, and tell the user it needs policies: with RLS on and no policies, `anon` and `authenticated` get no access.
 - After a schema change, ask whether to regenerate types with `supabase gen types`.
 - If `db diff` fails, show the error to the user; do not switch diff engines.
