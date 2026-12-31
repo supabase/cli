@@ -79,6 +79,7 @@ import {
   remoteOperandCapacity,
   type RemoteArgvLeaf,
 } from "./remote-argv.ts";
+import { isSqlStartingWithComment, moveSqlBehindDoubleDash } from "./sql-operand-argv.ts";
 import { commandInternals } from "../../docs/docs-introspection.ts";
 import { SuccessTrailer, successTrailerLayer } from "./success-trailer.ts";
 import { TerminalResponse } from "./terminal-response.service.ts";
@@ -222,6 +223,8 @@ function valueTakingFlagTokenPredicateForArgv(
   return (token) => isGlobalValueFlagToken(token) || leafPredicate(token);
 }
 
+const isDbQuery = (path: ReadonlyArray<string>): boolean => path[1] === "db" && path[2] === "query";
+
 /** How the resolved command reads operands; `undefined` unless `--remote` is given and accepted. */
 export function remoteArgvLeafFor(
   rootCommand: Command.Command.Any,
@@ -242,12 +245,26 @@ export function remoteArgvLeafFor(
         shortClusterConsumesNextToken(token, isValueTakingToken)
       );
     },
+    ...(isDbQuery(path) && { isDashedOperand: isSqlStartingWithComment }),
   };
 }
 
+/** `args` with `db query`'s SQL moved behind `--` when it starts with a comment. */
+function moveDbQuerySql(
+  rootCommand: Command.Command.Any,
+  args: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const path = resolvedCommandPathForArgv(rootCommand, extractCommandPath(args));
+  if (isDbQuery(path)) {
+    return moveSqlBehindDoubleDash(args, valueTakingFlagTokenPredicateForArgv(rootCommand, args));
+  }
+  return args;
+}
+
 /**
- * `rawArgs` with a bare `--remote <word>` joined to `--remote=<word>` wherever the command's
- * operands leave no other reading, plus the word a bare `--remote` is still followed by and
+ * `rawArgs` with `db query`'s SQL moved behind `--` when it starts with a comment, and a bare
+ * `--remote <word>` joined to `--remote=<word>` wherever the command's operands leave no other
+ * reading, plus the word a bare `--remote` is still followed by and
  * whether `--remote` is given more than once with different values.
  */
 export function prepareCliArgs(
@@ -255,10 +272,10 @@ export function prepareCliArgs(
   rawArgs: ReadonlyArray<string>,
 ): CliArgsShape {
   const leaf = remoteArgvLeafFor(rootCommand, rawArgs);
-  if (leaf === undefined) return { args: rawArgs };
+  if (leaf === undefined) return { args: moveDbQuerySql(rootCommand, rawArgs) };
   const args = joinRemoteOperands(rawArgs, leaf);
   return {
-    args,
+    args: moveDbQuerySql(rootCommand, args),
     bareRemoteOperand: bareRemoteOperand(args, leaf),
     remoteConflict: hasConflictingRemotes(args, leaf),
   };
