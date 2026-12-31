@@ -249,6 +249,10 @@
           "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
         },
         {
+          "name": "reveal",
+          "description": "Show the database password in the --dry-run script instead of masking it."
+        },
+        {
           "name": "role-only",
           "description": "Dumps only cluster roles.",
           "hints": {

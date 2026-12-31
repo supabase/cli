@@ -29,6 +29,7 @@ import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
+import { encryption } from "./encryption.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import {
@@ -349,6 +350,20 @@ for (const scenario of scenarios) {
             expect(historical).toBe(
               normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
             );
+          } else if (
+            scenario === encryption &&
+            testCase.name === `get-root-key/${testCase.format}/ok`
+          ) {
+            // See README.md's approved `encryption get-root-key` difference. Only the key is masked.
+            const key = "synthetic-fixture-key";
+            const historical = normalizeStdout(
+              testCase.format,
+              expected.stdout,
+              testCase.jsonSequence,
+            );
+            const current = normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence);
+            expect(historical).toContain(key);
+            expect(current).toBe(historical.replace(key, "******"));
           } else {
             expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
               normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),

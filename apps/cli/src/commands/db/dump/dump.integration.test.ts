@@ -545,6 +545,7 @@ const REMOTE_LINKED: DbDumpFlags["remote"] = Option.some({ _tag: "Linked" });
 
 const flags = (over: Partial<DbDumpFlags> = {}): DbDumpFlags => ({
   dryRun: over.dryRun ?? false,
+  reveal: over.reveal ?? false,
   dataOnly: over.dataOnly ?? Option.none(),
   useCopy: over.useCopy ?? false,
   exclude: over.exclude ?? [],
@@ -759,6 +760,37 @@ describe("db dump integration", () => {
       expect(out.stderrText).toContain("DRY RUN: *only* printing the pg_dump script to console.");
       expect(out.stderrText).not.toContain("Dumped schema to");
       expect(docker.lastOpts).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("masks the database password in the --dry-run script", () => {
+    const { layer, out } = setup({
+      isLocal: true,
+      conn: { ...LOCAL_CONN, password: "dry-run-password" },
+    });
+    return Effect.gen(function* () {
+      yield* dbDump(flags({ dryRun: true }));
+      expect(out.stdoutText).toContain('export PGPASSWORD="******"');
+      expect(out.stdoutText).not.toContain("dry-run-password");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("prints the database password in the --dry-run script with --reveal", () => {
+    const { layer, out } = setup({
+      isLocal: true,
+      conn: { ...LOCAL_CONN, password: "dry-run-password" },
+    });
+    return Effect.gen(function* () {
+      yield* dbDump(flags({ dryRun: true, reveal: true }));
+      expect(out.stdoutText).toContain('export PGPASSWORD="dry-run-password"');
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps an empty database password empty in the --dry-run script", () => {
+    const { layer, out } = setup({ isLocal: true, conn: { ...LOCAL_CONN, password: "" } });
+    return Effect.gen(function* () {
+      yield* dbDump(flags({ dryRun: true }));
+      expect(out.stdoutText).toContain('export PGPASSWORD=""');
     }).pipe(Effect.provide(layer));
   });
 

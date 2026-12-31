@@ -49,6 +49,12 @@ const DETAIL: BranchDetail = {
   jwt_secret: "jwt-secret",
 };
 
+const DETAIL_WITH_SECRETS: BranchDetail = {
+  ...DETAIL,
+  db_pass: "branch-db-password",
+  jwt_secret: "branch-jwt-secret",
+};
+
 const DETAIL_MASKED: BranchDetail = {
   ref: BRANCH_REF,
   region: "us-east-1",
@@ -213,6 +219,7 @@ const baseFlags: BranchesGetFlags = {
   name: Option.none(),
   remote: Option.none(),
   projectRef: Option.none(),
+  reveal: false,
 };
 
 describe("branches get integration", () => {
@@ -258,7 +265,12 @@ describe("branches get integration", () => {
       expect(yield* decodeJson(yield* fs.readFileString(cachePath))).toMatchObject({
         ref: VALID_REF,
       });
-      assertPermissionDrift({ command: "branches get", requests: api.requests, exact: true });
+      assertPermissionDrift({
+        command: "branches get",
+        activeFlags: { reveal: false },
+        requests: api.requests,
+        exact: true,
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -283,7 +295,12 @@ describe("branches get integration", () => {
         api.requests.some((r) => r.url.includes(`/v1/projects/${VALID_REF}/branches/feat-x`)),
       ).toBe(true);
       expect(api.requests.some((r) => r.url.includes(`/v1/branches/${BRANCH_UUID}`))).toBe(true);
-      assertPermissionDrift({ command: "branches get", requests: api.requests, exact: true });
+      assertPermissionDrift({
+        command: "branches get",
+        activeFlags: { reveal: false },
+        requests: api.requests,
+        exact: true,
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -295,7 +312,12 @@ describe("branches get integration", () => {
       expect(out.stdoutText).toContain("******");
       expect(out.stdoutText).toContain("ACTIVE_HEALTHY");
       expect(requested(api)).toEqual([DETAIL_REQUEST]);
-      assertPermissionDrift({ command: "branches get", requests: api.requests, exact: true });
+      assertPermissionDrift({
+        command: "branches get",
+        activeFlags: { reveal: false },
+        requests: api.requests,
+        exact: true,
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -307,7 +329,7 @@ describe("branches get integration", () => {
       expect(requested(api)).toEqual([DETAIL_REQUEST]);
       assertPermissionDrift({
         command: "branches get",
-        activeFlags: { output: "pretty" },
+        activeFlags: { output: "pretty", reveal: false },
         requests: api.requests,
         exact: true,
       });
@@ -321,7 +343,7 @@ describe("branches get integration", () => {
       expect(requested(api)).toEqual([DETAIL_REQUEST, API_KEYS_REQUEST, POOLER_REQUEST]);
       assertPermissionDrift({
         command: "branches get",
-        activeFlags: { "output-format": "json" },
+        activeFlags: { "output-format": "json", reveal: false },
         requests: api.requests,
         exact: true,
       });
@@ -355,7 +377,7 @@ describe("branches get integration", () => {
       const success = out.messages.find((m) => m.type === "success");
       expect(success?.data).toMatchObject({
         SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
-        SUPABASE_DEFAULT_KEY: "sb_secret_test",
+        SUPABASE_DEFAULT_KEY: "******",
       });
     }).pipe(Effect.provide(layer));
   });
@@ -376,7 +398,7 @@ describe("branches get integration", () => {
         yield* branchesGet({ ...baseFlags, name: Option.some(BRANCH_UUID) });
         assertPermissionDrift({
           command: "branches get",
-          activeFlags: { output: "toml" },
+          activeFlags: { output: "toml", reveal: false },
           requests: api.requests,
           exact: true,
         });
@@ -396,7 +418,7 @@ describe("branches get integration", () => {
       expect(requested(api)).toEqual([DETAIL_REQUEST, API_KEYS_REQUEST, POOLER_REQUEST]);
       assertPermissionDrift({
         command: "branches get",
-        activeFlags: { output: "env" },
+        activeFlags: { output: "env", reveal: false },
         requests: api.requests,
         exact: true,
       });
@@ -410,16 +432,85 @@ describe("branches get integration", () => {
       expect(requested(api)).toEqual([DETAIL_REQUEST, API_KEYS_REQUEST, POOLER_REQUEST]);
       expect(yield* decodeJson(out.stdoutText)).toMatchObject({
         SUPABASE_ANON_KEY: "anon-key",
-        SUPABASE_SERVICE_ROLE_KEY: "sr-key",
+        SUPABASE_SERVICE_ROLE_KEY: "******",
       });
       assertPermissionDrift({
         command: "branches get",
-        activeFlags: { output: "table" },
+        activeFlags: { output: "table", reveal: false },
         requests: api.requests,
         exact: true,
       });
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect("masks the database password and JWT secret in the pretty table", () => {
+    const { layer, out } = setup({ detailBody: DETAIL_WITH_SECRETS });
+    return Effect.gen(function* () {
+      yield* branchesGet({ ...baseFlags, name: Option.some(BRANCH_UUID) });
+      expect(out.stdoutText).toContain("******");
+      expect(out.stdoutText).not.toContain("branch-db-password");
+      expect(out.stdoutText).not.toContain("branch-jwt-secret");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("shows the database password and JWT secret in the pretty table with --reveal", () => {
+    const { layer, out } = setup({ detailBody: DETAIL_WITH_SECRETS });
+    return Effect.gen(function* () {
+      yield* branchesGet({ ...baseFlags, name: Option.some(BRANCH_UUID), reveal: true });
+      expect(out.stdoutText).toContain("branch-db-password");
+      expect(out.stdoutText).toContain("branch-jwt-secret");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("masks every secret in the standard-env map", () => {
+    const { layer, out, api } = setup({ format: "json", detailBody: DETAIL_WITH_SECRETS });
+    return Effect.gen(function* () {
+      yield* branchesGet({ ...baseFlags, name: Option.some(BRANCH_UUID) });
+      const success = out.messages.find((m) => m.type === "success");
+      expect(success?.data).toEqual({
+        POSTGRES_URL:
+          "postgresql://postgres.cccccccccccccccccccc:******@aws-0-us-east-1.pooler.supabase.com:6543/postgres?connect_timeout=10",
+        POSTGRES_URL_NON_POOLING:
+          "postgresql://postgres:******@db.cccccccccccccccccccc.supabase.co:5432/postgres?connect_timeout=10",
+        SUPABASE_URL: "https://cccccccccccccccccccc.supabase.co",
+        SUPABASE_JWT_SECRET: "******",
+        SUPABASE_ANON_KEY: "anon-key",
+        SUPABASE_SERVICE_ROLE_KEY: "******",
+      });
+      expect(api.requests[1]?.urlWithParams).toBe(`${API}/v1/projects/${BRANCH_REF}/api-keys`);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "reveals every secret in the standard-env map and requests revealed keys with --reveal",
+    () => {
+      const { layer, out, api } = setup({ format: "json", detailBody: DETAIL_WITH_SECRETS });
+      return Effect.gen(function* () {
+        yield* branchesGet({ ...baseFlags, name: Option.some(BRANCH_UUID), reveal: true });
+        const success = out.messages.find((m) => m.type === "success");
+        expect(success?.data).toEqual({
+          POSTGRES_URL:
+            "postgresql://postgres.cccccccccccccccccccc:branch-db-password@aws-0-us-east-1.pooler.supabase.com:6543/postgres?connect_timeout=10",
+          POSTGRES_URL_NON_POOLING:
+            "postgresql://postgres:branch-db-password@db.cccccccccccccccccccc.supabase.co:5432/postgres?connect_timeout=10",
+          SUPABASE_URL: "https://cccccccccccccccccccc.supabase.co",
+          SUPABASE_JWT_SECRET: "branch-jwt-secret",
+          SUPABASE_ANON_KEY: "anon-key",
+          SUPABASE_SERVICE_ROLE_KEY: "sr-key",
+        });
+        expect(requested(api)).toEqual([DETAIL_REQUEST, API_KEYS_REQUEST, POOLER_REQUEST]);
+        expect(api.requests[1]?.urlWithParams).toBe(
+          `${API}/v1/projects/${BRANCH_REF}/api-keys?reveal=true`,
+        );
+        assertPermissionDrift({
+          command: "branches get",
+          activeFlags: { "output-format": "json", reveal: true },
+          requests: api.requests,
+          exact: true,
+        });
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   for (const agent of ["auto", "yes"] as const) {
     it.effect(
@@ -435,7 +526,7 @@ describe("branches get integration", () => {
           );
           assertPermissionDrift({
             command: "branches get",
-            activeFlags: { agent },
+            activeFlags: { agent, reveal: false },
             requests: api.requests,
             exact: true,
           });
@@ -517,7 +608,7 @@ describe("branches get integration", () => {
       expect(requested(api)).toEqual([DETAIL_REQUEST, API_KEYS_REQUEST]);
       assertPermissionDrift({
         command: "branches get",
-        activeFlags: { output: "json" },
+        activeFlags: { output: "json", reveal: false },
         requests: api.requests,
       });
     }).pipe(Effect.provide(layer));

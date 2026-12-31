@@ -33,6 +33,12 @@
       "hasSubcommands": false,
       "summary": "Get root encryption key",
       "description": "Get the root encryption key of a Supabase project",
+      "flags": [
+        {
+          "name": "reveal",
+          "description": "Reveal the root encryption key in full."
+        }
+      ],
       "target": "hosted",
       "impact": {
         "default": "read"

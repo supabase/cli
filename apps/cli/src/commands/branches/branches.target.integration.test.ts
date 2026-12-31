@@ -91,7 +91,8 @@ describeHostedTargetSelection("branches get", {
   mode: "parent",
   operands: ["feat-x"],
   respond: respondWithBranch(BRANCH_UUID),
-  run: (flags) => branchesGet({ ...flags, name: Option.some("feat-x") }),
+  activeFlags: { reveal: false },
+  run: (flags) => branchesGet({ ...flags, name: Option.some("feat-x"), reveal: false }),
 });
 
 describeHostedTargetSelection("branches update", {

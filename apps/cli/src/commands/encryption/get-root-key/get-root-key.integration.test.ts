@@ -71,22 +71,54 @@ function setup(opts: SetupOpts = {}) {
   return { layer, out, api, telemetry, linkedProjectCache };
 }
 
-const baseFlags = { remote: Option.none(), projectRef: Option.none<string>() };
+const baseFlags = { remote: Option.none(), projectRef: Option.none<string>(), reveal: false };
 
 describe("encryption get-root-key integration", () => {
-  it.effect("prints the root key to stdout in text mode", () => {
+  it.effect("prints the masked root key to stdout in text mode", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {
       yield* encryptionGetRootKey(baseFlags);
-      expect(out.stdoutText).toBe("abc123rootkey\n");
+      expect(out.stdoutText).toBe("******\n");
       expect(out.stderrText).toBe(unverifiedTargetBanner());
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits the root key as a structured result in json mode", () => {
+  it.effect("emits the masked root key as a structured result in json mode", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* encryptionGetRootKey(baseFlags);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+        root_key: "******",
+        message: "",
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("streams the masked root key as a result event in stream-json mode", () => {
+    const { layer, out } = setup({ format: "stream-json" });
+    return Effect.gen(function* () {
+      yield* encryptionGetRootKey(baseFlags);
+      expect(out.events).toMatchObject([
+        {
+          type: "result",
+          data: { root_key: "******", message: "" },
+        },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("prints the root key in full to stdout with --reveal", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* encryptionGetRootKey({ ...baseFlags, reveal: true });
+      expect(out.stdoutText).toBe("abc123rootkey\n");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("emits the root key in full in json mode with --reveal", () => {
+    const { layer, out } = setup({ format: "json" });
+    return Effect.gen(function* () {
+      yield* encryptionGetRootKey({ ...baseFlags, reveal: true });
       expect(yield* decodeJson(out.stdoutText)).toMatchObject({
         root_key: "abc123rootkey",
         message: "",
@@ -94,18 +126,21 @@ describe("encryption get-root-key integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("streams the root key as a result event in stream-json mode", () => {
-    const { layer, out } = setup({ format: "stream-json" });
-    return Effect.gen(function* () {
-      yield* encryptionGetRootKey(baseFlags);
-      expect(out.events).toMatchObject([
-        {
-          type: "result",
-          data: { root_key: "abc123rootkey", message: "" },
-        },
-      ]);
-    }).pipe(Effect.provide(layer));
-  });
+  it.effect(
+    "streams the root key in full as a result event in stream-json mode with --reveal",
+    () => {
+      const { layer, out } = setup({ format: "stream-json" });
+      return Effect.gen(function* () {
+        yield* encryptionGetRootKey({ ...baseFlags, reveal: true });
+        expect(out.events).toMatchObject([
+          {
+            type: "result",
+            data: { root_key: "abc123rootkey", message: "" },
+          },
+        ]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("resolves the ref from the --remote=<ref> flag", () => {
     const flagRef = "zzzzzzzzzzzzzzzzzzzz";
@@ -114,6 +149,7 @@ describe("encryption get-root-key integration", () => {
       yield* encryptionGetRootKey({
         remote: Option.some({ _tag: "Ref", ref: flagRef }),
         projectRef: Option.none(),
+        reveal: false,
       });
       expect(api.requests[0]?.url).toContain(`/v1/projects/${flagRef}/pgsodium`);
       assertPermissionDrift({
@@ -161,7 +197,7 @@ describe("encryption get-root-key integration", () => {
         `GET https://api.supabase.com/v1/projects/${VALID_REF}/pgsodium`,
         `GET https://api.supabase.com/v1/projects/${VALID_REF}`,
       ]);
-      expect(out.stdoutText).toBe("abc123rootkey\n");
+      expect(out.stdoutText).toBe("******\n");
       const cachePath = `${tempRoot.current}/supabase/.temp/linked-project.json`;
       expect(yield* decodeJson(yield* fs.readFileString(cachePath))).toMatchObject({
         ref: VALID_REF,
@@ -242,5 +278,5 @@ describe("encryption get-root-key integration", () => {
 
 describeHostedTargetSelection("encryption get-root-key", {
   respond: (request) => Effect.succeed(jsonResponse(request, 200, ROOT_KEY_RESPONSE)),
-  run: (flags) => encryptionGetRootKey(flags),
+  run: (flags) => encryptionGetRootKey({ ...flags, reveal: false }),
 });
