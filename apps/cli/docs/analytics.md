@@ -288,11 +288,13 @@ event sent after a missing-login failure take their project group from the proje
 names, then the project the command resolved as its target (a project flag, or a database URL on
 a hosted Supabase host), then the cached linked project state. The organization is added only
 when the cached linked project is that project. Events captured while a command is still running
-use the cached linked project state.
+use the cached linked project state. So do local runs, database URLs the CLI reads no project
+from and `db diff --from/--to`, even when the command acted on something else.
 
 From a database URL the CLI sends the project ref and nothing else. The URL, its password, host
 and user are never sent, and the flag's value is recorded as `<redacted>`. The ref is read only
-from a hosted Supabase host, so a self-hosted or third-party database is never identified.
+from a hosted Supabase host under a built-in profile, so a self-hosted or third-party database is
+never identified.
 
 ## Consent and State
 

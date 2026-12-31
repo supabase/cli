@@ -52,14 +52,17 @@ const hintLinkedAlternative = Effect.fnUntraced(function* () {
 });
 
 // Telemetry gets the project ref and nothing else from a database URL: never the URL, its
-// password, host or user. `refFromDbUrl` reads a pooler user on any host, and a `host` or `user`
-// query parameter makes the connection go elsewhere, so both are ruled out before the ref is sent.
+// password, host or user. `refFromDbUrl` reads a pooler user on any host, and a host list or a
+// `host` or `user` query parameter makes the connection go elsewhere, so each is ruled out first.
 const recordDbUrlProject = Effect.fnUntraced(function* (url: string) {
-  const { projectHost, poolerHost } = yield* CommandSettings;
+  const { projectHost, poolerHost, profileSource } = yield* CommandSettings;
+  if (profileSource !== "builtin") return;
   const ref = refFromDbUrl(url, projectHost);
   if (ref === undefined) return;
   const { hostname, searchParams } = new URL(url);
   if (searchParams.has("host") || searchParams.has("user")) return;
+  const isSingleHost = /^[a-z0-9.-]+$/i.test(hostname);
+  if (!isSingleHost) return;
   if (!isHostedDbHost(hostname, projectHost, poolerHost)) return;
   yield* recordTargetProject(ref);
 });

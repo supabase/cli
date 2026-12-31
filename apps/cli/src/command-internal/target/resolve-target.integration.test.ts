@@ -127,6 +127,7 @@ const run = (
     readonly listings?: Readonly<Record<string, Listing>>;
     readonly stack?: string;
     readonly backend?: StackBackend;
+    readonly profileSource?: "builtin" | "file";
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -187,6 +188,9 @@ const run = (
             projectId: options.projectId ?? Option.none(),
             ...(options.storedToken === true ? { accessToken: Option.none() } : {}),
             ...(options.stack === undefined ? {} : { stack: options.stack }),
+            ...(options.profileSource === undefined
+              ? {}
+              : { profileSource: options.profileSource }),
           }),
           options.backend === undefined ? Layer.empty : stackBackendLayer(options.backend),
           options.args === undefined
@@ -1148,9 +1152,20 @@ describe("resolveTarget", () => {
       },
       { name: "a pooler user on a foreign host", url: poolerUser("db.example.com") },
       { name: "a query that overrides the host", url: `${SECRET_URL}?host=db.example.com` },
-    ])("records only the project ref from a database URL with $name", ({ url, project }) =>
+      { name: "a query that overrides the user", url: `${SECRET_URL}?user=postgres` },
+      {
+        name: "a host list that starts on a foreign host",
+        url: `postgresql://postgres.${FLAG_REF}:hunter2@db.example.com,db.${FLAG_REF}.supabase.co/postgres`,
+      },
+      {
+        name: "a direct host under a profile file",
+        url: SECRET_URL,
+        options: { profileSource: "file" as const },
+      },
+    ])("records only the project ref from a database URL with $name", ({ url, project, options }) =>
       Effect.gen(function* () {
-        const result = yield* run("selectable", { ...none, ...remote({ _tag: "DbUrl", url }) });
+        const dbUrl = remote({ _tag: "DbUrl", url });
+        const result = yield* run("selectable", { ...none, ...dbUrl }, options);
         expect(succeeded(result.exit)).toMatchObject({ kind: "db-url" });
         expect(result.targetProject).toBe(project);
       }),
