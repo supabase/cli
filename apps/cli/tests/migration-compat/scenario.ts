@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { historyDatabase } from "./history-database.ts";
+import { pickFreePort } from "../helpers/cli.ts";
 import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
 import {
   normalizePgPort,
@@ -10,6 +11,9 @@ import {
   type MachineOutput,
   type MachineFormat,
 } from "./machine-output.ts";
+
+/** Fixture placeholder for `[db] shadow_port`, replaced by a free host port per case. */
+const SHADOW_PORT = "<shadow-port>";
 
 class ScenarioError extends Data.TaggedError("ScenarioError")<{
   readonly message: string;
@@ -124,7 +128,14 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     const workdir = scenario.argv.includes("<workdir>") ? join(home, "workspace") : home;
     if (workdir !== home) yield* fs.makeDirectory(workdir);
     const seededFiles = new Map<string, string>();
-    for (const [relative, contents] of Object.entries(testCase.files ?? {})) {
+    // A pinned shadow port can be taken by a concurrent e2e worker or an outbound socket.
+    const fixtureFiles = Object.entries(testCase.files ?? {});
+    const shadowPort = fixtureFiles.some(([, contents]) => contents.includes(SHADOW_PORT))
+      ? String(yield* pickFreePort)
+      : undefined;
+    for (const [relative, fixture] of fixtureFiles) {
+      const contents =
+        shadowPort === undefined ? fixture : fixture.replaceAll(SHADOW_PORT, shadowPort);
       const file = path.resolve(workdir, relative);
       if (!file.startsWith(workdir + path.sep)) {
         return yield* new ScenarioError({ message: `Fixture outside workdir: ${relative}` });
