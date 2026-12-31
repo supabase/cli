@@ -388,6 +388,25 @@ const functionsCases: ReadonlyArray<ContractCase> = [
     timeout: COLD_LAUNCH_TIMEOUT_MS,
   },
   {
+    name: "Functions checks API keys in Authorization and apikey when verify_jwt is on",
+    run: Effect.gen(function* () {
+      const { FUNCTIONS_URL, PUBLISHABLE_KEY, SECRET_KEY, ANON_KEY } = yield* ContractTarget;
+      const statusOf = (headers: Record<string, string>) =>
+        HttpClient.post(`${FUNCTIONS_URL}/echo`, { headers }).pipe(
+          Effect.tap((response) => response.text),
+          Effect.map((response) => response.status),
+        );
+      expect(yield* statusOf({ authorization: `Bearer ${PUBLISHABLE_KEY}` })).toBe(200);
+      expect(yield* statusOf({ authorization: `Bearer ${SECRET_KEY}` })).toBe(200);
+      expect(yield* statusOf({ authorization: "Bearer sb_publishable_x" })).toBe(401);
+      expect(yield* statusOf({ apikey: ANON_KEY })).toBe(401);
+      expect(
+        yield* statusOf({ authorization: `Bearer ${PUBLISHABLE_KEY}`, apikey: ANON_KEY }),
+      ).toBe(401);
+    }),
+    timeout: COLD_LAUNCH_TIMEOUT_MS,
+  },
+  {
     name: "Functions rejects a request without Authorization when verify_jwt is on",
     run: Effect.gen(function* () {
       const { FUNCTIONS_URL } = yield* ContractTarget;

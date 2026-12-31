@@ -192,8 +192,11 @@ const upstreamHeadersFor = (request: IncomingMessage, route: HttpRoute) => {
     if (value === undefined) delete result.authorization;
     else result.authorization = value;
   } else if (keyRewrite?.policy === "sb-api-key") {
-    const value = bearerValueFor(headers, keyRewrite.keys);
-    if (value === undefined) delete result["sb-api-key"];
+    /* Like hosted: a key sent only as `Bearer sb_...` counts as the `apikey`, and an `apikey` other
+       than this stack's publishable or secret key is not a credential. */
+    const apikey = headers.apikey || /^Bearer (sb_.*)$/u.exec(headers.authorization ?? "")?.[1];
+    const value = bearerValueFor({ ...headers, apikey }, keyRewrite.keys);
+    if (value === undefined || value === apikey) delete result["sb-api-key"];
     else result["sb-api-key"] = value;
   }
   return result;
