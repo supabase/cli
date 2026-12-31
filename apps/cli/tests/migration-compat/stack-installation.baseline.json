@@ -28,9 +28,33 @@
       "stderr": "",
       "requests": []
     },
+    "install/added/json": {
+      "exitCode": 0,
+      "stdout": "{\"runtime\":\"docker\",\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[{\"service\":\"database\",\"to\":\"17.12.0.012-r0\"},{\"service\":\"rest\",\"to\":\"v16.8-r0\"},{\"service\":\"auth\",\"to\":\"v2.200.0-r0\"},{\"service\":\"realtime\",\"to\":\"v2.196.0-r0\"},{\"service\":\"storage\",\"to\":\"v1.112.39-r0\"},{\"service\":\"imgproxy\",\"to\":\"v4.0.26-r0\"},{\"service\":\"functions\",\"to\":\"v1.83.0-r0\"},{\"service\":\"studio\",\"to\":\"2026.12.21-sha-0ceff90-r0\"},{\"service\":\"pgmeta\",\"to\":\"v1.1.2-r0\"},{\"service\":\"mail\",\"to\":\"v1.31.3-r0\"},{\"service\":\"analytics\",\"to\":\"v1.50.15-r1\"},{\"service\":\"pooler\",\"to\":\"v2.10.6-r0\"}],\"changed\":[],\"unchanged\":[]},\"artifacts\":[{\"service\":\"database\",\"release\":\"17.12.0.012-r0\",\"outcome\":\"cached\"},{\"service\":\"rest\",\"release\":\"v16.8-r0\",\"outcome\":\"cached\"},{\"service\":\"auth\",\"release\":\"v2.200.0-r0\",\"outcome\":\"cached\"},{\"service\":\"realtime\",\"release\":\"v2.196.0-r0\",\"outcome\":\"cached\"},{\"service\":\"storage\",\"release\":\"v1.112.39-r0\",\"outcome\":\"cached\"},{\"service\":\"imgproxy\",\"release\":\"v4.0.26-r0\",\"outcome\":\"cached\"},{\"service\":\"functions\",\"release\":\"v1.83.0-r0\",\"outcome\":\"cached\"},{\"service\":\"studio\",\"release\":\"2026.12.21-sha-0ceff90-r0\",\"outcome\":\"cached\"},{\"service\":\"pgmeta\",\"release\":\"v1.1.2-r0\",\"outcome\":\"cached\"},{\"service\":\"mail\",\"release\":\"v1.31.3-r0\",\"outcome\":\"cached\"},{\"service\":\"analytics\",\"release\":\"v1.50.15-r1\",\"outcome\":\"cached\"},{\"service\":\"pooler\",\"release\":\"v2.10.6-r0\",\"outcome\":\"cached\"}],\"downloaded\":0,\"cached\":12,\"message\":\"\"}\n",
+      "stderr": "Resolved service versions:\n  database  17.12.0.012-r0  (specifier linked; unlinked)\n  rest      v16.8-r0  (specifier linked; unlinked)\n  auth      v2.200.0-r0  (specifier linked; unlinked)\n  realtime  v2.196.0-r0  (specifier linked; unlinked)\n  storage   v1.112.39-r0  (specifier linked; unlinked)\n  imgproxy  v4.0.26-r0  (specifier linked; unlinked)\n  functions v1.83.0-r0  (specifier linked; unlinked)\n  studio    2026.12.21-sha-0ceff90-r0  (specifier linked; unlinked)\n  pgmeta    v1.1.2-r0  (specifier linked; unlinked)\n  mail      v1.31.3-r0  (specifier linked; unlinked)\n  analytics v1.50.15-r1  (specifier linked; unlinked)\n  pooler    v2.10.6-r0  (specifier linked; unlinked)\nCreated supabase/supabase.lock.\n",
+      "requests": []
+    },
+    "install/changed/json": {
+      "exitCode": 0,
+      "stdout": "{\"runtime\":\"docker\",\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[],\"changed\":[{\"service\":\"rest\",\"from\":\"v16.8-r1\",\"to\":\"v16.8-r0\"}],\"unchanged\":[\"database\",\"auth\",\"realtime\",\"storage\",\"imgproxy\",\"functions\",\"studio\",\"pgmeta\",\"mail\",\"analytics\",\"pooler\"]},\"artifacts\":[{\"service\":\"database\",\"release\":\"17.12.0.008-r0\",\"outcome\":\"cached\"},{\"service\":\"rest\",\"release\":\"v16.8-r0\",\"outcome\":\"cached\"},{\"service\":\"auth\",\"release\":\"v2.199.0-r0\",\"outcome\":\"cached\"},{\"service\":\"realtime\",\"release\":\"v2.190.16-r0\",\"outcome\":\"cached\"},{\"service\":\"storage\",\"release\":\"v1.109.3-r0\",\"outcome\":\"cached\"},{\"service\":\"imgproxy\",\"release\":\"v4.0.26-r0\",\"outcome\":\"cached\"},{\"service\":\"functions\",\"release\":\"v1.81.0-r0\",\"outcome\":\"cached\"},{\"service\":\"studio\",\"release\":\"2026.12.14-sha-342e6e2-r0\",\"outcome\":\"cached\"},{\"service\":\"pgmeta\",\"release\":\"v1.1.1-r0\",\"outcome\":\"cached\"},{\"service\":\"mail\",\"release\":\"v1.31.3-r0\",\"outcome\":\"cached\"},{\"service\":\"analytics\",\"release\":\"v1.50.15-r1\",\"outcome\":\"cached\"},{\"service\":\"pooler\",\"release\":\"v2.10.5-r0\",\"outcome\":\"cached\"}],\"downloaded\":0,\"cached\":12,\"message\":\"\"}\n",
+      "stderr": "Resolved service versions:\n  rest      v16.8-r1 → v16.8-r0  (specifier linked ≠ locked v16.8-r1; unlinked)\nUpdated supabase/supabase.lock.\n",
+      "requests": []
+    },
     "install/legacy/json": {
       "exitCode": 1,
       "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackInstallError\",\"message\":\"The legacy -o/--output flag is not supported here; use --output-format json.\",\"suggestion\":\"Use --output-format json, --output-format text, or --output-format stream-json.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/added/json": {
+      "exitCode": 0,
+      "stdout": "{\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[{\"service\":\"database\",\"to\":\"17.12.0.012-r0\",\"reason\":\"not locked yet\"},{\"service\":\"rest\",\"to\":\"v16.8-r0\",\"reason\":\"not locked yet\"},{\"service\":\"auth\",\"to\":\"v2.200.0-r0\",\"reason\":\"not locked yet\"},{\"service\":\"realtime\",\"to\":\"v2.196.0-r0\",\"reason\":\"not locked yet\"},{\"service\":\"storage\",\"to\":\"v1.112.39-r0\",\"reason\":\"not locked yet\"},{\"service\":\"imgproxy\",\"to\":\"v4.0.26-r0\",\"reason\":\"not locked yet\"},{\"service\":\"functions\",\"to\":\"v1.83.0-r0\",\"reason\":\"not locked yet\"},{\"service\":\"studio\",\"to\":\"2026.12.21-sha-0ceff90-r0\",\"reason\":\"not locked yet\"},{\"service\":\"pgmeta\",\"to\":\"v1.1.2-r0\",\"reason\":\"not locked yet\"},{\"service\":\"mail\",\"to\":\"v1.31.3-r0\",\"reason\":\"not locked yet\"},{\"service\":\"analytics\",\"to\":\"v1.50.15-r1\",\"reason\":\"not locked yet\"},{\"service\":\"pooler\",\"to\":\"v2.10.6-r0\",\"reason\":\"not locked yet\"}],\"changed\":[],\"unchanged\":[],\"stale\":[]},\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/changed/json": {
+      "exitCode": 0,
+      "stdout": "{\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[],\"changed\":[{\"service\":\"rest\",\"from\":\"v16.8-r1\",\"to\":\"v16.8-r0\",\"reason\":\"specifier linked ≠ locked v16.8-r1\"}],\"unchanged\":[\"database\",\"auth\",\"realtime\",\"storage\",\"imgproxy\",\"functions\",\"studio\",\"pgmeta\",\"mail\",\"analytics\",\"pooler\"],\"stale\":[]},\"message\":\"\"}\n",
       "stderr": "",
       "requests": []
     },
@@ -64,9 +88,33 @@
       "stderr": "",
       "requests": []
     },
+    "install/added/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"Resolved service versions:\\n  database  17.12.0.012-r0  (specifier linked; unlinked)\\n  rest      v16.8-r0  (specifier linked; unlinked)\\n  auth      v2.200.0-r0  (specifier linked; unlinked)\\n  realtime  v2.196.0-r0  (specifier linked; unlinked)\\n  storage   v1.112.39-r0  (specifier linked; unlinked)\\n  imgproxy  v4.0.26-r0  (specifier linked; unlinked)\\n  functions v1.83.0-r0  (specifier linked; unlinked)\\n  studio    2026.12.21-sha-0ceff90-r0  (specifier linked; unlinked)\\n  pgmeta    v1.1.2-r0  (specifier linked; unlinked)\\n  mail      v1.31.3-r0  (specifier linked; unlinked)\\n  analytics v1.50.15-r1  (specifier linked; unlinked)\\n  pooler    v2.10.6-r0  (specifier linked; unlinked)\\nCreated supabase/supabase.lock.\",\"timestamp\":\"2026-12-31T17:08:30.901Z\"}\n{\"type\":\"result\",\"data\":{\"runtime\":\"docker\",\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[{\"service\":\"database\",\"to\":\"17.12.0.012-r0\"},{\"service\":\"rest\",\"to\":\"v16.8-r0\"},{\"service\":\"auth\",\"to\":\"v2.200.0-r0\"},{\"service\":\"realtime\",\"to\":\"v2.196.0-r0\"},{\"service\":\"storage\",\"to\":\"v1.112.39-r0\"},{\"service\":\"imgproxy\",\"to\":\"v4.0.26-r0\"},{\"service\":\"functions\",\"to\":\"v1.83.0-r0\"},{\"service\":\"studio\",\"to\":\"2026.12.21-sha-0ceff90-r0\"},{\"service\":\"pgmeta\",\"to\":\"v1.1.2-r0\"},{\"service\":\"mail\",\"to\":\"v1.31.3-r0\"},{\"service\":\"analytics\",\"to\":\"v1.50.15-r1\"},{\"service\":\"pooler\",\"to\":\"v2.10.6-r0\"}],\"changed\":[],\"unchanged\":[]},\"artifacts\":[{\"service\":\"database\",\"release\":\"17.12.0.012-r0\",\"outcome\":\"cached\"},{\"service\":\"rest\",\"release\":\"v16.8-r0\",\"outcome\":\"cached\"},{\"service\":\"auth\",\"release\":\"v2.200.0-r0\",\"outcome\":\"cached\"},{\"service\":\"realtime\",\"release\":\"v2.196.0-r0\",\"outcome\":\"cached\"},{\"service\":\"storage\",\"release\":\"v1.112.39-r0\",\"outcome\":\"cached\"},{\"service\":\"imgproxy\",\"release\":\"v4.0.26-r0\",\"outcome\":\"cached\"},{\"service\":\"functions\",\"release\":\"v1.83.0-r0\",\"outcome\":\"cached\"},{\"service\":\"studio\",\"release\":\"2026.12.21-sha-0ceff90-r0\",\"outcome\":\"cached\"},{\"service\":\"pgmeta\",\"release\":\"v1.1.2-r0\",\"outcome\":\"cached\"},{\"service\":\"mail\",\"release\":\"v1.31.3-r0\",\"outcome\":\"cached\"},{\"service\":\"analytics\",\"release\":\"v1.50.15-r1\",\"outcome\":\"cached\"},{\"service\":\"pooler\",\"release\":\"v2.10.6-r0\",\"outcome\":\"cached\"}],\"downloaded\":0,\"cached\":12,\"message\":\"\"},\"timestamp\":\"2026-12-31T17:08:31.133Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "install/changed/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"Resolved service versions:\\n  rest      v16.8-r1 → v16.8-r0  (specifier linked ≠ locked v16.8-r1; unlinked)\\nUpdated supabase/supabase.lock.\",\"timestamp\":\"2026-12-31T17:08:31.176Z\"}\n{\"type\":\"result\",\"data\":{\"runtime\":\"docker\",\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[],\"changed\":[{\"service\":\"rest\",\"from\":\"v16.8-r1\",\"to\":\"v16.8-r0\"}],\"unchanged\":[\"database\",\"auth\",\"realtime\",\"storage\",\"imgproxy\",\"functions\",\"studio\",\"pgmeta\",\"mail\",\"analytics\",\"pooler\"]},\"artifacts\":[{\"service\":\"database\",\"release\":\"17.12.0.008-r0\",\"outcome\":\"cached\"},{\"service\":\"rest\",\"release\":\"v16.8-r0\",\"outcome\":\"cached\"},{\"service\":\"auth\",\"release\":\"v2.199.0-r0\",\"outcome\":\"cached\"},{\"service\":\"realtime\",\"release\":\"v2.190.16-r0\",\"outcome\":\"cached\"},{\"service\":\"storage\",\"release\":\"v1.109.3-r0\",\"outcome\":\"cached\"},{\"service\":\"imgproxy\",\"release\":\"v4.0.26-r0\",\"outcome\":\"cached\"},{\"service\":\"functions\",\"release\":\"v1.81.0-r0\",\"outcome\":\"cached\"},{\"service\":\"studio\",\"release\":\"2026.12.14-sha-342e6e2-r0\",\"outcome\":\"cached\"},{\"service\":\"pgmeta\",\"release\":\"v1.1.1-r0\",\"outcome\":\"cached\"},{\"service\":\"mail\",\"release\":\"v1.31.3-r0\",\"outcome\":\"cached\"},{\"service\":\"analytics\",\"release\":\"v1.50.15-r1\",\"outcome\":\"cached\"},{\"service\":\"pooler\",\"release\":\"v2.10.5-r0\",\"outcome\":\"cached\"}],\"downloaded\":0,\"cached\":12,\"message\":\"\"},\"timestamp\":\"2026-12-31T17:08:31.364Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
     "install/legacy/stream-json": {
       "exitCode": 1,
       "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackInstallError\",\"message\":\"The legacy -o/--output flag is not supported here; use --output-format json.\",\"suggestion\":\"Use --output-format json, --output-format text, or --output-format stream-json.\"},\"timestamp\":\"2026-12-31T16:42:52.089Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/added/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[{\"service\":\"database\",\"to\":\"17.12.0.012-r0\",\"reason\":\"not locked yet\"},{\"service\":\"rest\",\"to\":\"v16.8-r0\",\"reason\":\"not locked yet\"},{\"service\":\"auth\",\"to\":\"v2.200.0-r0\",\"reason\":\"not locked yet\"},{\"service\":\"realtime\",\"to\":\"v2.196.0-r0\",\"reason\":\"not locked yet\"},{\"service\":\"storage\",\"to\":\"v1.112.39-r0\",\"reason\":\"not locked yet\"},{\"service\":\"imgproxy\",\"to\":\"v4.0.26-r0\",\"reason\":\"not locked yet\"},{\"service\":\"functions\",\"to\":\"v1.83.0-r0\",\"reason\":\"not locked yet\"},{\"service\":\"studio\",\"to\":\"2026.12.21-sha-0ceff90-r0\",\"reason\":\"not locked yet\"},{\"service\":\"pgmeta\",\"to\":\"v1.1.2-r0\",\"reason\":\"not locked yet\"},{\"service\":\"mail\",\"to\":\"v1.31.3-r0\",\"reason\":\"not locked yet\"},{\"service\":\"analytics\",\"to\":\"v1.50.15-r1\",\"reason\":\"not locked yet\"},{\"service\":\"pooler\",\"to\":\"v2.10.6-r0\",\"reason\":\"not locked yet\"}],\"changed\":[],\"unchanged\":[],\"stale\":[]},\"message\":\"\"},\"timestamp\":\"2026-12-31T17:08:31.437Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/changed/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[],\"changed\":[{\"service\":\"rest\",\"from\":\"v16.8-r1\",\"to\":\"v16.8-r0\",\"reason\":\"specifier linked ≠ locked v16.8-r1\"}],\"unchanged\":[\"database\",\"auth\",\"realtime\",\"storage\",\"imgproxy\",\"functions\",\"studio\",\"pgmeta\",\"mail\",\"analytics\",\"pooler\"],\"stale\":[]},\"message\":\"\"},\"timestamp\":\"2026-12-31T17:08:31.475Z\"}\n",
       "stderr": "",
       "requests": []
     },

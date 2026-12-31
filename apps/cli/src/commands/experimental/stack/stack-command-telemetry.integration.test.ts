@@ -26,6 +26,9 @@ import {
   EventCommandExecuted,
   PropCommand,
   PropCommandRunId,
+  PropErrorCategory,
+  PropErrorKind,
+  PropExitCode,
 } from "../../../shared/telemetry/event-catalog.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
 import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
@@ -89,7 +92,13 @@ describe("stack command telemetry", () => {
       const events = fixture.analytics.captured.filter(
         ({ event }) => event === EventCommandExecuted,
       );
-      expect(events.map(({ properties }) => properties[PropCommand])).toEqual([`stack ${leaf}`]);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties).toMatchObject({
+        [PropCommand]: `stack ${leaf}`,
+        [PropExitCode]: 1,
+        [PropErrorKind]: "user_actionable",
+        [PropErrorCategory]: leaf === "install" ? "invalid_config" : "invalid_input",
+      });
       expect(JSON.stringify(events)).not.toContain("private-service");
     }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
