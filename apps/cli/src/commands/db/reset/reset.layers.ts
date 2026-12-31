@@ -1,4 +1,8 @@
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { OutputFlag } from "../../../command-internal/global-flags.ts";
+import { machineErrorContextLayer } from "../../../shared/output/machine-error-context.layer.ts";
+import { isMachineResourceFormat } from "../../../shared/output/resource-format.ts";
 import { localDockerEngineLayer } from "../../../command-internal/db-bootstrap/local-db-running.ts";
 
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
@@ -60,7 +64,20 @@ const dbConfig = dbConfigLayer.pipe(
   Layer.provide(identityStitchLayer),
 );
 
-export const dbResetRuntimeLayer = Layer.mergeAll(
+const completion = Layer.mergeAll(
+  linkedProjectCache,
+  identityStitchLayer,
+  telemetryStateLayer,
+  commandRuntimeLayer(["db", "reset"]),
+);
+
+const required = Layer.mergeAll(
+  // With a resource -o flag, the outer machine error historically omits the target.
+  Layer.unwrap(
+    Effect.map(OutputFlag, (flag) =>
+      isMachineResourceFormat(flag) ? Layer.fresh(machineErrorContextLayer) : Layer.empty,
+    ),
+  ),
   dbConfig,
   dbConnectionLayer,
   cliSettings,
@@ -71,9 +88,6 @@ export const dbResetRuntimeLayer = Layer.mergeAll(
   // requires the (lazy) Management-API factory for the linked branch, even though `--local`
   // never hits it.
   platformApiFactory,
-  linkedProjectCache,
-  identityStitchLayer,
-  telemetryStateLayer,
   // `promptYesNo`'s non-TTY branch reads the piped answer via `Stdin`; without it a CI/piped
   // remote `db reset` that reaches the confirmation prompt fails with a missing-service defect.
   stdinLayer,
@@ -83,5 +97,9 @@ export const dbResetRuntimeLayer = Layer.mergeAll(
   // Exposed so `db reset --local` can open the project stack and reset its database instance.
   stackApiLayer,
   stackCatalogSetupLayer,
-  commandRuntimeLayer(["db", "reset"]),
 );
+
+export const dbResetRuntime = {
+  required,
+  completion: commandProjectLayer.pipe(Layer.provideMerge(completion)),
+};

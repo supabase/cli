@@ -8,10 +8,13 @@ import { dbConfig } from "../../../command-internal/db-config.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { Effect, Schema } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
 import { dbReset } from "./reset.handler.ts";
-import { dbResetRuntimeLayer } from "./reset.layers.ts";
+import { dbResetRuntime } from "./reset.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -46,6 +49,21 @@ const config = {
 
 export type DbResetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const dbResetDeclaration = {
+  config,
+  output: Schema.Struct({
+    version: Schema.String,
+    message: Schema.Literals(["Reset local database.", "Reset remote database."]),
+  }),
+  handler: dbReset,
+  hooks: {
+    onResultReady: (
+      { hookData }: Effect.Success<ReturnType<typeof dbReset>>,
+      { ux }: ResultReadyContext,
+    ) => (hookData ? ux.writeStderr(hookData) : Effect.void),
+  },
+};
+
 export const dbResetCommand = Command.make("reset", config).pipe(
   withSearchHints({
     intents: [
@@ -68,10 +86,7 @@ export const dbResetCommand = Command.make("reset", config).pipe(
       description: "Reset the local database using seed files relative to supabase/",
     },
   ]),
-  Command.withHandler((flags) =>
-    dbReset(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(dbResetRuntimeLayer),
+  withManagedHandler({ ...dbResetDeclaration, runtime: dbResetRuntime }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),

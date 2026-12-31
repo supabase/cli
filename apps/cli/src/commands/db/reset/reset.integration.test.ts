@@ -31,6 +31,7 @@ vi.mock("node:net", (importOriginal) =>
 );
 
 import {
+  mockContextualAnalytics,
   mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
@@ -134,8 +135,13 @@ import {
   type PgConnInput,
   type DbSession,
 } from "../../../command-internal/db-connection.service.ts";
-import { dbReset } from "./reset.handler.ts";
-import type { DbResetFlags } from "./reset.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { dbResetDeclaration, type DbResetFlags } from "./reset.command.ts";
 import { database15, selection } from "../../../../tests/helpers/pins.ts";
 import { seedLock, unbundled } from "../../../../tests/helpers/stack-lock.ts";
 import { classifyCliErrorActionability } from "../../../shared/telemetry/error-actionability.ts";
@@ -156,6 +162,15 @@ const CONN: PgConnInput = {
 };
 
 const REMOTE_LINKED: DbResetFlags["remote"] = Option.some({ _tag: "Linked" });
+
+const dbReset = (flags: DbResetFlags) =>
+  CommandExecutor.use((executor) => executor.run(dbResetDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["db", "reset"]),
+    ]),
+  );
 
 const DEFAULT_FLAGS: DbResetFlags = {
   ...NO_TARGET,
@@ -1103,6 +1118,7 @@ function setup(
   });
   const conn = mockConnection(opts);
   const telemetry = mockTelemetryStateTracked();
+  const analytics = mockContextualAnalytics();
   const linkedCache = mockLinkedProjectCacheTracked();
   // The local-reset bucket-seed core statically requires the (lazy) Management-API factory,
   // though a local reset never invokes it.
@@ -1236,6 +1252,7 @@ function setup(
     Layer.succeed(ExperimentalFlag, opts.experimental ?? false),
     Layer.succeed(DebugFlag, opts.debug ?? false),
     telemetry.layer,
+    analytics.layer,
     opts.realLayers === true
       ? realLinkedProjectCache({
           httpClient: projectHttp.layer,
@@ -1251,6 +1268,7 @@ function setup(
     out,
     conn,
     telemetry,
+    analytics,
     linkedCache,
     resolver,
     child,
@@ -2637,7 +2655,7 @@ describe("db reset", () => {
     });
 
     it.effect("emits a json result for a local reset", () => {
-      const { layer, out } = setup(tmp.current, {
+      const { layer, out, analytics } = setup(tmp.current, {
         toml: 'project_id = "test"\n',
         args: ["db", "reset"],
         isLocal: true,
@@ -2645,13 +2663,27 @@ describe("db reset", () => {
       });
       return Effect.gen(function* () {
         yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toEqual({ version: "" });
+        expect(analytics.captured).toMatchObject([
+          {
+            event: "cli_command_executed",
+            properties: { command: "db reset", exit_code: 0, output_format: "json" },
+          },
+        ]);
+        expect(out.stdoutText).toBe('{"version":"","message":"Reset local database."}\n');
+        expect(
+          out.rawChunks.filter(
+            ({ text, stream }) =>
+              stream === "stdout" || text.includes("Finished supabase db reset"),
+          ),
+        ).toEqual([
+          { stream: "stderr", text: "Finished supabase db reset.\n" },
+          { stream: "stdout", text: out.stdoutText },
+        ]);
       });
     });
 
     it.effect("still flushes telemetry when the recreate itself fails", () => {
-      const { layer, telemetry } = setup(tmp.current, {
+      const { layer, telemetry, analytics, out } = setup(tmp.current, {
         toml: 'project_id = "test"\n',
         args: ["db", "reset"],
         isLocal: true,
@@ -2668,7 +2700,11 @@ describe("db reset", () => {
         if (Exit.isFailure(exit)) {
           expect(Cause.pretty(exit.cause)).toContain("failed to remove container");
         }
-        expect(telemetry.flushed).toBe(true);
+        expect(telemetry.flushCount).toBe(1);
+        expect(analytics.captured).toMatchObject([
+          { event: "cli_command_executed", properties: { command: "db reset", exit_code: 1 } },
+        ]);
+        expect(out.stderrText).not.toContain("Finished supabase db reset");
       });
     });
 
@@ -4170,8 +4206,7 @@ describe("db reset", () => {
       });
       return Effect.gen(function* () {
         yield* dbReset({ ...DEFAULT_FLAGS, remote: REMOTE_LINKED }).pipe(Effect.provide(layer));
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toEqual({ version: "" });
+        expect(out.stdoutText).toBe('{"version":"","message":"Reset remote database."}\n');
       });
     });
 

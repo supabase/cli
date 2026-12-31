@@ -1,4 +1,5 @@
 import { projectsDelete, backupsRestore } from "./destructive-projects.scenario.ts";
+import { dbReset, dbResetFormats } from "./db-reset.scenario.ts";
 import { dbSchema } from "./db-schema.scenario.ts";
 import {
   dbPullPreflight,
@@ -74,6 +75,8 @@ export const scenarios: readonly Scenario[] = [
   backupsRestore,
   dbAdvisors,
   dbLint,
+  dbReset,
+  dbResetFormats,
   dbSchema,
   dbPullPreflight,
   dbTransfer,
