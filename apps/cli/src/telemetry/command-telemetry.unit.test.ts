@@ -1666,6 +1666,7 @@ describe("withCommandTelemetry", () => {
               "https://supabase.com/dashboard/project/abcdefghijklmnopqrst/settings/addons?panel=customDomain",
           },
         }),
+        "zyxwvutsrqponmlkjihg",
       ).pipe(
         Effect.tap((captured) =>
           Effect.sync(() => {
