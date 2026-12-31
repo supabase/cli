@@ -20,7 +20,7 @@ import {
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../../../shared/runtime/runtime-info.service.ts";
-import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
+import { CommandUX } from "../../../../command-internal/command-executor.ts";
 import { mapTargetError, rejectStackOutput } from "../../../../command-internal/stack-target.ts";
 import type { StackInstallFlags } from "./install.command.ts";
 import {
@@ -47,18 +47,18 @@ const lockReport = (resolution: LockedResolution | undefined) =>
 const count = (releases: ReadonlyArray<PreparedRelease>, outcome: PreparedRelease["outcome"]) =>
   releases.filter((release) => release.outcome === outcome).length;
 
-const render = (
-  runtime: StackRuntime,
-  resolution: LockedResolution | undefined,
-  releases: ReadonlyArray<PreparedRelease>,
-) => {
+export const renderInstall = ({
+  runtime,
+  lock: resolution,
+  artifacts: releases,
+  downloaded,
+}: Effect.Success<ReturnType<typeof stackInstall>>["output"]) => {
   const lock =
-    resolution === undefined
+    resolution === null
       ? "No supabase/config.toml, config.json or config.jsonc: using the versions bundled with the CLI; no lock written."
       : resolution.written
         ? `Wrote ${LOCK_FILE}.`
         : `${LOCK_FILE} is up to date.`;
-  const downloaded = count(releases, "downloaded");
   const lines = [
     lock,
     `Downloaded ${downloaded} of ${releases.length} ${runtime === "native" ? "archives" : "images"} for the ${runtime} runtime; ${releases.length - downloaded} already present.`,
@@ -71,80 +71,78 @@ const render = (
 export const stackInstall = Effect.fn("experimental.stack.install")(function* (
   flags: StackInstallFlags,
 ) {
-  const telemetryState = yield* TelemetryState;
-  const body = Effect.gen(function* () {
-    const output = yield* Output;
-    const settings = yield* CommandSettings;
-    const path = yield* Path.Path;
-    const runtimeInfo = yield* RuntimeInfo;
-    const outputFlag = yield* Effect.serviceOption(OutputFlag);
-    yield* rejectStackOutput(outputFlag).pipe(
-      Effect.mapError(mapTargetError((props) => new StackCommandInstallError(props))),
-    );
+  const ux = yield* CommandUX;
+  const output = yield* Output;
+  const settings = yield* CommandSettings;
+  const path = yield* Path.Path;
+  const runtimeInfo = yield* RuntimeInfo;
+  const outputFlag = yield* Effect.serviceOption(OutputFlag);
+  yield* rejectStackOutput(outputFlag).pipe(
+    Effect.mapError(mapTargetError((props) => new StackCommandInstallError(props))),
+  );
 
-    const pickRuntime = selectStackRuntime(
-      flags.runtime === "auto" ? undefined : flags.runtime,
-    ).pipe(Effect.mapError(stackInstallRuntimeError), Effect.withSpan("install.runtime"));
-    const picked = yield* Ref.make<StackRuntime | undefined>(undefined);
-    const resolved = yield* Ref.make<LockedResolution | undefined>(undefined);
-    const resolve = lockedResolution({ frozen: flags.frozen, output });
-    const config = yield* loadStackConfig(settings.workdir, {
-      frozen: flags.frozen,
-      publishesLock: true,
-      // The runtime is checked after the config validates and before the lock is touched.
-      selection: (request) =>
-        pickRuntime.pipe(
-          Effect.tap((runtime) => Ref.set(picked, runtime)),
-          Effect.andThen(resolve(request)),
-          Effect.tap((resolution) => Ref.set(resolved, resolution)),
-          Effect.map((resolution) => resolution.selection),
-        ),
-    }).pipe(
-      Effect.mapError((error) =>
-        error instanceof StackCommandInstallError
-          ? error
-          : new StackCommandInstallError({
-              reason: Schema.is(LockResolutionError)(error) ? "lock" : "invalid-config",
-              message: error.message,
-              suggestion: stackConfigSuggestion(error),
-              cause: error,
-            }),
+  const pickRuntime = selectStackRuntime(flags.runtime === "auto" ? undefined : flags.runtime).pipe(
+    Effect.mapError(stackInstallRuntimeError),
+    Effect.withSpan("install.runtime"),
+  );
+  const picked = yield* Ref.make<StackRuntime | undefined>(undefined);
+  const resolved = yield* Ref.make<LockedResolution | undefined>(undefined);
+  const resolve = lockedResolution({ frozen: flags.frozen, output });
+  const config = yield* loadStackConfig(settings.workdir, {
+    frozen: flags.frozen,
+    publishesLock: true,
+    // The runtime is checked after the config validates and before the lock is touched.
+    selection: (request) =>
+      pickRuntime.pipe(
+        Effect.tap((runtime) => Ref.set(picked, runtime)),
+        Effect.andThen(resolve(request)),
+        Effect.tap((resolution) => Ref.set(resolved, resolution)),
+        Effect.map((resolution) => resolution.selection),
       ),
-      Effect.withSpan("install.resolve"),
-    );
-    const resolution = yield* Ref.get(resolved);
-    const runtime = (yield* Ref.get(picked)) ?? (yield* pickRuntime);
+  }).pipe(
+    Effect.mapError((error) =>
+      error instanceof StackCommandInstallError
+        ? error
+        : new StackCommandInstallError({
+            reason: Schema.is(LockResolutionError)(error) ? "lock" : "invalid-config",
+            message: error.message,
+            suggestion: stackConfigSuggestion(error),
+            cause: error,
+          }),
+    ),
+    Effect.withSpan("install.resolve"),
+  );
+  const resolution = yield* Ref.get(resolved);
+  const runtime = (yield* Ref.get(picked)) ?? (yield* pickRuntime);
 
-    const task =
-      output.format === "text" ? yield* output.task("Downloading artifacts...") : undefined;
-    const releases = yield* prepareArtifactSelection(config.selection, {
+  const releases = yield* ux.task(
+    "Downloading artifacts...",
+    prepareArtifactSelection(config.selection, {
       runtime,
       cacheRoot: path.join(settings.supabaseHome, "cache", "stack"),
       platform: { os: runtimeInfo.platform, arch: runtimeInfo.arch },
     }).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.mapError(stackInstallError),
-      Effect.tapError(() => task?.fail() ?? Effect.void),
       Effect.withSpan("install.download"),
-    );
-    yield* task?.clear ?? Effect.void;
+    ),
+  );
 
-    const downloaded = count(releases, "downloaded");
-    yield* Effect.annotateCurrentSpan({
-      "install.runtime": runtime,
-      "install.downloaded_count": downloaded,
-      "install.cached_count": releases.length - downloaded,
-      "install.lock_written": resolution?.written ?? false,
-    });
-    if (output.format === "text") yield* output.raw(render(runtime, resolution, releases));
-    else
-      yield* output.success("", {
-        runtime,
-        lock: lockReport(resolution),
-        artifacts: releases,
-        downloaded,
-        cached: releases.length - downloaded,
-      });
+  const downloaded = count(releases, "downloaded");
+  yield* Effect.annotateCurrentSpan({
+    "install.runtime": runtime,
+    "install.downloaded_count": downloaded,
+    "install.cached_count": releases.length - downloaded,
+    "install.lock_written": resolution?.written ?? false,
   });
-  return yield* body.pipe(Effect.ensuring(telemetryState.flush));
+  return {
+    output: {
+      runtime,
+      lock: lockReport(resolution),
+      artifacts: releases,
+      downloaded,
+      cached: releases.length - downloaded,
+      message: "" as const,
+    },
+  };
 });

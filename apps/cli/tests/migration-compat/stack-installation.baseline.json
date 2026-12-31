@@ -1,0 +1,80 @@
+{
+  "revision": "20733943da7f35ccafcc878981d01fbaf1c3455d",
+  "argv": [
+    "stack"
+  ],
+  "cases": {
+    "install/cached/json": {
+      "exitCode": 0,
+      "stdout": "{\"runtime\":\"docker\",\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":false,\"added\":[],\"changed\":[],\"unchanged\":[\"database\",\"rest\",\"auth\",\"realtime\",\"storage\",\"imgproxy\",\"functions\",\"studio\",\"pgmeta\",\"mail\",\"analytics\",\"pooler\"]},\"artifacts\":[{\"service\":\"database\",\"release\":\"17.12.0.008-r0\",\"outcome\":\"cached\"},{\"service\":\"rest\",\"release\":\"v16.8-r0\",\"outcome\":\"cached\"},{\"service\":\"auth\",\"release\":\"v2.199.0-r0\",\"outcome\":\"cached\"},{\"service\":\"realtime\",\"release\":\"v2.190.16-r0\",\"outcome\":\"cached\"},{\"service\":\"storage\",\"release\":\"v1.109.3-r0\",\"outcome\":\"cached\"},{\"service\":\"imgproxy\",\"release\":\"v4.0.26-r0\",\"outcome\":\"cached\"},{\"service\":\"functions\",\"release\":\"v1.81.0-r0\",\"outcome\":\"cached\"},{\"service\":\"studio\",\"release\":\"2026.12.14-sha-342e6e2-r0\",\"outcome\":\"cached\"},{\"service\":\"pgmeta\",\"release\":\"v1.1.1-r0\",\"outcome\":\"cached\"},{\"service\":\"mail\",\"release\":\"v1.31.3-r0\",\"outcome\":\"cached\"},{\"service\":\"analytics\",\"release\":\"v1.50.15-r1\",\"outcome\":\"cached\"},{\"service\":\"pooler\",\"release\":\"v2.10.5-r0\",\"outcome\":\"cached\"}],\"downloaded\":0,\"cached\":12,\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "install/missing-lock/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackInstallError\",\"message\":\"supabase/supabase.lock not found; run supabase start locally and commit it\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/service/json": {
+      "exitCode": 0,
+      "stdout": "{\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[],\"changed\":[],\"unchanged\":[\"database\",\"rest\",\"auth\",\"realtime\",\"storage\",\"imgproxy\",\"functions\",\"studio\",\"pgmeta\",\"mail\",\"analytics\",\"pooler\"],\"stale\":[]},\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/missing-config/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackUpdateError\",\"message\":\"No supabase/config.toml, config.json or config.jsonc in this project, so there is no lock to update.\",\"suggestion\":\"Run supabase init, then supabase start to create supabase/supabase.lock.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "install/legacy/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackInstallError\",\"message\":\"The legacy -o/--output flag is not supported here; use --output-format json.\",\"suggestion\":\"Use --output-format json, --output-format text, or --output-format stream-json.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/legacy/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalStackUpdateError\",\"message\":\"The legacy -o/--output flag is not supported here; use --output-format json.\",\"suggestion\":\"Use --output-format json, --output-format text, or --output-format stream-json.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "install/cached/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"runtime\":\"docker\",\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":false,\"added\":[],\"changed\":[],\"unchanged\":[\"database\",\"rest\",\"auth\",\"realtime\",\"storage\",\"imgproxy\",\"functions\",\"studio\",\"pgmeta\",\"mail\",\"analytics\",\"pooler\"]},\"artifacts\":[{\"service\":\"database\",\"release\":\"17.12.0.008-r0\",\"outcome\":\"cached\"},{\"service\":\"rest\",\"release\":\"v16.8-r0\",\"outcome\":\"cached\"},{\"service\":\"auth\",\"release\":\"v2.199.0-r0\",\"outcome\":\"cached\"},{\"service\":\"realtime\",\"release\":\"v2.190.16-r0\",\"outcome\":\"cached\"},{\"service\":\"storage\",\"release\":\"v1.109.3-r0\",\"outcome\":\"cached\"},{\"service\":\"imgproxy\",\"release\":\"v4.0.26-r0\",\"outcome\":\"cached\"},{\"service\":\"functions\",\"release\":\"v1.81.0-r0\",\"outcome\":\"cached\"},{\"service\":\"studio\",\"release\":\"2026.12.14-sha-342e6e2-r0\",\"outcome\":\"cached\"},{\"service\":\"pgmeta\",\"release\":\"v1.1.1-r0\",\"outcome\":\"cached\"},{\"service\":\"mail\",\"release\":\"v1.31.3-r0\",\"outcome\":\"cached\"},{\"service\":\"analytics\",\"release\":\"v1.50.15-r1\",\"outcome\":\"cached\"},{\"service\":\"pooler\",\"release\":\"v2.10.5-r0\",\"outcome\":\"cached\"}],\"downloaded\":0,\"cached\":12,\"message\":\"\"},\"timestamp\":\"2026-12-31T16:42:51.940Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "install/missing-lock/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackInstallError\",\"message\":\"supabase/supabase.lock not found; run supabase start locally and commit it\"},\"timestamp\":\"2026-12-31T16:42:51.976Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/service/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"added\":[],\"changed\":[],\"unchanged\":[\"database\",\"rest\",\"auth\",\"realtime\",\"storage\",\"imgproxy\",\"functions\",\"studio\",\"pgmeta\",\"mail\",\"analytics\",\"pooler\"],\"stale\":[]},\"message\":\"\"},\"timestamp\":\"2026-12-31T16:42:52.018Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/missing-config/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackUpdateError\",\"message\":\"No supabase/config.toml, config.json or config.jsonc in this project, so there is no lock to update.\",\"suggestion\":\"Run supabase init, then supabase start to create supabase/supabase.lock.\"},\"timestamp\":\"2026-12-31T16:42:52.054Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "install/legacy/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackInstallError\",\"message\":\"The legacy -o/--output flag is not supported here; use --output-format json.\",\"suggestion\":\"Use --output-format json, --output-format text, or --output-format stream-json.\"},\"timestamp\":\"2026-12-31T16:42:52.089Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/legacy/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalStackUpdateError\",\"message\":\"The legacy -o/--output flag is not supported here; use --output-format json.\",\"suggestion\":\"Use --output-format json, --output-format text, or --output-format stream-json.\"},\"timestamp\":\"2026-12-31T16:42:52.122Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

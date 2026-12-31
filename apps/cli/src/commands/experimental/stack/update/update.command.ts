@@ -2,9 +2,12 @@ import { artifactServiceKinds } from "@supabase/stack/internal/artifacts";
 import { Argument, Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
-import { stackUpdate } from "./update.handler.ts";
+import { Effect, Layer, Schema } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../../command-internal/command-executor.ts";
+import { renderUpdate, stackUpdate } from "./update.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
@@ -21,6 +24,37 @@ const config = {
 } as const;
 
 export type StackUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+export const stackUpdateDelivery = {
+  config,
+  handler: stackUpdate,
+  output: Schema.Struct({
+    lock: Schema.Struct({
+      file: Schema.String,
+      written: Schema.Boolean,
+      added: Schema.Array(
+        Schema.Struct({ service: Schema.String, to: Schema.String, reason: Schema.String }),
+      ),
+      changed: Schema.Array(
+        Schema.Struct({
+          service: Schema.String,
+          from: Schema.String,
+          to: Schema.String,
+          reason: Schema.String,
+        }),
+      ),
+      unchanged: Schema.Array(Schema.String),
+      stale: Schema.Array(Schema.String),
+    }),
+    message: Schema.Literal(""),
+  }),
+  hooks: {
+    onResultReady: (
+      { hookData }: Effect.Success<ReturnType<typeof stackUpdate>>,
+      { ux }: ResultReadyContext,
+    ) => ux.writeStdout(() => renderUpdate(hookData)),
+  },
+};
 
 export const stackUpdateCommand = Command.make("update", config).pipe(
   withSearchHints({
@@ -68,9 +102,10 @@ export const stackUpdateCommand = Command.make("update", config).pipe(
       },
     ],
   }),
-  Command.withHandler((flags) =>
-    stackUpdate(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
+  withManagedHandler({
+    ...stackUpdateDelivery,
+    runtime: { required: Layer.empty, completion: Layer.empty },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({

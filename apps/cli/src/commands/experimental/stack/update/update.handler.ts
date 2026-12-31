@@ -17,7 +17,6 @@ import {
 } from "../../../../command-internal/stack-lock.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { Output } from "../../../../shared/output/output.service.ts";
-import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import { mapTargetError, rejectStackOutput } from "../../../../command-internal/stack-target.ts";
 import { StackCommandUpdateError } from "./update.errors.ts";
 import type { StackUpdateFlags } from "./update.command.ts";
@@ -35,7 +34,7 @@ const serviceKinds = (names: ReadonlyArray<string>) => {
       );
 };
 
-const render = (update: LockUpdate) => {
+export const renderUpdate = (update: LockUpdate) => {
   const skipped = update.stale.map(
     ({ service, reason }) =>
       `${service} is stale (${reason}); run supabase start or supabase stack update ${service}`,
@@ -69,73 +68,68 @@ const lockReport = (update: LockUpdate) => ({
 export const stackUpdate = Effect.fn("experimental.stack.update")(function* (
   flags: StackUpdateFlags,
 ) {
-  const telemetryState = yield* TelemetryState;
-  const body = Effect.gen(function* () {
-    const output = yield* Output;
-    const settings = yield* CommandSettings;
-    const outputFlag = yield* Effect.serviceOption(OutputFlag);
-    yield* rejectStackOutput(outputFlag).pipe(
-      Effect.mapError(mapTargetError((props) => new StackCommandUpdateError(props))),
-    );
-    const services: ReadonlyArray<ServiceKind> = yield* serviceKinds(flags.services);
+  const output = yield* Output;
+  const settings = yield* CommandSettings;
+  const outputFlag = yield* Effect.serviceOption(OutputFlag);
+  yield* rejectStackOutput(outputFlag).pipe(
+    Effect.mapError(mapTargetError((props) => new StackCommandUpdateError(props))),
+  );
+  const services: ReadonlyArray<ServiceKind> = yield* serviceKinds(flags.services);
 
-    const updated = yield* Ref.make<LockUpdate | undefined>(undefined);
-    // The hosted probe needs a login, so it runs only when a linked entry is re-resolved.
-    const probe = Effect.gen(function* () {
-      const link = yield* readProjectLink(settings.workdir);
-      if (Option.isNone(link)) return Option.none();
-      const api = yield* (yield* CommandPlatformApiFactory).make;
-      return Option.some(yield* probeLinkedTarget(api, link.value));
-    }).pipe(
-      Effect.mapError(
-        (error) =>
-          new StackCommandUpdateError({
-            reason: "hosted",
-            message: `Could not read the hosted versions of the linked project: ${error.message}`,
-            suggestion: "Run supabase login, then supabase link, and retry.",
+  const updated = yield* Ref.make<LockUpdate | undefined>(undefined);
+  // The hosted probe needs a login, so it runs only when a linked entry is re-resolved.
+  const probe = Effect.gen(function* () {
+    const link = yield* readProjectLink(settings.workdir);
+    if (Option.isNone(link)) return Option.none();
+    const api = yield* (yield* CommandPlatformApiFactory).make;
+    return Option.some(yield* probeLinkedTarget(api, link.value));
+  }).pipe(
+    Effect.mapError(
+      (error) =>
+        new StackCommandUpdateError({
+          reason: "hosted",
+          message: `Could not read the hosted versions of the linked project: ${error.message}`,
+          suggestion: "Run supabase login, then supabase link, and retry.",
+          cause: error,
+        }),
+    ),
+  );
+  const update = updatedLock({ services, probe, output });
+  yield* loadStackConfig(settings.workdir, {
+    publishesLock: true,
+    selection: (request) =>
+      update(request).pipe(
+        Effect.tap((result) => Ref.set(updated, result)),
+        Effect.as(defaultArtifactSelection()),
+      ),
+  }).pipe(
+    Effect.mapError((error) =>
+      error instanceof StackCommandUpdateError
+        ? error
+        : new StackCommandUpdateError({
+            reason: Schema.is(LockResolutionError)(error) ? "lock" : "invalid-config",
+            message: error.message,
+            suggestion: stackConfigSuggestion(error),
             cause: error,
           }),
-      ),
-    );
-    const update = updatedLock({ services, probe, output });
-    yield* loadStackConfig(settings.workdir, {
-      publishesLock: true,
-      selection: (request) =>
-        update(request).pipe(
-          Effect.tap((result) => Ref.set(updated, result)),
-          Effect.as(defaultArtifactSelection()),
-        ),
-    }).pipe(
-      Effect.mapError((error) =>
-        error instanceof StackCommandUpdateError
-          ? error
-          : new StackCommandUpdateError({
-              reason: Schema.is(LockResolutionError)(error) ? "lock" : "invalid-config",
-              message: error.message,
-              suggestion: stackConfigSuggestion(error),
-              cause: error,
-            }),
-      ),
-      Effect.withSpan("update.resolve"),
-    );
-    const result = yield* Ref.get(updated);
-    if (result === undefined)
-      return yield* new StackCommandUpdateError({
-        reason: "invalid-config",
-        message:
-          "No supabase/config.toml, config.json or config.jsonc in this project, so there is no lock to update.",
-        suggestion: "Run supabase init, then supabase start to create supabase/supabase.lock.",
-      });
-
-    yield* Effect.annotateCurrentSpan({
-      "update.requested_count": services.length,
-      "update.updated_count": result.changes.length,
-      "update.unchanged_count": result.unchanged.length,
-      "update.stale_count": result.stale.length,
-      "update.lock_written": result.written,
+    ),
+    Effect.withSpan("update.resolve"),
+  );
+  const result = yield* Ref.get(updated);
+  if (result === undefined)
+    return yield* new StackCommandUpdateError({
+      reason: "invalid-config",
+      message:
+        "No supabase/config.toml, config.json or config.jsonc in this project, so there is no lock to update.",
+      suggestion: "Run supabase init, then supabase start to create supabase/supabase.lock.",
     });
-    if (output.format === "text") yield* output.raw(render(result));
-    else yield* output.success("", { lock: lockReport(result) });
+
+  yield* Effect.annotateCurrentSpan({
+    "update.requested_count": services.length,
+    "update.updated_count": result.changes.length,
+    "update.unchanged_count": result.unchanged.length,
+    "update.stale_count": result.stale.length,
+    "update.lock_written": result.written,
   });
-  return yield* body.pipe(Effect.ensuring(telemetryState.flush));
+  return { output: { lock: lockReport(result), message: "" as const }, hookData: result };
 });

@@ -28,6 +28,7 @@ import {
   PropCommandRunId,
 } from "../../../shared/telemetry/event-catalog.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import { stackCommand } from "./stack.command.ts";
 import { rootCommandForFeatures, stackStopAliasCommand } from "../../../cli/root.ts";
 
@@ -45,6 +46,7 @@ const setup = () =>
       output,
       layer: Layer.mergeAll(
         Platform.layer,
+        commandExecutorLayer,
         legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
         CliOutput.layer(textCliOutputFormatter()),
         output.layer,
@@ -71,6 +73,27 @@ const setup = () =>
   });
 
 describe("stack command telemetry", () => {
+  it.effect.each(["install", "update"] as const)("records one failed stack %s event", (leaf) =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      const command = stackCommand.pipe(Command.provide(fixture.layer));
+      const args =
+        leaf === "install" ? [leaf, "--frozen", "--runtime", "native"] : [leaf, "private-service"];
+      const error = yield* Command.runWith(command, { version: "0.0.0-test" })(args).pipe(
+        Effect.flip,
+        Effect.provide(fixture.layer),
+      );
+      expect(error).toMatchObject({
+        _tag: leaf === "install" ? "ExperimentalStackInstallError" : "ExperimentalStackUpdateError",
+      });
+      const events = fixture.analytics.captured.filter(
+        ({ event }) => event === EventCommandExecuted,
+      );
+      expect(events.map(({ properties }) => properties[PropCommand])).toEqual([`stack ${leaf}`]);
+      expect(JSON.stringify(events)).not.toContain("private-service");
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
+  );
+
   it.effect("records the canonical list command identity", () => {
     return setup().pipe(
       Effect.flatMap((fixture) => {

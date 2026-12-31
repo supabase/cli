@@ -15,7 +15,12 @@ import {
   mockTelemetryStateTracked,
   withConfigEnv,
 } from "../../../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockRuntimeInfo } from "../../../../../tests/helpers/mocks.ts";
+import {
+  mockAnalytics,
+  mockProcessControl,
+  mockOutput,
+  mockRuntimeInfo,
+} from "../../../../../tests/helpers/mocks.ts";
 import { selection } from "../../../../../tests/helpers/pins.ts";
 import {
   publishRelease,
@@ -31,7 +36,12 @@ import {
 } from "../../../../../tests/helpers/stack-lock.ts";
 import { ExperimentalFlag } from "../../../../command-internal/global-flags.ts";
 import { StackCommandUpdateError } from "./update.errors.ts";
-import { stackUpdate } from "./update.handler.ts";
+import { stackUpdateDelivery } from "./update.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../../shared/runtime/command-runtime.layer.ts";
 import { cliConfigValuesTestLayer } from "../../../../../tests/helpers/config-values-layer.ts";
 
 const UPSTREAM = "v99.0.0";
@@ -94,7 +104,16 @@ const update = (
   const output = mockOutput({ format: options.format ?? "text" });
   const run = withConfigEnv(
     { CI: options.ci === true ? "true" : "", ...releaseHostEnv(host) },
-    stackUpdate({ services }),
+    CommandExecutor.use((executor) =>
+      executor.run(stackUpdateDelivery, { services }, Layer.empty),
+    ).pipe(
+      Effect.provide([
+        commandExecutorLayer,
+        commandRuntimeLayer(["stack", "update"]),
+        mockAnalytics().layer,
+        mockProcessControl().layer,
+      ]),
+    ),
   ).pipe(Effect.provide(layer(root, output)));
   return { output, run };
 };
@@ -169,8 +188,7 @@ describe("experimental stack update", () => {
           image: selection.studio.image,
         });
         expect(host.requests.filter((path) => path.includes("/releases/storage-"))).toEqual([]);
-        const result = output.messages.find((entry) => entry.type === "success");
-        expect(result?.type === "success" ? result.data : undefined).toMatchObject({
+        expect(JSON.parse(output.stdoutText)).toMatchObject({
           lock: {
             file: "supabase/supabase.lock",
             written: true,
@@ -233,8 +251,7 @@ describe("experimental stack update", () => {
       expect(yield* fs.readFileString(lockPath(root))).toBe(written);
       const json = update(root, host, ["auth"], { format: "json" });
       yield* json.run;
-      const result = json.output.messages.find((entry) => entry.type === "success");
-      expect(result?.type === "success" ? result.data : undefined).toMatchObject({
+      expect(JSON.parse(json.output.stdoutText)).toMatchObject({
         lock: { written: false, changed: [], stale: [] },
       });
     }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
@@ -310,10 +327,10 @@ describe("experimental stack update", () => {
         expect(text.output.stdoutText).toContain("supabase stack update rest");
         expect(text.output.stdoutText).not.toContain("already up to date");
         expect(yield* fs.readFileString(lockPath(root))).toBe(written);
-        const result = json.output.messages.find((entry) => entry.type === "success");
-        const lock = result?.type === "success" ? result.data : undefined;
+        const lock = yield* decodeJson(json.output.stdoutText);
         expect(lock).toMatchObject({ lock: { written: false, stale: ["rest"] } });
         expect(lock).toEqual({
+          message: "",
           lock: expect.objectContaining({ unchanged: expect.not.arrayContaining(["rest"]) }),
         });
       }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),

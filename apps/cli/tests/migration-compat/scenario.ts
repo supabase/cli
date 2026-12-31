@@ -49,6 +49,7 @@ export interface ScenarioCase {
   readonly files?: Readonly<Record<string, string>>;
   readonly removedFiles?: readonly string[];
   readonly shadowDatabase?: boolean;
+  readonly cachedDockerImages?: boolean;
   readonly history?: {
     readonly seed: string;
     readonly files: Readonly<Record<string, string>>;
@@ -140,6 +141,22 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       yield* fs.makeDirectory(dir, { recursive: true });
       for (const [name, contents] of Object.entries(testCase.history.files))
         yield* fs.writeFileString(join(dir, name), contents);
+    }
+    if (testCase.cachedDockerImages) {
+      // Only answer discovery and cache probes. Never call a real engine or pull images.
+      const docker = join(home, "docker");
+      yield* fs.writeFileString(
+        docker,
+        `#!/bin/sh
+case "$*" in
+  "context show") echo default ;;
+  "--context default info "*) echo fixture ;;
+  "--context default image inspect "*) echo cached ;;
+  *) exit 1 ;;
+esac
+`,
+      );
+      yield* fs.chmod(docker, 0o755);
     }
     if (testCase.shadowDatabase) {
       const docker = Bun.which("docker");

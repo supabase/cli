@@ -13,7 +13,12 @@ import {
   mockTelemetryStateTracked,
   withConfigEnv,
 } from "../../../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockRuntimeInfo } from "../../../../../tests/helpers/mocks.ts";
+import {
+  mockAnalytics,
+  mockProcessControl,
+  mockOutput,
+  mockRuntimeInfo,
+} from "../../../../../tests/helpers/mocks.ts";
 import { releaseArchive } from "../../../../../tests/helpers/release-archive.ts";
 import {
   publishRelease,
@@ -24,7 +29,12 @@ import {
 import { selection } from "../../../../../tests/helpers/pins.ts";
 import { ExperimentalFlag } from "../../../../command-internal/global-flags.ts";
 import { StackCommandInstallError } from "./install.errors.ts";
-import { stackInstall } from "./install.handler.ts";
+import { stackInstallDelivery } from "./install.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../../shared/runtime/command-runtime.layer.ts";
 import { cliConfigValuesTestLayer } from "../../../../../tests/helpers/config-values-layer.ts";
 
 const UPSTREAM = (kind: ServiceKind) => (kind === "database" ? "17.99.0.0" : "v99.0.0");
@@ -84,11 +94,21 @@ const install = (
   const output = mockOutput({ format: options.format ?? "text" });
   const run = withConfigEnv(
     { CI: options.ci === true ? "true" : "", ...releaseHostEnv(host) },
-    stackInstall({ runtime: "native", frozen: options.frozen ?? false }),
+    CommandExecutor.use((executor) =>
+      executor.run(
+        stackInstallDelivery,
+        { runtime: "native", frozen: options.frozen ?? false },
+        Layer.empty,
+      ),
+    ),
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
         Platform.layer,
+        commandExecutorLayer,
+        commandRuntimeLayer(["stack", "install"]),
+        mockAnalytics().layer,
+        mockProcessControl().layer,
         mockRuntimeInfo({ platform: options.platform ?? "linux", arch: "x64" }),
         output.layer,
         mockTelemetryStateTracked().layer,
@@ -121,6 +141,7 @@ describe("experimental stack install", () => {
 
         const first = install(root, host);
         yield* first.run;
+        expect(first.output.taskSettlements).toEqual([{ type: "clear" }]);
 
         const lock = yield* readLock(root).pipe(Effect.map(Option.getOrThrow));
         expect(lock.services.rest.resolved.upstreamVersion).toBe("v99.0.0");
@@ -151,14 +172,32 @@ describe("experimental stack install", () => {
         expect(yield* fs.readFileString(lockPath(root))).toBe(written);
         expect(yield* cachedFiles(root)).toEqual(cached);
         expect(archiveRequests(host)).toEqual([]);
-        const result = second.output.messages.find((entry) => entry.type === "success");
-        expect(result?.type === "success" ? result.data : undefined).toMatchObject({
+        expect(JSON.parse(second.output.stdoutText)).toMatchObject({
+          message: "",
           runtime: "native",
           lock: { file: "supabase/supabase.lock", written: false, added: [], changed: [] },
           downloaded: 0,
           cached: 12,
         });
       }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
+  );
+
+  it.live("fails the download task without reporting success after writing the lock", () =>
+    Effect.gen(function* () {
+      const host = yield* startReleaseFixture;
+      yield* publishAll(host);
+      for (const route of host.routes.keys()) {
+        if (route.endsWith(".tar.zst")) host.routes.delete(route);
+      }
+      const root = yield* project();
+      const { run, output } = install(root, host);
+      const error = yield* run.pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "ExperimentalStackInstallError", reason: "stack" });
+      expect(Option.isSome(yield* readLock(root))).toBe(true);
+      expect(archiveRequests(host).length).toBeGreaterThan(0);
+      expect(output.taskSettlements).toEqual([{ type: "fail" }]);
+      expect(output.stdoutText).toBe("");
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("fails a frozen install naming the stale service and leaves the project untouched", () =>
