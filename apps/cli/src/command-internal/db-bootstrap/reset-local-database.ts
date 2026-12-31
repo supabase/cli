@@ -117,12 +117,12 @@ const suggestionOf = (error: unknown): string | undefined =>
     ? error.suggestion
     : undefined;
 
-/** Resets the local database in-process. See this module's own header for the full design rationale. */
 const completionLine = Effect.fnUntraced(function* (workdir: string) {
   const branch = yield* detectGitBranch(workdir);
   return () => `Finished ${aqua("supabase db reset")}${branchClause(branch, aqua)}.\n`;
 });
 
+/** Resets the local database in-process. See this module's own header for the full design rationale. */
 export const runLocalReset = Effect.fn("DbBootstrap.resetLocalDatabase")(function* (
   input: ResetLocalDatabaseInput = PLAIN_FULL_RESET,
 ) {

@@ -65,7 +65,7 @@ export const dbReset: Scenario = {
       run("linked-invalid", ["--remote", "--version", "bad"], 1),
       run("declined", ["<db>"], 1, { ...history, expected: "20250101000000" }),
       run("replay", ["<db>", "--yes", "--no-seed"], 0, history),
-      run("version", ["<db>", "--yes", "--version", version], 0, history),
+      run("version", ["<db>", "--yes", "--version", version], 0, partialReplay),
       {
         ...run("mixed", ["<db>", "--yes", "-o", "yaml"], 0, history),
         format: "yaml" as const,
