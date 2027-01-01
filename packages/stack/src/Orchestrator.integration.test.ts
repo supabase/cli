@@ -1960,6 +1960,43 @@ describe("wake logging", () => {
     ).pipe(Effect.provide(captureLogs(["Error", "Info"])(logs)));
   });
 
+  it.live("names the phase a wake stalled in when its caller gives up before the budget", () => {
+    const logs: Array<string> = [];
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const orchestrator = yield* makeTestOrchestrator();
+        const launching = yield* Deferred.make<void>();
+        const proceed = yield* Deferred.make<void>();
+        yield* makeInstance(orchestrator, "api", {
+          launch: Deferred.succeed(launching, undefined).pipe(
+            Effect.andThen(Deferred.await(proceed)),
+          ),
+        });
+        yield* orchestrator.configure({
+          members: [{ id: "api", activation: "lazy" }],
+          dependencies: [],
+        });
+        yield* orchestrator.startComposition;
+        const caller = yield* Effect.scoped(orchestrator.acquire("api")).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(launching);
+        yield* Fiber.interrupt(caller);
+        const phases = logs.filter((line) => line.includes("api api entered"));
+        expect(phases).toEqual(["api api entered preparing", "api api entered launching"]);
+
+        // A later caller joins the launch without initiating it, so the phase log stays closed.
+        const joiner = yield* Effect.scoped(orchestrator.acquire("api")).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.succeed(proceed, undefined);
+        yield* Fiber.join(joiner);
+        yield* orchestrator.stopNamespace;
+        expect(logs.filter((line) => line.includes("api api entered"))).toEqual(phases);
+      }),
+    ).pipe(Effect.provide(captureLogs(["Error", "Info"])(logs)));
+  });
+
   it.live("logs exactly one wake for many concurrent acquires of a sleeping member", () => {
     const logs: Array<string> = [];
     return Effect.scoped(

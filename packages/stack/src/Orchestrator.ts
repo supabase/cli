@@ -447,6 +447,11 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
   // When each service entered its current phase, so a budget error can say how long it stalled.
   // Kept with the state it was computed from, so that error reads both at once without the gate.
   const phases = yield* Ref.make<PhaseSnapshot>({ state: initial, entries: new Map() });
+  /**
+   * Services whose wake an acquire initiated and still awaits. Each phase they enter is logged, so
+   * a client that gives up before the wake budget still leaves the stalled phase in the owner log.
+   */
+  const announcedWakes = yield* Ref.make<ReadonlySet<string>>(new Set());
   const registry = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map());
   const composition = yield* Ref.make<CompositionConfig>({ members: [], dependencies: [] });
   const waiters = yield* Ref.make<ReadonlyMap<number, Waiter>>(new Map());
@@ -515,10 +520,19 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
       command._tag === "AdmitConnection" || command._tag === "FailConnection";
     for (const command of commands) if (!resolvesWaiter(command)) yield* execute(command, after);
     const monotonic = yield* Clock.monotonicTimeNanos;
-    yield* Ref.update(phases, ({ entries }) => ({
-      state: after,
-      entries: phaseEntries(entries, after, monotonic),
-    }));
+    const previous = (yield* Ref.get(phases)).entries;
+    const entries = phaseEntries(previous, after, monotonic);
+    yield* Ref.set(phases, { state: after, entries });
+    if (entries !== previous) {
+      const instances = yield* Ref.get(registry);
+      for (const id of yield* Ref.get(announcedWakes)) {
+        const entry = entries.get(id);
+        if (entry !== undefined && entry !== previous.get(id))
+          yield* Effect.logInfo(
+            `${instances.get(id)?.service ?? "unregistered"} ${id} entered ${entry.phase}`,
+          );
+      }
+    }
     yield* SubscriptionRef.set(lifecycle, after);
     for (const command of commands) if (resolvesWaiter(command)) yield* execute(command, after);
     return { before, after, commands } satisfies Applied;
@@ -1195,6 +1209,14 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
                 `Waking ${entry.service} ${id}${trigger === undefined ? "" : ` (${trigger})`}`,
               ),
             ),
+            Effect.andThen(Ref.update(announcedWakes, (ids) => new Set(ids).add(id))),
+            Effect.andThen(Ref.get(phases)),
+            Effect.flatMap(({ entries }) => {
+              const phase = entries.get(id)?.phase;
+              return phase === undefined
+                ? Effect.void
+                : Effect.logInfo(`${entry.service} ${id} entered ${phase}`);
+            }),
           )
         : Effect.void;
     };
@@ -1214,6 +1236,19 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
                     : `${entry.service} ${id} failed to wake`,
                   error,
                 )
+              : Effect.void,
+          ),
+        ),
+      ),
+      Effect.ensuring(
+        Ref.get(initiated).pipe(
+          Effect.flatMap((initiator) =>
+            initiator
+              ? Ref.update(announcedWakes, (ids) => {
+                  const next = new Set(ids);
+                  next.delete(id);
+                  return next;
+                })
               : Effect.void,
           ),
         ),
