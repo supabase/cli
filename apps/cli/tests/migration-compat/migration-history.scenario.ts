@@ -35,7 +35,8 @@ export const migrationHistorySquash: Scenario = {
       name: "squash/json/merge-two",
       shadowDatabase: true,
       files: {
-        "supabase/config.toml": 'project_id = "compat-squash-two"\n[db]\nshadow_port = 57439\n',
+        "supabase/config.toml":
+          'project_id = "compat-squash-two"\n[db]\nshadow_port = <shadow-port>\n',
       },
       format: "json",
       args: ["squash", "--yes", "<db>", "--output-format", "json"],
