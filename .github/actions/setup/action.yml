@@ -20,12 +20,6 @@ inputs:
       mise.toml. Must include bun and pnpm, which install dependencies.
     required: false
     default: ""
-  pnpm-store-cache:
-    description: >-
-      Whether to restore the pnpm store through actions/cache. Where the store
-      archive restores slower than the registry downloads it, disable this.
-    required: false
-    default: "true"
   sticky-disks:
     description: >-
       Whether to mount dependency caches from Blacksmith sticky disks on
@@ -75,7 +69,7 @@ runs:
           exit 0
         fi
         if [ -z "${BLACKSMITH_RUNNER_MESSAGE_WAIT_MS:-}" ]; then
-          echo "::notice::Sticky disks requested but this is not a Blacksmith runner; using actions/cache."
+          echo "::notice::Sticky disks requested but this is not a Blacksmith runner; continuing without them."
           exit 0
         fi
         echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -142,6 +136,11 @@ runs:
         path: ${{ steps.pnpm-store.outputs.path }}
         commit: ${{ steps.sticky.outputs.commit }}
 
+    # Blacksmith runners only: they keep actions/cache in their own storage and
+    # restore it quickly. On GitHub-hosted runners the store restores slower than
+    # the registry serves it, and each lockfile adds a multi-gigabyte entry to the
+    # repository's shared cache limit, evicting other workflows' caches.
+    #
     # Cache only the content-addressable half of the store (package files plus
     # the SQLite index), never the global virtual store under links/. That
     # directory is a web of directory links between packages: symlinks on
@@ -155,7 +154,7 @@ runs:
     # so restores never match the earlier whole-store archives, which still
     # carry a links/ tree.
     - name: Configure pnpm dependency cache
-      if: inputs.dependency-cache == 'true' && inputs.pnpm-store-cache == 'true' && steps.sticky.outputs.enabled != 'true'
+      if: inputs.dependency-cache == 'true' && startsWith(runner.name, 'blacksmith-') && steps.sticky.outputs.enabled != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |

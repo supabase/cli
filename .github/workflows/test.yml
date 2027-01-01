@@ -264,8 +264,6 @@ jobs:
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
           tools: node bun pnpm
-          # Windows unpacks the store archive slower than it downloads the packages.
-          pnpm-store-cache: ${{ matrix.os != 'windows-latest' }}
 
       - name: Run stack integration tests
         working-directory: packages/stack

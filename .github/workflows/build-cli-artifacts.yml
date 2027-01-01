@@ -63,7 +63,6 @@ jobs:
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
           tools: node bun pnpm
-          pnpm-store-cache: "false"
 
       - name: Sync versions
         shell: bash
@@ -102,7 +101,6 @@ jobs:
         with:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
           tools: node bun pnpm
-          pnpm-store-cache: "false"
 
       - name: Install nfpm
         env:
