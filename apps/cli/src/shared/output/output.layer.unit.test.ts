@@ -1247,14 +1247,15 @@ describe("Output", () => {
       }).pipe(Effect.provide(layer));
     });
 
-    it.effect("fail writes JSON error to stdout", () => {
+    it.effect("fail writes JSON error to stderr, keeping stdout for the payload", () => {
       const mock = mockStdio();
       const layer = jsonOutputLayer.pipe(Layer.provide(mock.layer));
       return Effect.gen(function* () {
         const out = yield* Output;
         yield* out.fail({ code: "E_TEST", message: "failed", detail: "details" });
-        expect(mock.stdout).toHaveLength(1);
-        const parsed = yield* decodeJson(mock.stdout[0]!);
+        expect(mock.stdout).toEqual([]);
+        expect(mock.stderr).toHaveLength(1);
+        const parsed = yield* decodeJson(mock.stderr[0]!);
         expect(parsed).toEqual({
           _tag: "Error",
           error: { code: "E_TEST", message: "failed", detail: "details" },
@@ -1267,7 +1268,7 @@ describe("Output", () => {
       { name: "stream-json", outputLayer: streamJsonOutputLayer },
     ])(
       "$name fail tells the agent to show the user the link after the error's own suggestion",
-      ({ outputLayer }) => {
+      ({ name, outputLayer }) => {
         const mock = mockStdio();
         const layer = outputLayer.pipe(Layer.provide(mock.layer));
         const entitlement = {
@@ -1283,7 +1284,7 @@ describe("Output", () => {
             entitlement,
             suggestion: "Ask your organization owner.",
           });
-          const parsed = yield* decodeJson(mock.stdout[0]!);
+          const parsed = yield* decodeJson((name === "json" ? mock.stderr : mock.stdout)[0]!);
           expect(parsed).toMatchObject({
             error: {
               entitlement,
@@ -1309,8 +1310,8 @@ describe("Output", () => {
           const context = yield* MachineErrorContext;
           yield* context.set({ linked_project: { project_ref: "abc" } });
           yield* out.fail({ code: "E_TEST", message: "failed" });
-          expect(mock.stdout).toHaveLength(1);
-          const parsed = yield* decodeJson(mock.stdout[0]!);
+          expect(mock.stdout).toEqual([]);
+          const parsed = yield* decodeJson(mock.stderr[0]!);
           expect(parsed).toEqual({
             _tag: "Error",
             error: { code: "E_TEST", message: "failed" },
@@ -1326,7 +1327,8 @@ describe("Output", () => {
       return Effect.gen(function* () {
         const out = yield* Output;
         yield* out.fail({ code: "E_TEST", message: "failed" });
-        const parsed = yield* decodeJson(mock.stdout[0]!);
+        expect(mock.stdout).toEqual([]);
+        const parsed = yield* decodeJson(mock.stderr[0]!);
         expect(parsed).toEqual({
           _tag: "Error",
           error: { code: "E_TEST", message: "failed" },
@@ -1349,7 +1351,8 @@ describe("Output", () => {
           const context = yield* MachineErrorContext;
           yield* context.set({ _tag: "Hacked", error: "Hacked", safe_field: "ok" });
           yield* out.fail({ code: "E_TEST", message: "failed" });
-          const parsed = yield* decodeJson(mock.stdout[0]!);
+          expect(mock.stdout).toEqual([]);
+          const parsed = yield* decodeJson(mock.stderr[0]!);
           expect(parsed).toEqual({
             _tag: "Error",
             error: { code: "E_TEST", message: "failed" },
@@ -1771,7 +1774,8 @@ describe("Output", () => {
         const out = yield* Output;
         yield* announceTarget(linkedTarget);
         yield* out.fail({ code: "E_TEST", message: "failed" });
-        const parsed = yield* decodeJson(mock.stdout[0]!);
+        expect(mock.stdout).toEqual([]);
+        const parsed = yield* decodeJson(mock.stderr[mock.stderr.length - 1]!);
         expect(parsed).toEqual({
           _tag: "Error",
           error: { code: "E_TEST", message: "failed" },
@@ -1901,7 +1905,8 @@ describe("Output", () => {
         yield* context.set({ target: { project_ref: "own" } });
         yield* announceTarget(localTarget);
         yield* out.fail({ code: "E_TEST", message: "failed" });
-        const parsed = yield* decodeJson(mock.stdout[0]!);
+        expect(mock.stdout).toEqual([]);
+        const parsed = yield* decodeJson(mock.stderr[mock.stderr.length - 1]!);
         expect(parsed.target).toEqual({ project_ref: "own" });
       }).pipe(Effect.provide(layerWith(jsonOutputLayer, mock)));
     });

@@ -700,7 +700,9 @@ export const jsonOutputLayer = Layer.effect(
             _tag: "Error",
             error: withUpgradeSuggestion(err),
           });
-          yield* writeStdout(json + "\n");
+          // Errors go to stderr so stdout stays reserved for the command's
+          // payload (e.g. `gen types > database.types.ts` in agent mode).
+          yield* writeStderr(json + "\n");
         }),
       raw: (text: string, stream: "stdout" | "stderr" = "stdout") => write(text, stream),
       rawBytes: (bytes: Uint8Array, stream: "stdout" | "stderr" = "stdout") => write(bytes, stream),
