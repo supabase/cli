@@ -244,6 +244,40 @@ describe("container process adapter", { timeout: 120_000 }, () => {
     }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
   );
 
+  it.live("reports a failed tool's logged stderr when the attach session relays none", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const observed = yield* Ref.make({ attachDropped: false, logsRead: false });
+        const runtime = yield* makeContainerRuntime({
+          target: containerTarget,
+          root: ".",
+          hostGateway: sharedHostGateway,
+        }).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            makeAttachStderrLossSpawner(delegate, observed),
+          ),
+        );
+        yield* runtime.prepare(image);
+        const process = yield* runtime.launchCommand({
+          image,
+          stackId: "e".repeat(64),
+          instanceId: "attach-stderr-loss",
+          env: {},
+          args: ["-e", "console.error('column missing_column does not exist'); process.exit(3)"],
+        });
+        const [stderr, exitCode] = yield* Effect.all(
+          [process.stderr.pipe(Stream.decodeText, Stream.mkString), process.exitCode],
+          { concurrency: "unbounded" },
+        );
+        expect(exitCode).toBe(3);
+        expect(stderr).toContain("missing_column");
+        expect(yield* Ref.get(observed)).toEqual({ attachDropped: true, logsRead: true });
+      }),
+    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+  );
+
   it.live("maps the stack host alias to an explicit IPv4 host gateway only", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -2008,6 +2042,25 @@ const makeHostGatewayProbeSpawner = (
           : ChildProcess.make(process.execPath, ["-e", script], { stdin: "ignore" }),
       );
     });
+  });
+
+const makeAttachStderrLossSpawner = (
+  delegate: ChildProcessSpawnerService["Service"],
+  observed: Ref.Ref<{ readonly attachDropped: boolean; readonly logsRead: boolean }>,
+) =>
+  ChildProcessSpawner.make((command) => {
+    if (!ChildProcess.isStandardCommand(command) || command.command !== testEngine)
+      return delegate.spawn(command);
+    if (command.args[0] === "logs")
+      return Ref.update(observed, (seen) => ({ ...seen, logsRead: true })).pipe(
+        Effect.andThen(delegate.spawn(command)),
+      );
+    if (command.args[0] === "start" && command.args.includes("--attach"))
+      return delegate.spawn(command).pipe(
+        Effect.map((handle) => ChildProcessSpawner.makeHandle({ ...handle, stderr: Stream.empty })),
+        Effect.tap(() => Ref.update(observed, (seen) => ({ ...seen, attachDropped: true }))),
+      );
+    return delegate.spawn(command);
   });
 
 const makeStopFailureSpawner = (
