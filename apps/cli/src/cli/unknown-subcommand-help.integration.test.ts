@@ -6,6 +6,7 @@ import type { ConfigFileRef } from "../command-internal/config-advice.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import type { ExperimentalFeature } from "../shared/config/experimental-feature.ts";
 import {
+  argsForParse,
   argsWithoutHelpForUnknownSubcommand,
   withoutParseErrorHelpDump,
 } from "../shared/cli/run.ts";
@@ -45,9 +46,7 @@ const run = (args: ReadonlyArray<string>, options: OptInOptions = {}) =>
     };
     const output = fakeConsole();
     const exit = yield* withoutParseErrorHelpDump(
-      Command.runWith(root, { version: "0.0.0-test" })(
-        argsWithoutHelpForUnknownSubcommand(root, args),
-      ),
+      Command.runWith(root, { version: "0.0.0-test" })(argsForParse(root, args)),
       context,
     ).pipe(
       Effect.provide(
@@ -65,6 +64,53 @@ const run = (args: ReadonlyArray<string>, options: OptInOptions = {}) =>
     if (Exit.isSuccess(exit)) return { failed: false, message: "", printed };
     return { failed: true, message: normalizeCause(exit.cause, context).message, printed };
   });
+
+describe("the help group", () => {
+  for (const args of [
+    ["help", "db"],
+    ["help", "db", "reset"],
+  ]) {
+    it.effect(`\`${args.join(" ")}\` fails as an unknown subcommand of help`, () =>
+      Effect.gen(function* () {
+        const result = yield* run(args);
+        expect(result.failed).toBe(true);
+        expect(result.message).toContain('Unknown subcommand "db" for "supabase help"');
+      }),
+    );
+  }
+
+  for (const args of [
+    ["help"],
+    ["--debug", "help"],
+    ["--debug", "false", "help"],
+    ["help", "--output-format", "text"],
+  ]) {
+    it.effect(`\`${args.join(" ")}\` prints the root help, as \`supabase\` alone does`, () =>
+      Effect.gen(function* () {
+        const result = yield* run(args);
+        expect(result.printed).toContain("supabase <subcommand>");
+        expect(result.printed).not.toContain("supabase help <subcommand>");
+        expect(result).toEqual(yield* run([]));
+      }),
+    );
+  }
+
+  it.effect("`help --help` describes the help group", () =>
+    Effect.gen(function* () {
+      const result = yield* run(["help", "--help"]);
+      expect(result.failed).toBe(false);
+      expect(result.printed).toContain("supabase help <subcommand>");
+    }),
+  );
+
+  it.effect("`help search` without task words fails as a missing argument", () =>
+    Effect.gen(function* () {
+      const result = yield* run(["help", "search"]);
+      expect(result.failed).toBe(true);
+      expect(result.message).toContain("Missing required argument: task");
+    }),
+  );
+});
 
 describe("unknown subcommand with --help", () => {
   for (const args of [

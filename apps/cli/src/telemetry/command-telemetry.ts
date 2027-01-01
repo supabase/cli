@@ -109,8 +109,6 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   readonly aliasConfig?: Command.Config;
   // Compatibility override for commands without a registered legacy output policy.
   readonly outputFormats?: ReadonlyArray<string>;
-  /* Set by `--exit-code` commands: a process exit 2 on success means differences were found. */
-  readonly exitCodeTwoIsResult?: boolean;
   /** Read after execution, only populated for a delivered managed report. */
   readonly resultExitCode?: Effect.Effect<1 | 2 | undefined>;
 }
@@ -560,6 +558,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         const {
           [PropConfigKey]: configKey,
           processControlledFailure,
+          targetProject,
           ...recordedAttributes
         } = yield* Ref.get(attributes);
         const onSuccess = Exit.isSuccess(exit) ? yield* Ref.get(successAttributes) : undefined;
@@ -576,13 +575,13 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         // trigger so the machine payload on stdout stays intact. Treat a non-zero process exit
         // code as 1 even when the Effect succeeded; otherwise fall back to the Effect's own exit.
         //
-        // Only a delivered drift report or a legacy opt-in makes status 2 a result.
+        // Only a delivered drift report makes status 2 a result.
         const processExitCode = yield* processControl.getExitCode;
         const isDriftSignal =
           Exit.isSuccess(exit) &&
           processExitCode === 2 &&
-          (options?.exitCodeTwoIsResult === true ||
-            (options?.resultExitCode !== undefined && (yield* options.resultExitCode) === 2));
+          options?.resultExitCode !== undefined &&
+          (yield* options.resultExitCode) === 2;
         // A closed stdout alone ends the command with exit 0, as `runCli` reports it.
         const failureCause = Exit.isFailure(exit)
           ? failureBesideClosedStdout(exit.cause)
@@ -609,10 +608,11 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
             ? undefined
             : (failureProjectRef(failureCause) ??
               (entitlement && addonProjectRefFromUpgradeUrl(entitlement.upgrade_url)));
+        const projectRef = failedProjectRef ?? targetProject;
         const contextWithProject: AnalyticsContext =
-          failedProjectRef === undefined
+          projectRef === undefined
             ? analyticsContext
-            : { ...analyticsContext, groups: { project: failedProjectRef } };
+            : { ...analyticsContext, groups: { project: projectRef } };
         const captureContext = Option.match(stitchedDistinctId, {
           onNone: () => contextWithProject,
           onSome: (distinct_id) => ({ ...contextWithProject, distinct_id }),

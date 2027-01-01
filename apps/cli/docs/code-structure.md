@@ -20,7 +20,7 @@ src/
 - `auth/`, `config/`, `output/`, `runtime/`, and `telemetry/` are reusable concern slices shared by multiple commands or flags.
 - `docs/` owns shared command documentation content and renderers used by both the runtime CLI and the docs generation script.
 - `command-internal/` holds what commands attach to themselves or share with each other, such as the annotations `withDeprecated`, `withTargetPolicy`, `withImpact`, `withSidebar`, and `withSearchHints`. Commands depend on it, and readers such as `docs/` and `command-search/` import from it.
-- `command-search/` reads the finished command tree for search, the planned `supabase help search`:
+- `command-search/` reads the finished command tree for search, which `supabase help search` runs:
   - `surface/` holds the extractor, `surface.extract.ts`, which walks the tree the way `docs/` does and builds the shard data that `scripts/generate-search-surface.ts` writes to `contract/surface/`, and the schema the shards decode with. The hint lint and tests read those shards.
   - `engine/` is the ranking engine: pure TypeScript with no Effect, no I/O and no spans.
   - `eval/` holds the eval query sets, the ranking check and `expected-ranking.json`, which pins how the engine ranks them.
@@ -94,7 +94,7 @@ This does not change stderr. Legacy handlers own their writes and do not use thi
 - `commands/` may import from concern slices.
 - `auth/`, `config/`, `output/`, `runtime/`, and `telemetry/` must not import from `commands/` or `cli/`.
 - `docs/` must not import from `cli/` or `commands/`.
-- `command-search/` may import from `cli/`, `commands/`, `docs/`, and `command-internal/`. Nothing under `commands/` or `command-internal/` imports from `command-search/`: a command attaches its search hints through `command-internal/search-hints.ts`.
+- `command-search/` may import from `cli/`, `commands/`, `docs/`, and `command-internal/`. Nothing under `command-internal/`, and no command other than `commands/help/`, imports from `command-search/`: a command attaches its search hints through `command-internal/search-hints.ts`, and `help search` reaches the engine only through `command-search.layer.ts`.
 - Only `command-search/command-search.layer.ts` loads the search engine, MiniSearch and the committed surface, by dynamic import, so ordinary commands never pay for them. Outside the engine itself, only `make-command-search.ts` imports it at runtime; every other file imports its types only.
 - Commands must not import another command's internals.
 

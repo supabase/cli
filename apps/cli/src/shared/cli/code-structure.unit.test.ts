@@ -419,24 +419,30 @@ layer(Platform.layer)("code structure", (it) => {
     }),
   );
 
-  it.effect("keeps commands and command-internal independent from command-search", () =>
-    Effect.gen(function* () {
-      const { path, commandsDir } = yield* layout;
-      const commandSearchDir = path.join(srcDir, "command-search");
-      const violations: Array<string> = [];
+  it.effect(
+    "keeps commands other than help and command-internal independent from command-search",
+    () =>
+      Effect.gen(function* () {
+        const { path, commandsDir } = yield* layout;
+        const commandSearchDir = path.join(srcDir, "command-search");
+        const helpDir = path.join(commandsDir, "help");
+        const violations: Array<string> = [];
 
-      for (const dir of [commandsDir, path.join(srcDir, "command-internal")]) {
-        for (const filePath of (yield* walk(dir)).filter(isSourceFile)) {
-          for (const specifier of yield* extractRelativeImports(filePath)) {
-            if (resolveImport(path, filePath, specifier).startsWith(commandSearchDir + path.sep)) {
-              violations.push(`${path.relative(srcDir, filePath)} -> ${specifier}`);
+        for (const dir of [commandsDir, path.join(srcDir, "command-internal")]) {
+          for (const filePath of (yield* walk(dir)).filter(isSourceFile)) {
+            if (filePath.startsWith(helpDir + path.sep)) continue;
+            for (const specifier of yield* extractRelativeImports(filePath)) {
+              if (
+                resolveImport(path, filePath, specifier).startsWith(commandSearchDir + path.sep)
+              ) {
+                violations.push(`${path.relative(srcDir, filePath)} -> ${specifier}`);
+              }
             }
           }
         }
-      }
 
-      expect(violations).toEqual([]);
-    }),
+        expect(violations).toEqual([]);
+      }),
   );
 
   it.effect("keeps command-internal/db-bootstrap independent from commands", () =>

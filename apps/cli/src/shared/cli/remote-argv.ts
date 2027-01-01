@@ -20,6 +20,8 @@ export interface RemoteArgvLeaf {
   readonly operandCapacity: number;
   /** Whether a flag token takes the next argv token as its value. */
   readonly consumesNextToken: (token: string) => boolean;
+  /** Whether a token starting with `-` is an operand rather than a flag. */
+  readonly isDashedOperand?: (token: string) => boolean;
 }
 
 const INLINE_REMOTE_PREFIX = "--remote=";
@@ -47,7 +49,11 @@ const scanRemoteArgv = (args: ReadonlyArray<string>, leaf: RemoteArgvLeaf): Remo
       end = index;
       break;
     }
-    if (!arg.startsWith("-")) {
+    if (
+      !arg.startsWith("-") ||
+      // Rare, e.g. a SQL statement that opens with a `--` comment.
+      leaf.isDashedOperand?.(arg)
+    ) {
       bare.push(index);
       continue;
     }

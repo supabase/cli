@@ -2,7 +2,7 @@
 
 These tests verify current machine output against captures from a pre-migration CLI. The standard
 CLI E2E project only reads baselines. Recording is a separate local command and refuses CI.
-The recorder owns the migration-history capture files byte for byte; the formatter excludes them.
+The recorder writes `*.baseline.json` files. The formatter skips them to preserve the recorded bytes.
 
 Database-backed migration-history cases are skipped on Windows. On Unix they require `pg_config` on `PATH`, and
 `initdb`, `pg_isready`, `postgres`, and `psql` in its reported `--bindir`. Run as a non-root user.
@@ -157,6 +157,18 @@ requires the remaining bytes, stderr, exit status and ordered requests to match 
 With `--agent=yes -o yaml --output-format stream-json`, the [approved exception](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-a3453129)
 moves the sign-up hint from a stdout info event to stderr. The hint text, error event, exit code
 and request sequence must match the captures. JSON and text compare without adjustment.
+
+## Approved Snippets Failure Differences (CLI-3419)
+
+The [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-4a4ab99e)
+allows two changes for `snippets list` and `snippets download`. Keep the original captures.
+
+- After project resolution, JSON and stream-JSON errors gain only a leading `target` field in
+  both commands' `mixed-denied` cases and in `list`'s `invalid` and `toml-error` cases.
+- With `--agent=yes -o yaml --output-format stream-json` and no token, the sign-up hint moves
+  from a stdout info event to plain stderr. The verifier checks the exact hint and error event.
+
+Exit status and ordered requests must still match. No success cases change.
 
 ## Approved `projects list` difference (CLI-3555)
 

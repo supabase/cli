@@ -2,7 +2,7 @@ import { getDomain } from "tldts";
 
 import type { PgConnInput } from "./db-connection.service.ts";
 import { isDirectDbHost } from "./pooler-fallback.ts";
-import { poolerHost, projectHost } from "./profile.ts";
+import { isBuiltinProfileName, poolerHost, type ProfileName, projectHost } from "./profile.ts";
 import caProd2021 from "./supabase-ca-templates/prod-ca-2021.ts";
 import caProd2025 from "./supabase-ca-templates/prod-ca-2025.ts";
 import caStaging2021 from "./supabase-ca-templates/staging-ca-2021.ts";
@@ -12,7 +12,20 @@ export function rootCaBundle() {
 }
 
 /** Built-in profiles whose database servers chain to {@link rootCaBundle}. */
-const PINNED_PROFILES: ReadonlySet<string> = new Set(["supabase", "supabase-staging", "snap"]);
+const PINNED_PROFILES: ReadonlySet<ProfileName> = new Set<ProfileName>([
+  "supabase",
+  "supabase-staging",
+  "snap",
+]);
+
+/** An empty pooler host matches no host: a profile without one treats only direct hosts as hosted. */
+export function isHostedDbHost(rawHost: string, projectHost: string, poolerHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/\.$/, "");
+  const domain = getDomain(host);
+  return (
+    isDirectDbHost(host, projectHost) || (domain !== null && domain.toLowerCase() === poolerHost)
+  );
+}
 
 /**
  * Pins the bundled Supabase CA (`require` plus an inline root CA, which the driver and `pg_dump`
@@ -23,13 +36,14 @@ const PINNED_PROFILES: ReadonlySet<string> = new Set(["supabase", "supabase-stag
  * other profile (`supabase-local`, YAML) are returned unchanged.
  */
 export function pinSupabaseTls(conn: PgConnInput, profile: string): PgConnInput {
-  if (!PINNED_PROFILES.has(profile) || conn.sslmode !== undefined) return conn;
-  const host = conn.host.toLowerCase().replace(/\.$/, "");
-  const domain = getDomain(host);
-  const hosted =
-    isDirectDbHost(host, projectHost(profile)) ||
-    (domain !== null && domain.toLowerCase() === poolerHost(profile));
-  if (!hosted) return conn;
+  if (
+    !isBuiltinProfileName(profile) ||
+    !PINNED_PROFILES.has(profile) ||
+    conn.sslmode !== undefined
+  ) {
+    return conn;
+  }
+  if (!isHostedDbHost(conn.host, projectHost(profile), poolerHost(profile))) return conn;
   return conn.sslrootcert !== undefined || conn.sslrootcertInline !== undefined
     ? { ...conn, sslmode: "require" }
     : { ...conn, sslmode: "require", sslrootcertInline: rootCaBundle() };

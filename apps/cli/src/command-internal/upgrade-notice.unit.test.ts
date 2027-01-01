@@ -190,6 +190,19 @@ layer(Platform.layer)("runUpgradeNotice", (it) => {
     }),
   );
 
+  it.effect("help search neither fetches nor prints a notice, even with a stale cache", () =>
+    Effect.gen(function* () {
+      const ctx = yield* setup({
+        args: ["--debug", "help", "search", "create", "a", "branch"],
+        cacheContent: "v2.114.0",
+        cacheAgeMs: 11 * 60 * 60 * 1000,
+      });
+      yield* notice(ctx.deps);
+      expect(ctx.fetchCalls).toBe(0);
+      expect(ctx.stderr).toBe("");
+    }),
+  );
+
   it.effect("stays silent when already on the latest release", () =>
     Effect.gen(function* () {
       const ctx = yield* setup({ latestTag: "v2.113.0" });

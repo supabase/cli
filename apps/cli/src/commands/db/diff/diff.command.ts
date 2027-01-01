@@ -15,9 +15,14 @@ import {
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
+import { Effect, Layer, Schema } from "effect";
+import { yellow } from "../../../command-internal/colors.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
 import { parseSchemaFlags } from "../../../command-internal/schema-flags.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { dbDiff } from "./diff.handler.ts";
 import { dbDiffRuntimeLayer } from "./diff.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
@@ -117,6 +122,55 @@ const explicitBranchSide = (flag: "from" | "to") =>
     context: `--${flag} is a branch name or UUID, not local, migrations, remote, a project ref or a URL`,
   }) as const;
 
+export const dbDiffDeclaration = {
+  config,
+  handler: dbDiff,
+  output: Schema.Struct({
+    diff: Schema.String,
+    file: Schema.NullOr(Schema.String),
+    files: Schema.optionalKey(Schema.Array(Schema.String)),
+    schemas: Schema.Array(Schema.String),
+    engine: Schema.String,
+    dropStatements: Schema.optionalKey(Schema.Array(Schema.String)),
+    advisories: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          code: Schema.String,
+          severity: Schema.String,
+          message: Schema.String,
+          context: Schema.Struct({
+            baseline: Schema.String,
+            declarativePath: Schema.NullOr(Schema.String),
+            fileFlagFiltersObjects: Schema.Boolean,
+          }),
+        }),
+      ),
+    ),
+    message: Schema.String,
+  }),
+  hooks: {
+    onResultReady: Effect.fnUntraced(function* (
+      { output, hookData }: Effect.Success<ReturnType<typeof dbDiff>>,
+      { ux }: ResultReadyContext,
+    ) {
+      // Explicit review SQL is verbatim. Migration diffs add a newline before warnings.
+      if (!hookData) {
+        if (output.file === null) yield* ux.writeStdout(output.diff);
+        return;
+      }
+      if (output.file === null && output.diff.length >= 2) yield* ux.writeStdoutLine(output.diff);
+      const drops = output.dropStatements;
+      if (drops.length === 0) return;
+      yield* ux.writeStderrLine(
+        hookData.hasHazards
+          ? "Found destructive changes in schema diff. Please double check if these are expected:"
+          : "Found drop statements in schema diff. Please double check if these are expected:",
+      );
+      yield* ux.writeStderrLine(yellow(drops.join("\n")));
+    }),
+  },
+};
+
 export const dbDiffCommand = Command.make("diff", config).pipe(
   withSearchHints({
     intents: [
@@ -140,16 +194,20 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
       description: "Diff only the public and extensions schemas",
     },
   ]),
-  Command.withHandler((flags) =>
-    dbDiff(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(dbDiffRuntimeLayer),
+  withManagedHandler({
+    ...dbDiffDeclaration,
+    runtime: {
+      required: Layer.empty,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(dbDiffRuntimeLayer)),
+    },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({
     group: "selectable",
     consent: "none",
-    consentExemptReason: "reads the target and writes only local migration files",
+    consentExemptReason:
+      "only reads a hosted target; writes local migration files and the local migration history",
   }),
   withImpact({
     default: "read",

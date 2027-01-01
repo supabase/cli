@@ -1484,7 +1484,7 @@ describe("withCommandTelemetry", () => {
   });
 
   it.live(
-    "records an opted-in --exit-code drift (exit 2) truthfully, without failure metadata",
+    "records a delivered --exit-code drift (exit 2) truthfully, without failure metadata",
     () => {
       const analytics = mockContextualAnalytics();
       const processControl = mockProcessControl();
@@ -1493,7 +1493,7 @@ describe("withCommandTelemetry", () => {
         const pc = yield* ProcessControl;
         yield* pc.setExitCode(2);
       }).pipe(
-        withCommandTelemetry({ exitCodeTwoIsResult: true }),
+        withCommandTelemetry({ resultExitCode: Effect.succeed(2) }),
         Effect.provide(
           Layer.mergeAll(
             analytics.layer,
@@ -1520,7 +1520,7 @@ describe("withCommandTelemetry", () => {
   it.live(
     "still collapses another command's process-controlled exit 2 to 1 (unknown classification)",
     () => {
-      // Only commands that opt in with `exitCodeTwoIsResult` get the drift-signal exception —
+      // Only a delivered report gets the drift-signal exception:
       // any other command setting exit code 2 without failing the Effect keeps today's
       // behavior: collapse to 1 and fall back to the unknown classification.
       const analytics = mockContextualAnalytics();
@@ -1599,9 +1599,10 @@ describe("withCommandTelemetry", () => {
         upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
       },
     });
-    const runGated = (failure = gatedFailure) => {
+    const runGated = (failure = gatedFailure, targetProject?: string) => {
       const analytics = mockContextualAnalytics();
-      return Effect.fail(failure).pipe(
+      return recordCommandTelemetry(targetProject === undefined ? {} : { targetProject }).pipe(
+        Effect.andThen(Effect.fail(failure)),
         withCommandTelemetry(),
         Effect.provide(
           Layer.mergeAll(
@@ -1639,6 +1640,20 @@ describe("withCommandTelemetry", () => {
       ),
     );
 
+    it.live("tags both events with the recorded target when the upgrade URL names no project", () =>
+      runGated(gatedFailure, "abcdefghijklmnopqrst").pipe(
+        Effect.tap((captured) =>
+          Effect.sync(() => {
+            expect(captured.map((event) => event.properties?.["groups"])).toEqual([
+              { project: "abcdefghijklmnopqrst" },
+              { project: "abcdefghijklmnopqrst" },
+            ]);
+            expect(captured[0]?.properties).not.toHaveProperty("targetProject");
+          }),
+        ),
+      ),
+    );
+
     it.live("records an add-on denial as an add-on fix on the project its upgrade URL names", () =>
       runGated(
         new BranchesCreateUnexpectedStatusError({
@@ -1651,6 +1666,7 @@ describe("withCommandTelemetry", () => {
               "https://supabase.com/dashboard/project/abcdefghijklmnopqrst/settings/addons?panel=customDomain",
           },
         }),
+        "zyxwvutsrqponmlkjihg",
       ).pipe(
         Effect.tap((captured) =>
           Effect.sync(() => {

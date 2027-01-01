@@ -19,11 +19,19 @@
       ],
       "flags": [
         {
+          "name": "new-project",
+          "description": "Create a new project for a hosted template."
+        },
+        {
           "name": "password",
           "aliases": [
             "p"
           ],
           "description": "Password to your remote Postgres database."
+        },
+        {
+          "name": "template-sha",
+          "description": "Require the hosted template source to match this full Git commit SHA."
         }
       ],
       "target": "account",

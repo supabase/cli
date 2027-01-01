@@ -13,7 +13,7 @@ describe("compiled binary assets", () => {
     ["bytecode", bytecodeOptions],
   ] as const) {
     it.live(
-      `runs in a project with a bunfig preload, loading the parser and delegating Effects in ${mode}`,
+      `runs in a project with a bunfig preload, loading the parser, delegating Effects and evaluating only the selected handler in ${mode}`,
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -66,6 +66,9 @@ describe("compiled binary assets", () => {
             asyncValue: "async",
             failureValue: "expected",
             directFailure: "service",
+            evaluatedBefore: [],
+            evaluatedAfter: ["selected"],
+            selectedValue: "selected result",
           });
           if (mode === "bytecode") return;
           if (typeof output !== "object" || output === null || !("diagnosticStack" in output))

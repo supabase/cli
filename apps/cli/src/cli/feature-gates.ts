@@ -54,6 +54,21 @@ export const optInGates: Record<ExperimentalFeature, OptInGate> = {
   },
 };
 
+/**
+ * Each setting that selects features, resolved on its own, so a caller can keep the ones that
+ * resolved when another fails. Only the settings' own errors are captured; a defect still fails.
+ */
+export const resolveFeatureSettings = (input: {
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+}) =>
+  Effect.all({
+    backend: Effect.result(resolveProjectStateSelection(input)),
+    compute: Effect.result(resolveComputeEnabled(input)),
+    traces: Effect.result(resolveTracesEnabled(input)),
+    api: Effect.result(resolveApiCommandFeatures(input)),
+  });
+
 /** The features this invocation runs with, as each backend and experimental setting resolves them. */
 export const resolveSelectedFeatures = (input: {
   readonly args: ReadonlyArray<string>;

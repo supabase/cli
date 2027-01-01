@@ -1,3 +1,4 @@
+import { Layer } from "effect";
 import { Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -7,9 +8,10 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { listDelivery } from "../snippets.delivery.ts";
 import { snippetsList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
@@ -20,6 +22,8 @@ const config = {
 };
 export type SnippetsListFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const runtime = managementApiRuntime(["snippets", "list"]);
+export const snippetsListDelivery = { ...listDelivery, config, handler: snippetsList };
 export const snippetsListCommand = Command.make("list", config).pipe(
   withSearchHints({
     intents: [
@@ -49,10 +53,13 @@ export const snippetsListCommand = Command.make("list", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    snippetsList(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["snippets", "list"])),
+  withManagedHandler({
+    ...snippetsListDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
   withImpact("read"),
 );

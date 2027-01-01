@@ -63,6 +63,10 @@ export const PropServeEndReason = "serve_end_reason";
 export const PropEdgeRuntimeExitCode = "edge_runtime_exit_code";
 // Set only when skill display resolves a known topic.
 export const PropSkillTopic = "skill_topic";
+// Set only once `help search` has ranked commands: how many matches it returned.
+export const PropSearchResultCount = "search_result_count";
+// Set alongside `search_result_count`: whether the search was confident of its first match.
+export const PropSearchConfident = "search_confident";
 export const PropLoginMethod = "login_method";
 export const PropRelayLoginArm = "relay_login_arm";
 export const PropLoginSessionId = "login_session_id";

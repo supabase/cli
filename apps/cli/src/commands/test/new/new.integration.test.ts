@@ -1,3 +1,4 @@
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
@@ -5,6 +6,8 @@ import { badArgument } from "effect/PlatformError";
 
 import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import {
+  buildTestRuntime,
+  mockCommandPlatformApi,
   mockCommandSettings,
   mockTelemetryStateTracked,
   useTempWorkdir,
@@ -16,7 +19,14 @@ import {
   TestNewWriteError,
 } from "./new.errors.ts";
 import { PGTAP_TEMPLATE } from "./new.template.ts";
-import { testNew } from "./new.handler.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { testNewDelivery, type TestNewFlags } from "./new.command.ts";
+
+const testNew = (input: TestNewFlags) =>
+  CommandExecutor.use((executor) => executor.run(testNewDelivery, input, Layer.empty));
 
 const tempRoot = useTempWorkdir("supabase-test-new-int-");
 
@@ -56,12 +66,14 @@ function setup(opts: SetupOpts = {}) {
     projectId: Option.none(),
   });
   const layer = Layer.mergeAll(
-    out.layer,
-    cliSettings,
-    telemetry.layer,
-    // The failing layer is appended last so it overrides NodeServices' FileSystem
-    // (duplicate-tag mergeAll is last-wins); Path still comes from NodeServices.
-    Platform.layer,
+    commandExecutorLayer,
+    commandRuntimeLayer(["test", "new"]).pipe(Layer.provide(Platform.cryptoLayer)),
+    buildTestRuntime({
+      out,
+      cliSettings,
+      api: mockCommandPlatformApi(),
+      telemetry: telemetry.layer,
+    }),
     ...(opts.writeFails === true ? [failingFsLayer("writeFileString")] : []),
     ...(opts.mkdirFails === true ? [failingFsLayer("makeDirectory")] : []),
   );
@@ -135,9 +147,9 @@ describe("test new integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* testNew(flags("petjson"));
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(JSON.parse(out.stdoutText)).toEqual({
         path: "supabase/tests/petjson_test.sql",
+        message: "",
         template: "pgtap",
       });
       expect(out.stdoutText).not.toContain("Created new pgtap test at");
@@ -148,8 +160,12 @@ describe("test new integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* testNew(flags("petstream"));
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ path: "supabase/tests/petstream_test.sql" });
+      expect(out.events).toMatchObject([
+        {
+          type: "result",
+          data: { path: "supabase/tests/petstream_test.sql", template: "pgtap", message: "" },
+        },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -267,7 +283,7 @@ describe("test new integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("flushes telemetry via ensuring", () => {
+  it.effect("flushes telemetry after delivery", () => {
     const { layer, telemetry } = setup();
     return Effect.gen(function* () {
       yield* testNew(flags("petflush"));

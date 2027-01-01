@@ -72,7 +72,12 @@ import {
   useTempWorkdir,
   sequentialExecBatch,
 } from "../../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockRuntimeInfo } from "../../../../tests/helpers/mocks.ts";
+import {
+  mockOutput,
+  mockRuntimeInfo,
+  mockAnalytics,
+  mockProcessControl,
+} from "../../../../tests/helpers/mocks.ts";
 import { configValuesLayer, flagInput } from "../../../../tests/helpers/config-values-layer.ts";
 import { dockerfileServiceImage } from "../../../shared/services/dockerfile-images.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
@@ -108,7 +113,7 @@ import {
   type DbSession,
   type PgConnInput,
 } from "../../../command-internal/db-connection.service.ts";
-import { DbConnectError } from "../../../command-internal/db-connection.errors.ts";
+import { DbConnectError, DbExecError } from "../../../command-internal/db-connection.errors.ts";
 import { DockerRunError } from "../../../command-internal/docker-run.errors.ts";
 import { DockerRun, type DockerRunOpts } from "../../../command-internal/docker-run.service.ts";
 import { EdgeRuntimeScriptError } from "../../../command-internal/edge-runtime-script.errors.ts";
@@ -129,8 +134,13 @@ import {
   type PgDeltaHazardReport,
 } from "../shared/pgdelta-engine.service.ts";
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
-import type { DbDiffFlags } from "./diff.command.ts";
-import { dbDiff } from "./diff.handler.ts";
+import { dbDiffDeclaration, type DbDiffFlags } from "./diff.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
 import { StackApi } from "../../../command-internal/stack-api.ts";
 import { StackNativeEngineError } from "../../../command-internal/stack-local-database.ts";
@@ -164,6 +174,12 @@ interface SetupOpts {
   readonly failWriteMatching?: (path: string) => boolean;
   // Refuses every connect to the shadow's port, so `waitForPostgresReady` keeps polling.
   readonly neverConnectableShadow?: boolean;
+  // Versions in the target's migration history.
+  readonly appliedVersions?: ReadonlyArray<string>;
+  // Fails the read of the target's migration history with this message.
+  readonly failHistoryReadWith?: string;
+  // Fails the write to the target's migration history with this message.
+  readonly failHistoryWriteWith?: string;
   // Docker reports every container's health check as unable to exec, as on a nested or sandboxed host.
   readonly execFailedHealth?: boolean;
   // `CommandSettings.projectId`; defaults to `Option.some("test")`. Pass
@@ -185,7 +201,7 @@ interface SetupOpts {
   // unreachable) or `"pull"` (registry failure).
   readonly pgadminDockerFail?: "spawn" | "pull";
   // Makes the pre-flight `isLocalDbRunning` probe report "container not found",
-  // surfacing as "supabase start is not running.".
+  // surfacing as "The local stack is not running.".
   readonly dbNotRunning?: boolean;
   // Makes the same probe fail with a daemon-unreachable stderr instead (mutually
   // exclusive with `dbNotRunning`).
@@ -223,8 +239,14 @@ const SHADOW_PORT = 54320;
  * connects untouched — this keeps a provisioning fiber suspended in `waitForPostgresReady`'s
  * retry loop.
  */
-function fakeShadowDbConnection(opts: { readonly neverConnectableShadow?: boolean } = {}) {
+function fakeShadowDbConnection(
+  opts: Pick<
+    SetupOpts,
+    "neverConnectableShadow" | "appliedVersions" | "failHistoryReadWith" | "failHistoryWriteWith"
+  > = {},
+) {
   const connectedDatabases: Array<string> = [];
+  const recordedMigrations: Array<ReadonlyArray<unknown>> = [];
   const execCalls: Array<string> = [];
   const shadowConnectRefused = Deferred.makeUnsafe<void>();
   const layer = Layer.succeed(DbConnection, {
@@ -240,7 +262,23 @@ function fakeShadowDbConnection(opts: { readonly neverConnectableShadow?: boolea
             Effect.sync(() => {
               execCalls.push(sql);
             }),
-          query: () => Effect.succeed([]),
+          query: (sql, params = []) => {
+            // The shadow replays migrations into its own history; only the target's matters here.
+            if (cfg.port === SHADOW_PORT) return Effect.succeed([]);
+            if (sql.startsWith("SELECT version FROM supabase_migrations.schema_migrations")) {
+              if (opts.failHistoryReadWith !== undefined) {
+                return Effect.fail(new DbExecError({ message: opts.failHistoryReadWith }));
+              }
+              return Effect.succeed((opts.appliedVersions ?? []).map((version) => ({ version })));
+            }
+            if (sql.startsWith("INSERT INTO supabase_migrations.schema_migrations")) {
+              if (opts.failHistoryWriteWith !== undefined) {
+                return Effect.fail(new DbExecError({ message: opts.failHistoryWriteWith }));
+              }
+              recordedMigrations.push(params);
+            }
+            return Effect.succeed([]);
+          },
           execBatch: (statements) => sequentialExecBatch(session)(statements),
           extensionExists: () => Effect.succeed(false),
           copyToCsv: () => Effect.succeed(new Uint8Array()),
@@ -249,7 +287,7 @@ function fakeShadowDbConnection(opts: { readonly neverConnectableShadow?: boolea
         return session;
       }),
   });
-  return { layer, connectedDatabases, execCalls, shadowConnectRefused };
+  return { layer, connectedDatabases, execCalls, shadowConnectRefused, recordedMigrations };
 }
 
 const STACK_SQL_PORT = 54329;
@@ -357,6 +395,15 @@ const runningStackApi = (projectRoot: string, shadowStartFailure?: string) => {
   });
 };
 
+/** A stack backend that has no stack registered for the project. */
+const unregisteredStackApi = Layer.succeed(StackApi, {
+  create: () => Effect.die("unused by db diff"),
+  open: () => Effect.die("unused by db diff"),
+  discover: () => Effect.succeed([]),
+  find: () => Effect.succeedNone,
+  findDeleted: () => Effect.die("unused by db diff"),
+});
+
 function setup(workdir: string, opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const telemetry = mockTelemetryStateTracked();
@@ -373,6 +420,9 @@ function setup(workdir: string, opts: SetupOpts = {}) {
   const dockerDaemon = opts.statefulDocker === true ? mockDockerDaemonCliSpawner() : undefined;
   const shadowDbConnection = fakeShadowDbConnection({
     neverConnectableShadow: opts.neverConnectableShadow ?? false,
+    appliedVersions: opts.appliedVersions,
+    failHistoryReadWith: opts.failHistoryReadWith,
+    failHistoryWriteWith: opts.failHistoryWriteWith,
   });
 
   const explicitDiffCalls: PgDeltaExplicitDiffInput[] = [];
@@ -680,10 +730,22 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     dockerDaemon,
     shadowConnectedDatabases: shadowDbConnection.connectedDatabases,
     shadowExecCalls: shadowDbConnection.execCalls,
+    recordedMigrations: shadowDbConnection.recordedMigrations,
     shadowConnectRefused: shadowDbConnection.shadowConnectRefused,
     projectHttp,
   };
 }
+
+const dbDiff = (flags: DbDiffFlags) =>
+  CommandExecutor.use((executor) => executor.run(dbDiffDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      mockAnalytics().layer,
+      mockProcessControl().layer,
+      commandRuntimeLayer(["db", "diff"]).pipe(Layer.provide(Platform.cryptoLayer)),
+    ]),
+  );
 
 const REMOTE_LINKED: DbDiffFlags["remote"] = Option.some({ _tag: "Linked" });
 
@@ -991,8 +1053,7 @@ describe("db diff", () => {
     return Effect.gen(function* () {
       yield* dbDiff(flags());
       expect(stderr(s.out)).not.toContain("are not read");
-      const success = s.out.messages.find((message) => message.type === "success");
-      expect(success?.data).toHaveProperty("advisories");
+      expect(JSON.parse(s.out.stdoutText)).toHaveProperty("advisories");
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -1585,6 +1646,22 @@ describe("db diff", () => {
         Effect.provide(
           Layer.mergeAll(s.layer, stackBackendLayer("stack"), runningStackApi(tmp.current)),
         ),
+      );
+    });
+
+    it.effect("--from local on the stack backend points a missing stack at supabase start", () => {
+      const s = setup(tmp.current);
+      return Effect.gen(function* () {
+        const error = yield* dbDiff(
+          flags({ from: Option.some("local"), to: Option.some("migrations") }),
+        ).pipe(Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "DbDiffDbNotRunningError",
+          message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+        });
+      }).pipe(
+        Effect.provide(Layer.mergeAll(s.layer, stackBackendLayer("stack"), unregisteredStackApi)),
       );
     });
 
@@ -2190,12 +2267,10 @@ describe("db diff", () => {
       });
       return Effect.gen(function* () {
         yield* dbDiff(flags({ usePgAdmin: Option.some(true) }));
-        expect(stdout(s.out)).toBe("");
         const err = stderr(s.out);
         expect(err).toContain("Creating shadow database...");
         expect(err).toContain("Diffing local database with current migrations...");
-        const success = s.out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({
+        expect(JSON.parse(s.out.stdoutText)).toMatchObject({
           diff: PGADMIN_DIFF_SQL,
           file: null,
           files: [],
@@ -2216,8 +2291,9 @@ describe("db diff", () => {
       });
       return Effect.gen(function* () {
         yield* dbDiff(flags({ usePgAdmin: Option.some(true), file: Option.some("pgadmin_diff") }));
-        const success = s.out.messages.find((m) => m.type === "success");
-        const data = yield* Schema.decodeUnknownEffect(WrittenMigrations)(success?.data);
+        const data = yield* Schema.decodeUnknownEffect(WrittenMigrations)(
+          JSON.parse(s.out.stdoutText),
+        );
         expect(data.file).toMatch(/\d{14}_pgadmin_diff\.sql$/);
         expect(data.files).toEqual([data.file]);
         const fs = yield* FileSystem.FileSystem;
@@ -2233,8 +2309,9 @@ describe("db diff", () => {
     });
     return Effect.gen(function* () {
       yield* dbDiff(flags({ usePgAdmin: Option.some(true) }));
-      const success = s.out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ diff: PGADMIN_DIFF_SQL, engine: "pgadmin" });
+      expect(s.out.events).toMatchObject([
+        { type: "result", data: { diff: PGADMIN_DIFF_SQL, engine: "pgadmin" } },
+      ]);
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -2285,8 +2362,7 @@ describe("db diff", () => {
     });
     return Effect.gen(function* () {
       yield* dbDiff(flags({ usePgDelta: Option.some(true), file: Option.some("dogfood_note") }));
-      const success = s.out.messages.find((message) => message.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(JSON.parse(s.out.stdoutText)).toMatchObject({
         diff: "create table dogfood_note ();\n",
         engine: "pg-delta",
         advisories: [
@@ -2322,9 +2398,9 @@ describe("db diff", () => {
     });
     return Effect.gen(function* () {
       yield* dbDiff(flags({ usePgDelta: Option.some(true), file: Option.some("dogfood_note") }));
-      const success = s.out.messages.find((message) => message.type === "success");
-      expect(success?.data).not.toHaveProperty("advisories");
-      expect(success?.data).toMatchObject({ diff: "create table dogfood_note ();\n" });
+      const data: unknown = JSON.parse(s.out.stdoutText);
+      expect(data).not.toHaveProperty("advisories");
+      expect(data).toMatchObject({ diff: "create table dogfood_note ();\n" });
       expect(stderr(s.out)).not.toContain("db diff -f uses supabase/migrations");
     }).pipe(Effect.provide(s.layer));
   });
@@ -2351,8 +2427,9 @@ describe("db diff", () => {
       expect(yield* readFileText(path.join(dir, files[0] ?? ""))).toBe(
         "alter type mood add value 'ok';\n",
       );
-      const success = s.out.messages.find((m) => m.type === "success");
-      const data = yield* Schema.decodeUnknownEffect(WrittenMigrations)(success?.data);
+      const data = yield* Schema.decodeUnknownEffect(WrittenMigrations)(
+        JSON.parse(s.out.stdoutText),
+      );
       expect(data.files).toHaveLength(2);
       expect(data.file).toBe(data.files[0]);
     }).pipe(Effect.provide(s.layer));
@@ -2372,6 +2449,119 @@ describe("db diff", () => {
         "remote.sql",
       ]);
     }).pipe(Effect.provide(s.layer));
+  });
+
+  describe("recording a -f migration as applied", () => {
+    const OLDER = { "supabase/migrations/19690101000000_older.sql": "create table older ();\n" };
+    const file = Option.some("newer");
+
+    it.effect("records it in the local history when it is the only unapplied migration", () => {
+      const s = setup(tmp.current, {
+        diffSql: "create table newer ();\n",
+        files: OLDER,
+        appliedVersions: ["19690101000000"],
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([
+          ["19700101000000", "newer", ["create table newer ()"]],
+        ]);
+      }).pipe(Effect.provide(s.layer));
+    });
+
+    it.effect("records every file of a multi-unit plan", () => {
+      const s = setup(tmp.current, {
+        diffFiles: [
+          { name: "ignored", sql: "alter type mood add value 'ok';" },
+          { name: "ignored", sql: "insert into t values ('ok');" },
+        ],
+        diffSuffixes: ["_1", "_2"],
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([
+          ["19700101000000", "newer_1", ["alter type mood add value 'ok'"]],
+          ["19700101000001", "newer_2", ["insert into t values ('ok')"]],
+        ]);
+      }).pipe(Effect.provide(s.layer));
+    });
+
+    it.effect("records it when the history has a version with no local file", () => {
+      const s = setup(tmp.current, {
+        diffSql: "create table newer ();\n",
+        appliedVersions: ["19690101000000"],
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([
+          ["19700101000000", "newer", ["create table newer ()"]],
+        ]);
+      }).pipe(Effect.provide(s.layer));
+    });
+
+    const NOT_RECORDED: ReadonlyArray<{
+      readonly name: string;
+      readonly opts?: SetupOpts;
+      readonly flags: Partial<DbDiffFlags>;
+    }> = [
+      { name: "an older migration is unapplied", opts: { files: OLDER }, flags: { file } },
+      { name: "the target is remote", flags: { file, remote: REMOTE_LINKED } },
+      {
+        name: "the target is a local database URL",
+        opts: { isLocal: true },
+        flags: {
+          file,
+          dbUrl: Option.some("postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
+        },
+      },
+      { name: "the engine is migra", flags: { file, useMigra: Option.some(true) } },
+      { name: "-f is not passed", flags: {} },
+    ];
+    for (const testCase of NOT_RECORDED) {
+      it.effect(`does not record it when ${testCase.name}`, () => {
+        const s = setup(tmp.current, { diffSql: "create table newer ();\n", ...testCase.opts });
+        return Effect.gen(function* () {
+          yield* dbDiff(flags(testCase.flags));
+          expect(s.recordedMigrations).toEqual([]);
+          expect(stderr(s.out)).not.toContain("was not recorded as applied");
+        }).pipe(Effect.provide(s.layer));
+      });
+    }
+
+    it.effect("does not suggest a repair when the history cannot be read", () => {
+      const s = setup(tmp.current, {
+        diffSql: "create table newer ();\n",
+        failHistoryReadWith: "connection reset by peer",
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([]);
+        expect(stderr(s.out)).toContain(
+          "Warning: The new migration was not recorded as applied: connection reset by peer\n",
+        );
+        expect(stderr(s.out)).not.toContain("migration repair");
+      }).pipe(Effect.provide(s.layer));
+    });
+
+    it.effect("keeps the file and succeeds with a warning when recording fails", () => {
+      const s = setup(tmp.current, {
+        diffSql: "create table newer ();\n",
+        failHistoryWriteWith: "connection reset by peer",
+      });
+      return Effect.gen(function* () {
+        yield* dbDiff(flags({ file }));
+        expect(s.recordedMigrations).toEqual([]);
+        expect(stderr(s.out)).toContain(
+          "Warning: The new migration was not recorded as applied: failed to update migration table: connection reset by peer\nTo record it, run `supabase migration repair --status applied 19700101000000`\n",
+        );
+        const path = yield* Path.Path;
+        expect(
+          yield* readFileText(
+            path.join(tmp.current, "supabase", "migrations", "19700101000000_newer.sql"),
+          ),
+        ).toBe("create table newer ();\n");
+      }).pipe(Effect.provide(s.layer));
+    });
   });
 
   it.effect("explicit --from local --to remote prints the diff to stdout", () => {
@@ -3067,9 +3257,7 @@ describe("db diff", () => {
     const s = setup(tmp.current, { format: "json", diffSql: "create table j ();\n" });
     return Effect.gen(function* () {
       yield* dbDiff(flags());
-      expect(stdout(s.out)).toBe("");
-      const success = s.out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(JSON.parse(s.out.stdoutText)).toMatchObject({
         diff: "create table j ();\n",
         file: null,
         engine: "pg-delta",
@@ -3581,13 +3769,16 @@ describe("db diff", () => {
     });
 
     it.effect(
-      "fails with 'supabase start is not running.' before ever creating a shadow, but after the target resolve",
+      "fails with a not-running error before ever creating a shadow, but after the target resolve",
       () => {
         const s = setup(tmp.current, { dbNotRunning: true });
         return Effect.gen(function* () {
           const error = yield* dbDiff(flags({ usePgAdmin: Option.some(true) })).pipe(Effect.flip);
           expect(error).toMatchObject({ _tag: "DbDiffDbNotRunningError" });
-          expect(stripAnsi(error.message)).toBe("supabase start is not running.");
+          expect(error).toMatchObject({
+            message: "The local stack is not running.",
+            suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+          });
           expect(s.shadowSpawned.filter((c) => c.args[0] === "create")).toEqual([]);
           expect(s.differCalls).toEqual([]);
           expect(s.resolverCalls.length).toBeGreaterThan(0);

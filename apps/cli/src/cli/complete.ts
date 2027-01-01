@@ -849,40 +849,6 @@ function flagValueCompletion(
 }
 
 /**
- * `help <args>` completes as if `<args>` were being typed directly, so `help db d` offers
- * `db`'s own subcommands (`diff`, `dump`) filtered by `d`. An unresolved leftover positional
- * returns no candidates only when nothing beyond `help` resolved at all (e.g. `help bogus`);
- * a leftover under any resolved command still lists that command's subcommands.
- */
-function helpArgumentCandidates(
-  root: Command.Command.Any,
-  argsAfterHelp: ReadonlyArray<string>,
-  toComplete: string,
-): CompletionResult {
-  const { matchedPath, leftoverArgs, commandChain } = resolveCommandPath(root, argsAfterHelp);
-  if (matchedPath.length === 0 && leftoverArgs.length > 0) {
-    return { candidates: [], directive: CompletionDirective.NoFileComp };
-  }
-
-  const resolved = commandChain[commandChain.length - 1] ?? root;
-  const visibleSubcommands = flattenSubcommands(resolved).filter((sub) => !sub.unlisted);
-  const candidates: Array<CompletionCandidate> = visibleSubcommands.map((sub) => ({
-    name: sub.name,
-    description: deprecatedShortDescription(sub) ?? sub.shortDescription ?? sub.description,
-  }));
-  // `help` is included when nothing after it resolved, since it's one of root's own subcommands.
-  if (matchedPath.length === 0) {
-    candidates.push({ name: "help", description: "Help about any command" });
-  }
-  candidates.sort((a, b) => a.name.localeCompare(b.name));
-
-  return {
-    candidates: candidates.filter((candidate) => candidate.name.startsWith(toComplete)),
-    directive: CompletionDirective.NoFileComp,
-  };
-}
-
-/**
  * Classifies a completion request into candidates + directive, in priority order: an
  * unresolved/invalid flag-shaped token or unmatched root positional short-circuits first,
  * ahead of `--help`/`--version`; an unconsumed `--` then disables flag-name/flag-value
@@ -899,10 +865,9 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
   }
 
   // A bare `-` or empty string doesn't count as a genuine leftover positional, even though
-  // `resolveCommandPath` keeps it in `leftoverArgs` for other purposes. `help` is exempted
-  // since `helpArgumentCandidates` handles its own leftover-positional case separately.
+  // `resolveCommandPath` keeps it in `leftoverArgs` for other purposes.
   const rootLeftoverPositionals = leftoverArgs.filter((arg) => arg !== "" && !arg.startsWith("-"));
-  if (isAtRoot && trimmedArgs[0] !== "help" && rootLeftoverPositionals.length > 0) {
+  if (isAtRoot && rootLeftoverPositionals.length > 0) {
     // Resolving to root itself with a leftover positional is treated as an unknown command; a
     // leftover positional under any other resolved command is not an error.
     return { candidates: [], directive: CompletionDirective.Default };
@@ -1002,12 +967,6 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
   const candidates: Array<CompletionCandidate> = [];
   let directive: number = CompletionDirective.Default;
 
-  // A `help ...` request is resolved separately, since `help` isn't a real command node
-  // in this tree.
-  if (isAtRoot && trimmedArgs[0] === "help") {
-    return helpArgumentCandidates(finalCommand, trimmedArgs.slice(1), toComplete);
-  }
-
   // Any flag or extra positional token before this position suppresses subcommand-name
   // completion entirely, leaving the directive at Default.
   if (leftoverArgs.length === 0) {
@@ -1018,14 +977,6 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
         name: sub.name,
         description: deprecatedShortDescription(sub) ?? sub.shortDescription ?? sub.description,
       }));
-      // `help` isn't a real command node in this tree; synthesize it as a candidate, but
-      // only at root, not recursively on descendants.
-      if (isAtRoot) {
-        subcommandCandidates.push({ name: "help", description: "Help about any command" });
-      }
-      // Sorted alphabetically so the synthetic "help" entry lands in its correct position
-      // at root; a no-op everywhere else, since subcommands are already declared in order.
-      subcommandCandidates.sort((a, b) => a.name.localeCompare(b.name));
       for (const candidate of subcommandCandidates) {
         if (candidate.name.startsWith(toComplete)) {
           candidates.push(candidate);

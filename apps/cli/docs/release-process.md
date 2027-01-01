@@ -495,7 +495,7 @@ Keep two to three stable majors supported at the same time, roughly six to twelv
 - Release workflows: `release.yml`, `release-shared.yml`, `build-cli-artifacts.yml`, `release-smoke-test.yml`, `verify-install-channels.yml`, `backfill-release-notes.yml`, `propose-release-notes.yml`, `slack-notify.yml`.
 - Live e2e workflows: `live-e2e.yml`, `live-e2e-suite.yml`, `live-e2e-gate.yml`, `live-e2e-notify.yml`.
 - PR gating on `v*.x`: `test.yml`, `lint-pull-request.yml`, `run-ci.yml`, `branch-policy.yml`.
-- Composite action `.github/actions/setup` and native build script `.github/scripts/build-native-cli.sh`.
+- Composite actions `.github/actions/setup` and `.github/actions/download-cli-artifacts`, and the native build script `.github/scripts/build-native-cli.sh`.
 - Model ids in `.github/ai-models.json`, read by `propose-release-notes.ts`.
 - Scripts in `apps/cli/scripts/`: `build.ts`, `build-binary.ts`, `compile-options.ts`, `macos-signing.ts`, `publish.ts`, `release-channels.ts`, `sync-versions.ts`, `update-homebrew.ts`, `update-scoop.ts`, `upload-release-assets.ts`, `analyze-commits-title.js`, `backfill-release-notes.ts`, `propose-release-notes.ts`.
 - The `release` block in `apps/cli/package.json` and the smoke tests under `apps/cli/tests/`.
@@ -519,22 +519,24 @@ When upgrading Bun, update the pinned multi-architecture Alpine image in the bui
 
 **Assembly and package smoke tests**
 
-Linux assembly jobs download the same eight binaries, restore executable permissions and run `build.ts --package-only`. They [sign the macOS binaries](#code-signing-macos), build six Linux packages with `nfpm`, create the tar and zip archives and write `dist/checksums.txt`. A missing binary blocks packaging.
+One GitHub-hosted Linux assembly job downloads all eight binaries, restores executable permissions and runs `build.ts --package-only`. It [signs the macOS binaries](#code-signing-macos), builds six Linux packages with `nfpm`, creates the tar and zip archives and writes `dist/checksums.txt`. A missing binary blocks packaging. The job uploads a `cli-build-<version>` artifact containing `packages/cli-*/bin/` and `dist/`, retained for seven days.
 
-Blacksmith and GitHub-hosted runners use separate caches for `packages/cli-*/bin/` and `dist/`. Linux and Windows package smoke tests use the Blacksmith cache. The macOS smoke test and publishing use the GitHub-hosted cache. Preview builds only populate the Blacksmith cache. Package smoke tests run `pnpm run test:smoke` from `apps/cli` and must pass before publishing.
+GitHub-hosted Linux, Windows and macOS smoke jobs download that artifact and run `pnpm run test:smoke` from `apps/cli`. Publishing uses the same artifact once all three jobs pass. Preview runs build their own versioned `cli-build-<version>` artifact and smoke test the published preview command.
 
 **Publish** (Ubuntu, unless `dry_run` is set)
 
-1. Re-runs `sync-versions.ts` because the artifact cache excludes package manifests.
+1. Re-runs `sync-versions.ts` because the build artifact excludes package manifests.
 2. `[bun apps/cli/scripts/publish.ts --tag <latest|beta|next|v<N>.stable>](../scripts/publish.ts)` — publishes the eight platform packages in parallel via OIDC trusted publishing (`bun publish --provenance`, no `NPM_TOKEN`), then the umbrella package last so `optionalDependencies` resolve cleanly at install time.
 3. `softprops/action-gh-release` creates an **empty draft** Release `v<version>` on `supabase/cli`.
 4. `[upload-release-assets.ts upload](../scripts/upload-release-assets.ts)` uploads the archives, packages, `checksums.txt`, unversioned aliases, and `install` script **one asset at a time** with `gh release upload --clobber`, up to three attempts each with a five-minute timeout. `gh` itself retries 5xx responses and dropped connections three times within a second; the outer loop covers longer stalls and the `--clobber` delete, which `gh` does not retry. `uploads.github.com` fails single uploads often enough that this is routine: in September 2026 one beta release hit a multi-hour backend degradation and another lost one connection on a healthy backend. The asset list, retry policy, and timeout handling are covered by the unit and integration tests next to the script.
 5. `upload-release-assets.ts verify` compares `gh release view --json assets` with the expected asset names. The job fails if any asset is missing or not `uploaded`, so a partial set is never published.
 6. `gh release edit v<version> --draft=false` finalises it (immutable from this point). Maintenance releases add `--latest=false` so `releases/latest` keeps pointing at the current major.
 
-A failed `publish` job can be re-run while the run's build-artifact cache exists (about a week); npm publish, the tag push, and the channel-note push skip work already done. When npm rejects a re-publish because an earlier attempt's upload is still staged, `publish.ts` waits for it to become installable and requires its checksum to match this run's build. Once the cache is evicted, the options are a `workflow_dispatch` on the tag, which rebuilds bytes that differ from npm and re-pushes the Homebrew/Scoop manifests, or deleting the draft.
+If publishing fails, choose **Re-run failed jobs** within seven days to reuse the original artifact. Avoid **Re-run all jobs** once npm publication starts. GitHub deletes the previous artifacts before the new attempt, and rebuilding can change package bytes. If npm rejects a repeat upload because the original is still staged, `publish.ts` waits for it to become installable and checks its integrity against this run's build. Once the artifact has expired or been deleted, the options are a `workflow_dispatch` on the tag, which rebuilds bytes that differ from npm and re-pushes the Homebrew/Scoop manifests, or deleting the draft.
 
 ### Post-publish: Homebrew + Scoop
+
+Each updater downloads `checksums.txt` from the GitHub Release for the requested version. These jobs can run after the build artifact expires.
 
 Both updaters run automatically from `release-shared.yml`'s `publish-homebrew` and `publish-scoop` jobs after the GitHub Release is finalised. Each job mints a GitHub App token scoped to `homebrew-tap` / `scoop-bucket` (via `actions/create-github-app-token` with the `GH_APP_CLIENT_ID` + `GH_APP_PRIVATE_KEY` secrets), runs `gh auth setup-git` + sets a `github-actions[bot]` git identity, then invokes `apps/cli/scripts/update-homebrew.ts` / `update-scoop.ts` with `--name <brew_name>` / `--name <scoop_name>`:
 

@@ -64,6 +64,12 @@ describe("loadProfile", () => {
     }),
   );
 
+  it.effect("treats a name every object inherits as an unknown profile, not a built-in", () =>
+    Effect.gen(function* () {
+      expect(yield* loadError("constructor")).toBe(`unknown profile "constructor"`);
+    }),
+  );
+
   it.effect("suggests the nearest built-in for an unknown profile name", () =>
     Effect.gen(function* () {
       const builtins =

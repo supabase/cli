@@ -17,7 +17,8 @@ import {
 } from "../../../command-internal/command-executor.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
-import { projectsList, PROJECTS_LIST_SHAPE, PROJECTS_TOML_WRAPPER_SHAPE } from "./list.handler.ts";
+import { projectsList } from "./list.handler.ts";
+import { PROJECTS_LIST_SHAPE, PROJECTS_TOML_WRAPPER_SHAPE } from "./list.format.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";

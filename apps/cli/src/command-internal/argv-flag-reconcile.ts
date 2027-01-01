@@ -14,6 +14,7 @@ import { parseStringSliceFlag } from "./string-slice-flag.ts";
 import { classifyRemoteValue, type RemoteValue } from "./target/remote-value.ts";
 import { REMOTE_FLAG_NAME } from "./target/remote-vocabulary.ts";
 import { validateWorkdirIsDirectory } from "./workdir-validation.ts";
+import { DEFAULT_PROFILE } from "./profile.ts";
 
 /**
  * A missing or non-directory `--workdir`/`SUPABASE_WORKDIR`, checked before any other flag
@@ -202,7 +203,7 @@ export function argvProfileSelection(
       ? prePath
       : scan.consumedFlagNames.has("profile")
         ? Option.none<string>()
-        : Option.filter(parsedProfile, (value) => value !== "supabase");
+        : Option.filter(parsedProfile, (value) => value !== DEFAULT_PROFILE);
   if (Option.isSome(flagValue)) {
     return Option.some({ value: flagValue.value, source: "flag" as const });
   }
@@ -231,7 +232,7 @@ export const resolveArgvProfile = Effect.fnUntraced(function* (
   scan: Pick<ArgvFlagScan, "occurrences" | "consumedFlagNames" | "prePathOccurrences">,
 ) {
   const parsedRaw = yield* Effect.serviceOption(ProfileFlag);
-  const parsedProfile = Option.filter(parsedRaw, (value) => value !== "supabase");
+  const parsedProfile = Option.filter(parsedRaw, (value) => value !== DEFAULT_PROFILE);
   const settings = yield* CommandSettings;
   const env = Option.getOrUndefined(settings.profileEnvValue);
   const envProfile = env !== undefined && env.length > 0 ? env : undefined;
@@ -280,14 +281,14 @@ export const resolveArgvProfile = Effect.fnUntraced(function* (
     ? argvExplicit.value
     : Option.isSome(fileRaw)
       ? fileRaw.value
-      : "supabase";
+      : DEFAULT_PROFILE;
   const layerToken = Option.isSome(layerExplicit)
     ? layerExplicit.value
     : Option.match(fileRaw, {
-        onNone: () => "supabase",
+        onNone: () => DEFAULT_PROFILE,
         onSome: (content) => {
           const trimmed = content.trim();
-          return trimmed.length === 0 ? "supabase" : trimmed;
+          return trimmed.length === 0 ? DEFAULT_PROFILE : trimmed;
         },
       });
 

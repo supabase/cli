@@ -45,7 +45,7 @@ import {
   mockTelemetryRuntime,
   processEnvLayer,
 } from "../../../../../tests/helpers/mocks.ts";
-import { ComputeFollowNotSupportedError } from "../compute.errors.ts";
+import { ComputeFollowNotSupportedError } from "../../../../shared/compute/compute-command.errors.ts";
 import {
   InvalidComputeNameError,
   ComputeLogsQueryFailedError,
@@ -57,7 +57,7 @@ import {
   ComputeProjectNotFoundError,
   ComputeUnavailableError,
 } from "../../../../shared/compute/compute.errors.ts";
-import { ComputeEnvNotSupportedError } from "../compute.errors.ts";
+import { ComputeEnvNotSupportedError } from "../../../../shared/compute/compute-command.errors.ts";
 import { computeCommand } from "../compute.command.ts";
 import { GLOBAL_FLAGS } from "../../../../command-internal/global-flags.ts";
 import { computeLogs } from "./logs.handler.ts";

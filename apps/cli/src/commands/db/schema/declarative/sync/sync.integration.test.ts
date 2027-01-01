@@ -94,12 +94,17 @@ import {
 import { StdoutClosedError } from "../../../../../shared/output/errors.ts";
 import { Output } from "../../../../../shared/output/output.service.ts";
 import { commandRuntimeLayer } from "../../../../../shared/runtime/command-runtime.layer.ts";
+import { syncDeclaration, type DbSchemaDeclarativeSyncFlags } from "./sync.command.ts";
 import {
-  withDbSchemaDeclarativeSyncTelemetry,
-  type DbSchemaDeclarativeSyncFlags,
-} from "./sync.command.ts";
-import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../../../command-internal/command-executor.ts";
 import { selection } from "../../../../../../tests/helpers/pins.ts";
+
+const dbSchemaDeclarativeSync = (flags: DbSchemaDeclarativeSyncFlags) =>
+  CommandExecutor.use((executor) => executor.run(syncDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide(commandExecutorLayer),
+  );
 
 interface SetupOpts {
   experimental?: boolean;
@@ -130,6 +135,8 @@ interface SetupOpts {
   removals?: PgDeltaRemovalSummary;
   planErrors?: ReadonlyArray<PgDeltaEngineError>;
   stackBackend?: boolean;
+  /** With `stackBackend`, no stack is registered for the project. */
+  stackMissing?: boolean;
   /** `--stack`; the stack backend fixture only has the default stack. */
   stack?: string;
   /** Runs the real db-config resolver; `workdir` must be a real directory. */
@@ -141,7 +148,7 @@ const unusedSync = Effect.die("unused");
 const unusedSyncFn = () => unusedSync;
 const STACK_APPLY_PORT = 54329;
 
-function syncStackApi(workdir: string, port: number) {
+function syncStackApi(workdir: string, port: number, registered = true) {
   const database: DatabaseInstance = {
     id: "primary",
     service: "database",
@@ -226,7 +233,9 @@ function syncStackApi(workdir: string, port: number) {
             lifetime: "detached" as const,
           },
           host: undefined,
-        }).pipe(Option.filter(() => !("name" in options) || options.name === undefined)),
+        }).pipe(
+          Option.filter(() => registered && (!("name" in options) || options.name === undefined)),
+        ),
       ),
     findDeleted: () => Effect.die("unused"),
   });
@@ -408,6 +417,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
       }),
     }),
     telemetry.layer,
+    mockContextualAnalytics().layer,
+    commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
+    ),
     seam,
     engine,
     mockLocalDockerEngineUnavailableLayer,
@@ -450,7 +463,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     dockerRun,
     shadowCacheDisabledLayer,
     ...(opts.stackBackend === true
-      ? [stackBackendLayer("stack"), syncStackApi(workdir, STACK_APPLY_PORT)]
+      ? [
+          stackBackendLayer("stack"),
+          syncStackApi(workdir, STACK_APPLY_PORT, opts.stackMissing !== true),
+        ]
       : []),
   );
   return {
@@ -1097,6 +1113,27 @@ describe("db schema declarative sync integration", () => {
     }).pipe(Effect.provide(s.layer));
   });
 
+  it.effect("--apply on the stack backend points a missing stack at supabase start", () => {
+    const s = setup(tmp.current, {
+      experimental: true,
+      diffSql: "ALTER TABLE a ADD COLUMN b int;\n",
+      stackBackend: true,
+      stackMissing: true,
+    });
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      const error = yield* dbSchemaDeclarativeSync(flags({ apply: Option.some(true) })).pipe(
+        Effect.flip,
+      );
+      expect(error).toMatchObject({
+        _tag: "DeclarativeApplyError",
+        message: "The local stack is not running.",
+        suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+      });
+      expect(s.dbConnectPorts).toEqual([]);
+    }).pipe(Effect.provide(s.layer));
+  });
+
   it.effect(
     "on the stack backend a failed apply saves its debug bundle outside supabase/.temp",
     () => {
@@ -1516,12 +1553,12 @@ describe("db schema declarative sync integration", () => {
         yield* seedDeclarative(tmp.current);
         yield* dbSchemaDeclarativeSync(flags({ exitCode: true }));
         expect(s.processControl.exitCode).toBe(exitCode);
-        expect(s.out.messages).toContainEqual(
-          expect.objectContaining({
-            type: "success",
-            data: { changed, sql: diffSql, destructive },
-          }),
-        );
+        expect(JSON.parse(s.out.stdoutText)).toEqual({
+          changed,
+          sql: diffSql,
+          destructive,
+          message: changed ? "Schema changes found." : "No schema changes found.",
+        });
         expect(s.out.stderrText).not.toContain("Exiting 2");
       }).pipe(Effect.provide(s.layer));
     },
@@ -1534,10 +1571,9 @@ describe("db schema declarative sync integration", () => {
       yield* seedDeclarative(tmp.current);
       const merged = flags({ exitCode: true });
       const exit = yield* dbSchemaDeclarativeSync(merged).pipe(
-        withDbSchemaDeclarativeSyncTelemetry(merged),
         Effect.updateService(Output, (output) => ({
           ...output,
-          success: () => Effect.die(new StdoutClosedError()),
+          result: () => Effect.die(new StdoutClosedError()),
         })),
         Effect.exit,
       );
@@ -1564,7 +1600,7 @@ describe("db schema declarative sync integration", () => {
     return Effect.gen(function* () {
       yield* seedDeclarative(tmp.current);
       const merged = flags({ exitCode: true });
-      yield* dbSchemaDeclarativeSync(merged).pipe(withDbSchemaDeclarativeSyncTelemetry(merged));
+      yield* dbSchemaDeclarativeSync(merged);
       expect(analytics.captured[0]?.properties.exit_code).toBe(2);
     }).pipe(
       Effect.provide(
@@ -1579,6 +1615,21 @@ describe("db schema declarative sync integration", () => {
       ),
     );
   });
+
+  it.effect.each(["json", "stream-json"] as const)(
+    "sync without --exit-code emits no %s result",
+    (format) => {
+      const s = setup(tmp.current, { format, diffSql: "" });
+      return Effect.gen(function* () {
+        yield* seedDeclarative(tmp.current);
+        yield* dbSchemaDeclarativeSync(flags());
+        expect(s.out.stdoutText).toBe("");
+        expect(s.out.events).toEqual([]);
+        expect(s.out.stderrText).toContain("No schema changes found");
+        expect(s.processControl.exitCode).toBeUndefined();
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
 
   it.effect("--exit-code leaves the exit code unset when there is no diff", () => {
     const s = setup(tmp.current, { diffSql: "" });
@@ -1724,11 +1775,12 @@ describe("db schema declarative sync integration", () => {
         dbSchemaDeclarativeSync(flags({ apply: Option.some(true) })),
       );
       expect(error).toMatchObject({
-        message: "supabase start is not running.",
+        message: "The local stack is not running.",
+        suggestion: `Run \`supabase start\` in ${tmp.current}.`,
       });
       expect(
         s.out.rawChunks.some((c) =>
-          c.text.includes("Database reset also failed: supabase start is not running."),
+          c.text.includes("Database reset also failed: The local stack is not running."),
         ),
       ).toBe(true);
       expect(localResetRemovedContainers(s.child.spawned)).toEqual([]);

@@ -1,0 +1,70 @@
+{
+  "revision": "6c351ef5ee28fe98afa1cab7e5021959ebb7efb1",
+  "argv": [
+    "--workdir",
+    "<workdir>",
+    "db"
+  ],
+  "cases": {
+    "push/current/json": {
+      "exitCode": 0,
+      "stdout": "{\"upToDate\":true,\"dryRun\":false,\"migrations\":[],\"seeds\":[],\"roles\":[],\"message\":\"Remote database is up to date.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "push/dry-run/json": {
+      "exitCode": 0,
+      "stdout": "{\"upToDate\":false,\"dryRun\":true,\"migrations\":[\"20240101000000_one.sql\"],\"seeds\":[],\"roles\":[],\"message\":\"Finished supabase db push.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nDRY RUN: migrations will *not* be pushed to the database.\nWould push these migrations:\n • 20240101000000_one.sql\n",
+      "requests": []
+    },
+    "push/apply/json": {
+      "exitCode": 0,
+      "stdout": "{\"upToDate\":false,\"dryRun\":false,\"migrations\":[\"20240101000000_one.sql\"],\"seeds\":[],\"roles\":[],\"message\":\"Finished supabase db push.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Apply 1 migration on custom Postgres (<socket>:5432)\nApplying migration 20240101000000_one.sql...\n",
+      "requests": []
+    },
+    "push/failure/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"_tag\":\"Error\",\"error\":{\"code\":\"DbPushApplyError\",\"message\":\"ERROR: relation \\\"missing_transfer_table\\\" does not exist (SQLSTATE 42P01)\\nAt statement: 0\\nselect * from missing_transfer_table\\n              ^\"}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Apply 1 migration on custom Postgres (<socket>:5432)\nApplying migration 20240101000000_one.sql...\n",
+      "requests": []
+    },
+    "pull/declarative/json": {
+      "exitCode": 0,
+      "stdout": "{\"declarative\":true,\"schemaWritten\":\"<workdir>/supabase/schemas\",\"remoteHistoryUpdated\":false,\"engine\":\"pg-delta\",\"message\":\"Declarative schema pulled.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nPreparing declarative schema export using pg-delta...\nDeclarative schema written to supabase/schemas\n",
+      "requests": []
+    },
+    "push/current/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"upToDate\":true,\"dryRun\":false,\"migrations\":[],\"seeds\":[],\"roles\":[],\"message\":\"Remote database is up to date.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T17:07:52.550Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "push/dry-run/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"upToDate\":false,\"dryRun\":true,\"migrations\":[\"20240101000000_one.sql\"],\"seeds\":[],\"roles\":[],\"message\":\"Finished supabase db push.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T17:07:53.203Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nDRY RUN: migrations will *not* be pushed to the database.\nWould push these migrations:\n • 20240101000000_one.sql\n",
+      "requests": []
+    },
+    "push/apply/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"upToDate\":false,\"dryRun\":false,\"migrations\":[\"20240101000000_one.sql\"],\"seeds\":[],\"roles\":[],\"message\":\"Finished supabase db push.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T17:07:53.873Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Apply 1 migration on custom Postgres (<socket>:5432)\nApplying migration 20240101000000_one.sql...\n",
+      "requests": []
+    },
+    "push/failure/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"type\":\"error\",\"error\":{\"code\":\"DbPushApplyError\",\"message\":\"ERROR: relation \\\"missing_transfer_table\\\" does not exist (SQLSTATE 42P01)\\nAt statement: 0\\nselect * from missing_transfer_table\\n              ^\"},\"timestamp\":\"2026-12-28T17:07:54.540Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Apply 1 migration on custom Postgres (<socket>:5432)\nApplying migration 20240101000000_one.sql...\n",
+      "requests": []
+    },
+    "pull/declarative/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"declarative\":true,\"schemaWritten\":\"<workdir>/supabase/schemas\",\"remoteHistoryUpdated\":false,\"engine\":\"pg-delta\",\"message\":\"Declarative schema pulled.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-28T17:07:55.680Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nPreparing declarative schema export using pg-delta...\nDeclarative schema written to supabase/schemas\n",
+      "requests": []
+    }
+  }
+}

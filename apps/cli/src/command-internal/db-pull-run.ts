@@ -26,7 +26,6 @@ import { buildLocalDbContainerInputs } from "./db-bootstrap/local-container-inpu
 import { withShadowDatabase } from "./db-bootstrap/shadow-cache.ts";
 import { shadowRunInputFromLocalContainerInputs } from "./db-bootstrap/shadow-database.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import {
   updateDeclarativeSchemaPathsConfig,
   warnPreservedUnmanagedDeclarativeFiles,
@@ -115,10 +114,8 @@ export type DbPullOutcome =
     };
 
 /**
- * Runs `db pull` against an already-resolved target (declarative or migration mode) without
- * emitting the final `output.success`/"Finished" line — the caller (`dbPull` for the
- * standalone command, or an in-process orchestrator) owns that emission based on the returned
- * {@link DbPullOutcome}.
+ * Pulls from a resolved target. The standalone command and the pull orchestrator each
+ * present the returned {@link DbPullOutcome} and own their telemetry lifecycle.
  */
 export const runDbPull = Effect.fn("db.pull.run")(function* (
   flags: DbPullRunFlags,
@@ -130,7 +127,6 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
   const connection = yield* DbConnection;
   const pgDeltaEngine = yield* PgDeltaEngine;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
   const linkedProjectCache = yield* LinkedProjectCache;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -720,6 +716,5 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
     );
   }).pipe(
     Effect.ensuring(linkedRef !== undefined ? linkedProjectCache.cache(linkedRef) : Effect.void),
-    Effect.ensuring(telemetryState.flush),
   );
 });

@@ -1,4 +1,4 @@
-import { Clock, Effect, FileSystem, Option, Path, Predicate, Ref } from "effect";
+import { Clock, Effect, FileSystem, Option, Path, Predicate } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import {
@@ -15,13 +15,19 @@ import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
-import { aqua, yellow } from "../../../command-internal/colors.ts";
+import { aqua } from "../../../command-internal/colors.ts";
+import { startLocalStackSuggestion } from "../../../command-internal/connect-errors.ts";
 import {
   readDbConfig,
   resolveDeclarativeDir,
   type DbConfigValues,
 } from "../../../command-internal/db-config.read.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
+import {
+  listRemoteMigrations,
+  loadLocalVersions,
+  migrationVersionFromPath,
+} from "../../../command-internal/migration-history.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import {
   resolveTarget,
@@ -38,7 +44,7 @@ import { parseTargetSelector } from "../../../command-internal/target/target-sel
 import { withUnresolvedBranchSuggestion } from "../../../command-internal/target/unresolved-branch-suggestion.ts";
 import { getHostname } from "../../../command-internal/hostname.ts";
 import { makeDir } from "../../../command-internal/make-dir.ts";
-import type { PgConnInput } from "../../../command-internal/db-connection.service.ts";
+import { DbConnection, type PgConnInput } from "../../../command-internal/db-connection.service.ts";
 import {
   rewriteDumpHostForToolContainer,
   toolContainerUsesHostNetwork,
@@ -55,6 +61,7 @@ import {
 import {
   passedStackSelectorFlag,
   rejectStackSelectorOnLegacy,
+  selectedStackFlags,
 } from "../../../command-internal/stack-target.ts";
 import {
   stackPrepareShadowSource,
@@ -69,8 +76,7 @@ import {
   removeShadowDatabase,
   shadowRunInputFromLocalContainerInputs,
 } from "../../../command-internal/db-bootstrap/shadow-database.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { CommandProject } from "../../../command-internal/command-project.service.ts";
 import {
   resolveDiffEngine,
   schemaPathsTransitionWarning,
@@ -92,6 +98,7 @@ import { LoadPgDeltaSqlFiles } from "../shared/pgdelta-files.ts";
 import { writePgDeltaMigrations } from "../shared/pgdelta-migrations.write.ts";
 import { type PgDeltaContext, isPgDeltaDebugEnabled } from "../../../command-internal/pgdelta.ts";
 import { prepareShadowSource } from "../shared/shadow-source.ts";
+import { updateMigrationHistory } from "../pull/pull.sync.ts";
 import type { DbDiffFlags } from "./diff.command.ts";
 import {
   classifyExplicitRef,
@@ -132,6 +139,59 @@ const declarativeBaselineNote = (displayPath: string, nextSteps: string) =>
 const declarativeFilesIgnoredNote = (displayPath: string, nextSteps: string) =>
   `Note: db diff compares supabase/migrations with the target database; declarative schema files in ${displayPath} are not read. ${nextSteps}\n`;
 
+/**
+ * Records the migrations a local `-f` diff just wrote as applied, since the database they were
+ * diffed from already has their changes. Does nothing unless they are the only unapplied local
+ * migrations. The files are already on disk, so a failure is a warning, not an error.
+ */
+const recordLocalMigrations = Effect.fnUntraced(function* (
+  conn: PgConnInput,
+  workdir: string,
+  writtenFiles: ReadonlyArray<string>,
+) {
+  const connection = yield* DbConnection;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dnsResolver = yield* DnsResolverFlag;
+  const written = writtenFiles.map((file) => ({
+    path: file,
+    version: migrationVersionFromPath(file),
+  }));
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const session = yield* connection.connect(conn, { isLocal: true, dnsResolver });
+      const applied = yield* listRemoteMigrations(session);
+      const local = yield* loadLocalVersions(
+        fs,
+        path,
+        path.join(workdir, "supabase", "migrations"),
+      );
+      const unapplied = local.filter((version) => !applied.includes(version));
+      const onlyWrittenAreUnapplied =
+        unapplied.length === written.length &&
+        written.every(({ version }) => unapplied.includes(version));
+      if (!onlyWrittenAreUnapplied) return;
+      yield* updateMigrationHistory(session, fs, path, written).pipe(
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            const versions = written.map(({ version }) => version).join(" ");
+            const stackFlags =
+              (yield* currentStackBackend).kind === "stack" ? yield* selectedStackFlags : "";
+            yield* warnOnStderr(
+              `The new migration was not recorded as applied: ${error.message}\nTo record it, run \`supabase migration repair --status applied ${versions}${stackFlags}\``,
+            );
+          }),
+        ),
+      );
+    }),
+  ).pipe(
+    // No repair command here: an older migration may be unapplied.
+    Effect.catch((error) =>
+      warnOnStderr(`The new migration was not recorded as applied: ${error.message}`),
+    ),
+  );
+});
+
 const EXPLICIT_REF_VALUES_MESSAGE = (flag: "--from" | "--to") =>
   `${flag} takes local, migrations, remote, a project ref, a branch name or a postgresql:// URL`;
 
@@ -143,8 +203,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
   const resolver = yield* DbConfigResolver;
   const pgDelta = yield* PgDeltaEngine;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
-  const linkedProjectCache = yield* LinkedProjectCache;
+  const project = yield* CommandProject;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runtimeInfo = yield* RuntimeInfo;
@@ -153,11 +212,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
   const stackApi = yield* Effect.serviceOption(StackApi);
   const configValues = yield* CliConfigValues;
 
-  // Resolved linked ref, captured so the post-run finalizer caches the project
-  // (GET /v1/projects/{ref}).
-  const linkedRefForCache = yield* Ref.make(Option.none<string>());
-
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     // The engine flags (`use-migra use-pgadmin use-pg-delta`) are a mutually exclusive group;
     // "set" means the flag was explicitly passed (`Option.isSome`). `use-pg-schema` is rejected
     // unconditionally above, so it never reaches `engineSet`.
@@ -277,7 +332,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         const target = yield* hostedTarget(remote);
         const existing = hostedEndpoints.get(target.ref);
         if (existing !== undefined) return existing;
-        yield* Ref.set(linkedRefForCache, Option.some(target.ref));
+        yield* project.register(target.ref);
         mergedLinkedRef ??= target.ref;
         // Loaded before the temp-role mint, so a config error surfaces before that side effect.
         yield* loadCfg();
@@ -332,6 +387,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
               if (Option.isNone(stackApi)) {
                 return yield* new DbDiffDbNotRunningError({
                   message: "The local stack is not running.",
+                  suggestion: startLocalStackSuggestion(cliSettings.workdir),
                 });
               }
               const connection = yield* stackLocalDatabaseConn.pipe(
@@ -455,27 +511,25 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         yield* fs
           .writeFileString(target, result.sql)
           .pipe(Effect.mapError((cause) => new DbDiffWriteError({ message: cause.message })));
-        if (output.format !== "text") {
-          yield* output.success("Diff written.", {
+        return {
+          output: {
             diff: result.sql,
             file: target,
             schemas: flags.schema,
             engine: "pg-delta",
-          });
-        }
-        return;
+            message: "Diff written.",
+          },
+        };
       }
-      if (output.format !== "text") {
-        yield* output.success("Diff generated.", {
+      return {
+        output: {
           diff: result.sql,
           file: null,
           schemas: flags.schema,
           engine: "pg-delta",
-        });
-        return;
-      }
-      yield* output.raw(result.sql);
-      return;
+          message: "Diff generated.",
+        },
+      };
     }
 
     const usePgAdmin = Option.getOrElse(flags.usePgAdmin, () => false);
@@ -490,7 +544,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
     if (linkedRef !== undefined) {
       // Cached the moment the ref is known, not after `cfg`/`localInputs` below (both
       // fallible) resolve, so the project cache is still written even if a later step fails.
-      yield* Ref.set(linkedRefForCache, Option.some(linkedRef));
+      yield* project.register(linkedRef);
     }
     const cfg = yield* readDbConfig(fs, path, cliSettings.workdir, linkedRef);
     if (cfg.appliedRemote !== undefined) {
@@ -601,7 +655,8 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         );
         if (!running) {
           return yield* new DbDiffDbNotRunningError({
-            message: `${aqua("supabase start")} is not running.`,
+            message: "The local stack is not running.",
+            suggestion: startLocalStackSuggestion(cliSettings.workdir),
           });
         }
         yield* emitStatus("Creating shadow database...");
@@ -854,21 +909,16 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
           .pipe(Effect.mapError((cause) => new DbDiffWriteError({ message: cause.message })));
         writtenFiles.push(migrationPath);
       }
+      // Only pg-delta always diffs the live database; migra can diff declarative files whose
+      // changes the database does not have.
+      if (diffTarget.kind === "local" && useDelta) {
+        yield* recordLocalMigrations(resolved.conn, cliSettings.workdir, writtenFiles);
+      }
       yield* output.raw(`${warnDiff}\n`, "stderr");
-    } else if (output.format === "text") {
-      yield* output.raw(`${out}\n`);
     }
-    if (drops.length > 0) {
-      yield* output.raw(
-        diffResult.hazards === undefined
-          ? "Found drop statements in schema diff. Please double check if these are expected:\n"
-          : "Found destructive changes in schema diff. Please double check if these are expected:\n",
-        "stderr",
-      );
-      yield* output.raw(`${yellow(drops.join("\n"))}\n`, "stderr");
-    }
-    if (output.format !== "text") {
-      yield* output.success("Diff complete.", {
+    return {
+      hookData: { hasHazards: diffResult.hazards !== undefined },
+      output: {
         diff: out,
         // `file` keeps the first written path for released consumers that read the string field
         // (null when nothing was written); `files` lists every written migration path in write
@@ -881,19 +931,8 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         ...(ignoredDeclarativeAdvisory === undefined
           ? {}
           : { advisories: [ignoredDeclarativeAdvisory] }),
-      });
-    }
-  }).pipe(
-    Effect.ensuring(
-      Ref.get(linkedRefForCache).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (ref) => linkedProjectCache.cache(ref),
-          }),
-        ),
-      ),
-    ),
-    Effect.ensuring(telemetryState.flush),
-  );
+        message: "Diff complete.",
+      },
+    };
+  });
 });

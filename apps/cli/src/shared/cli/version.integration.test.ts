@@ -64,6 +64,25 @@ describe("CLI --help (text)", () => {
       expect(help).not.toContain("stable channel");
     }),
   );
+
+  it.effect.each([
+    { args: ["--help"], hinted: true },
+    { args: [], hinted: true },
+    { args: ["db", "--help"], hinted: false },
+    { args: ["db", "reset", "--help"], hinted: false },
+    { args: ["help", "--help"], hinted: false },
+  ])("points to help search from root help only: $args", ({ args, hinted }) =>
+    Effect.gen(function* () {
+      const { console, calls } = fakeConsole();
+      yield* Command.runWith(rootCommand, { version: CLI_VERSION })(args).pipe(
+        Effect.provide(builtinLayer(args, console)),
+        Effect.ignore,
+      );
+      const help = calls.join("\n");
+      expect(help).toContain("USAGE");
+      expect(help.includes("supabase help search <task words>")).toBe(hinted);
+    }),
+  );
 });
 
 describe("CLI --version (text)", () => {

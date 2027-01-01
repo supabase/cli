@@ -19,12 +19,8 @@ import {
 } from "../../../command-internal/command-executor.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import {
-  backupsList,
-  BACKUPS_RESPONSE_SHAPE,
-  renderPitrTable,
-  renderLogicalTable,
-} from "./list.handler.ts";
+import { backupsList } from "./list.handler.ts";
+import { BACKUPS_RESPONSE_SHAPE, renderPitrTable, renderLogicalTable } from "./list.format.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
