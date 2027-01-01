@@ -251,6 +251,7 @@ describe("buildKongContainerSpec", () => {
       const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
       const spec = buildKongContainerSpec({ ...base, apiTlsEnabled: true }, { path, posixPath });
       expect(spec.ports).toEqual([{ hostPort: "54321", containerPort: "8443" }]);
+      expect(spec.env.KONG_PORT_MAPS).toBe("54321:8443");
       expect(spec.exposedPorts).toEqual([
         { containerPort: "8000" },
         { containerPort: "8443" },
