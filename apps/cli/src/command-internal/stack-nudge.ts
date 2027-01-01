@@ -19,7 +19,7 @@ Steps and limitations: ${DOCS_URL}`;
 
 interface InitStackNoteInput {
   readonly experimentalStack: boolean;
-  /** The resolved target directory, set only when `--workdir` was passed. */
+  /** The resolved target directory, set only when `--workdir` or `SUPABASE_WORKDIR` names it. */
   readonly workdir: string | undefined;
   readonly useOrioledb: boolean;
   readonly platform: ShellPlatform;

@@ -2,7 +2,9 @@ import { Effect, Option, Path } from "effect";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { initProject, resolveInitMigrationChecks } from "../../shared/init/project-init.ts";
 import { Output } from "../../shared/output/output.service.ts";
+import { envOption } from "../../shared/config/env-option.ts";
 import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
+import { bold } from "../../command-internal/colors.ts";
 import { WorkdirFlag, resolveYes } from "../../command-internal/global-flags.ts";
 import { showInitStackNote } from "../../command-internal/stack-nudge.ts";
 import { InitConfigExistsError } from "./init.errors.ts";
@@ -12,7 +14,10 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
   const output = yield* Output;
   const path = yield* Path.Path;
   const runtimeInfo = yield* RuntimeInfo;
-  const workdir = yield* WorkdirFlag;
+  const workdirEnvValue = yield* envOption("SUPABASE_WORKDIR");
+  const workdir = Option.orElse(yield* WorkdirFlag, () =>
+    Option.filter(workdirEnvValue, (value) => value.length > 0),
+  );
 
   const experimentalStack = yield* resolveExperimentalFeature({
     feature: "stack",
@@ -23,6 +28,9 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
   const targetDir = Option.isSome(workdir)
     ? path.resolve(runtimeInfo.cwd, workdir.value)
     : runtimeInfo.cwd;
+  if (targetDir !== runtimeInfo.cwd) {
+    yield* output.raw(`Using workdir ${bold(targetDir)}\n`, "stderr");
+  }
 
   const result = yield* initProject({
     cwd: targetDir,

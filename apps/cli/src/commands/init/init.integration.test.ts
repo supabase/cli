@@ -40,7 +40,7 @@ import {
   mockStdin,
   mockTty,
 } from "../../../tests/helpers/mocks.ts";
-import { useTempWorkdir } from "../../../tests/helpers/command-mocks.ts";
+import { useTempWorkdir, withEnvVar } from "../../../tests/helpers/command-mocks.ts";
 import { initCommand } from "./init.command.ts";
 import { init } from "./init.handler.ts";
 
@@ -103,7 +103,11 @@ it.effect("records an explicit -i=false without recording init's unset defaults"
   const analytics = mockContextualAnalytics();
   const command = initCommand.pipe(Command.withGlobalFlags(GLOBAL_FLAGS));
   return Effect.gen(function* () {
-    yield* Command.runWith(command, { version: "test" })(args);
+    yield* withEnvVar(
+      "SUPABASE_WORKDIR",
+      undefined,
+      Command.runWith(command, { version: "test" })(args),
+    );
     expect(out.stdoutText).toBe("Finished supabase init.\n");
     const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
     expect(events).toHaveLength(1);
@@ -474,11 +478,20 @@ describe("init", () => {
     });
   });
 
-  it.effect("respects the legacy --workdir global flag", () => {
+  it.effect.each([
+    { name: "--workdir", flag: "my app", env: undefined, target: "my app" },
+    { name: "SUPABASE_WORKDIR", flag: undefined, env: "my app", target: "my app" },
+    { name: "--workdir over SUPABASE_WORKDIR", flag: "my app", env: "other", target: "my app" },
+    { name: "the cwd when SUPABASE_WORKDIR is empty", flag: undefined, env: "", target: "." },
+  ])("writes only to $name", ({ flag, env, target }) => {
     const tempDir = tempRoot.current;
 
     return Effect.gen(function* () {
-      const { layer } = setup(tempDir, { workdir: Option.some("nested") });
+      const { layer, out } = setup(tempDir, {
+        interactive: true,
+        workdir: Option.fromUndefinedOr(flag),
+        env: { SUPABASE_WORKDIR: env },
+      });
 
       yield* init({
         interactive: false,
@@ -489,9 +502,20 @@ describe("init", () => {
         withIntellijSettings: false,
       }).pipe(Effect.provide(layer));
 
-      const content = yield* readTextFile(tempDir, "nested", "supabase", "config.jsonc");
+      const content = yield* readTextFile(tempDir, target, "supabase", "config.jsonc");
       expect(content).toContain('"major_version": 17');
-    });
+      const fs = yield* FileSystem.FileSystem;
+      expect(yield* fs.readDirectory(tempDir)).toEqual([target === "." ? "supabase" : target]);
+      const stderr = stripAnsi(out.stderrText);
+      if (target === ".") {
+        expect(stderr).not.toContain("workdir");
+      } else {
+        const path = yield* Path.Path;
+        const targetDir = path.join(tempDir, target);
+        expect(stderr).toContain(`Using workdir ${targetDir}\n`);
+        expect(stderr).toContain(`supabase init --force --workdir '${targetDir}'`);
+      }
+    }).pipe(Effect.provide(Platform.layer));
   });
 
   const BASE_INIT_FLAGS = {
