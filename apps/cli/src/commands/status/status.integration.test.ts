@@ -1,3 +1,7 @@
+import {
+  status,
+  lifecycleOutput as mockOutput,
+} from "../../../tests/helpers/lifecycle-execution.ts";
 import { generateKeyPairSync } from "node:crypto";
 
 import type { V1ListAllBranchesOutput } from "@supabase/api/effect";
@@ -23,7 +27,6 @@ import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequestModule from "effect/http/HttpClientRequest";
 
 import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-layer.ts";
-import { mockOutput, mockProcessControl } from "../../../tests/helpers/mocks.ts";
 import {
   legacyStateAccesses,
   recordingFileSystem,
@@ -56,12 +59,10 @@ import {
   projectStateModeLayer,
   type ProjectStateMode,
 } from "../../shared/config/project-state-mode.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
 import { machineErrorContextLayer } from "../../shared/output/machine-error-context.layer.ts";
 import { jsonOutputLayer, streamJsonOutputLayer } from "../../shared/output/output.layer.ts";
 import { serviceContainerIds, localDbContainerId } from "../../command-internal/docker-ids.ts";
 import type { StatusFlags } from "./status.command.ts";
-import { status } from "./status.handler.ts";
 
 type LinkedStateBranches = typeof V1ListAllBranchesOutput.Type;
 type LinkedStateBranch = LinkedStateBranches[number];
@@ -446,8 +447,7 @@ interface FailureEnvelopeOpts {
 
 /**
  * Dedicated setup for the json/stream-json failure-envelope tests: wires the real
- * `jsonOutputLayer`/`streamJsonOutputLayer` over a captured `Stdio`, a real
- * `mockProcessControl()` (failure in these formats signals via exit code, not `Effect.fail`),
+ * `jsonOutputLayer`/`streamJsonOutputLayer` over a captured `Stdio`
  * and `machineErrorContextLayer` merged alongside the output layer (matching
  * `status.command.ts`'s composition) so the handler and the output layer's `fail` share the same
  * live cell. Every scenario forces a daemon-connection failure (`failSpawnFor: () => true`) so
@@ -459,7 +459,6 @@ function setupFailureEnvelope(opts: FailureEnvelopeOpts) {
   const telemetry = mockTelemetryStateTracked();
   const cliSettings = mockCommandSettings({ workdir, projectId: Option.none() });
   const child = mockRoutedContainerCliSpawner(defaultRoute(), { failSpawnFor: () => true });
-  const processControl = mockProcessControl();
   const apiMock =
     opts.branches === undefined
       ? undefined
@@ -477,13 +476,12 @@ function setupFailureEnvelope(opts: FailureEnvelopeOpts) {
     cliSettings,
     telemetry.layer,
     child.layer,
-    processControl.layer,
     Layer.succeed(OutputFlag, Option.none()),
     ...(opts.withMachineErrorContext === false ? [] : [machineErrorContextLayer]),
     ...(apiMock === undefined ? [] : [apiMock.layer]),
   );
 
-  return { workdir, layer, stdio, processControl };
+  return { workdir, layer, stdio };
 }
 
 describe("status integration", () => {
@@ -2346,7 +2344,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
       it.effect(
         "--output-format json, branch-linked, daemon connection failure: envelope carries the full linked_project at the top level, error untouched",
         () => {
-          const { layer, workdir, stdio, processControl } = setupFailureEnvelope({
+          const { layer, workdir, stdio } = setupFailureEnvelope({
             format: "json",
             branches: { ok: [LINKED_BRANCH] },
           });
@@ -2356,7 +2354,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
             yield* writeLinkedProjectCacheFile(workdir, LINKED_PARENT_REF, {
               name: "Parent Project",
             });
-            yield* status(flags()).pipe(withJsonErrorHandling);
+            yield* status(flags()).pipe(Effect.flip);
             expect(stdio.stdout).toHaveLength(1);
             const envelope = yield* machineEnvelope(stdio.stdout[0] ?? "");
             expect(envelope._tag).toBe("Error");
@@ -2370,7 +2368,6 @@ content_path = "./supabase/templates/password_changed_notification.html"
               org_id: "org_1",
             });
             expect(Object.keys(envelope).sort()).toEqual(["_tag", "error", "linked_project"]);
-            expect(processControl.exitCode).toBe(1);
           }).pipe(Effect.provide(layer));
         },
       );
@@ -2385,7 +2382,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
             yield* writeLinkedProjectCacheFile(workdir, LINKED_PARENT_REF, {
               name: "Parent Project",
             });
-            yield* status(flags()).pipe(withJsonErrorHandling);
+            yield* status(flags()).pipe(Effect.flip);
             const envelope = yield* machineEnvelope(stdio.stdout[0] ?? "");
             expect(envelope.error).toMatchObject({ code: "StatusDbInspectError" });
             expect(envelope.linked_project).toEqual({
@@ -2406,7 +2403,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
           const { layer, stdio } = setupFailureEnvelope({ format: "json" });
           return Effect.gen(function* () {
             yield* writeConfig();
-            yield* status(flags()).pipe(withJsonErrorHandling);
+            yield* status(flags()).pipe(Effect.flip);
             const envelope = yield* machineEnvelope(stdio.stdout[0] ?? "");
             expect(envelope.error).toMatchObject({ code: "StatusDbInspectError" });
             expect("linked_project" in envelope).toBe(true);
@@ -2428,7 +2425,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
             yield* writeLinkedProjectCacheFile(workdir, LINKED_PARENT_REF, {
               name: "Parent Project",
             });
-            yield* status(flags()).pipe(withJsonErrorHandling);
+            yield* status(flags()).pipe(Effect.flip);
             expect(stdio.stdout).toHaveLength(1);
             const event = yield* machineEnvelope(stdio.stdout[0] ?? "");
             expect(event.type).toBe("error");
@@ -2456,7 +2453,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
         () => {
           // Omitting the cell from the layer graph must silently skip both the handler's
           // `Effect.serviceOption(MachineErrorContext)` write and the output layer's read.
-          const { layer, workdir, stdio, processControl } = setupFailureEnvelope({
+          const { layer, workdir, stdio } = setupFailureEnvelope({
             format: "json",
             branches: { ok: [LINKED_BRANCH] },
             withMachineErrorContext: false,
@@ -2467,7 +2464,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
             yield* writeLinkedProjectCacheFile(workdir, LINKED_PARENT_REF, {
               name: "Parent Project",
             });
-            yield* status(flags()).pipe(withJsonErrorHandling);
+            yield* status(flags()).pipe(Effect.flip);
             expect(stdio.stdout).toHaveLength(1);
             const envelope = yield* machineEnvelope(stdio.stdout[0] ?? "");
             expect(envelope).toEqual({
@@ -2478,7 +2475,6 @@ content_path = "./supabase/templates/password_changed_notification.html"
               },
             });
             expect("linked_project" in envelope).toBe(false);
-            expect(processControl.exitCode).toBe(1);
           }).pipe(Effect.provide(layer));
         },
       );

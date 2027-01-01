@@ -1,6 +1,11 @@
+import {
+  start,
+  lifecycleOutput as mockOutput,
+} from "../../../tests/helpers/lifecycle-execution.ts";
 import { generateKeyPairSync } from "node:crypto";
 
 import * as Platform from "../../shared/runtime/platform.ts";
+import { Output } from "../../shared/output/output.service.ts";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -29,7 +34,6 @@ import { assert, vi } from "vitest";
 
 import {
   mockAnalytics,
-  mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
   mockStdin,
@@ -77,7 +81,6 @@ import { DbConnection, type DbSession } from "../../command-internal/db-connecti
 import { dockerRunLayer } from "../../command-internal/docker-run.layer.ts";
 import { START_EXCLUDABLE_KEYS } from "./start.exclude.ts";
 import type { StartFlags } from "./start.command.ts";
-import { start } from "./start.handler.ts";
 import { KONG_LOCAL_TLS_CERT, KONG_LOCAL_TLS_KEY } from "./templates/kong-local-tls.ts";
 import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-layer.ts";
 
@@ -2071,6 +2074,28 @@ describe("start integration", () => {
         yield* start(flags()).pipe(Effect.provide(Layer.mergeAll(layer, noShellEnv)));
         return out.stderrText.includes(NUDGE);
       });
+
+      it.effect.each(["text", "json"] as const)(
+        "does not throttle the next start when the %s nudge write is interrupted",
+        (format) =>
+          Effect.gen(function* () {
+            const { layer } = yield* setup({ format, interactive: format === "text" });
+            const exit = yield* start(flags()).pipe(
+              Effect.updateService(Output, (out) => ({
+                ...out,
+                raw: (text, stream) =>
+                  text.includes(NUDGE) ? Effect.interrupt : out.raw(text, stream),
+                info: (message) => (message.includes(NUDGE) ? Effect.interrupt : out.info(message)),
+              })),
+              Effect.provide(
+                Layer.mergeAll(layer, noShellEnv, Layer.succeed(AgentFlag, "yes" as const)),
+              ),
+              Effect.exit,
+            );
+            expect(Exit.hasInterrupts(exit)).toBe(true);
+            expect(yield* nudgeShown()).toBe(true);
+          }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
+      );
 
       it.effect("shows the nudge on stderr again only after 7 days", () =>
         Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import { stackStop } from "../../../../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Ref, Scope } from "effect";
@@ -13,7 +14,6 @@ import {
   stackApiLayer,
   stackTargetResolverLayer,
 } from "../../../../command-internal/stack-target.ts";
-import { stackStop } from "./stop.handler.ts";
 import { selection } from "../../../../../tests/helpers/pins.ts";
 
 const flags = (id?: string) => ({
@@ -174,8 +174,10 @@ describe("stack stop", () => {
         Effect.provide(Layer.provideMerge(f.layer, failedApi)),
         Effect.flip,
       );
-      expect(error.reason).toBe("stack");
-      expect(error.detail).toContain(`${f.stack.id}: owner disconnected`);
+      expect(error).toMatchObject({
+        reason: "stack",
+        detail: expect.stringContaining(`${f.stack.id}: owner disconnected`),
+      });
       expect(f.output.stdoutText).toBe("");
       expect(f.telemetry.flushed).toBe(true);
     }).pipe(Effect.provide(live)),
@@ -199,8 +201,10 @@ describe("stack stop", () => {
         Effect.flip,
         Effect.ensuring(Scope.close(holder, Exit.void)),
       );
-      expect(error.reason).toBe("stack");
-      expect(error.detail).toContain(`${f.stack.id}: Another process holds the stack lease`);
+      expect(error).toMatchObject({
+        reason: "stack",
+        detail: expect.stringContaining(`${f.stack.id}: Another process holds the stack lease`),
+      });
       expect(f.output.stdoutText).toBe("");
       expect((yield* f.api.discover(f.locations)).map(({ definition }) => definition.id)).toEqual([
         f.stack.id,

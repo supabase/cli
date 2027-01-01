@@ -138,7 +138,7 @@ const decodeDefaultCliConfig = Schema.decodeUnknownSync(CliConfigSchema);
  * config (merging `[remotes.<ref>]` for a non-empty `projectRef`), validates bucket config,
  * then upserts buckets + objects against the Storage service gateway.
  *
- * `emitSummary` gates the stdout summary; `interactive` (default `true`) gates overwrite/prune
+ * Callers decide whether to deliver the summary. `interactive` (default `true`) gates overwrite/prune
  * prompts. The caller owns project-ref resolution, cache writes, and telemetry.
  */
 export const seedBucketsRun = Effect.fnUntraced(function* <
@@ -148,7 +148,6 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   RC = never,
 >(opts: {
   readonly projectRef: string;
-  readonly emitSummary: boolean;
   readonly interactive?: boolean;
   /**
    * Pre-resolved auto-confirm value. `db reset` passes its own value (resolved with the
@@ -203,7 +202,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
-  const { projectRef, emitSummary } = opts;
+  const { projectRef } = opts;
   const interactive = opts.interactive ?? true;
   const promptless = opts.promptless ?? false;
 
@@ -288,10 +287,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
     const backend = yield* currentStackBackend;
     if (backend.kind === "stack") yield* stackRequireSelected;
     else yield* validateLocalStorageConfig();
-    if (emitSummary && output.format !== "text") {
-      yield* output.success("", { ...emptySummary() });
-    }
-    return;
+    return emptySummary();
   }
 
   /* An invalid manifest fails before any credential lookup or Storage request. Files of a
@@ -392,13 +388,10 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
       summary,
     );
 
-    // Machine-readable summary; text mode emits nothing extra.
-    if (emitSummary && output.format !== "text") {
-      yield* output.success("", { ...summary });
-    }
+    return summary;
   });
 
-  yield* withStackStorageGuidance({ local: projectRef === "" }, gatewayOps).pipe(
+  return yield* withStackStorageGuidance({ local: projectRef === "" }, gatewayOps).pipe(
     withStorageGatewayFetch(credentials.localKongCa),
   );
 });

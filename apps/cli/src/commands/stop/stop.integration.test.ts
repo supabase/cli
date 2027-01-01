@@ -1,3 +1,4 @@
+import { stop, lifecycleOutput as mockOutput } from "../../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -20,7 +21,6 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
 import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-layer.ts";
-import { mockOutput } from "../../../tests/helpers/mocks.ts";
 import {
   mockCommandSettings,
   mockTelemetryStateTracked,
@@ -30,7 +30,6 @@ import {
 import { CONTAINER_CLI_CONCURRENCY } from "../../command-internal/container-cli.ts";
 import { DebugFlag } from "../../command-internal/global-flags.ts";
 import { runtimeInfoLayer } from "../../shared/runtime/runtime-info.layer.ts";
-import { stop } from "./stop.handler.ts";
 import type { StopFlags } from "./stop.command.ts";
 
 const tempRoot = useTempWorkdir("supabase-stop-int-");

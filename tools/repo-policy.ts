@@ -221,6 +221,7 @@ const V3_RESULT_ENCODE_CALLERS: ReadonlySet<string> = new Set([
   "apps/cli/src/commands/projects/list/list.command.ts",
   "apps/cli/src/commands/secrets/list/list.command.ts",
   "apps/cli/src/commands/services/services.command.ts",
+  "apps/cli/src/commands/status/status.command.ts",
   "apps/cli/src/commands/postgres-config/postgres-config.shared.ts",
   "apps/cli/src/commands/notebooks/notebooks.output.ts",
   "apps/cli/src/commands/snippets/snippets.delivery.ts",

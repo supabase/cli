@@ -15,10 +15,10 @@ import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { commandRuntimeLayer } from "../../../../shared/runtime/command-runtime.layer.ts";
 import { machineErrorContextLayer } from "../../../../shared/output/machine-error-context.layer.ts";
-import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
+import { Layer } from "effect";
+import { withManagedHandler } from "../../../../command-internal/command-executor.ts";
 import { stackRuntimeLayer } from "../stack.command.ts";
-import { stackStatusConfig } from "./status.command.ts";
+import { stackStatusConfig, stackStatusDelivery } from "./status.command.ts";
 import { stackModeStatus } from "./stack-mode-status.handler.ts";
 
 export const stackModeStatusCommand = Command.make("status", stackStatusConfig).pipe(
@@ -52,13 +52,11 @@ export const stackModeStatusCommand = Command.make("status", stackStatusConfig).
       ),
     ),
   ),
-  Command.withHandler((flags) =>
-    stackModeStatus(flags).pipe(
-      withCommandTelemetry({ flags, config: stackStatusConfig }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(commandRuntimeLayer(["status"])),
+  withManagedHandler({
+    ...stackStatusDelivery,
+    handler: stackModeStatus,
+    runtime: { required: Layer.empty, completion: commandRuntimeLayer(["status"]) },
+  }),
   Command.provide(stackRuntimeLayer),
   Command.provide(lazyPlatformApiFactoryLayer),
   Command.provide(identityStitchLayer),

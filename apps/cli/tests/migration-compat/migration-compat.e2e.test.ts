@@ -122,7 +122,11 @@ it.live.each([
 );
 
 const fixtureTest = (testCase: ScenarioCase) =>
-  it.live.skipIf(process.platform === "win32" && testCase.history !== undefined);
+  // Database history uses Unix sockets; the local Docker fixture is a POSIX shell script.
+  it.live.skipIf(
+    process.platform === "win32" &&
+      (testCase.history !== undefined || testCase.runningDatabase === true),
+  );
 
 for (const { code, ...testCase } of migrationHistoryFailures.cases) {
   fixtureTest(testCase)(testCase.name, () =>

@@ -1,5 +1,5 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/cli";
 
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
@@ -9,8 +9,8 @@ import {
   readSeedTargetFlags,
   type TargetFlagValues,
 } from "../../../command-internal/target/target-flags.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { stdinLayer } from "../../../shared/runtime/stdin.layer.ts";
 import { storagePermissions } from "../../../command-internal/storage-permissions.ts";
 import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-runtime.layer.ts";
@@ -20,6 +20,24 @@ import { withTargetPolicy } from "../../../command-internal/target/target-policy
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 export type BucketsFlags = TargetFlagValues;
+
+const names = Schema.Array(Schema.String);
+export const bucketsDelivery = {
+  config: {},
+  output: Schema.Struct({
+    buckets_created: names,
+    buckets_updated: names,
+    buckets_skipped: names,
+    vector_created: names,
+    vector_pruned: names,
+    vector_skipped: Schema.Boolean,
+    objects_uploaded: names,
+    analytics_created: names,
+    analytics_pruned: names,
+    message: Schema.String,
+  }),
+  handler: () => Effect.flatMap(readSeedTargetFlags(), seedBuckets),
+};
 
 export const bucketsCommand = Command.make("buckets").pipe(
   withSearchHints({
@@ -34,13 +52,17 @@ export const bucketsCommand = Command.make("buckets").pipe(
   Command.withDescription("Seed buckets declared in storage.buckets."),
   Command.withShortDescription("Seed buckets declared in storage.buckets"),
   withPermissions(storagePermissions([])),
-  Command.withHandler(() =>
-    Effect.gen(function* () {
-      const flags: BucketsFlags = yield* readSeedTargetFlags();
-      return yield* seedBuckets(flags).pipe(withCommandTelemetry());
-    }).pipe(withJsonErrorHandling),
-  ),
-  Command.provide(Layer.mergeAll(storageGatewayRuntimeLayer(["seed", "buckets"]), stdinLayer)),
+  withManagedHandler({
+    ...bucketsDelivery,
+    runtime: {
+      required: Layer.empty,
+      completion: commandProjectLayer.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(storageGatewayRuntimeLayer(["seed", "buckets"]), stdinLayer),
+        ),
+      ),
+    },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags({}),
   withTargetPolicy({ group: "selectable", consent: "no" }),

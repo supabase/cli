@@ -1,3 +1,7 @@
+import {
+  seedBuckets,
+  lifecycleOutput as mockOutput,
+} from "../../../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { join } from "node:path";
@@ -18,7 +22,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientError from "effect/http/HttpClientError";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { mockOutput, mockStdin, mockTty } from "../../../../tests/helpers/mocks.ts";
+import { mockStdin, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
   jsonResponse,
@@ -42,7 +46,6 @@ import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
 import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
 import { generateLocalJwt } from "../../../command-internal/local-jwt.ts";
 import { seedBucketsRun } from "../../../command-internal/seed-buckets.ts";
-import { seedBuckets } from "./buckets.handler.ts";
 import { SeedConfigLoadError } from "./buckets.errors.ts";
 import type { BucketsFlags } from "./buckets.command.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
@@ -544,7 +547,6 @@ describe("seed buckets", () => {
         // answer, so the piped "n" skips the overwrite (default is yes).
         const exit = yield* seedBucketsRun({
           projectRef: "",
-          emitSummary: false,
           interactive: false,
         }).pipe(Effect.provide(layer), Effect.exit);
         expect(Exit.isSuccess(exit)).toBe(true);
@@ -656,7 +658,6 @@ describe("seed buckets", () => {
         });
         yield* seedBucketsRun({
           projectRef: "",
-          emitSummary: false,
           interactive: false,
           yes: true,
         }).pipe(Effect.provide(layer));
@@ -3397,7 +3398,6 @@ describe("seed buckets", () => {
         }
         const exit = yield* seedBucketsRun({
           projectRef: "",
-          emitSummary: false,
           interactive: false,
           resolvedConfig: { config: loaded.config, document: loaded.document },
         }).pipe(Effect.provide(layer), Effect.exit);

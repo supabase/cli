@@ -1,0 +1,54 @@
+{
+  "revision": "6a1739283b16866c1ea9a76df2876564c36197c6",
+  "argv": ["--workdir", "<workdir>"],
+  "cases": {
+    "stack-status-json": {
+      "exitCode": 0,
+      "stdout": "{\"identity\":{\"id\":\"<stack-id>\",\"name\":\"default\",\"project_root\":\"<workdir>\",\"branch_context\":\"ordinary-workspace\"},\"runtime\":\"native\",\"owner\":\"reachable\",\"listen_address\":\"127.0.0.1\",\"lifecycle\":\"running\",\"readiness\":\"ready\",\"composition\":{\"members\":[{\"id\":\"<database-id>\",\"service\":\"database\",\"activation\":\"eager\",\"state\":\"running\",\"lifecycle\":\"running\",\"health\":\"healthy\"}]},\"services\":[{\"id\":\"<database-id>\",\"service\":\"database\",\"state\":\"running\",\"lifecycle\":\"running\",\"health\":\"healthy\",\"endpoints\":{\"sql\":{\"protocol\":\"tcp\",\"address\":\"127.0.0.1\",\"port\":54322,\"url\":\"tcp://127.0.0.1:54322\"}}}],\"endpoints\":{\"database.sql\":{\"protocol\":\"tcp\",\"address\":\"127.0.0.1\",\"port\":54322,\"url\":\"tcp://127.0.0.1:54322\"}},\"config_drift\":{\"status\":\"unavailable\",\"message\":\"Project configuration could not be compared: supabase/supabase.lock not found; run supabase start to create it\"},\"env\":{\"DB_URL\":\"postgresql://postgres:seeded-stack-password@127.0.0.1:54322/postgres\",\"PUBLISHABLE_KEY\":\"fixture-publishable\",\"SECRET_KEY\":\"fixture-secret\",\"ANON_KEY\":\"fixture-anon\",\"SERVICE_ROLE_KEY\":\"fixture-service-role\"},\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-env-json": {
+      "exitCode": 0,
+      "stdout": "{\"DB_URL\":\"postgresql://postgres:seeded-stack-password@127.0.0.1:54322/postgres\",\"PUBLISHABLE_KEY\":\"fixture-publishable\",\"SECRET_KEY\":\"fixture-secret\",\"ANON_KEY\":\"fixture-anon\",\"SERVICE_ROLE_KEY\":\"fixture-service-role\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-status-json": {
+      "exitCode": 0,
+      "stdout": "{\"linked_project\":null,\"identity\":{\"id\":\"<stack-id>\",\"name\":\"default\",\"project_root\":\"<workdir>\",\"branch_context\":\"ordinary-workspace\"},\"runtime\":\"native\",\"owner\":\"reachable\",\"listen_address\":\"127.0.0.1\",\"lifecycle\":\"running\",\"readiness\":\"ready\",\"composition\":{\"members\":[{\"id\":\"<database-id>\",\"service\":\"database\",\"activation\":\"eager\",\"state\":\"running\",\"lifecycle\":\"running\",\"health\":\"healthy\"}]},\"services\":[{\"id\":\"<database-id>\",\"service\":\"database\",\"state\":\"running\",\"lifecycle\":\"running\",\"health\":\"healthy\",\"endpoints\":{\"sql\":{\"protocol\":\"tcp\",\"address\":\"127.0.0.1\",\"port\":54322,\"url\":\"tcp://127.0.0.1:54322\"}}}],\"endpoints\":{\"database.sql\":{\"protocol\":\"tcp\",\"address\":\"127.0.0.1\",\"port\":54322,\"url\":\"tcp://127.0.0.1:54322\"}},\"config_drift\":{\"status\":\"unavailable\",\"message\":\"Project configuration could not be compared: supabase/supabase.lock not found; run supabase start to create it\"},\"env\":{\"DB_URL\":\"postgresql://postgres:seeded-stack-password@127.0.0.1:54322/postgres\",\"PUBLISHABLE_KEY\":\"fixture-publishable\",\"SECRET_KEY\":\"fixture-secret\",\"ANON_KEY\":\"fixture-anon\",\"SERVICE_ROLE_KEY\":\"fixture-service-role\"},\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-env-json": {
+      "exitCode": 0,
+      "stdout": "{\"DB_URL\":\"postgresql://postgres:seeded-stack-password@127.0.0.1:54322/postgres\",\"PUBLISHABLE_KEY\":\"fixture-publishable\",\"SECRET_KEY\":\"fixture-secret\",\"ANON_KEY\":\"fixture-anon\",\"SERVICE_ROLE_KEY\":\"fixture-service-role\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-status-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"identity\":{\"id\":\"<stack-id>\",\"name\":\"default\",\"project_root\":\"<workdir>\",\"branch_context\":\"ordinary-workspace\"},\"runtime\":\"native\",\"owner\":\"reachable\",\"listen_address\":\"127.0.0.1\",\"lifecycle\":\"running\",\"readiness\":\"ready\",\"composition\":{\"members\":[{\"id\":\"<database-id>\",\"service\":\"database\",\"activation\":\"eager\",\"state\":\"running\",\"lifecycle\":\"running\",\"health\":\"healthy\"}]},\"services\":[{\"id\":\"<database-id>\",\"service\":\"database\",\"state\":\"running\",\"lifecycle\":\"running\",\"health\":\"healthy\",\"endpoints\":{\"sql\":{\"protocol\":\"tcp\",\"address\":\"127.0.0.1\",\"port\":54322,\"url\":\"tcp://127.0.0.1:54322\"}}}],\"endpoints\":{\"database.sql\":{\"protocol\":\"tcp\",\"address\":\"127.0.0.1\",\"port\":54322,\"url\":\"tcp://127.0.0.1:54322\"}},\"config_drift\":{\"status\":\"unavailable\",\"message\":\"Project configuration could not be compared: supabase/supabase.lock not found; run supabase start to create it\"},\"env\":{\"DB_URL\":\"postgresql://postgres:seeded-stack-password@127.0.0.1:54322/postgres\",\"PUBLISHABLE_KEY\":\"fixture-publishable\",\"SECRET_KEY\":\"fixture-secret\",\"ANON_KEY\":\"fixture-anon\",\"SERVICE_ROLE_KEY\":\"fixture-service-role\"},\"message\":\"\"},\"timestamp\":\"2026-12-30T16:54:50.117Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack-env-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"DB_URL\":\"postgresql://postgres:seeded-stack-password@127.0.0.1:54322/postgres\",\"PUBLISHABLE_KEY\":\"fixture-publishable\",\"SECRET_KEY\":\"fixture-secret\",\"ANON_KEY\":\"fixture-anon\",\"SERVICE_ROLE_KEY\":\"fixture-service-role\"},\"timestamp\":\"2026-12-30T16:54:50.164Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-status-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"linked_project\":null,\"identity\":{\"id\":\"<stack-id>\",\"name\":\"default\",\"project_root\":\"<workdir>\",\"branch_context\":\"ordinary-workspace\"},\"runtime\":\"native\",\"owner\":\"reachable\",\"listen_address\":\"127.0.0.1\",\"lifecycle\":\"running\",\"readiness\":\"ready\",\"composition\":{\"members\":[{\"id\":\"<database-id>\",\"service\":\"database\",\"activation\":\"eager\",\"state\":\"running\",\"lifecycle\":\"running\",\"health\":\"healthy\"}]},\"services\":[{\"id\":\"<database-id>\",\"service\":\"database\",\"state\":\"running\",\"lifecycle\":\"running\",\"health\":\"healthy\",\"endpoints\":{\"sql\":{\"protocol\":\"tcp\",\"address\":\"127.0.0.1\",\"port\":54322,\"url\":\"tcp://127.0.0.1:54322\"}}}],\"endpoints\":{\"database.sql\":{\"protocol\":\"tcp\",\"address\":\"127.0.0.1\",\"port\":54322,\"url\":\"tcp://127.0.0.1:54322\"}},\"config_drift\":{\"status\":\"unavailable\",\"message\":\"Project configuration could not be compared: supabase/supabase.lock not found; run supabase start to create it\"},\"env\":{\"DB_URL\":\"postgresql://postgres:seeded-stack-password@127.0.0.1:54322/postgres\",\"PUBLISHABLE_KEY\":\"fixture-publishable\",\"SECRET_KEY\":\"fixture-secret\",\"ANON_KEY\":\"fixture-anon\",\"SERVICE_ROLE_KEY\":\"fixture-service-role\"},\"message\":\"\"},\"timestamp\":\"2026-12-30T16:54:50.211Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "alias-env-stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"DB_URL\":\"postgresql://postgres:seeded-stack-password@127.0.0.1:54322/postgres\",\"PUBLISHABLE_KEY\":\"fixture-publishable\",\"SECRET_KEY\":\"fixture-secret\",\"ANON_KEY\":\"fixture-anon\",\"SERVICE_ROLE_KEY\":\"fixture-service-role\"},\"timestamp\":\"2026-12-30T16:54:50.260Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

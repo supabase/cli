@@ -5,7 +5,6 @@ import type { ListenAddress, StackCredentials, StackError } from "@supabase/stac
 import { Output } from "../../../../shared/output/output.service.ts";
 import { OutputFlag } from "../../../../command-internal/global-flags.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
-import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import type { StackRuntime } from "../../../../command-internal/stack-runtime.ts";
 import { loadStackConfig } from "../../../../command-internal/stack-config.ts";
 import { WIDE_LISTEN_ADDRESS_WARNING } from "../../../../command-internal/stack-listen-address.ts";
@@ -46,7 +45,7 @@ type ServiceReport = {
   readonly service: ServiceCreation["service"];
   readonly state: StackServiceState;
   readonly lifecycle: Observation["lifecycle"] | null;
-  readonly health: Observation["health"] | null;
+  readonly health: NonNullable<Observation["health"]> | null;
   readonly endpoints: Readonly<Record<string, EndpointReport>>;
   readonly error?: string;
 };
@@ -424,9 +423,10 @@ export const inspectStackStatus = Effect.fnUntraced(function* (
       });
     const connections = stackConnections(members);
     const values = stackEnvValues(connections, identity, envNames);
-    if (output.format === "text") yield* output.raw(yield* encodeStackEnv(values));
-    else yield* output.result(values);
-    return;
+    return {
+      output: values,
+      text: output.format === "text" ? yield* encodeStackEnv(values) : undefined,
+    };
   }
   const functionsMember = observed.observed.find(
     ({ instance }) => memberIds.has(instance.id) && instance.service === "functions",
@@ -458,24 +458,24 @@ export const inspectStackStatus = Effect.fnUntraced(function* (
     config,
     connectionEnv(connections, credentials),
   );
-  if (output.format === "text")
-    yield* output.raw(render(report, observed.observed, observed.members, credentials));
-  else
-    yield* output.success(
-      "",
-      Option.match(linkedProject, {
+  return {
+    output: {
+      ...Option.match(linkedProject, {
         onNone: () => report,
         onSome: (linked_project) => ({ linked_project, ...report }),
       }),
-    );
+      message: "",
+    },
+    text:
+      output.format === "text"
+        ? render(report, observed.observed, observed.members, credentials)
+        : undefined,
+  };
 });
 
 export const stackStatus = Effect.fn("experimental.stack.status")(function* (
   flags: StackStatusFlags,
 ) {
-  const telemetryState = yield* TelemetryState;
-  return yield* Effect.gen(function* () {
-    yield* validateStackStatusFlags(flags);
-    yield* inspectStackStatus(flags, Option.none());
-  }).pipe(Effect.ensuring(telemetryState.flush));
+  yield* validateStackStatusFlags(flags);
+  return yield* inspectStackStatus(flags, Option.none());
 });

@@ -1,3 +1,7 @@
+import {
+  dbStart,
+  lifecycleOutput as mockOutput,
+} from "../../../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import {
@@ -21,11 +25,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vitest";
 
-import {
-  mockOutput,
-  mockProcessControl,
-  mockRuntimeInfo,
-} from "../../../../tests/helpers/mocks.ts";
+import { mockProcessControl, mockRuntimeInfo } from "../../../../tests/helpers/mocks.ts";
 import { EXEC_FAILED_STATE } from "../../../../tests/helpers/docker-health.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { configValuesLayer } from "../../../../tests/helpers/config-values-layer.ts";
@@ -52,7 +52,6 @@ import { HealthCheckTimeoutError } from "../../../command-internal/db-bootstrap/
 import { DbConnectError } from "../../../command-internal/db-connection.errors.ts";
 import { DbConnection, type DbSession } from "../../../command-internal/db-connection.service.ts";
 import { dockerRunLayer } from "../../../command-internal/docker-run.layer.ts";
-import { dbStart } from "./start.handler.ts";
 import type { DbStartFlags } from "./start.command.ts";
 import { stackLocalDatabaseConn } from "../../../command-internal/stack-local-database.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";

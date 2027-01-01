@@ -1,12 +1,17 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
-import { Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { stdinLayer } from "../../shared/runtime/stdin.layer.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../command-internal/command-executor.ts";
+import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
+import { aqua } from "../../command-internal/colors.ts";
 import { commandCredentialsLayer } from "../../auth/command-credentials.layer.ts";
 import { commandPlatformApiFactoryLayer } from "../../auth/command-platform-api-factory.layer.ts";
 import { httpClientLayer } from "../../auth/http-debug.layer.ts";
@@ -20,7 +25,7 @@ import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
 import { stackApiLayer } from "../../command-internal/stack-api.ts";
 import { stringSliceFlag } from "../../command-internal/string-slice-flag.ts";
 import { telemetryStateLayer } from "../../telemetry/telemetry-state.layer.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
+import { startCompletedMessage, startSecurityNotice } from "./start.format.ts";
 import { START_EXCLUDABLE_KEYS } from "./start.exclude.ts";
 import { start } from "./start.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
@@ -102,6 +107,31 @@ export const startSearchHints = {
   keywords: ["docker", "localhost"],
 } satisfies SearchHintsInput;
 
+export const startDelivery = {
+  config,
+  handler: start,
+  output: Schema.Record(Schema.String, Schema.String),
+  hooks: {
+    onResultReady: (result: Effect.Success<ReturnType<typeof start>>, { ux }: ResultReadyContext) =>
+      Effect.gen(function* () {
+        const textOnly = { suppressInMachineMode: true };
+        yield* ux.writeStderr(
+          () =>
+            result.alreadyRunning
+              ? `${aqua("supabase")} local development setup is running.\n\n`
+              : startCompletedMessage(),
+          textOnly,
+        );
+        yield* ux.writeStdout(() => renderStatusPretty(result.output, result.names));
+        if (!result.alreadyRunning) yield* ux.writeStderr(startSecurityNotice, textOnly);
+        if (result.nudge !== undefined) {
+          yield* ux.writeStderrLine(result.nudge.message, textOnly);
+          yield* result.nudge.markShown;
+        }
+      }),
+  },
+};
+
 export const startCommand = Command.make("start", config).pipe(
   withSearchHints(startSearchHints),
   withSidebar({ category: "general" }),
@@ -111,10 +141,10 @@ export const startCommand = Command.make("start", config).pipe(
     operations: [],
     noApiEffectFlags: ["exclude", "ignore-health-check", "preview"],
   }),
-  Command.withHandler((flags) =>
-    start(flags).pipe(withCommandTelemetry({ flags, aliasConfig: config }), withJsonErrorHandling),
-  ),
-  Command.provide(startRuntimeLayer),
+  withManagedHandler({
+    ...startDelivery,
+    runtime: { required: Layer.empty, completion: startRuntimeLayer },
+  }),
   Command.provide(noStackSelectorFlags),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),

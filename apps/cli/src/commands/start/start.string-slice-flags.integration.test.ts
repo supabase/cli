@@ -1,3 +1,4 @@
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Layer } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -42,6 +43,7 @@ function setup() {
     runtimeInfo: mockRuntimeInfo({ homeDir: tempRoot.current }),
   });
   const layer = Layer.mergeAll(
+    commandExecutorLayer,
     unusedStackServices,
     runtime,
     CliOutput.layer(textCliOutputFormatter()),

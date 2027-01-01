@@ -2,11 +2,9 @@ import { ChildProcessSpawner } from "effect/process";
 import { Effect, FileSystem, Option } from "effect";
 
 import { CommandSettings } from "../../config/command-settings.service.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { OutputFlag } from "../../command-internal/global-flags.ts";
 import { MachineErrorContext } from "../../shared/output/machine-error-context.service.ts";
 import { Output } from "../../shared/output/output.service.ts";
-import { aqua } from "../../command-internal/colors.ts";
 import {
   cliProjectFilterValue,
   serviceContainerIds,
@@ -19,12 +17,6 @@ import {
   inspectContainerState,
   listContainersByLabel,
 } from "../../command-internal/docker-lifecycle.ts";
-import {
-  encodeEnv,
-  encodeSortedJson,
-  encodeToml,
-  encodeYaml,
-} from "../../command-internal/output.encoders.ts";
 import {
   formatLinkedStateBlock,
   linkedStateFields,
@@ -47,7 +39,6 @@ import {
   StatusOverrideParseError,
   StatusWorkdirError,
 } from "../../command-internal/status-errors.ts";
-import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
 import {
   STATUS_FIELDS,
   configEnabledServiceIds,
@@ -103,7 +94,6 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
   const output = yield* Output;
   const outputFlag = yield* OutputFlag;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
 
@@ -112,7 +102,7 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
   // branching share one computation.
   const outputFlagFormat = Option.getOrUndefined(outputFlag);
 
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     // Resolves the current linked project/branch in every output mode (never fails) so agents
     // driving machine-readable output can discover it without a separate `link`/`branches` call.
     // Runs before any daemon/stack work so the printed line stays visible even if status later
@@ -253,11 +243,7 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
     // The pretty renderer always uses a fresh, empty override map — `--override-name` only
     // affects the env/json/toml/yaml path, never the pretty table — remapped from the
     // already-resolved `state` so it stays consistent without a second (fallible) resolution.
-    const renderPretty = Effect.fnUntraced(function* () {
-      yield* output.raw(`${aqua("supabase")} local development setup is running.\n\n`, "stderr");
-      const pretty = statusValuesFromState(state, new Map());
-      yield* output.raw(renderStatusPretty(pretty.values, pretty.names));
-    });
+    const pretty = () => statusValuesFromState(state, new Map());
 
     // 9. `-o` takes priority over `--output-format`; only an absent `-o` defers to
     // `--output-format` for json/stream-json. Every non-pretty branch folds in the linked-state
@@ -266,40 +252,14 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
     // with the linked-state extension, never the other way round.
     const valuesWithLinkedState = { ...linkedStateFields(linkedState), ...values };
 
-    if (outputFlagFormat === "env") {
-      yield* output.raw(encodeEnv(valuesWithLinkedState) + "\n");
-      return;
-    }
-    if (outputFlagFormat === "json") {
-      yield* output.raw(encodeSortedJson(valuesWithLinkedState));
-      return;
-    }
-    if (outputFlagFormat === "toml") {
-      yield* output.raw(encodeToml(valuesWithLinkedState) + "\n");
-      return;
-    }
-    if (outputFlagFormat === "yaml") {
-      yield* output.raw(encodeYaml(valuesWithLinkedState));
-      return;
-    }
-    if (outputFlagFormat === "pretty") {
-      yield* renderPretty();
-      return;
-    }
-
-    // outputFlagFormat is undefined: defer to --output-format for json/stream-json, otherwise render the
-    // grouped rounded-table (the `-o pretty` default).
-    if (output.format === "json" || output.format === "stream-json") {
-      // `null` when not linked. `values` spreads last so an `--override-name`-renamed field
-      // literally named `linked_project` still wins over this extension — same rule as
-      // `valuesWithLinkedState` above.
-      yield* output.success("", {
-        linked_project: linkedStateJsonField(linkedState),
-        ...values,
-      });
-      return;
-    }
-
-    yield* renderPretty();
-  }).pipe(Effect.ensuring(telemetryState.flush));
+    return {
+      output: { linked_project: linkedStateJsonField(linkedState), ...values, message: "" },
+      valuesWithLinkedState,
+      pretty:
+        outputFlagFormat === "pretty" ||
+        (outputFlagFormat === undefined && output.format === "text")
+          ? pretty()
+          : undefined,
+    };
+  });
 });

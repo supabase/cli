@@ -26,9 +26,8 @@ import {
   stackApiLayer,
   stackTargetResolverLayer,
 } from "../../src/command-internal/stack-target.ts";
-import { stackStart } from "../../src/commands/experimental/stack/start/start.handler.ts";
 import { KONG_LOCAL_TLS_CERT } from "../../src/commands/start/templates/kong-local-tls.ts";
-import { start } from "../../src/commands/start/start.handler.ts";
+import { stackStart, start } from "../helpers/lifecycle-execution.ts";
 import { CliArgs } from "../../src/shared/cli/cli-args.service.ts";
 import { sanitizeProjectId } from "../../src/shared/config/project-id.ts";
 import { processControlLayer } from "../../src/shared/runtime/process-control.layer.ts";
@@ -249,9 +248,7 @@ const startedEnv = <A>(
   output: ReturnType<typeof mockOutput>,
   schema: Schema.Decoder<A>,
 ): Effect.Effect<A, ContractTargetError> =>
-  Schema.decodeEffect(schema)(
-    output.messages.findLast(({ type, data }) => type === "success" && data !== undefined)?.data,
-  ).pipe(
+  Schema.decodeEffect(Schema.fromJsonString(schema))(output.stdoutText).pipe(
     Effect.mapError(
       (cause) => new ContractTargetError({ message: "start reported no consumer env", cause }),
     ),

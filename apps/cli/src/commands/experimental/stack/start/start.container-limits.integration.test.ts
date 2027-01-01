@@ -1,3 +1,8 @@
+import {
+  stackStatus,
+  stackStart,
+  lifecycleOutput as mockOutput,
+} from "../../../../../tests/helpers/lifecycle-execution.ts";
 import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
@@ -8,7 +13,7 @@ import {
   mockTelemetryStateTracked,
 } from "../../../../../tests/helpers/command-mocks.ts";
 import { cliConfigValuesTestLayer } from "../../../../../tests/helpers/config-values-layer.ts";
-import { mockOutput, mockTty } from "../../../../../tests/helpers/mocks.ts";
+import { mockTty } from "../../../../../tests/helpers/mocks.ts";
 import { destroyTestStacks } from "../../../../../tests/helpers/stack-cleanup.ts";
 import { CommandPlatformApiFactory } from "../../../../auth/command-platform-api-factory.service.ts";
 import { containerCliOutput } from "../../../../command-internal/container-cli.ts";
@@ -24,8 +29,6 @@ import { CliArgs } from "../../../../shared/cli/cli-args.service.ts";
 import type { Output } from "../../../../shared/output/output.service.ts";
 import { runtimeInfoLayer } from "../../../../shared/runtime/runtime-info.layer.ts";
 import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
-import { stackStatus } from "../status/status.handler.ts";
-import { stackStart } from "./start.handler.ts";
 
 const excluded = [
   "rest",

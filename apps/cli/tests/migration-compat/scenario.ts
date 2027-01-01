@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { historyDatabase } from "./history-database.ts";
+import { startStackOwner } from "./stack-owner.ts";
 import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
 import {
   normalizePgPort,
@@ -43,12 +44,14 @@ export interface ScenarioCase {
   /** The profile's `project_host`. Defaults to `example.invalid`. */
   readonly projectHost?: string;
   readonly stack?: boolean;
+  readonly runningStack?: boolean;
   readonly localStorage?: boolean;
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
   readonly removedFiles?: readonly string[];
   readonly shadowDatabase?: boolean;
+  readonly runningDatabase?: boolean;
   readonly history?: {
     readonly seed: string;
     readonly files: Readonly<Record<string, string>>;
@@ -133,6 +136,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       yield* fs.writeFileString(file, contents);
       seededFiles.set(relative, file);
     }
+    const stack = testCase.runningStack ? yield* startStackOwner(home, workdir) : undefined;
     const db = testCase.history ? yield* historyDatabase() : undefined;
     if (db && testCase.history) {
       yield* db.sql(testCase.history.seed);
@@ -140,6 +144,21 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       yield* fs.makeDirectory(dir, { recursive: true });
       for (const [name, contents] of Object.entries(testCase.history.files))
         yield* fs.writeFileString(join(dir, name), contents);
+    }
+    if (testCase.runningDatabase) {
+      // Simulate an already-running database. Never forward commands to the host daemon.
+      const docker = join(home, "docker");
+      yield* fs.writeFileString(
+        docker,
+        `#!/bin/sh
+case "$1 $2" in
+  'container inspect') echo '{"Status":"running","Running":true,"Health":{"Status":"healthy"}}' ;;
+  'ps '*|'volume ls'|'container prune'|'network prune'|'volume prune') exit 0 ;;
+  *) echo "Unexpected Docker command: $*" >&2; exit 1 ;;
+esac
+`,
+      );
+      yield* fs.chmod(docker, 0o700);
     }
     if (testCase.shadowDatabase) {
       const docker = Bun.which("docker");
@@ -170,6 +189,9 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
         extendEnv: false,
         env: {
           PATH: home,
+          ...(testCase.runningDatabase
+            ? { DOCKER_HOST: `unix://${join(home, "docker.sock")}` }
+            : {}),
           HOME: home,
           TMPDIR: home,
           XDG_CONFIG_HOME: home,
@@ -212,6 +234,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     const normalizeHint = (text: string) =>
       normalizeFixture(text).replaceAll(`${origin}/sign-up`, "http://127.0.0.1:0/sign-up");
     let stdout = normalizeHint(decoder.decode(Buffer.concat(out)));
+    if (stack) stdout = stack.normalize(stdout);
     let stderr = normalizeHint(decoder.decode(Buffer.concat(err)));
     const missing = Object.keys(testCase.routes).filter(
       (key) => testCase.routes[key]?.required && !requests.includes(key),

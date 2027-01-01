@@ -1,3 +1,7 @@
+import {
+  stackStart,
+  lifecycleOutput as mockOutput,
+} from "../../../../../tests/helpers/lifecycle-execution.ts";
 import { generateKeyPairSync } from "node:crypto";
 import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
@@ -68,12 +72,7 @@ import {
   startReleaseFixture,
   type ReleaseFixture,
 } from "../../../../../tests/helpers/release-fixture.ts";
-import {
-  mockOutput,
-  mockProcessControl,
-  mockRuntimeInfo,
-  mockTty,
-} from "../../../../../tests/helpers/mocks.ts";
+import { mockRuntimeInfo, mockTty } from "../../../../../tests/helpers/mocks.ts";
 import { unusedGateway } from "../../../../../tests/helpers/unused-stack.ts";
 import {
   DbConnection,
@@ -87,7 +86,6 @@ import { causeDeclaration } from "../../../../shared/telemetry/error-actionabili
 import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import * as HttpClient from "effect/http/HttpClient";
 import { CliArgs } from "../../../../shared/cli/cli-args.service.ts";
-import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
 import { machineErrorContextLayer } from "../../../../shared/output/machine-error-context.layer.ts";
 import { jsonOutputLayer, streamJsonOutputLayer } from "../../../../shared/output/output.layer.ts";
 import {
@@ -95,7 +93,6 @@ import {
   stackApiLayer,
   StackTargetResolver,
 } from "../../../../command-internal/stack-target.ts";
-import { stackStart } from "./start.handler.ts";
 import {
   KONG_LOCAL_TLS_CERT,
   KONG_LOCAL_TLS_KEY,
@@ -744,8 +741,7 @@ const mockCapturingStdio = () => {
 /**
  * Wires the real `jsonOutputLayer`/`streamJsonOutputLayer` over a captured `Stdio`, with
  * `machineErrorContextLayer` merged alongside it (matching `start.command.ts`'s composition) so
- * the handler and the output layer's `fail` share the same live cell, plus a real
- * `mockProcessControl()` since `withJsonErrorHandling` sets the exit code on it.
+ * the handler and the output layer's `fail` share the same live cell. The executor reports the error and propagates it.
  */
 const jsonErrorLayers = (
   root: string,
@@ -753,14 +749,12 @@ const jsonErrorLayers = (
   format: "json" | "stream-json",
 ) => {
   const stdio = mockCapturingStdio();
-  const processControl = mockProcessControl();
   const outputLayer = format === "json" ? jsonOutputLayer : streamJsonOutputLayer;
   const layer = Layer.mergeAll(
     layers(root, fixture, { layer: outputLayer.pipe(Layer.provide(stdio.layer)) }),
     machineErrorContextLayer,
-    processControl.layer,
   );
-  return { layer, stdio, processControl };
+  return { layer, stdio };
 };
 
 const liveIdleOwner = (root: string, fixture: ReturnType<typeof fakeStack>) =>
@@ -2530,7 +2524,7 @@ describe("experimental stack start", () => {
 
         const { layer, stdio } = jsonErrorLayers(root, fixture, "json");
         yield* stackStart(flags()).pipe(
-          withJsonErrorHandling,
+          Effect.flip,
           Effect.provide(Layer.merge(layer, liveIdleOwner(root, fixture))),
         );
 
@@ -2561,7 +2555,7 @@ describe("experimental stack start", () => {
 
         const { layer, stdio } = jsonErrorLayers(root, fixture, "json");
         yield* stackStart(flags()).pipe(
-          withJsonErrorHandling,
+          Effect.flip,
           Effect.provide(Layer.merge(layer, liveIdleOwner(root, fixture))),
         );
 
@@ -3034,7 +3028,7 @@ describe("experimental stack start", () => {
       );
       yield* fixture.stack.composition.stop;
       const { layer, stdio } = jsonErrorLayers(root, fixture, "json");
-      yield* stackStart(flags()).pipe(withJsonErrorHandling, Effect.provide(layer));
+      yield* stackStart(flags()).pipe(Effect.flip, Effect.provide(layer));
 
       expect(stdio.stdout).toHaveLength(1);
       const envelope = yield* machineEnvelope(stdio.stdout[0]);
@@ -3072,7 +3066,7 @@ describe("experimental stack start", () => {
       );
       yield* fixture.stack.composition.stop;
       const { layer, stdio } = jsonErrorLayers(root, fixture, "stream-json");
-      yield* stackStart(flags()).pipe(withJsonErrorHandling, Effect.provide(layer));
+      yield* stackStart(flags()).pipe(Effect.flip, Effect.provide(layer));
 
       const event = yield* machineEnvelope(stdio.stdout.at(-1));
       expect(event.type).toBe("error");

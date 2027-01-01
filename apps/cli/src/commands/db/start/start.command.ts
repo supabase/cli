@@ -4,8 +4,11 @@ import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { Effect, Layer, Schema } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
 import { dbStart } from "./start.handler.ts";
 import { dbStartRuntimeLayer } from "./start.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
@@ -26,6 +29,22 @@ const config = {
 
 export type DbStartFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+type DbStartResult = Effect.Success<ReturnType<typeof dbStart>>;
+export const dbStartDelivery = {
+  config,
+  handler: dbStart,
+  output: Schema.Struct({
+    status: Schema.Literals(["started", "already-running"]),
+    message: Schema.String,
+  }),
+  hooks: {
+    onResultReady: ({ output }: DbStartResult, { ux }: ResultReadyContext) =>
+      output.status === "already-running"
+        ? ux.writeStderrLine(output.message, { suppressInMachineMode: true })
+        : Effect.void,
+  },
+};
+
 export const dbStartCommand = Command.make("start", config).pipe(
   withSearchHints({
     intents: [
@@ -37,10 +56,10 @@ export const dbStartCommand = Command.make("start", config).pipe(
   withSidebar({ title: "Start only the local database" }),
   Command.withDescription("Starts local Postgres database."),
   Command.withShortDescription("Starts local Postgres database"),
-  Command.withHandler((flags) =>
-    dbStart(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(dbStartRuntimeLayer),
+  withManagedHandler({
+    ...dbStartDelivery,
+    runtime: { required: Layer.empty, completion: dbStartRuntimeLayer },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),

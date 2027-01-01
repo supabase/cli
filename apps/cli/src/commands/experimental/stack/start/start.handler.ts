@@ -52,7 +52,6 @@ import {
   resolveExperimentalWithProjectEnv,
 } from "../../../../command-internal/global-flags.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
-import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import {
   type ConfigFileRef,
   DEFAULT_CONFIG_FILE,
@@ -592,8 +591,7 @@ const startReport = Effect.fn("experimental.stack.start.report")(function* (
 
 /** Starts the selected managed stack and applies the local database overlays. */
 export const stackStart = Effect.fn("experimental.stack.start")(function* (flags: StackStartFlags) {
-  const telemetryState = yield* TelemetryState;
-  const body = Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     const output = yield* Output;
     const settings = yield* CommandSettings;
     const resolver = yield* StackTargetResolver;
@@ -788,15 +786,15 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     // Set once a fully stopped stack's owner reports the endpoint changes it applied at its own
     // startup; a stack that was already running never re-plans, so this stays empty for it.
     let endpointChanges: ReadonlyArray<EndpointPortChange> = [];
-    const printReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
+    const readyResult = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
       Effect.gen(function* () {
         const credentials = yield* summaryCredentials(stack.credentials.get, output.warn);
         const connections = stackConnections(
           report.views.filter(({ activation }) => activation !== undefined),
         );
         const env = connectionEnv(connections, credentials);
-        if (output.format !== "text")
-          return yield* output.success(message, {
+        return {
+          output: {
             id: stack.id,
             runtime: selectedRuntime,
             endpoints: report.endpoints,
@@ -814,19 +812,18 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
                     to: change.to,
                   })),
                 }),
-          });
-        if (message.length > 0) yield* output.success(message);
-        yield* output.raw(
-          `\n${renderStackSummary(report.views, credentials)}\n${gray(`Runtime: ${selectedRuntime}`, process.stdout)}\nRun ${statusPointer} to export these values as environment variables.\n`,
-        );
+            message,
+          },
+          text: () =>
+            `\n${renderStackSummary(report.views, credentials)}\n${gray(`Runtime: ${selectedRuntime}`, process.stdout)}\nRun ${statusPointer} to export these values as environment variables.\n`,
+        };
       });
     const reportReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
       Effect.gen(function* () {
         const warning = yield* wideListenAddressWarning(stack, selectedRuntime).pipe(
           Effect.mapError(stackError),
         );
-        yield* printReady(report, message);
-        if (warning !== undefined) yield* output.warn(warning);
+        return { ...(yield* readyResult(report, message)), warning };
       });
     const named = describeStackSelector(selected);
     const selectedFlags = named === undefined ? "" : ` ${named.flags}`;
@@ -856,11 +853,10 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     if (fullyStarted) {
       yield* Effect.annotateCurrentSpan({ "stack.path": "already-running" });
       yield* Ref.set(startupComplete, true);
-      yield* reportReady(
+      return yield* reportReady(
         yield* startReport(stack, currentInstances),
         "Stack is already running with its current services. Run `supabase stack stop`, then `supabase stack start` to apply configuration or service-selection changes.",
       );
-      return stack.id;
     }
     const resumable =
       primaryDatabase !== undefined &&
@@ -905,8 +901,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         Effect.tapError((error) => starting.fail(error.message)),
       );
       yield* starting.succeed("Stack is ready.");
-      yield* reportReady(report, "");
-      return stack.id;
+      return yield* reportReady(report, "");
     }
     if (!servicesFullyStopped(currentStatuses))
       return yield* new StackCommandStartError({
@@ -1191,7 +1186,6 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           ).pipe(Effect.mapError(stackError));
           yield* seedBucketsRun({
             projectRef: "",
-            emitSummary: false,
             interactive: false,
             yes: true,
             // Non-interactive prompts here would fake a `[Y/n]` question nobody answers.
@@ -1215,8 +1209,6 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       Effect.tapError((error) => starting.fail(error.message)),
     );
     yield* starting.succeed("Stack is ready.");
-    yield* reportReady(report, "");
-    return stack.id;
+    return yield* reportReady(report, "");
   });
-  return yield* body.pipe(Effect.ensuring(telemetryState.flush));
 });

@@ -2,8 +2,12 @@ import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { stringSliceFlag } from "../../../../command-internal/string-slice-flag.ts";
-import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
+import { Effect, Layer } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../../command-internal/command-executor.ts";
+import { StackStatusResult } from "../stack-results.ts";
 import { stackStatus } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
@@ -29,6 +33,18 @@ export const stackStatusConfig = {
 } as const;
 
 export type StackStatusFlags = CliCommand.Command.Config.Infer<typeof stackStatusConfig>;
+
+export const stackStatusDelivery = {
+  config: stackStatusConfig,
+  handler: stackStatus,
+  output: StackStatusResult,
+  hooks: {
+    onResultReady: (
+      { text }: Effect.Success<ReturnType<typeof stackStatus>>,
+      { ux }: ResultReadyContext,
+    ) => (text === undefined ? Effect.void : ux.writeStdout(text)),
+  },
+};
 
 export const stackStatusCommand = Command.make("status", stackStatusConfig).pipe(
   withSearchHints({
@@ -59,12 +75,10 @@ export const stackStatusCommand = Command.make("status", stackStatusConfig).pipe
     operations: [],
     noApiEffectFlags: ["stack", "env", "override-name"],
   }),
-  Command.withHandler((flags) =>
-    stackStatus(flags).pipe(
-      withCommandTelemetry({ flags, config: stackStatusConfig }),
-      withJsonErrorHandling,
-    ),
-  ),
+  withManagedHandler({
+    ...stackStatusDelivery,
+    runtime: { required: Layer.empty, completion: Layer.empty },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(stackStatusConfig),
   withTargetPolicy({ group: "local-only", consent: "none" }),

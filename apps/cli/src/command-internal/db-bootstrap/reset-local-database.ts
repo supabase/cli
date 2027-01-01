@@ -313,7 +313,6 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
       );
       yield* seedBucketsRun({
         projectRef: "",
-        emitSummary: false,
         interactive: false,
         yes,
         credentials,
@@ -448,7 +447,6 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     // here.
     yield* seedBucketsRun({
       projectRef: "",
-      emitSummary: false,
       interactive: false,
       // `SUPABASE_YES` set in `supabase/.env` auto-confirms the bucket overwrite/prune
       // prompts.
