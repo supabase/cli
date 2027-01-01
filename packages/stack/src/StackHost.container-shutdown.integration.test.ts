@@ -19,6 +19,7 @@ import {
 import { makeContainerRuntime } from "./runtime/Container.ts";
 import { makeDockerDatabaseRoot } from "../tests/docker-fixture.ts";
 import { engineTarget, testEngine } from "../tests/engine-target.ts";
+import { debianHelperImage } from "../tests/helper-images.ts";
 import { holdReleaseFifo } from "../tests/release-fifo.ts";
 import { shutdownOwner, watchLeaseRelease } from "../tests/owner.ts";
 import { watchEntry } from "../tests/watch-entry.ts";
@@ -31,8 +32,7 @@ const gatedDockerStopFixture = fileURLToPath(
   new URL("../tests/gated-docker-stop-fixture.ts", import.meta.url),
 );
 
-const helperImage =
-  "public.ecr.aws/docker/library/debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251";
+const helperImage = debianHelperImage;
 
 const engine = Effect.fn("StackHostContainerShutdownTest.engine")((args: ReadonlyArray<string>) =>
   Effect.scoped(
