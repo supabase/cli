@@ -13,6 +13,7 @@ import {
   takeLock,
 } from "../namespace/drivers/Sqlite.ts";
 import * as Pin from "../namespace/Pin.ts";
+import { enterPrepareStep } from "./PrepareStep.ts";
 
 /** A concrete artifact identity. `key` may contain subdirectories but never an absolute or traversing path. */
 export interface ArtifactRequest {
@@ -786,6 +787,7 @@ const publishGeneration = Effect.fn("ArtifactStore.publish")(function* (
   const content = path.join(stagingDir, STAGING_CONTENT_NAME);
   yield* Effect.scoped(
     Effect.gen(function* () {
+      yield* enterPrepareStep(`artifact staging lock ${request.key}`);
       const connection = yield* acquireLock(stagingLockPath, "create").pipe(
         Effect.mapError((cause) =>
           artifactError(`Unable to lock artifact staging directory: ${cause.message}`, {
@@ -813,6 +815,7 @@ const publishGeneration = Effect.fn("ArtifactStore.publish")(function* (
         // already-owned process service captured by its constructor.
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
       );
+      yield* enterPrepareStep(`artifact validate ${request.key}`);
       const inspected = yield* validateFreshRuntimePaths(
         fs,
         path,
@@ -829,6 +832,7 @@ const publishGeneration = Effect.fn("ArtifactStore.publish")(function* (
         yield* ensureExecutableFile(fs, executable.realPath);
       }
       yield* mapFs(content, "normalize artifact mode", fs.chmod(content, DIRECTORY_MODE));
+      yield* enterPrepareStep(`artifact publish ${request.key}`);
       // Protects the narrow window right after publish: the digest lock file's mtime is touched
       // here regardless of any pin the caller already holds, so a generation republished after a
       // past retirement never inherits its lock file's stale, pre-retirement mtime.
@@ -899,6 +903,7 @@ const prepareOrResolve = Effect.fn("ArtifactStore.prepareOrResolve")(function* (
   resolved: ResolvedGeneration,
   onProgress?: (state: "downloading" | "preparing") => void,
 ): Effect.fn.Return<PreparedArtifact, ArtifactStoreError, HttpClient.HttpClient> {
+  yield* enterPrepareStep(`artifact cache check ${request.key}`);
   yield* ensureDirectory(fs, path, resolved.keyRoot, cacheRoot);
   const hit = yield* checkHit(fs, path, cacheRoot, request, resolved);
   if (Option.isSome(hit)) return hit.value;
@@ -914,6 +919,7 @@ const prepareOrResolve = Effect.fn("ArtifactStore.prepareOrResolve")(function* (
     resolved,
     onProgress,
   );
+  yield* enterPrepareStep(`artifact cache sweep ${request.key}`);
   yield* sweepCache(fs, path, crypto, cacheRoot);
   return published;
 });
@@ -965,6 +971,7 @@ export const makeArtifactStore = Effect.fn("ArtifactStore.makeStore")(function* 
     // retirement sweep elsewhere; a SHARED pin held only for this call's own duration, released
     // before returning, gives that without leaving anything pinned for the caller.
     yield* ensureDirectory(fs, path, resolved.keyRoot, cacheRoot);
+    yield* enterPrepareStep(`artifact pin ${request.key}`);
     const prepared = yield* Effect.scoped(
       Pin.pin(resolved.lockPath).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
@@ -1010,6 +1017,7 @@ export const makeArtifactStore = Effect.fn("ArtifactStore.makeStore")(function* 
     // The digest lock file's parent must exist before it can be created; `prepareOrResolve` below
     // ensures it again, idempotently, before resolving or preparing the generation itself.
     yield* ensureDirectory(fs, path, resolved.keyRoot, cacheRoot);
+    yield* enterPrepareStep(`artifact pin ${request.key}`);
     yield* Pin.pin(resolved.lockPath).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.mapError((cause) =>

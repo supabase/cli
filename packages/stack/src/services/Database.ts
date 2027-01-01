@@ -79,6 +79,7 @@ import {
   type PasswdEntry,
 } from "../runtime/postgres-user.ts";
 import { EndpointIntent, serviceCreation, type CatalogLogs } from "./Recipe.ts";
+import { enterPrepareStep } from "../preparation/PrepareStep.ts";
 import * as Environment from "../namespace/Environment.ts";
 import { containerInstancePath, destroyOwnedRoot } from "../namespace/Paths.ts";
 import { DEFAULT_POSTGRES_ROOT_KEY } from "../Defaults.ts";
@@ -895,6 +896,7 @@ export const makeDatabase = (
           new ServiceError({ operation: "prepare", message: "Container runtime is unavailable" }),
         );
       return resolveArtifact({ service: "database", pin }).pipe(
+        Effect.tap((artifact) => enterPrepareStep(`container image ${artifact.image}`)),
         Effect.flatMap((artifact) => selectedContainer.prepare(artifact.image)),
         Effect.mapError((cause) => errorFor("prepare", cause)),
       );
@@ -930,7 +932,9 @@ export const makeDatabase = (
 
     const prepare = Effect.fn("Database.prepare")(
       function* (input: PinnedDatabaseConfig) {
+        yield* enterPrepareStep("database data reuse check");
         yield* checkReuse(input.pin.upstreamVersion);
+        yield* enterPrepareStep("database artifact setup");
         yield* prepareArtifact(input);
       },
       Effect.mapError((cause) => errorFor("prepare", cause)),
