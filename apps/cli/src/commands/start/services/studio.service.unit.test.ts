@@ -12,6 +12,7 @@ import {
 
 const baseEnvInput: BuildStudioEnvInput = {
   dbPassword: "postgres",
+  dbPublicPort: 54329,
   workdir: "/project",
   containerSnippetsPath: "/project/supabase/.temp/snippets",
   cliVersion: "test-version",
@@ -53,6 +54,7 @@ describe("buildStudioEnv", () => {
         CURRENT_CLI_VERSION: "test-version",
         STUDIO_PG_META_URL: "http://test-pgmeta:8080",
         POSTGRES_PASSWORD: "postgres",
+        POSTGRES_PUBLIC_PORT: "54329",
         SUPABASE_URL: "http://test-kong:8000",
         SUPABASE_PUBLIC_URL: "http://127.0.0.1:54321",
         AUTH_JWT_SECRET: "jwt-secret",

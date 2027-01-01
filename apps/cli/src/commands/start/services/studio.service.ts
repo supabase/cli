@@ -26,6 +26,8 @@ const LOGFLARE_PRIVATE_ACCESS_TOKEN = "api-key";
 export interface BuildStudioEnvInput {
   /** The db password — becomes `POSTGRES_PASSWORD`. */
   readonly dbPassword: string;
+  /** Becomes `POSTGRES_PUBLIC_PORT`, the host port shown to users; `POSTGRES_PORT` is the in-network port in the connection string Studio passes to pg-meta. */
+  readonly dbPublicPort: number;
   /** The already-resolved absolute project root; `EDGE_FUNCTIONS_MANAGEMENT_FOLDER` is resolved against it (`<workdir>/supabase/functions`). */
   readonly workdir: string;
   /** Becomes `SNIPPETS_MANAGEMENT_FOLDER` verbatim; see this module's header for how it's derived. */
@@ -84,6 +86,7 @@ export function buildStudioEnv(
     CURRENT_CLI_VERSION: input.cliVersion,
     STUDIO_PG_META_URL: `http://${input.pgMetaContainerName}:8080`,
     POSTGRES_PASSWORD: input.dbPassword,
+    POSTGRES_PUBLIC_PORT: String(input.dbPublicPort),
     SUPABASE_URL: `http://${input.kongContainerName}:8000`,
     SUPABASE_PUBLIC_URL: input.studioApiUrl,
     AUTH_JWT_SECRET: input.jwtSecret,

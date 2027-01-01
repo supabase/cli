@@ -266,6 +266,7 @@
         "PGRST_DB_MAX_ROWS": "1000",
         "PGRST_DB_SCHEMAS": "public,base_api",
         "POSTGRES_PASSWORD": "postgres",
+        "POSTGRES_PUBLIC_PORT": "55322",
         "POSTGRES_USER_READ_WRITE": "postgres",
         "S3_PROTOCOL_ACCESS_KEY_ID": "625729a08b95bf1b7ff351a663f3a23c",
         "S3_PROTOCOL_ACCESS_KEY_SECRET": "850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907",
