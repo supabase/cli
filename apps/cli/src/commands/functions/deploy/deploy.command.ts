@@ -39,6 +39,10 @@ const config = {
     Flag.withDescription("Bundle functions server-side without using Docker."),
     Flag.withDefault(false),
   ),
+  force: Flag.Boolean("force").pipe(
+    Flag.withDescription("Redeploy even when the source did not change."),
+    Flag.withDefault(false),
+  ),
   importMap: Flag.String("import-map").pipe(
     Flag.withDescription("Path to import map file."),
     Flag.optional,
@@ -139,13 +143,6 @@ export const functionsDeployCommand = Command.make("deploy", config).pipe(
           {
             operationId: "v1-list-all-functions",
             kind: "required",
-            when: [{ flag: "no-verify-jwt", is: false }],
-            context:
-              "on the API path (--use-api, --use-docker=false, or Docker not running), when an enabled function has no verify_jwt in the config file",
-          },
-          {
-            operationId: "v1-list-all-functions",
-            kind: "required",
             when: [{ flag: "prune", is: true }],
           },
           {
@@ -163,6 +160,11 @@ export const functionsDeployCommand = Command.make("deploy", config).pipe(
               "Docker is running, a bundle differs from the deployed copy, and that function is already deployed (or a create answered with a duplicated slug)",
           },
           {
+            operationId: "v1-list-all-functions",
+            kind: "required",
+            context: "Every deploy API|Docker to retrieve the 'source_sha256' and compare changes",
+          },
+          {
             operationId: "v1-bulk-update-functions",
             kind: "required",
             context:
@@ -175,7 +177,7 @@ export const functionsDeployCommand = Command.make("deploy", config).pipe(
             context: "a deployed function has no local counterpart",
           },
         ],
-        noApiEffectFlags: ["import-map", "jobs", "legacy-bundle"],
+        noApiEffectFlags: ["force", "import-map", "jobs", "legacy-bundle", "no-verify-jwt"],
       },
       projectRefPicker,
       linkedProjectCache,

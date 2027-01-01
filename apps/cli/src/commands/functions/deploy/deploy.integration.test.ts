@@ -99,7 +99,6 @@ const apiPathFlags = {
   "use-api": true,
   "use-docker": true,
   prune: false,
-  "no-verify-jwt": false,
 } as const;
 
 const dockerPathFlags = { ...apiPathFlags, "use-api": false } as const;
@@ -113,6 +112,7 @@ const baseFlags: FunctionsDeployFlags = {
   projectRef: Option.none(),
   noVerifyJwt: false,
   useApi: true,
+  force: false,
   importMap: Option.none(),
   prune: false,
   jobs: Option.none(),
@@ -349,7 +349,7 @@ describe("functions deploy", () => {
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
-  it.effect("skips the function list on --use-api --no-verify-jwt", () => {
+  it.effect("always do function list on --use-api", () => {
     const { api, layer } = apiDeployHarness(deployedHelloWorld, [
       "functions",
       "deploy",
@@ -365,25 +365,17 @@ describe("functions deploy", () => {
       yield* functionsDeploy({ ...baseFlags, noVerifyJwt: true });
 
       expect(requestLines(api.requests)).toEqual([
+        // Required for source change check
+        `GET https://api.supabase.com/v1/projects/${VALID_REF}/functions`,
         `POST https://api.supabase.com/v1/projects/${VALID_REF}/functions/deploy`,
       ]);
-      const flags = { ...apiPathFlags, "no-verify-jwt": true };
+      const flags = { ...apiPathFlags };
       assertPermissionDrift({
         command: "functions deploy",
         activeFlags: flags,
         requests: api.requests,
         exact: true,
       });
-      expect(() =>
-        assertPermissionDrift({
-          command: "functions deploy",
-          activeFlags: flags,
-          requests: [
-            ...api.requests,
-            { method: "GET", url: `https://api.supabase.com/v1/projects/${VALID_REF}/functions` },
-          ],
-        }),
-      ).toThrow(/condition doesn't hold/);
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
@@ -411,6 +403,29 @@ describe("functions deploy", () => {
         requests: api.requests,
         exact: true,
       });
+    }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+  });
+
+  it.effect("sends forceBundle only when --force is passed", () => {
+    const { api, layer } = apiDeployHarness(deployedHelloWorld, [
+      "functions",
+      "deploy",
+      "hello-world",
+      "--use-api",
+      "--force",
+    ]);
+
+    return Effect.gen(function* () {
+      yield* writeCliConfig(tempRoot.current);
+      yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+      yield* functionsDeploy(baseFlags);
+      yield* functionsDeploy({ ...baseFlags, force: true });
+
+      const deploys = api.requests.filter((request) => request.method === "POST");
+      expect(deploys).toHaveLength(2);
+      expect(deploys[0]?.urlParams).not.toContain("forceBundle");
+      expect(deploys[1]?.urlParams).toContain("forceBundle=true");
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
@@ -643,19 +658,21 @@ describe("functions deploy", () => {
     const api = mockCommandPlatformApi({
       handler: (request) =>
         Effect.succeed(
-          jsonResponse(request, 201, {
-            id: "function-id",
-            slug: "configured",
-            name: "configured",
-            status: "ACTIVE",
-            version: 2,
-            created_at: 1_687_423_025_152,
-            updated_at: 1_687_423_025_152,
-            verify_jwt: false,
-            import_map: true,
-            entrypoint_path: "../supabase/functions/configured/index.ts",
-            import_map_path: "../supabase/functions/configured/deno.json",
-          }),
+          request.method === "GET"
+            ? jsonResponse(request, 200, [])
+            : jsonResponse(request, 201, {
+                id: "function-id",
+                slug: "configured",
+                name: "configured",
+                status: "ACTIVE",
+                version: 2,
+                created_at: 1_687_423_025_152,
+                updated_at: 1_687_423_025_152,
+                verify_jwt: false,
+                import_map: true,
+                entrypoint_path: "../supabase/functions/configured/index.ts",
+                import_map_path: "../supabase/functions/configured/deno.json",
+              }),
         ),
     });
     const layer = Layer.mergeAll(
@@ -688,8 +705,9 @@ describe("functions deploy", () => {
         functionNames: [],
       });
 
-      expect(api.requests).toHaveLength(1);
-      expect(api.requests[0]?.urlParams).toContain("slug=configured");
+      const deploys = api.requests.filter((request) => request.method === "POST");
+      expect(deploys).toHaveLength(1);
+      expect(deploys[0]?.urlParams).toContain("slug=configured");
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
@@ -920,7 +938,7 @@ describe("functions deploy", () => {
                 return {
                   ...output,
                   raw: (text: string, stream?: "stdout" | "stderr") =>
-                    text.startsWith("Uploading asset")
+                    text.startsWith("Reading asset")
                       ? Effect.die(brokenPipe)
                       : output.raw(text, stream),
                 };
@@ -1331,7 +1349,7 @@ describe("functions deploy", () => {
               return {
                 ...output,
                 raw: (text: string, stream?: "stdout" | "stderr") =>
-                  text.startsWith("Uploading asset")
+                  text.startsWith("Reading asset")
                     ? Deferred.succeed(started, undefined).pipe(
                         Effect.flatMap((first) =>
                           first
@@ -1367,10 +1385,10 @@ describe("functions deploy", () => {
       yield* Deferred.await(continued);
 
       expect(out.stderrText).toContain(
-        "Uploading asset (hello-world): supabase/functions/hello-world/deno.json\n",
+        "Reading asset (hello-world): supabase/functions/hello-world/deno.json\n",
       );
       expect(out.stderrText).toContain(
-        "Uploading asset (hello-world): supabase/functions/hello-world/index.ts\n",
+        "Reading asset (hello-world): supabase/functions/hello-world/index.ts\n",
       );
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
@@ -1850,7 +1868,7 @@ describe("functions deploy", () => {
 
       for (const file of imported) {
         expect(out.stderrText).toContain(
-          `Uploading asset (hello-world): supabase/functions/hello-world/${file}\n`,
+          `Reading asset (hello-world): supabase/functions/hello-world/${file}\n`,
         );
       }
       expect(out.stderrText).not.toContain("WARN:");
@@ -2235,7 +2253,7 @@ describe("functions deploy", () => {
     });
   });
 
-  it.effect("lists remote functions only for --prune when --no-verify-jwt is passed", () => {
+  it.effect("lists remote functions once even when --prune is passed", () => {
     const out = mockOutput({ format: "text" });
     const api = mockCommandPlatformApi({
       handler: (request) => {
@@ -2285,7 +2303,7 @@ describe("functions deploy", () => {
       ]);
       assertPermissionDrift({
         command: "functions deploy",
-        activeFlags: { ...apiPathFlags, "no-verify-jwt": true, prune: true },
+        activeFlags: { ...apiPathFlags, prune: true },
         requests: api.requests,
         exact: true,
       });

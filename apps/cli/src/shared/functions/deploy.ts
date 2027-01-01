@@ -74,6 +74,8 @@ import {
 import { loadFunctionsCliConfig, type FunctionsLocalConfigLoader } from "./functions-config.ts";
 import { FunctionsApiStatusError, FunctionsApiTransportError } from "./functions-api.errors.ts";
 import { ambientEnvironment } from "../config/cli-config-provider.layer.ts";
+import { createHash } from "node:crypto";
+import { posix } from "node:path";
 
 const COMPRESSED_ESZIP_MAGIC = "EZBR";
 const DEPLOY_RATE_LIMIT_MAX_RETRIES = 8;
@@ -91,6 +93,7 @@ interface FunctionsDeployFlags {
   readonly functionNames: ReadonlyArray<string>;
   readonly noVerifyJwt: boolean;
   readonly useApi: boolean;
+  readonly force: boolean;
   readonly importMap: Option.Option<string>;
   readonly prune: boolean;
   readonly jobs: Option.Option<number>;
@@ -1067,7 +1070,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
         message: `failed to read file: open ${relativePath}: invalid argument`,
       });
     }
-    yield* outputRaw(`Uploading asset (${config.slug}): ${relativePath}\n`);
+    yield* outputRaw(`Reading asset (${config.slug}): ${relativePath}\n`);
     files.push(new File([contents], relativePath));
   });
 
@@ -1201,6 +1204,44 @@ function createSourceMetadata(
     ),
   };
 }
+
+export const calculateSourceChecksum = Effect.fnUntraced(function* (
+  metadata: SourceDeployMetadata,
+  files: ReadonlyArray<File>,
+) {
+  const fnRoot = posix.dirname(metadata.entrypoint_path);
+  const fnRelative = (path: string) => posix.relative(fnRoot, path);
+  const sha256 = (bytes: string | Uint8Array<ArrayBufferLike>) =>
+    createHash("sha256").update(bytes).digest("hex");
+
+  const canonicalMetadata = {
+    name: metadata.name,
+    entrypoint_path: metadata.entrypoint_path ? fnRelative(metadata.entrypoint_path) : undefined,
+    import_map_path: metadata.import_map_path ? fnRelative(metadata.import_map_path) : undefined,
+    static_patterns: Array.isArray(metadata.static_patterns)
+      ? metadata.static_patterns.map(fnRelative).sort()
+      : undefined,
+  };
+
+  const filesChecksums = [];
+  for (const file of files) {
+    const bytes = yield* Effect.promise(() => file.bytes());
+
+    filesChecksums.push({
+      filename: fnRelative(file.name),
+      sha256: sha256(bytes),
+    });
+  }
+
+  filesChecksums.sort((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
+
+  const sourceInfo = {
+    metadata: sha256(JSON.stringify(canonicalMetadata)),
+    files: filesChecksums,
+  };
+
+  return sha256(JSON.stringify(sourceInfo));
+});
 
 function createBundledMetadata(
   path: Path.Path,
@@ -1741,6 +1782,8 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   metadata: SourceDeployMetadata,
   bundleOnly: boolean,
   apiMaxRetries: Option.Option<number>,
+  forceBundle: boolean,
+  remote?: RemoteFunction,
 ) {
   const output = yield* Output;
   const files = yield* joinDetached(
@@ -1754,6 +1797,31 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
       ),
     ),
   );
+
+  if (!forceBundle && remote !== undefined) {
+    const sourceSha256 = yield* calculateSourceChecksum(metadata, files);
+
+    if (remote.source_sha256 === sourceSha256) {
+      if (remote.verify_jwt !== metadata.verify_jwt) {
+        yield* output.raw(
+          `Metadata changes found in Function: ${config.slug}, skipping upload\n`,
+          "stderr",
+        );
+        return {
+          status: "MetadataOnly" as const,
+          fn: {
+            ...remote,
+            verify_jwt: metadata.verify_jwt,
+          },
+        };
+      }
+
+      yield* output.raw(`No change found in Function: ${config.slug}\n`, "stderr");
+      return { status: "Skipped" as const };
+    }
+  }
+
+  yield* output.raw(`Uploading Function: ${config.slug}\n`, "stderr");
   const response = yield* rateLimitedRequest(
     `deploying function ${config.slug}`,
     apiMaxRetries,
@@ -1765,6 +1833,7 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
             ref: projectRef,
             slug: config.slug,
             ...(bundleOnly ? { bundleOnly: true } : {}),
+            ...(forceBundle ? { forceBundle: true } : {}),
             body: {
               metadata,
               file: files,
@@ -1796,16 +1865,19 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   // A 201 whose body is not the expected JSON is an API-response problem, not a
   // transport failure — surface it via FunctionsApiStatusError so it classifies
   // as api_status rather than network.
-  return yield* decodeDeployFunctionResponse(body).pipe(
-    Effect.mapError(
-      (error) =>
-        new FunctionsApiStatusError({
-          status: response.status,
-          message: `failed to read deploy response: ${error.message}`,
-          decode: true,
-        }),
+  return {
+    status: "Deployed" as const,
+    fn: yield* decodeDeployFunctionResponse(body).pipe(
+      Effect.mapError(
+        (error) =>
+          new FunctionsApiStatusError({
+            status: response.status,
+            message: `failed to read deploy response: ${error.message}`,
+            decode: true,
+          }),
+      ),
     ),
-  );
+  };
 });
 
 function bulkUpdateStatus(
@@ -1830,7 +1902,6 @@ function bulkUpdateStatus(
 
 const toBulkUpdateItem = Effect.fnUntraced(function* (
   remote: RemoteFunction | DeployFunctionResponse,
-  sourceSha256?: string,
 ) {
   const status = yield* bulkUpdateStatus(remote.slug, remote.status);
   return {
@@ -1845,7 +1916,7 @@ const toBulkUpdateItem = Effect.fnUntraced(function* (
     ...(remote.entrypoint_path == null ? {} : { entrypoint_path: remote.entrypoint_path }),
     ...(remote.import_map_path == null ? {} : { import_map_path: remote.import_map_path }),
     ...(remote.ezbr_sha256 == null ? {} : { ezbr_sha256: remote.ezbr_sha256 }),
-    ...(sourceSha256 === undefined ? {} : { source_sha256: sourceSha256 }),
+    ...(!remote.source_sha256 ? {} : { source_sha256: remote.source_sha256 }),
   } satisfies BulkUpdateFunction;
 });
 
@@ -2216,6 +2287,8 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
   api: ApiClient,
   jobs: number,
   apiMaxRetries: Option.Option<number>,
+  force: boolean,
+  remoteFunctions: ReadonlyArray<RemoteFunction>,
 ) {
   const output = yield* Output;
   const path = yield* Path.Path;
@@ -2235,24 +2308,33 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     return yield* new NoFunctionsToDeployError({ message: "All Functions are up to date." });
   }
 
-  const remoteBySlug = enabled.some((config) => config.verifyJwt === undefined)
-    ? new Map(
-        (yield* listRemoteFunctions(api, projectRef, apiMaxRetries)).map((fn) => [fn.slug, fn]),
-      )
-    : new Map<string, RemoteFunction>();
+  const remoteBySlug = new Map(remoteFunctions.map((fn) => [fn.slug, fn]));
 
   const [singleConfig] = enabled;
   if (enabled.length === 1 && singleConfig !== undefined) {
-    yield* uploadFunctionSource(
+    const remoteFunction = remoteBySlug.get(singleConfig.slug);
+
+    const result = yield* uploadFunctionSource(
       api,
       projectRef,
       sourceRoot,
       projectRoot,
       singleConfig,
-      createSourceMetadata(path, projectRoot, singleConfig, remoteBySlug.get(singleConfig.slug)),
+      createSourceMetadata(path, projectRoot, singleConfig, remoteFunction),
       false,
       apiMaxRetries,
+      force,
+      remoteFunction,
     );
+
+    if (result.status === "MetadataOnly") {
+      yield* bulkUpdateRemoteFunctions(
+        api,
+        projectRef,
+        [yield* toBulkUpdateItem(result.fn)],
+        apiMaxRetries,
+      );
+    }
     return;
   }
 
@@ -2264,8 +2346,8 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
     enabled,
     (config) =>
       Effect.gen(function* () {
-        yield* output.raw(`Deploying Function: ${config.slug}\n`, "stderr");
-        const uploaded = yield* uploadFunctionSource(
+        yield* output.raw(`Checking Function: ${config.slug}\n`, "stderr");
+        return yield* uploadFunctionSource(
           api,
           projectRef,
           sourceRoot,
@@ -2274,9 +2356,17 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
           createSourceMetadata(path, projectRoot, config, remoteBySlug.get(config.slug)),
           true,
           apiMaxRetries,
+          force,
+          remoteBySlug.get(config.slug),
+        ).pipe(
+          Effect.flatMap((result) => {
+            if (result.status === "Skipped") {
+              return Effect.succeed(Option.none<BulkUpdateFunction>());
+            }
+
+            return toBulkUpdateItem(result.fn).pipe(Effect.asSome);
+          }),
         );
-        /* bundleOnly leaves the stored source hash stale, which can make the API skip a revert. */
-        return yield* toBulkUpdateItem(uploaded, uploaded.source_sha256);
       }).pipe(
         Effect.map((value) => ({ success: true as const, value })),
         Effect.catch((error) => Effect.succeed({ success: false as const, error })),
@@ -2289,7 +2379,9 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
   const causes: Array<Extract<(typeof results)[number], { readonly success: false }>["error"]> = [];
   for (const result of results) {
     if (result.success) {
-      deployed.push(result.value);
+      if (Option.isSome(result.value)) {
+        deployed.push(result.value.value);
+      }
     } else {
       messages.push(result.error.message);
       causes.push(result.error);
@@ -2297,9 +2389,13 @@ const deployViaApi = Effect.fn("functions.deploy.viaApi")(function* (
   }
 
   if (deployed.length === 0) {
-    return yield* Effect.fail(new FunctionsDeployFailedError(causes, messages.join("\n")));
+    if (causes.length > 0) {
+      return yield* Effect.fail(new FunctionsDeployFailedError(causes, messages.join("\n")));
+    }
+    return;
   }
 
+  yield* output.raw(`Updating ${deployed.length} Function\n`, "stderr");
   const updated = yield* bulkUpdateRemoteFunctions(api, projectRef, deployed, apiMaxRetries).pipe(
     Effect.map(() => ({ success: true as const })),
     Effect.catch((error) => Effect.succeed({ success: false as const, error })),
@@ -2318,11 +2414,14 @@ interface DeployViaDockerOptions {
   readonly projectRef: string;
   readonly edgeRuntimeVersion: string;
   readonly functionsDir: string;
+  readonly remoteFunctions: ReadonlyArray<RemoteFunction>;
   readonly configs: ReadonlyArray<ResolvedDeployFunctionConfig>;
   readonly api: ApiClient;
   readonly apiMaxRetries: Option.Option<number>;
   /** Already resolved (explicit flag > `SUPABASE_NETWORK_ID` > generated) — see the caller. */
   readonly networkMode: string;
+  /** Deploy even when the remote bundle hash already matches. */
+  readonly force?: boolean;
   readonly verbose?: boolean;
   readonly styleEmphasis?: (text: string) => string;
   readonly projectEnvValues?: Readonly<Record<string, string>>;
@@ -2340,13 +2439,14 @@ const deployViaDocker = Effect.fn("functions.deploy.viaDocker")(function* (
     api,
     apiMaxRetries,
     networkMode,
+    force = false,
     verbose = false,
     styleEmphasis = (text: string) => text,
     projectEnvValues,
+    remoteFunctions,
   } = options;
   const output = yield* Output;
   yield* Effect.annotateCurrentSpan({ "function.count": configs.length });
-  const remoteFunctions = yield* listRemoteFunctions(api, projectRef, apiMaxRetries);
 
   const remoteBySlug = new Map(remoteFunctions.map((fn) => [fn.slug, fn]));
   const changed: BulkUpdateFunction[] = [];
@@ -2369,6 +2469,7 @@ const deployViaDocker = Effect.fn("functions.deploy.viaDocker")(function* (
     });
     const current = remoteBySlug.get(config.slug);
     if (
+      !force &&
       current?.ezbr_sha256 === bundled.metadata.sha256 &&
       (bundled.metadata.verify_jwt === undefined ||
         current.verify_jwt === bundled.metadata.verify_jwt)
@@ -2399,18 +2500,15 @@ const deployViaDocker = Effect.fn("functions.deploy.viaDocker")(function* (
   }
 });
 
-const findPruneCandidates = Effect.fn("functions.deploy.pruneCandidates")(function* (
-  projectRef: string,
+function filterPruneCandidates(
   configs: ReadonlyArray<ResolvedDeployFunctionConfig>,
-  api: ApiClient,
-  apiMaxRetries: Option.Option<number>,
+  remoteFunctions: ReadonlyArray<RemoteFunction>,
 ) {
-  const remoteFunctions = yield* listRemoteFunctions(api, projectRef, apiMaxRetries);
   const localSlugs = new Set(configs.map((config) => config.slug));
   return remoteFunctions
     .filter((remote) => remote.status !== "REMOVED" && !localSlugs.has(remote.slug))
     .map((remote) => remote.slug);
-});
+}
 
 const pruneFunctions = Effect.fn("functions.deploy.prune")(function* (
   projectRef: string,
@@ -2568,10 +2666,13 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
     noVerifyJwtOverride,
     configPath: context.configPath,
   });
+  const remoteFunctions = yield* listRemoteFunctions(
+    dependencies.api,
+    projectRef,
+    dependencies.apiMaxRetries,
+  );
   const toDeploy = configs.filter((config) => config.enabled).map((config) => config.slug);
-  const toPrune = flags.prune
-    ? yield* findPruneCandidates(projectRef, configs, dependencies.api, dependencies.apiMaxRetries)
-    : [];
+  const toPrune = flags.prune ? filterPruneCandidates(configs, remoteFunctions) : [];
   if (toDeploy.length > 0 || toPrune.length > 0) {
     yield* requireDeployConsent(toDeploy, toPrune);
   }
@@ -2583,6 +2684,8 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
     dependencies.api,
     jobs,
     dependencies.apiMaxRetries,
+    flags.force,
+    remoteFunctions,
   ).pipe(
     Effect.as(Option.none<string>()),
     Effect.catchIf(
@@ -2614,10 +2717,12 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
           projectRef,
           edgeRuntimeVersion,
           functionsDir: path.join(dependencies.projectRoot, SUPABASE_FUNCTIONS_DIR),
+          remoteFunctions,
           configs,
           api: dependencies.api,
           apiMaxRetries: dependencies.apiMaxRetries,
           networkMode,
+          force: flags.force,
           verbose: debugEnabled,
           styleEmphasis,
           projectEnvValues: context.projectEnvValues,

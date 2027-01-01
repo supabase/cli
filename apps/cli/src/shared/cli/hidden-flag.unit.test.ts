@@ -130,6 +130,7 @@ describe("native hidden flags", () => {
       "remote",
       "no-verify-jwt",
       "use-api",
+      "force",
       "import-map",
       "prune",
       "jobs",
