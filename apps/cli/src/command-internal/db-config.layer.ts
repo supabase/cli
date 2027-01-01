@@ -12,6 +12,7 @@ import {
   Struct,
 } from "effect";
 import { Digest } from "effect/crypto";
+import * as HttpClientError from "effect/http/HttpClientError";
 
 import { CommandPlatformApiFactory } from "../auth/command-platform-api-factory.service.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
@@ -222,6 +223,16 @@ const loginRoleErrorMapper = mapHttpError({
   statusMessage: (status, body) => `unexpected login role status ${status}: ${body}`,
 });
 
+// Same wording as the compute commands' `projectNotFound`, so every "no such project" reads alike.
+const projectNotFoundError = (ref: string) =>
+  new Errors.DbConfigProjectNotFoundError({
+    projectRef: ref,
+    message: `No project ${ref} was found for this account.`,
+    suggestion:
+      "Check the project ref, or pick the project again with `supabase link`. " +
+      "If it belongs to another account, log in with `supabase login`.",
+  });
+
 // The Management API surfaces Postgres 42501 from `ALTER ROLE`, which on these projects means
 // `supabase_privileged_role` was never granted to the login-role creator.
 const isMissingPrivilegedRole = (error: Errors.DbConfigLoginRoleStatusError): boolean =>
@@ -304,7 +315,13 @@ const initLoginRole = Effect.fn("DbConfig.initLoginRole")(function* (
   const role = yield* api.v1.createLoginRole({ ref, read_only: false }).pipe(
     Effect.catch(loginRoleErrorMapper),
     Effect.catchTag("DbConfigLoginRoleStatusError", (error) =>
-      Effect.fail(isMissingPrivilegedRole(error) ? missingPrivilegedRoleError(ref, error) : error),
+      Effect.fail(
+        error.status === 404
+          ? projectNotFoundError(ref)
+          : isMissingPrivilegedRole(error)
+            ? missingPrivilegedRoleError(ref, error)
+            : error,
+      ),
     ),
   );
   return { ...conn, user: role.role, password: role.password };
@@ -599,14 +616,25 @@ export const resolveLinkedPassword = Effect.fn("DbConfig.resolveLinkedPassword")
   return resolved.value.value;
 });
 
-/** The API's primary pooler URL; any failure, a missing access token included, means none. */
+/**
+ * The API's primary pooler URL. A 404 means no project with this ref is visible to the account,
+ * so it fails with {@link Errors.DbConfigProjectNotFoundError}; any other failure, a missing
+ * access token included, means none.
+ */
 const fetchApiPoolerUrl = Effect.fn("DbConfig.fetchApiPoolerUrl")(
   function* (ref: string) {
     const api = yield* (yield* CommandPlatformApiFactory).make;
     const configs = yield* api.v1.getPoolerConfig({ ref });
     return configs.find((config) => config.database_type === "PRIMARY")?.connection_string;
   },
-  Effect.orElseSucceed(() => undefined),
+  (effect, ref) =>
+    effect.pipe(
+      Effect.catch((error) =>
+        HttpClientError.isHttpClientError(error) && error.response?.status === 404
+          ? Effect.fail(projectNotFoundError(ref))
+          : Effect.undefined,
+      ),
+    ),
 );
 
 /**

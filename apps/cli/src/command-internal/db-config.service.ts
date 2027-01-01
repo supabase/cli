@@ -24,6 +24,7 @@ import type {
   DbConfigLoginRoleStatusError,
   DbConfigParseUrlError,
   DbConfigPoolerLoginError,
+  DbConfigProjectNotFoundError,
   DbConfigUnbanNetworkError,
   DbConfigUnbanStatusError,
   LinkedDbNetworkBannedError,
@@ -59,6 +60,7 @@ export type DbConfigError =
   | SupabaseApiInputError
   | HttpBody.HttpBodyError
   | DbConfigIpv6Error
+  | DbConfigProjectNotFoundError
   | DbConfigConnectTempRoleError
   | LinkedDbNetworkBannedError
   | TargetPasswordConflictError

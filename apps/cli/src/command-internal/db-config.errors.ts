@@ -166,6 +166,20 @@ export class DbConfigIpv6Error extends Data.TaggedError("DbConfigIpv6Error")<{
 }
 
 /**
+ * No project with the target ref is visible to this account: the Management API answered 404 while
+ * looking up its pooler config or minting a temporary login role.
+ */
+export class DbConfigProjectNotFoundError extends Data.TaggedError("DbConfigProjectNotFoundError")<{
+  readonly projectRef: string;
+  readonly message: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.provideFlags;
+  }
+}
+
+/**
  * Failed to connect to the linked project as the temporary login role after the pooler refresh
  * backoff was exhausted.
  */
