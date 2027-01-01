@@ -1,0 +1,119 @@
+{
+  "revision": "20733943da7f35ccafcc878981d01fbaf1c3455d",
+  "argv": [
+    "db",
+    "reset",
+    "--agent=no",
+    "<db>"
+  ],
+  "cases": {
+    "default/replay": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nSeeding data from supabase/seed.sql...\n",
+      "requests": []
+    },
+    "default/declined": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmation required: Reset the remote database (target: custom Postgres (<socket>:5432)). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": []
+    },
+    "default/apply-error": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nApplying migration 20260201000000_fail.sql...\nERROR: division by zero (SQLSTATE 22012)\nAt statement: 0\nSELECT 1 / 0\nexec\n",
+      "requests": []
+    },
+    "pretty/replay": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nSeeding data from supabase/seed.sql...\n",
+      "requests": []
+    },
+    "pretty/declined": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmation required: Reset the remote database (target: custom Postgres (<socket>:5432)). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": []
+    },
+    "pretty/apply-error": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nApplying migration 20260201000000_fail.sql...\nERROR: division by zero (SQLSTATE 22012)\nAt statement: 0\nSELECT 1 / 0\nexec\n",
+      "requests": []
+    },
+    "json/replay": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nSeeding data from supabase/seed.sql...\n",
+      "requests": []
+    },
+    "json/declined": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmation required: Reset the remote database (target: custom Postgres (<socket>:5432)). This run can't ask because it writes machine-readable -o json output. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": []
+    },
+    "json/apply-error": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nApplying migration 20260201000000_fail.sql...\nERROR: division by zero (SQLSTATE 22012)\nAt statement: 0\nSELECT 1 / 0\nexec\n",
+      "requests": []
+    },
+    "yaml/replay": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nSeeding data from supabase/seed.sql...\n",
+      "requests": []
+    },
+    "yaml/declined": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmation required: Reset the remote database (target: custom Postgres (<socket>:5432)). This run can't ask because it writes machine-readable -o yaml output. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": []
+    },
+    "yaml/apply-error": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nApplying migration 20260201000000_fail.sql...\nERROR: division by zero (SQLSTATE 22012)\nAt statement: 0\nSELECT 1 / 0\nexec\n",
+      "requests": []
+    },
+    "toml/replay": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nSeeding data from supabase/seed.sql...\n",
+      "requests": []
+    },
+    "toml/declined": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmation required: Reset the remote database (target: custom Postgres (<socket>:5432)). This run can't ask because it writes machine-readable -o toml output. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": []
+    },
+    "toml/apply-error": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nApplying migration 20260201000000_fail.sql...\nERROR: division by zero (SQLSTATE 22012)\nAt statement: 0\nSELECT 1 / 0\nexec\n",
+      "requests": []
+    },
+    "env/replay": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nSeeding data from supabase/seed.sql...\n",
+      "requests": []
+    },
+    "env/declined": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmation required: Reset the remote database (target: custom Postgres (<socket>:5432)). This run can't ask because it writes machine-readable -o env output. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": []
+    },
+    "env/apply-error": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nApplying migration 20260201000000_fail.sql...\nERROR: division by zero (SQLSTATE 22012)\nAt statement: 0\nSELECT 1 / 0\nexec\n",
+      "requests": []
+    }
+  }
+}

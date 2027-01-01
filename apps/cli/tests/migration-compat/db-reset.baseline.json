@@ -1,0 +1,94 @@
+{
+  "revision": "20733943da7f35ccafcc878981d01fbaf1c3455d",
+  "argv": [
+    "db",
+    "reset",
+    "--agent=no"
+  ],
+  "cases": {
+    "json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DbResetLastFlagError\",\"message\":\"invalid argument \\\"-1\\\" for \\\"--last\\\" flag: expected an unsigned integer\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/linked-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DbResetInvalidVersionError\",\"message\":\"invalid version number\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/declined": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Reset the remote database (target: custom Postgres (<socket>:5432)). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "json/replay": {
+      "exitCode": 0,
+      "stdout": "{\"version\":\"\",\"message\":\"Reset remote database.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\n",
+      "requests": []
+    },
+    "json/version": {
+      "exitCode": 0,
+      "stdout": "{\"version\":\"20260101000000\",\"message\":\"Reset remote database.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database to version 20260101000000 on custom Postgres (<socket>:5432)\nResetting remote database to version: 20260101000000\nApplying migration 20260101000000_example.sql...\nWARN: no files matched pattern: supabase/seed.sql\n",
+      "requests": []
+    },
+    "json/mixed": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nWARN: no files matched pattern: supabase/seed.sql\n",
+      "requests": []
+    },
+    "json/apply-error": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"DbResetApplyError\",\"message\":\"ERROR: division by zero (SQLSTATE 22012)\\nAt statement: 0\\nSELECT 1 / 0\",\"suggestion\":\"exec\"}}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nApplying migration 20260201000000_fail.sql...\n",
+      "requests": []
+    },
+    "stream-json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DbResetLastFlagError\",\"message\":\"invalid argument \\\"-1\\\" for \\\"--last\\\" flag: expected an unsigned integer\"},\"timestamp\":\"2026-12-31T16:14:20.575Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/linked-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DbResetInvalidVersionError\",\"message\":\"invalid version number\"},\"timestamp\":\"2026-12-31T16:14:20.610Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/declined": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Reset the remote database (target: custom Postgres (<socket>:5432)). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-31T16:14:21.243Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\n",
+      "requests": []
+    },
+    "stream-json/replay": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"version\":\"\",\"message\":\"Reset remote database.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-31T16:14:21.920Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\n",
+      "requests": []
+    },
+    "stream-json/version": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"version\":\"20260101000000\",\"message\":\"Reset remote database.\",\"target\":{\"kind\":\"db-url\",\"host\":\"<socket>\",\"port\":5432}},\"timestamp\":\"2026-12-31T16:14:22.605Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database to version 20260101000000 on custom Postgres (<socket>:5432)\nResetting remote database to version: 20260101000000\nApplying migration 20260101000000_example.sql...\nWARN: no files matched pattern: supabase/seed.sql\n",
+      "requests": []
+    },
+    "stream-json/mixed": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nWARN: no files matched pattern: supabase/seed.sql\n",
+      "requests": []
+    },
+    "stream-json/apply-error": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"DbResetApplyError\",\"message\":\"ERROR: division by zero (SQLSTATE 22012)\\nAt statement: 0\\nSELECT 1 / 0\",\"suggestion\":\"exec\"},\"timestamp\":\"2026-12-31T16:14:23.996Z\"}\n",
+      "stderr": "Target: custom Postgres (<socket>:5432)\nConfirmed by --yes: Reset the remote database on custom Postgres (<socket>:5432)\nResetting remote database...\nApplying migration 20260101000000_example.sql...\nApplying migration 20260201000000_fail.sql...\n",
+      "requests": []
+    }
+  }
+}

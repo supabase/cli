@@ -5,9 +5,8 @@
  * declarative callers always want the plain full reset. Seeding follows the resolved config:
  * `--no-seed`, `--sql-paths` and `SUPABASE_DB_SEED_ENABLED` all arrive through it.
  *
- * Always prints its own two stderr lines via `output.raw`, regardless of `output.format`, but
- * never the JSON `output.success(...)` envelope — that belongs to a top-level `db reset`
- * invocation only, emitted by its own handler after calling this function.
+ * Return the completion line for managed delivery. Declarative recovery prints it immediately
+ * as progress within the enclosing operation.
  */
 
 import type { StackError } from "@supabase/stack/effect";
@@ -118,8 +117,13 @@ const suggestionOf = (error: unknown): string | undefined =>
     ? error.suggestion
     : undefined;
 
+const completionLine = Effect.fnUntraced(function* (workdir: string) {
+  const branch = yield* detectGitBranch(workdir);
+  return () => `Finished ${aqua("supabase db reset")}${branchClause(branch, aqua)}.\n`;
+});
+
 /** Resets the local database in-process. See this module's own header for the full design rationale. */
-export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(function* (
+export const runLocalReset = Effect.fn("DbBootstrap.resetLocalDatabase")(function* (
   input: ResetLocalDatabaseInput = PLAIN_FULL_RESET,
 ) {
   const backend = yield* currentStackBackend;
@@ -329,12 +333,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
       Effect.catch((error) => skipSeeding(error.message, suggestionOf(error))),
       Effect.withSpan("DbBootstrap.seedStorageBuckets"),
     );
-    const branch = yield* detectGitBranch(workdir);
-    yield* output.raw(
-      `Finished ${aqua("supabase db reset")}${branchClause(branch, aqua)}.\n`,
-      "stderr",
-    );
-    return;
+    return yield* completionLine(workdir);
   }
 
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -469,9 +468,12 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     );
   }).pipe(Effect.withSpan("DbBootstrap.seedStorageBuckets"));
 
-  const branch = yield* detectGitBranch(workdir);
-  yield* output.raw(
-    `Finished ${aqua("supabase db reset")}${branchClause(branch, aqua)}.\n`,
-    "stderr",
-  );
+  return yield* completionLine(workdir);
+});
+
+export const resetLocalDatabase = Effect.fnUntraced(function* (
+  input: ResetLocalDatabaseInput = PLAIN_FULL_RESET,
+) {
+  const render = yield* runLocalReset(input);
+  yield* (yield* Output).raw(render(), "stderr");
 });
