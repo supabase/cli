@@ -1,11 +1,13 @@
 import { Effect, Option, Path } from "effect";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { initProject, resolveInitMigrationChecks } from "../../shared/init/project-init.ts";
+import { escapeControlCharacters } from "../../shared/output/escape-control-characters.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { envOption } from "../../shared/config/env-option.ts";
 import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
 import { bold } from "../../command-internal/colors.ts";
 import { WorkdirFlag, resolveYes } from "../../command-internal/global-flags.ts";
+import { shellQuoteArgument } from "../../command-internal/shell-quote.ts";
 import { showInitStackNote } from "../../command-internal/stack-nudge.ts";
 import { InitConfigExistsError } from "./init.errors.ts";
 import type { InitFlags } from "./init.command.ts";
@@ -28,8 +30,9 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
   const targetDir = Option.isSome(workdir)
     ? path.resolve(runtimeInfo.cwd, workdir.value)
     : runtimeInfo.cwd;
+  const shownDir = escapeControlCharacters(targetDir);
   if (targetDir !== runtimeInfo.cwd) {
-    yield* output.raw(`Using workdir ${bold(targetDir)}\n`, "stderr");
+    yield* output.raw(`Using workdir ${bold(shownDir)}\n`, "stderr");
   }
 
   const result = yield* initProject({
@@ -53,6 +56,7 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
     "init.migration_checks": migrationChecks,
   });
 
+  const shellPlatform = runtimeInfo.platform === "win32" ? "windows" : "posix";
   if (!result.created) {
     // The path in this message is always the relative `supabase/<existing config file>`,
     // regardless of cwd or `--workdir`. Windows uses a backslash and "The file exists.";
@@ -62,9 +66,15 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
       runtimeInfo.platform === "win32"
         ? `failed to create config file: open supabase\\${configFile}: The file exists.`
         : `failed to create config file: open supabase/${configFile}: file exists`;
+    const workdirArgument = Option.isSome(workdir)
+      ? ` --workdir ${shellQuoteArgument(targetDir, shellPlatform)}`
+      : "";
     return yield* new InitConfigExistsError({
       message,
-      suggestion: "Run supabase init --force to overwrite existing config file.",
+      suggestion:
+        shownDir === targetDir
+          ? `Run supabase init --force${workdirArgument} to overwrite existing config file.`
+          : `Pass --force to overwrite existing config file in ${shownDir}.`,
     });
   }
 
@@ -73,6 +83,6 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
     experimentalStack,
     workdir: Option.isSome(workdir) ? targetDir : undefined,
     useOrioledb: flags.useOrioledb,
-    platform: runtimeInfo.platform === "win32" ? "windows" : "posix",
+    platform: shellPlatform,
   });
 });
