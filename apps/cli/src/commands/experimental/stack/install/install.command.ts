@@ -1,10 +1,13 @@
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
+import { Effect, Layer, Schema } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../../command-internal/command-executor.ts";
 import { frozenFlag } from "../stack.flags.ts";
-import { stackInstall } from "./install.handler.ts";
+import { renderInstall, stackInstall } from "./install.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
@@ -22,6 +25,41 @@ const config = {
 } as const;
 
 export type StackInstallFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+export const stackInstallDelivery = {
+  config,
+  handler: stackInstall,
+  output: Schema.Struct({
+    runtime: Schema.Literals(["native", "docker", "podman"]),
+    lock: Schema.NullOr(
+      Schema.Struct({
+        file: Schema.String,
+        written: Schema.Boolean,
+        added: Schema.Array(Schema.Struct({ service: Schema.String, to: Schema.String })),
+        changed: Schema.Array(
+          Schema.Struct({ service: Schema.String, from: Schema.String, to: Schema.String }),
+        ),
+        unchanged: Schema.Array(Schema.String),
+      }),
+    ),
+    artifacts: Schema.Array(
+      Schema.Struct({
+        service: Schema.String,
+        release: Schema.String,
+        outcome: Schema.Literals(["downloaded", "cached"]),
+      }),
+    ),
+    downloaded: Schema.Int,
+    cached: Schema.Int,
+    message: Schema.Literal(""),
+  }),
+  hooks: {
+    onResultReady: (
+      { output }: Effect.Success<ReturnType<typeof stackInstall>>,
+      { ux }: ResultReadyContext,
+    ) => ux.writeStdout(() => renderInstall(output)),
+  },
+};
 
 export const stackInstallCommand = Command.make("install", config).pipe(
   withSearchHints({
@@ -48,9 +86,10 @@ export const stackInstallCommand = Command.make("install", config).pipe(
     },
   ]),
   withPermissions({ operations: [], noApiEffectFlags: ["runtime", "frozen"] }),
-  Command.withHandler((flags) =>
-    stackInstall(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
+  withManagedHandler({
+    ...stackInstallDelivery,
+    runtime: { required: Layer.empty, completion: Layer.empty },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),

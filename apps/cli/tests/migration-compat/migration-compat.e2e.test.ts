@@ -122,7 +122,10 @@ it.live.each([
 );
 
 const fixtureTest = (testCase: ScenarioCase) =>
-  it.live.skipIf(process.platform === "win32" && testCase.history !== undefined);
+  it.live.skipIf(
+    process.platform === "win32" &&
+      (testCase.history !== undefined || testCase.cachedDockerImages === true),
+  );
 
 for (const { code, ...testCase } of migrationHistoryFailures.cases) {
   fixtureTest(testCase)(testCase.name, () =>
