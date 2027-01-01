@@ -130,6 +130,8 @@ export function createSubprocessBaseEnv(
     if (value !== undefined) env[key] = value;
   }
   for (const key of AGENT_DETECTION_ENV_KEYS) delete env[key];
+  /* `init --force` would replace the config in a folder the developer exported. */
+  delete env["SUPABASE_WORKDIR"];
   return env;
 }
 

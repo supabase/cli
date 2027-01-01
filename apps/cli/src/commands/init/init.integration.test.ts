@@ -40,7 +40,7 @@ import {
   mockStdin,
   mockTty,
 } from "../../../tests/helpers/mocks.ts";
-import { useTempWorkdir } from "../../../tests/helpers/command-mocks.ts";
+import { useTempWorkdir, withEnvVar } from "../../../tests/helpers/command-mocks.ts";
 import { initCommand } from "./init.command.ts";
 import { init } from "./init.handler.ts";
 
@@ -97,18 +97,18 @@ function setup(
   };
 }
 
-it.effect("records an explicit -i=false without recording init's unset defaults", () => {
-  const args = ["-i=false"];
-  const { layer, out } = setup(tempRoot.current);
-  const analytics = mockContextualAnalytics();
+function runInitCommand(
+  args: ReadonlyArray<string>,
+  workdirEnv: string | undefined,
+  layer: ReturnType<typeof setup>["layer"],
+  analytics = mockContextualAnalytics(),
+) {
   const command = initCommand.pipe(Command.withGlobalFlags(GLOBAL_FLAGS));
-  return Effect.gen(function* () {
-    yield* Command.runWith(command, { version: "test" })(args);
-    expect(out.stdoutText).toBe("Finished supabase init.\n");
-    const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
-    expect(events).toHaveLength(1);
-    expect(events[0]?.properties.flags).toEqual({ interactive: false });
-  }).pipe(
+  return withEnvVar(
+    "SUPABASE_WORKDIR",
+    workdirEnv,
+    Command.runWith(command, { version: "test" })(args),
+  ).pipe(
     Effect.provide(
       Layer.mergeAll(
         layer,
@@ -120,6 +120,18 @@ it.effect("records an explicit -i=false without recording init's unset defaults"
       ),
     ),
   );
+}
+
+it.effect("records an explicit -i=false without recording init's unset defaults", () => {
+  const { layer, out } = setup(tempRoot.current);
+  const analytics = mockContextualAnalytics();
+  return Effect.gen(function* () {
+    yield* runInitCommand(["-i=false"], undefined, layer, analytics);
+    expect(out.stdoutText).toBe("Finished supabase init.\n");
+    const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.properties.flags).toEqual({ interactive: false });
+  });
 });
 
 function findFailure(exit: Exit.Exit<unknown, unknown>): unknown {
@@ -474,23 +486,82 @@ describe("init", () => {
     });
   });
 
-  it.effect("respects the legacy --workdir global flag", () => {
+  it.effect.each([
+    {
+      name: "--workdir",
+      args: ["--workdir", "my app"],
+      env: undefined,
+      target: "my app",
+      hint: " --workdir '<dir>'",
+    },
+    {
+      name: "SUPABASE_WORKDIR",
+      args: [],
+      env: "my app",
+      target: "my app",
+      hint: " --workdir '<dir>'",
+    },
+    {
+      name: "--workdir over SUPABASE_WORKDIR",
+      args: ["--workdir", "my app"],
+      env: "other",
+      target: "my app",
+      hint: " --workdir '<dir>'",
+    },
+    {
+      name: "the cwd when --workdir . overrides SUPABASE_WORKDIR",
+      args: ["--workdir", "."],
+      env: "other",
+      target: ".",
+      hint: " --workdir <dir>",
+    },
+    {
+      name: "the cwd when SUPABASE_WORKDIR is empty",
+      args: [],
+      env: "",
+      target: ".",
+      hint: "",
+    },
+  ])("writes only to $name and suggests the same folder", ({ args, env, target, hint }) => {
     const tempDir = tempRoot.current;
 
     return Effect.gen(function* () {
-      const { layer } = setup(tempDir, { workdir: Option.some("nested") });
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const targetDir = path.join(tempDir, target);
+      const { layer, out } = setup(tempDir);
 
-      yield* init({
-        interactive: false,
-        useOrioledb: false,
-        force: false,
-        withVscodeWorkspace: false,
-        withVscodeSettings: false,
-        withIntellijSettings: false,
-      }).pipe(Effect.provide(layer));
+      yield* runInitCommand(args, env, layer);
 
-      const content = yield* readTextFile(tempDir, "nested", "supabase", "config.jsonc");
-      expect(content).toContain('"major_version": 17');
+      expect(yield* fs.readDirectory(tempDir)).toEqual([target === "." ? "supabase" : target]);
+      expect(yield* fs.readDirectory(path.join(targetDir, "supabase"))).toContain("config.jsonc");
+      expect(stripAnsi(out.stderrText)).toBe(target === "." ? "" : `Using workdir ${targetDir}\n`);
+
+      const error = findFailure(yield* runInitCommand(args, env, layer).pipe(Effect.exit));
+      expect(error).toMatchObject({
+        suggestion: `Run supabase init --force${hint.replace("<dir>", targetDir)} to overwrite existing config file.`,
+      });
+    }).pipe(Effect.provide(Platform.layer));
+  });
+
+  it.effect("names a folder with a newline on one line", () => {
+    const { layer, out } = setup(tempRoot.current, { env: { SUPABASE_WORKDIR: "my\napp" } });
+
+    return Effect.gen(function* () {
+      const flags = { ...BASE_INIT_FLAGS, interactive: false };
+      yield* init(flags).pipe(Effect.provide(layer));
+
+      expect(stripAnsi(out.stderrText)).toMatch(/^Using workdir .*my\\u000aapp\n$/);
+      expect(
+        yield* readTextFile(tempRoot.current, "my\napp", "supabase", "config.jsonc"),
+      ).toContain('"major_version": 17');
+
+      const error = findFailure(yield* init(flags).pipe(Effect.provide(layer), Effect.exit));
+      expect(error).toMatchObject({
+        suggestion: expect.stringMatching(
+          /^Pass --force to overwrite existing config file in .*my\\u000aapp\.$/,
+        ),
+      });
     });
   });
 
@@ -818,14 +889,18 @@ describe("init", () => {
     });
   });
 
-  it.effect("stack note rerun command keeps --workdir as the resolved, quoted path", () => {
+  it.effect.each([
+    { name: "--workdir", workdir: "my project", env: undefined },
+    { name: "SUPABASE_WORKDIR", workdir: undefined, env: "my project" },
+  ])("stack note rerun command keeps $name as the resolved, quoted path", ({ workdir, env }) => {
     const tempDir = tempRoot.current;
 
     return Effect.gen(function* () {
       const path = yield* Path.Path;
       const { layer, out } = setup(tempDir, {
         interactive: true,
-        workdir: Option.some("my project"),
+        workdir: Option.fromUndefinedOr(workdir),
+        env: { SUPABASE_WORKDIR: env },
       });
 
       yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(Effect.provide(layer));
