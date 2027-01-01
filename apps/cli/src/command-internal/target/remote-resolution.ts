@@ -12,6 +12,7 @@ import {
 } from "../../shared/runtime/command-runtime.service.ts";
 import { formatNamedRef, sanitizeInlineName } from "../http-errors.ts";
 import { readLinkSnapshotSoft } from "../../shared/config/link-snapshot.ts";
+import { recordCommandTelemetry } from "../../telemetry/command-telemetry-attributes.ts";
 import { readCachedLinkedProject, resolveLinkedParentRef } from "../parent-project-ref.ts";
 import { BRANCH_PROJECT_REF_PATTERN } from "../ref-patterns.ts";
 import {
@@ -290,11 +291,16 @@ export const resolveRemoteTarget = Effect.fn("Target.resolveRemote")(function* (
   );
 });
 
+/** Tags the command's post-run events with the project it acts on. */
+export const recordTargetProject = (ref: string) => recordCommandTelemetry({ targetProject: ref });
+
 /**
  * Resolves a hosted selection to its project: a bare `--remote` first checks that the word after
  * it does not name a branch, then the value's own lookup runs.
  */
 export const resolveHostedRemote = Effect.fnUntraced(function* (remote: HostedRemote) {
   if (remote._tag === "Linked") yield* rejectAmbiguousRemote();
-  return yield* resolveRemoteTarget(remote);
+  return yield* resolveRemoteTarget(remote).pipe(
+    Effect.tap((target) => recordTargetProject(target.ref)),
+  );
 });
