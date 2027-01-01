@@ -1,0 +1,46 @@
+# Dockerfile is generated from Dockerfile.template by apps/cli/scripts/render-service-dockerfile.ts:
+# edit the template, never Dockerfile. An image without a tag in the template gets it from the slim
+# pins in packages/stack/src/artifact-pins.json. After an edit to either, run
+# `bun apps/cli/scripts/render-service-dockerfile.ts` and then `pnpm run generate` in apps/cli, which
+# embeds Dockerfile in service-images-dockerfile.generated.ts; drift tests fail until then.
+# Keep a line between image lines: git conflicts on edits to adjacent lines, and catalog PRs for
+# neighbouring aliases are often open at the same time.
+FROM supabase/postgres AS pg
+
+FROM supabase/postgres AS pg15
+
+# New always-on service alias: extend SERVICE_IMAGE_ALIASES in
+# shared/services/services.shared.ts and DOCKERFILE_ALIAS_BY_SERVICE in
+# commands/start/start.gates.ts.
+FROM library/kong:2.8.1 AS kong
+
+FROM axllent/mailpit AS mailpit
+
+FROM postgrest/postgrest AS postgrest
+
+FROM supabase/postgres-meta AS pgmeta
+
+FROM supabase/studio AS studio
+
+FROM darthsim/imgproxy AS imgproxy
+
+FROM supabase/edge-runtime AS edgeruntime
+
+FROM timberio/vector AS vector
+
+FROM supabase/supavisor AS supavisor
+
+FROM supabase/gotrue AS gotrue
+
+FROM supabase/realtime AS realtime
+
+FROM supabase/storage-api AS storage
+
+FROM supabase/logflare AS logflare
+# One-shot job images (not started as long-running containers); differ's alias
+# is resolved via dockerfileServiceImage("differ") in commands/db/diff/pgadmin-diff.ts.
+FROM supabase/pgadmin-schema-diff:cli-0.0.5 AS differ
+
+FROM supabase/migra:3.0.1663481299 AS migra
+
+FROM supabase/pg_prove:3.36 AS pgprove

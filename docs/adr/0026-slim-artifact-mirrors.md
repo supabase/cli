@@ -39,7 +39,7 @@ them, so CLIs pinned to a legacy tag keep working.
 
 ### The catalog is the version table for legacy mode
 
-The CLI's stack catalog (`packages/stack/src/Artifacts.ts`) is the version table for legacy
+The CLI's stack catalog (pinned in `packages/stack/src/artifact-pins.json`) is the version table for legacy
 `supabase start` and legacy slim mode, and supplies the `bundled` pins that stack mode can
 select (see the next section). Each slim-capable service pins exactly one committed slim-services release per
 release line it carries (`ArtifactPin`, keyed by upstream version; only postgres carries more
@@ -50,9 +50,9 @@ that pin — never the other way around.
 (`apps/cli-go/pkg/config/templates/Dockerfile`), keep every existing consumer (the legacy TS
 stack, the Go CLI embed, `mirror-template-images.yml`, `detect-unmirrored-images.ts`) unchanged,
 but for a slim-capable alias its `FROM` line is now a **generated view** of the catalog's
-`ArtifactPin.upstreamImage`: `apps/cli/scripts/render-service-dockerfile.ts` rewrites those lines
-in place, and a CI check (`render-service-dockerfile.unit.test.ts`) fails on drift between the
-Dockerfile and the catalog. Kong and Postgres 14 have no slim build and are bumped by hand (both
+`ArtifactPin.upstreamImage`: `apps/cli/scripts/render-service-dockerfile.ts` renders the Dockerfile
+from `Dockerfile.template` beside it, which holds everything else, and a CI check
+(`render-service-dockerfile.unit.test.ts`) fails when the Dockerfile differs from a fresh render. Kong and Postgres 14 have no slim build and are bumped by hand (both
 share `library/kong`'s or `supabase/postgres`'s Dependabot `ignore` entry — see "Tradeoffs" below).
 The one-shot job images (migra, pg_prove, pgadmin-schema-diff) also have no slim build, but are
 upstream-only: they are the images Dependabot still bumps.
@@ -221,18 +221,30 @@ the manual invocation below. The fallback, if the push or PR step fails, is a do
 by `apps/cli/scripts/render-service-dockerfile.ts` — the release itself is already committed by
 then, so a failure here means "open the pull request by hand", not "republish".
 
-Each opened or rewritten PR is approved by `supabase-oss` and set to auto-merge by the hourly
-`bot-pr-auto-merge.yml` sweep, which handles routine Dependabot and release-app PRs (`slim-bump/*`, `slim-hotfix/*`) against `develop`, so a green PR
-enters the merge queue without a human review. A push by anyone other than the bot removes the approval and auto-merge. To hold a bot PR, add the `do not merge` label, mark it draft, or dismiss `supabase-oss`'s approval: the sweep then withdraws its approval, auto-merge and queue entry and never re-approves (turning off auto-merge alone is not a hold). `supabase-oss` co-owns the bot-updated files in
-`.github/CODEOWNERS` because the app cannot approve its own PR. The approval token lives in the
-`auto-approve` environment, which only deploys from the default branch, so a workflow on any other
-branch cannot approve with it.
+Each opened or rewritten PR is approved by an approver app and set to auto-merge by the hourly
+`bot-pr-auto-merge.yml` sweep, which handles release-app PRs (`slim-bump/*`, `slim-hotfix/*`,
+`sync/api-package`) against `develop`, so a green PR enters the merge queue without a human review.
+A push by anyone other than the bot removes the approval and auto-merge. To hold a bot PR, add the
+`do not merge` label, mark it draft, or dismiss the app's approval: the sweep then withdraws its
+approval, auto-merge and queue entry and never re-approves (turning off auto-merge alone is not a
+hold).
+
+An app cannot be a code owner, so `.github/CODEOWNERS` leaves the pins and the files generated from
+them without an owner. The pins are data, checked by `packages/stack/src/Artifacts.unit.test.ts`; the
+code that reads them, the template and those tests keep their owner. A bot PR that also changes an
+owned file therefore waits for a maintainer. Dependabot PRs always do: the sweep only sets them to
+auto-merge, so a maintainer's approval is the last step.
+
+`.github/actions/approver-token` exchanges the job's OIDC token for one that can only write pull
+requests in this repository. The credential server grants it to `bot-pr-auto-merge.yml` and
+`sync-repair.yml` on the default branch only, so a workflow on any other branch cannot approve with
+it.
 
 The app token (contents and pull-requests write) never reaches third-party code or disk: `git push`
 takes it only inside an explicit URL (`PUSH_REMOTE_URL` overrides it, so a dry run can target a
-local bare repository), and each `gh` call gets it inline. The sync script, the Dockerfile
-generator and the formatter all run with it unset, so a compromised transitive dependency of any
-of them cannot read it.
+local bare repository), and each `gh` call gets it inline. The sync script and the Dockerfile
+generator run with it unset, so a compromised transitive dependency of either
+cannot read it.
 
 ### Registry and bucket mirrors
 

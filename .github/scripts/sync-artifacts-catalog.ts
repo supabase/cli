@@ -1,5 +1,5 @@
 /**
- * Pins `packages/stack/src/Artifacts.ts` to committed `supabase/slim-services` revisions. See
+ * Pins `packages/stack/src/artifact-pins.json` to committed `supabase/slim-services` revisions. See
  * `docs/adr/0026-slim-artifact-mirrors.md` for the catalog model and this script's three modes.
  */
 
@@ -23,7 +23,7 @@ import {
   nativeObjectUrl,
 } from "./slim-mirror-payload.ts";
 
-export const CATALOG_PATH = "packages/stack/src/Artifacts.ts";
+export const CATALOG_PATH = "packages/stack/src/artifact-pins.json";
 
 const SLIM_IMAGE_PREFIX = `${SOURCE_REGISTRY}/`;
 
@@ -425,7 +425,7 @@ function stringField(record: Record<string, unknown> | undefined, key: string): 
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-/** Validates a normalized `upstreamImage` before it's ever written to `Artifacts.ts`. */
+/** Validates a normalized `upstreamImage` before it's ever written to the catalog. */
 function validateUpstreamImage(image: string, context: string): string {
   if (!UPSTREAM_IMAGE_PATTERN.test(image)) {
     throw new InvalidPayloadError(
@@ -508,166 +508,55 @@ async function resolveUpstreamImage(
   return validateUpstreamImage([...values][0] as string, `${service}-${releaseVersion}`);
 }
 
-/**
- * Serializes a resolved pin into the object literal `Artifacts.ts` embeds, in catalog order.
- * Every string field goes through `JSON.stringify`, not manual `"${…}"` interpolation — this
- * text is written straight into TypeScript source that later gets imported, so an unescaped
- * quote or template expression in any field (release metadata included) would inject code.
- */
-function serializePin(pin: CatalogPin): string {
-  const natives = NATIVE_TARGETS.map((target) => {
-    const native = pin.natives[target];
-    return `${JSON.stringify(target)}: { archive: ${JSON.stringify(native.archive)}, manifest: ${JSON.stringify(native.manifest)} }`;
-  }).join(", ");
-  return `{ upstreamVersion: ${JSON.stringify(pin.upstreamVersion)}, revision: ${pin.revision}, image: ${JSON.stringify(pin.image)}, upstreamImage: ${JSON.stringify(pin.upstreamImage)}, natives: { ${natives} } }`;
-}
-
-interface PinSpan {
-  readonly start: number;
-  readonly end: number;
-  readonly version: string;
-  /**
-   * Span of an additional (release-line-keyed) pin's own string key, content only (no quotes).
-   * Absent for the default pin, which carries no separate key to keep in sync.
-   */
-  readonly key?: { readonly start: number; readonly end: number };
-}
-
-/**
- * Index right after the matching close-bracket for the open-bracket character at `openIndex`
- * (which must itself be `open`). Skips string contents, so a formatter's line-wrapping, trailing
- * commas, or reordered properties never confuse the boundary — only bracket balance matters.
- */
-function scanBalanced(source: string, openIndex: number, open: string, close: string): number {
-  let depth = 0;
-  let index = openIndex;
-  for (; index < source.length; index++) {
-    const ch = source[index];
-    if (ch === '"' || ch === "'" || ch === "`") {
-      const quote = ch;
-      index++;
-      while (index < source.length && source[index] !== quote) {
-        if (source[index] === "\\") index++;
-        index++;
-      }
-      continue;
-    }
-    if (ch === open) depth++;
-    else if (ch === close) {
-      depth--;
-      if (depth === 0) return index + 1;
-    }
-  }
-  throw new InvalidPayloadError(`unterminated '${open}' while parsing ${CATALOG_PATH}`);
-}
-
-/** Loosely finds `upstreamVersion` anywhere inside a resolved pin literal's text. */
-const PIN_UPSTREAM_VERSION = /upstreamVersion:\s*"([^"]+)"/;
-/** Loosely finds `revision` anywhere inside a resolved pin literal's text. */
-const PIN_REVISION = /revision:\s*(\d+)/;
-
-/**
- * Matches a resolved `ArtifactPin` object literal that starts at `index`. The span is found
- * by bracket balance, then the version is pulled out with a loose field search — so a formatter's
- * whitespace, line breaks, trailing commas, or property order never break matching, only the
- * literal shape itself would.
- */
-function matchPinAt(source: string, index: number): PinSpan | undefined {
-  if (source[index] === "{") {
-    const end = scanBalanced(source, index, "{", "}");
-    const version = PIN_UPSTREAM_VERSION.exec(source.slice(index, end))?.[1];
-    return version === undefined ? undefined : { start: index, end, version };
-  }
-  return undefined;
-}
-
 interface ServicePins {
-  readonly defaultPin: PinSpan;
-  readonly additional: ReadonlyArray<PinSpan>;
+  readonly default: CatalogPin;
+  readonly additional: ReadonlyArray<CatalogPin>;
 }
 
-/**
- * Finds every pin expression `service` carries in `source`: the `definition("<service>", <pin>,
- * ...)` default pin, plus any additional (release-line-keyed) pins in its trailing object
- * argument. Both `selectEntry` and `planSlimUpdates` build on this single traversal.
- */
-function collectServicePins(source: string, service: string): ServicePins | undefined {
-  const prefix = new RegExp(`definition\\(\\s*"${escapeRegExp(service)}"\\s*,\\s*`);
-  const prefixMatch = prefix.exec(source);
-  if (prefixMatch === null) return undefined;
-  const pinIndex = prefixMatch.index + prefixMatch[0].length;
-  const defaultPin = matchPinAt(source, pinIndex);
-  if (defaultPin === undefined) return undefined;
+type Catalog = Readonly<Record<string, ServicePins>>;
 
-  const openParenIndex = prefixMatch.index + prefixMatch[0].indexOf("(");
-  const callEnd = scanBalanced(source, openParenIndex, "(", ")");
+const parseCatalog = (source: string): Catalog => JSON.parse(source) as Catalog;
 
-  const additional: PinSpan[] = [];
-  const keyPattern = /"([^"]+)"\s*:\s*/g;
-  keyPattern.lastIndex = defaultPin.end;
-  for (
-    let keyMatch = keyPattern.exec(source);
-    keyMatch !== null;
-    keyMatch = keyPattern.exec(source)
-  ) {
-    if (keyMatch.index >= callEnd) break;
-    const valueStart = keyMatch.index + keyMatch[0].length;
-    const pin = matchPinAt(source, valueStart);
-    if (pin === undefined) {
-      keyPattern.lastIndex = valueStart;
-      continue;
-    }
-    const keyText = keyMatch[1] ?? "";
-    const keyStart = keyMatch.index + keyMatch[0].indexOf(keyText);
-    additional.push({ ...pin, key: { start: keyStart, end: keyStart + keyText.length } });
-    keyPattern.lastIndex = pin.end;
-  }
+const servicePins = (catalog: Catalog, service: string): ServicePins | undefined =>
+  Object.hasOwn(catalog, service) ? catalog[service] : undefined;
 
-  return { defaultPin, additional };
-}
+/** The catalog with `service`'s pins replaced, as the formatted text its file holds. */
+const renderCatalog = (catalog: Catalog, service: string, pins: ServicePins): string =>
+  `${JSON.stringify({ ...catalog, [service]: pins }, null, 2)}\n`;
 
 type SelectedEntry =
-  | { readonly kind: "default" | "additional"; readonly version: string; readonly span: PinSpan }
-  /** An addable line with no pin yet; its pin is inserted after the last additional pin. */
-  | { readonly kind: "new-line"; readonly version: string; readonly insertAt: number }
-  | { readonly kind: "unmodelled-service" }
+  | { readonly kind: "default"; readonly pin: CatalogPin }
+  | { readonly kind: "additional"; readonly pin: CatalogPin; readonly index: number }
+  /** An addable line with no pin yet. */
+  | { readonly kind: "new-line" }
   | { readonly kind: "unmodelled-release-line"; readonly known: ReadonlyArray<string> };
 
 /**
- * Locates `service`'s pin expression in `source`: the `definition("<service>", <pin>, ...)`
- * default pin, and, when `version` is given, whichever pin (default or additional) sits on its
- * release line, or where an addable line's first pin goes. With no `version`, returns the default
- * pin unconditionally.
+ * The pin `version` belongs to: whichever pin (default or additional) sits on its release line, or
+ * `new-line` for an addable line's first pin. With no `version`, the default pin.
  */
-function selectEntry(source: string, service: string, version: string | undefined): SelectedEntry {
-  const pins = collectServicePins(source, service);
-  if (pins === undefined) return { kind: "unmodelled-service" };
-  const { defaultPin, additional } = pins;
-
-  if (version === undefined) {
-    return { kind: "default", version: defaultPin.version, span: defaultPin };
-  }
+function selectEntry(
+  pins: ServicePins,
+  service: string,
+  version: string | undefined,
+): SelectedEntry {
+  const { default: defaultPin, additional } = pins;
+  if (version === undefined) return { kind: "default", pin: defaultPin };
 
   const line = releaseLine(service, version);
-  const bumpsDefault =
-    !hasReleaseLines(service, additional) || line === releaseLine(service, defaultPin.version);
-  if (bumpsDefault) {
-    return { kind: "default", version: defaultPin.version, span: defaultPin };
+  const onLine = (pin: CatalogPin) => releaseLine(service, pin.upstreamVersion) === line;
+  if (!hasReleaseLines(service, additional) || onLine(defaultPin)) {
+    return { kind: "default", pin: defaultPin };
   }
-  const sameLine = additional.find((pin) => releaseLine(service, pin.version) === line);
-  if (sameLine !== undefined) {
-    return { kind: "additional", version: sameLine.version, span: sameLine };
-  }
-  const lastAdditional = additional.at(-1);
+  const index = additional.findIndex(onLine);
+  const sameLine = additional[index];
+  if (sameLine !== undefined) return { kind: "additional", pin: sameLine, index };
+
+  const all = [defaultPin, ...additional];
   const carried = (candidate: string) =>
-    [defaultPin, ...additional].some((pin) => releaseLine(service, pin.version) === candidate);
-  if (lastAdditional !== undefined && isAddableLine(service, line, carried)) {
-    return { kind: "new-line", version, insertAt: lastAdditional.end };
-  }
-  return {
-    kind: "unmodelled-release-line",
-    known: [defaultPin.version, ...additional.map((pin) => pin.version)],
-  };
+    all.some((pin) => releaseLine(service, pin.upstreamVersion) === candidate);
+  if (additional.length > 0 && isAddableLine(service, line, carried)) return { kind: "new-line" };
+  return { kind: "unmodelled-release-line", known: all.map((pin) => pin.upstreamVersion) };
 }
 
 /** The `{service, upstream_version, revision, release_version}` payload a `slim-release-published` dispatch carries. */
@@ -729,32 +618,9 @@ export function validateSlimReleasePublishedPayload(input: {
 
 const normalizeText = (text: string): string => text.replace(/\s+/g, " ").trim();
 
-/**
- * Writes `pin` over `entry`'s span in `source`, or leaves it unchanged when it already matches.
- * An additional (release-line-keyed) pin also gets its own string key rewritten to `pin`'s
- * `upstreamVersion` when it moves to a different upstream version, so the key an additional pin
- * is looked up by never drifts from the `upstreamVersion` its resolved pin literal carries.
- */
-function writePin(
-  source: string,
-  entry: Extract<SelectedEntry, { kind: "default" | "additional" }>,
-  pin: CatalogPin,
-): { readonly source: string; readonly changed: boolean } {
-  const desired = serializePin(pin);
-  const current = source.slice(entry.span.start, entry.span.end);
-  let next = source;
-  let changed = false;
-  if (normalizeText(current) !== normalizeText(desired)) {
-    next = next.slice(0, entry.span.start) + desired + next.slice(entry.span.end);
-    changed = true;
-  }
-  const key = entry.span.key;
-  if (key !== undefined && source.slice(key.start, key.end) !== pin.upstreamVersion) {
-    next = next.slice(0, key.start) + pin.upstreamVersion + next.slice(key.end);
-    changed = true;
-  }
-  return { source: next, changed };
-}
+/** Property order in both pins follows `CatalogPin`, so equal pins serialize identically. */
+const samePin = (left: CatalogPin, right: CatalogPin): boolean =>
+  JSON.stringify(left) === JSON.stringify(right);
 
 /**
  * One hotfix, upgrade, or line addition a `slim-release-published` run should apply, on one of
@@ -853,7 +719,7 @@ export function planSlimUpdates(
   releaseTags: ReadonlyArray<string>,
 ): PlanSlimUpdatesResult {
   const warnings: string[] = [];
-  const pins = collectServicePins(catalog, service);
+  const pins = servicePins(parseCatalog(catalog), service);
   if (pins === undefined) {
     warnings.push(
       workflowCommand(
@@ -864,22 +730,14 @@ export function planSlimUpdates(
     return { updates: [], warnings };
   }
 
-  const allPins = [pins.defaultPin, ...pins.additional];
   const hasLines = hasReleaseLines(service, pins.additional);
   const compareOnLine = (a: string, b: string) =>
     compareVersions(withoutVariant(service, a), withoutVariant(service, b));
 
   const pinnedByLine = new Map<string, { readonly upstream: string; readonly revision: number }>();
-  for (const span of allPins) {
-    const line = hasLines ? releaseLine(service, span.version) : SINGLE_LINE_KEY;
-    const text = catalog.slice(span.start, span.end);
-    const revisionMatch = PIN_REVISION.exec(text);
-    if (revisionMatch === null) {
-      throw new InvalidPayloadError(
-        `${CATALOG_PATH} has no revision for ${service} ${span.version}; a committed catalog always pins a resolved revision.`,
-      );
-    }
-    pinnedByLine.set(line, { upstream: span.version, revision: Number(revisionMatch[1]) });
+  for (const pin of [pins.default, ...pins.additional]) {
+    const line = hasLines ? releaseLine(service, pin.upstreamVersion) : SINGLE_LINE_KEY;
+    pinnedByLine.set(line, { upstream: pin.upstreamVersion, revision: pin.revision });
   }
   const carried = (line: string) => pinnedByLine.has(line);
 
@@ -898,7 +756,6 @@ export function planSlimUpdates(
     let line: string;
     if (hasLines) {
       line = releaseLine(service, upstream);
-      // `selectEntry` inserts a new line after the last additional pin, so it needs one.
       const addable = pins.additional.length > 0 && isAddableLine(service, line, carried);
       if (!carried(line) && !addable) {
         warnings.push(
@@ -1124,7 +981,7 @@ async function waitForUpstreamImage(
  * required to already be committed — never "highest at apply time"), or to the highest committed
  * revision of `upstream` (or, when both are omitted, of the entry's currently pinned upstream
  * version). `upstream` and `release` are mutually exclusive. Pure aside from `io`: callers own
- * reading and writing `Artifacts.ts`.
+ * reading and writing the catalog file.
  */
 export async function refreshCatalogPin(input: {
   readonly catalog: string;
@@ -1151,16 +1008,19 @@ export async function refreshCatalogPin(input: {
     requiredRevision = Number(match[2]);
   }
 
-  const entry = selectEntry(input.catalog, input.service, upstream);
-  if (entry.kind === "unmodelled-service") {
+  const catalog = parseCatalog(input.catalog);
+  const pins = servicePins(catalog, input.service);
+  if (pins === undefined) {
     throw new InvalidPayloadError(`${CATALOG_PATH} has no slim entry for ${input.service}.`);
   }
+  const entry = selectEntry(pins, input.service, upstream);
   if (entry.kind === "unmodelled-release-line") {
     throw new InvalidPayloadError(
       `${input.service} ${upstream ?? ""} is not on a release line ${CATALOG_PATH} carries (${entry.known.join(", ")}).`,
     );
   }
-  const resolvedUpstream = upstream ?? entry.version;
+  const pinned = entry.kind === "new-line" ? undefined : entry.pin;
+  const resolvedUpstream = upstream ?? pins.default.upstreamVersion;
   const resolution = await resolveRevisionPin(
     input.service,
     resolvedUpstream,
@@ -1176,33 +1036,29 @@ export async function refreshCatalogPin(input: {
     resolvedUpstream,
     input.io,
   );
-  const pin: CatalogPin = { ...resolution.pin, upstreamImage };
-  if (entry.kind === "new-line") {
-    await waitForUpstreamImage(input.service, upstreamImage, input.io);
-    return {
-      source:
-        input.catalog.slice(0, entry.insertAt) +
-        `, ${JSON.stringify(pin.upstreamVersion)}: ${serializePin(pin)}` +
-        input.catalog.slice(entry.insertAt),
-      update: {
-        service: input.service,
-        version: resolvedUpstream,
-        revision: resolution.pin.revision,
-        target: "additional",
-      },
-    };
-  }
-  const written = writePin(input.catalog, entry, pin);
-  if (!written.changed) return { source: input.catalog };
+  const { natives, ...identity } = resolution.pin;
+  const pin: CatalogPin = { ...identity, upstreamImage, natives };
+  if (pinned !== undefined && samePin(pinned, pin)) return { source: input.catalog };
   await waitForUpstreamImage(input.service, upstreamImage, input.io);
+
+  const next: ServicePins =
+    entry.kind === "default"
+      ? { ...pins, default: pin }
+      : {
+          ...pins,
+          additional:
+            entry.kind === "additional"
+              ? pins.additional.with(entry.index, pin)
+              : [...pins.additional, pin],
+        };
   return {
-    source: written.source,
+    source: renderCatalog(catalog, input.service, next),
     update: {
       service: input.service,
       version: resolvedUpstream,
-      revision: resolution.pin.revision,
-      previousVersion: entry.version,
-      target: entry.kind,
+      revision: pin.revision,
+      ...(pinned === undefined ? {} : { previousVersion: pinned.upstreamVersion }),
+      target: entry.kind === "default" ? "default" : "additional",
     },
   };
 }

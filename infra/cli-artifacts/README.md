@@ -29,7 +29,7 @@ rewriting.
 
 This bucket, like GHCR and ECR, is a byte mirror only — it is never a checksum authority. The
 CLI does not fetch `SHA256SUMS` (from here or from GitHub) at runtime: it pins each target's
-archive and manifest sha256 directly in `packages/stack/src/Artifacts.ts`, written by
+archive and manifest sha256 directly in `packages/stack/src/artifact-pins.json`, written by
 `.github/scripts/sync-artifacts-catalog.ts` after that script has already verified this bucket's
 copy against the release's committed `SHA256SUMS` (see
 [ADR 0026](../../docs/adr/0026-slim-artifact-mirrors.md)). A stale object here fails that sync,

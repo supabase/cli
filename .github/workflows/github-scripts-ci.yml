@@ -9,10 +9,11 @@ on:
   pull_request:
     paths:
       - ".github/scripts/**"
-      - "apps/cli/src/shared/services/Dockerfile"
+      - "apps/cli/src/shared/services/Dockerfile*"
       - "apps/cli/src/shared/services/parse-dockerfile-service-images.ts"
       - "apps/cli/src/shared/services/slim-images.ts"
       - "packages/stack/src/Artifacts.ts"
+      - "packages/stack/src/artifact-pins.json"
       - ".github/workflows/ai-review.yml"
       - ".github/workflows/bot-pr-auto-merge.yml"
       - ".github/workflows/fast-forward.yml"
