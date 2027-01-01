@@ -1,7 +1,7 @@
 import type { Scenario, ScenarioCase } from "./scenario.ts";
 
 const config = {
-  "supabase/config.toml": 'project_id = "compat-schema"\n[db]\nshadow_port = 57438\n',
+  "supabase/config.toml": 'project_id = "compat-schema"\n[db]\nshadow_port = 25438\n',
 };
 const history = {
   seed: "CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations(version text primary key); CREATE TABLE public.example(id integer);",
