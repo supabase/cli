@@ -494,6 +494,78 @@ describe("init", () => {
     });
   });
 
+  it.effect("creates the project in SUPABASE_WORKDIR when --workdir is not set", () => {
+    const tempDir = tempRoot.current;
+
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { layer } = setup(tempDir, { env: { SUPABASE_WORKDIR: "backend" } });
+
+      yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(Effect.provide(layer));
+
+      const content = yield* readTextFile(tempDir, "backend", "supabase", "config.jsonc");
+      expect(content).toContain('"major_version": 17');
+      expect(yield* fs.exists(path.join(tempDir, "supabase"))).toBe(false);
+    }).pipe(Effect.provide(Platform.layer));
+  });
+
+  it.effect("prefers --workdir over SUPABASE_WORKDIR", () => {
+    const tempDir = tempRoot.current;
+
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { layer } = setup(tempDir, {
+        workdir: Option.some("from-flag"),
+        env: { SUPABASE_WORKDIR: "from-env" },
+      });
+
+      yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(Effect.provide(layer));
+
+      expect(yield* fs.exists(path.join(tempDir, "from-flag", "supabase", "config.jsonc"))).toBe(
+        true,
+      );
+      expect(yield* fs.exists(path.join(tempDir, "from-env"))).toBe(false);
+    }).pipe(Effect.provide(Platform.layer));
+  });
+
+  it.effect("ignores an empty SUPABASE_WORKDIR and creates the project in cwd", () => {
+    const tempDir = tempRoot.current;
+
+    return Effect.gen(function* () {
+      const { layer } = setup(tempDir, { env: { SUPABASE_WORKDIR: "" } });
+
+      yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(Effect.provide(layer));
+
+      const content = yield* readTextFile(tempDir, "supabase", "config.jsonc");
+      expect(content).toContain('"major_version": 17');
+    });
+  });
+
+  it.effect("--force with SUPABASE_WORKDIR leaves the cwd project untouched", () => {
+    const tempDir = tempRoot.current;
+
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const rootConfig = path.join(tempDir, "supabase", "config.toml");
+      yield* fs.makeDirectory(path.join(tempDir, "supabase"), { recursive: true });
+      yield* fs.writeFileString(rootConfig, 'project_id = "root"\n');
+      const { layer } = setup(tempDir, { env: { SUPABASE_WORKDIR: "services/api" } });
+
+      yield* init({ ...BASE_INIT_FLAGS, interactive: false, force: true }).pipe(
+        Effect.provide(layer),
+      );
+
+      expect(yield* fs.readFileString(rootConfig)).toBe('project_id = "root"\n');
+      expect(yield* fs.exists(path.join(tempDir, "supabase", "config.jsonc"))).toBe(false);
+      expect(
+        yield* fs.exists(path.join(tempDir, "services", "api", "supabase", "config.jsonc")),
+      ).toBe(true);
+    }).pipe(Effect.provide(Platform.layer));
+  });
+
   const BASE_INIT_FLAGS = {
     useOrioledb: false,
     force: false,

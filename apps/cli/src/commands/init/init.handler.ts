@@ -1,4 +1,4 @@
-import { Effect, Option, Path } from "effect";
+import { Config, Effect, Option, Path } from "effect";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { initProject, resolveInitMigrationChecks } from "../../shared/init/project-init.ts";
 import { Output } from "../../shared/output/output.service.ts";
@@ -12,7 +12,14 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
   const output = yield* Output;
   const path = yield* Path.Path;
   const runtimeInfo = yield* RuntimeInfo;
-  const workdir = yield* WorkdirFlag;
+  const workdirFlag = yield* WorkdirFlag;
+  // `--workdir` wins over `SUPABASE_WORKDIR`, matching `resolveWorkdir`. Unlike other commands,
+  // init never falls back to an ancestor project: with neither set it creates the project in cwd.
+  const workdirEnv = yield* Config.option(Config.String("SUPABASE_WORKDIR")).pipe(Effect.orDie);
+  const workdir = Option.orElse(
+    Option.filter(workdirFlag, (value) => value.length > 0),
+    () => Option.filter(workdirEnv, (value) => value.length > 0),
+  );
 
   const experimentalStack = yield* resolveExperimentalFeature({
     feature: "stack",
