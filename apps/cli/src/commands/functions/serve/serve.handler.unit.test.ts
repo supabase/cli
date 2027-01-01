@@ -11,6 +11,7 @@ function baseFlags(): FunctionsServeFlags {
     noVerifyJwt: Option.none(),
     envFile: Option.none(),
     importMap: Option.none(),
+    noWatch: false,
     inspect: false,
     inspectMode: Option.none(),
     inspectMain: false,

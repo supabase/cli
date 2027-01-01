@@ -49,6 +49,10 @@ const config = {
     Flag.withDescription("Path to import map file."),
     Flag.optional,
   ),
+  noWatch: Flag.Boolean("no-watch").pipe(
+    Flag.withDescription("Do not check Function files for changes while serving."),
+    Flag.withDefault(false),
+  ),
   inspect: Flag.Boolean("inspect").pipe(
     withFlagSearchHints({
       intents: [
@@ -110,6 +114,7 @@ export const functionsServeCommand = Command.make("serve", commandConfig).pipe(
       "no-verify-jwt",
       "env-file",
       "import-map",
+      "no-watch",
       "inspect",
       "inspect-mode",
       "inspect-main",

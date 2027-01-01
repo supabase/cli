@@ -222,7 +222,8 @@ const session = Effect.fn("functions.serve.session")(function* (flags: Functions
     const before = yield* existing.status;
     if (before.config.service !== "functions")
       return yield* invalidConfig("Invalid saved Functions configuration.");
-    const saved = before.config.config;
+    /* Only a killed `serve --no-watch` leaves `watch` saved; dropping it turns the check back on. */
+    const { watch: leftWatch, ...saved } = before.config.config;
     /* Fresh config functions replace saved ones, so a serve that never restored cannot leave stale
        per-function env behind. Debug follows this command's own flag, not the one `start` saved. */
     const { functions: _savedFunctions, debug: _savedDebug, ...savedSettings } = saved;
@@ -234,9 +235,10 @@ const session = Effect.fn("functions.serve.session")(function* (flags: Functions
         functions: source.config.functions,
       })),
       ...(Option.isSome(flags.noVerifyJwt) ? { verifyJwt: !flags.noVerifyJwt.value } : {}),
+      ...(flags.noWatch ? { watch: false } : {}),
       ...(debug ? { debug: true } : {}),
     };
-    const changed = !Equal.equals(saved, desired);
+    const changed = leftWatch !== undefined || !Equal.equals(saved, desired);
     yield* Effect.annotateCurrentSpan({
       "functions.instance": "existing",
       "config.changed": changed,
@@ -333,6 +335,7 @@ const session = Effect.fn("functions.serve.session")(function* (flags: Functions
       databaseUrl,
       ...(yield* serveEnv(workdir, envFile, config.source, source.config)),
       ...(Option.isSome(flags.noVerifyJwt) ? { verifyJwt: !flags.noVerifyJwt.value } : {}),
+      ...(flags.noWatch ? { watch: false } : {}),
       ...(debug ? { debug: true } : {}),
     },
     endpoints: { ...source.endpoints, http: { port } },

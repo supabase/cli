@@ -203,6 +203,7 @@ function baseFlags(overrides: Partial<FunctionsServeFlags> = {}): FunctionsServe
     noVerifyJwt: Option.none(),
     envFile: Option.none(),
     importMap: Option.none(),
+    noWatch: false,
     inspect: false,
     inspectMode: Option.none(),
     inspectMain: false,
@@ -2106,6 +2107,20 @@ describe("functions serve integration", () => {
     ]);
     yield* Fiber.join(fiber).pipe(Effect.flip);
   });
+
+  it.live("watches no files with --no-watch", () =>
+    Effect.gen(function* () {
+      deployMockState.runHandler = dockerRestartHandler;
+      yield* writeCliConfig('project_id = "test-project"\n');
+      yield* writeFunctionFile("hello", "index.ts", 'Deno.serve(() => new Response("hello"))\n');
+      const fileWatcher = mockFileWatcher();
+      yield* functionsServe(baseFlags({ noWatch: true })).pipe(
+        Effect.provide(setupServe({ fileWatcher }).layer),
+        Effect.flip,
+      );
+      expect(fileWatcher.watchCalls).toEqual([]);
+    }).pipe(Effect.provide(Platform.layer)),
+  );
 
   it.live("re-reads the project .env on each restart", () =>
     Effect.gen(function* () {

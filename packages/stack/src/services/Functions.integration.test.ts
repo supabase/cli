@@ -944,7 +944,7 @@ it.effect("passes POSIX project paths to a docker Functions container from a Win
   ),
 );
 
-it.effect("passes the API host port and debug mode to the docker Functions runtime", () =>
+it.effect("passes the API host port, watch and debug mode to the docker Functions runtime", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const launched = yield* Ref.make<Parameters<ContainerRuntime["launch"]>[0] | undefined>(
@@ -993,6 +993,7 @@ it.effect("passes the API host port and debug mode to the docker Functions runti
                 functionsRoot: "/project/supabase/functions",
                 apiUrl,
                 ...(hostApiUrl === undefined ? {} : { hostApiUrl }),
+                watch: false,
                 debug: true,
                 env: { PLAIN: "plain" },
               },
@@ -1007,6 +1008,7 @@ it.effect("passes the API host port and debug mode to the docker Functions runti
       const spec = yield* capture("http://host.supabase.internal:61121");
       expect(spec?.env.SUPABASE_INTERNAL_HOST_PORT).toBe("61121");
       expect(spec?.env).not.toHaveProperty("SUPABASE_INTERNAL_HOST_URL");
+      expect(spec?.env.SUPABASE_INTERNAL_WATCH).toBe("false");
       expect(spec?.env.SUPABASE_INTERNAL_DEBUG).toBe("true");
       expect(spec?.args).toContain("--verbose");
       expect(spec?.env.PLAIN).toBe("plain");

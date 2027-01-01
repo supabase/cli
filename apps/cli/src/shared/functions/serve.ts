@@ -163,6 +163,7 @@ export interface FunctionsServeFlags {
   readonly noVerifyJwt: Option.Option<boolean>;
   readonly envFile: Option.Option<string>;
   readonly importMap: Option.Option<string>;
+  readonly noWatch: boolean;
   readonly inspect: boolean;
   readonly inspectMode: Option.Option<FunctionsServeInspectMode>;
   readonly inspectMain: boolean;
@@ -1970,7 +1971,7 @@ export const serveFunctions = Effect.fn("functions.serve")(function* (
               Effect.raceFirst(
                 Effect.raceFirst(
                   Deferred.await(shutdownRequested).pipe(Effect.as(ServeSessionOutcome.Shutdown())),
-                  waitForRestartSignal(started.watchSpecs).pipe(
+                  waitForRestartSignal(flags.noWatch ? [] : started.watchSpecs).pipe(
                     Effect.as(ServeSessionOutcome.Restart()),
                   ),
                 ),

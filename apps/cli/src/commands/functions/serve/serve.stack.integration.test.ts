@@ -112,6 +112,7 @@ const flags = (overrides: Partial<Parameters<typeof functionsServeStack>[0]> = {
   noVerifyJwt: Option.none<boolean>(),
   envFile: Option.none<string>(),
   importMap: Option.none<string>(),
+  noWatch: false,
   inspect: false,
   inspectMode: Option.none<"run" | "brk" | "wait">(),
   inspectMain: false,
@@ -599,11 +600,11 @@ describe("experimental Stack Functions serve", () => {
       const file = `${root}/override.env`;
       yield* fs.writeFileString(file, 'SHARED=override\nMULTI="first\nsecond"\n');
       const state = yield* fixture({ standaloneProjectRoot: root });
-      const run = yield* functionsServeStack(flags({ envFile: Option.some(file) })).pipe(
-        Effect.provide(state.layer),
-        Effect.forkChild({ startImmediately: true }),
-      );
+      const run = yield* functionsServeStack(
+        flags({ envFile: Option.some(file), noWatch: true }),
+      ).pipe(Effect.provide(state.layer), Effect.forkChild({ startImmediately: true }));
       yield* Deferred.await(state.started);
+      expect(state.createdFunctions?.config.watch).toBe(false);
       expect(state.createdFunctions?.config.env).toEqual({
         SHARED: "override",
         SECRET_ONLY: "secret",
@@ -1281,6 +1282,40 @@ describe("experimental Stack Functions serve", () => {
       yield* Fiber.join(run);
       expect(state.currentFunctions).toEqual({ ...functionsConfig(), debug: true });
     }),
+  );
+
+  it.live("restarts composed Functions unwatched for --no-watch and restores them on SIGINT", () =>
+    Effect.gen(function* () {
+      const state = yield* fixture();
+      const run = yield* functionsServeStack(flags({ noWatch: true })).pipe(
+        Effect.provide(state.layer),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(state.started);
+      expect(state.currentFunctions.watch).toBe(false);
+      yield* Deferred.succeed(state.signal, undefined);
+      yield* Fiber.join(run);
+      expect(state.currentFunctions).toEqual(functionsConfig());
+    }),
+  );
+
+  it.live.each([{ noWatch: true }, { noWatch: false }])(
+    "restarts and heals what a killed --no-watch serve left behind for %o",
+    ({ noWatch }) =>
+      Effect.gen(function* () {
+        const left = { env: {}, functions: {} };
+        const state = yield* fixture({ savedFunctions: { ...left, watch: false } });
+        const run = yield* functionsServeStack(flags({ noWatch })).pipe(
+          Effect.provide(state.layer),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(state.started);
+        expect(state.currentFunctions.watch).toBe(noWatch ? false : undefined);
+        expect(state.restartCount).toBe(1);
+        yield* Deferred.succeed(state.signal, undefined);
+        yield* Fiber.join(run);
+        expect(state.currentFunctions).toEqual({ ...functionsConfig(), ...left });
+      }),
   );
 
   it.live("rejects unsupported flags before reading or mutating the stack", () =>

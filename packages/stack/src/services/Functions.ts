@@ -48,6 +48,8 @@ export const Config = Schema.Struct({
   secretKey: Schema.optionalKey(Schema.String),
   policy: Schema.optionalKey(Schema.String),
   verifyJwt: Schema.optionalKey(Schema.Boolean),
+  /** `false` keeps warm workers without checking the source for edits. */
+  watch: Schema.optionalKey(Schema.Boolean),
   inspector: Schema.optionalKey(Schema.Boolean),
   debug: Schema.optionalKey(Schema.Boolean),
 });
@@ -197,6 +199,7 @@ export const makeSpec = (
         ...(creation.config.hostApiUrl === undefined
           ? {}
           : { SUPABASE_INTERNAL_HOST_URL: creation.config.hostApiUrl }),
+        ...(creation.config.watch === false ? { SUPABASE_INTERNAL_WATCH: "false" } : {}),
         ...(creation.config.debug === true ? { SUPABASE_INTERNAL_DEBUG: "true" } : {}),
         ...(creation.config.databaseUrl === undefined
           ? {}

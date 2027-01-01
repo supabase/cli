@@ -139,6 +139,7 @@ describe("native hidden flags", () => {
       "no-verify-jwt",
       "env-file",
       "import-map",
+      "no-watch",
       "inspect",
       "inspect-mode",
       "inspect-main",

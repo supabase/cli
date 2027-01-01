@@ -341,6 +341,10 @@
         {
           "name": "no-verify-jwt",
           "description": "Disable JWT verification for the Function."
+        },
+        {
+          "name": "no-watch",
+          "description": "Do not check Function files for changes while serving."
         }
       ],
       "target": "local-only",

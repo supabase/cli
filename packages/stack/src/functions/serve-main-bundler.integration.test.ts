@@ -751,6 +751,21 @@ describe("stack-owned functions bootstrap worker reuse", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("keeps one worker across edits without reading the source when the watch is off", () =>
+    Effect.gen(function* () {
+      const { invoke, created, edit } = yield* serve(
+        { SUPABASE_INTERNAL_WATCH: "false" },
+        { unreadable: true },
+      );
+      yield* invoke;
+      yield* edit;
+      yield* invoke;
+      expect(created.map((options) => options.forceCreate)).toEqual([false, false]);
+      expect(created[0]?.poolKey).toBe("/functions/hello#unwatched");
+      expect(created[1]?.poolKey).toBe(created[0]?.poolKey);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("sets no pool key under oneshot, where a worker serves one request", () =>
     Effect.gen(function* () {
       const { invoke, created } = yield* serve({ EDGE_RUNTIME_POLICY: "oneshot" });

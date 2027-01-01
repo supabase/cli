@@ -97,6 +97,7 @@ const bootstrapConfig = Effect.runSync(
       secretKey: yield* read(Config.String("SUPABASE_INTERNAL_SECRET_KEY")),
       functionsConfig: yield* read(Config.String("SUPABASE_INTERNAL_FUNCTIONS_CONFIG")),
       debug: yield* read(Config.String("SUPABASE_INTERNAL_DEBUG")),
+      watch: yield* read(Config.String("SUPABASE_INTERNAL_WATCH")),
       jwks: yield* read(Config.String("SUPABASE_JWKS")),
       policy: yield* read(Config.String("EDGE_RUNTIME_POLICY")),
     };
@@ -401,14 +402,17 @@ const workerServicePath = createWorkerServicePathResolver(() =>
 
 /* `oneshot` retires a worker after one request; every other policy reuses it until the source changes. */
 const REUSES_WORKERS = valueOr(bootstrapConfig.policy, "per_worker") !== "oneshot";
+const WATCHES_SOURCE = valueOr(bootstrapConfig.watch, "true") !== "false";
 /* Walked per request, so a request sent after an edit never reaches a worker built before it. */
 const currentSourceVersion = (config: FunctionConfig) =>
-  sourceTreeVersion({
-    root: FUNCTIONS_ROOT,
-    filesRoot: valueOr(bootstrapConfig.filesRoot, FUNCTIONS_ROOT),
-    config,
-    fs: denoFileSystem,
-  });
+  WATCHES_SOURCE
+    ? sourceTreeVersion({
+        root: FUNCTIONS_ROOT,
+        filesRoot: valueOr(bootstrapConfig.filesRoot, FUNCTIONS_ROOT),
+        config,
+        fs: denoFileSystem,
+      })
+    : Effect.succeed("unwatched");
 
 const shouldUsePackageJsonDiscovery = (config: FunctionConfig): Effect.Effect<boolean> =>
   config.importMapPath

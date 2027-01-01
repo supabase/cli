@@ -286,11 +286,13 @@ waking it when needed. If Functions was excluded, it creates a temporary standal
 instance on the stack's API listener without changing the saved composition. Ctrl-C destroys that
 temporary instance; an existing member remains available. On a running stack, any difference
 between the configuration serve resolves (env files, per-function `.env`, `[functions.<name>]`
-settings, `--env-file`, `--debug`, `--no-verify-jwt`) and the saved one restarts Functions for
-the serving session, and the saved configuration is restored on exit. Edits made while serving
-apply on the next `functions serve`, because the stack backend does not watch files. Ordinary code edits
-are picked up by the next invocation without a runtime restart. Import-map and inspector flags
-are currently unsupported on this backend. Normal exit owns cleanup; forcibly killing the CLI
+settings, `--env-file`, `--debug`, `--no-verify-jwt`, `--no-watch`) and the saved one restarts
+Functions for the serving session, and the saved configuration is restored on exit. Configuration
+and env edits made while serving apply on the next `functions serve`, because the stack backend does
+not watch those files. Code edits are picked up by the next invocation without a runtime restart,
+which checks every file in the functions folder on each request; `--no-watch` skips that check, so
+restart `functions serve` to load code edits. Import-map and inspector flags are currently
+unsupported on this backend. Normal exit owns cleanup; forcibly killing the CLI
 cannot guarantee restoration or removal of its temporary instance. Concurrent override sessions
 for the same Functions instance are unsupported. Cleanup waits for submitted lifecycle operations;
 additional signals do not force it to abandon cleanup. Restoration restores configuration and keeps
