@@ -86,6 +86,15 @@ function setup(opts: SetupOpts = {}) {
         if (request.method === "POST" && request.url.endsWith("/restore")) {
           return jsonResponse(request, restoreStatus, null);
         }
+        if (
+          request.method === "GET" &&
+          request.url === `${API}/v1/projects/${VALID_REF}/branches/main`
+        ) {
+          return jsonResponse(request, 200, {
+            ...branchListing(VALID_REF, "main"),
+            is_default: true,
+          });
+        }
         return jsonResponse(request, 200, null);
       }),
   });
@@ -153,6 +162,16 @@ describe("branches unpause integration", () => {
       yield* runBranchesUnpause({ ...baseFlags, name: Option.some(BRANCH_REF) });
       expect(out.stdoutText).toBe("");
       expect(out.stderrText).toBe(unverifiedTargetBanner() + confirmed);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production in the consent text for the main branch", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* runBranchesUnpause({ ...baseFlags, name: Option.some("main") });
+      expect(out.stderrText).toContain(
+        "Confirmed by --yes: Unpause production (main branch) on project abcdefghijklmnopqrst\n",
+      );
     }).pipe(Effect.provide(layer));
   });
 

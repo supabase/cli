@@ -118,6 +118,15 @@ function apiOptions(opts: SetupOpts): MockCommandPlatformApiOpts {
         if (request.method === "GET" && request.url.includes("/v1/branches/")) {
           return jsonResponse(request, 200, BRANCH_CONFIG);
         }
+        if (
+          request.method === "GET" &&
+          request.url === `${API}/v1/projects/${VALID_REF}/branches/main`
+        ) {
+          return jsonResponse(request, 200, {
+            ...branchListing(VALID_REF, "main"),
+            is_default: true,
+          });
+        }
         return jsonResponse(request, 200, null);
       }),
   };
@@ -171,6 +180,50 @@ describe("branches delete integration", () => {
         `DELETE ${API}/v1/branches/${BRANCH_UUID}`,
       ]);
       assertPermissionDrift({ command: "branches delete", requests: api.requests, exact: true });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production in the consent and result text for the main branch", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* runBranchesDelete({ ...baseFlags, name: Option.some("main") });
+      expect(out.stderrText).toContain(
+        "Confirmed by --yes: Delete production (main branch) on project abcdefghijklmnopqrst\n",
+      );
+      expect(out.stderrText).toContain("Deleted production (main branch): abcdefghijklmnopqrst\n");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production in the JSON result for the main branch", () => {
+    const out = mockOutput({ format: "json" });
+    const layer = buildRuntime({
+      out,
+      api: buildApi({}),
+      cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+    });
+    return Effect.gen(function* () {
+      yield* runBranchesDelete({ ...baseFlags, name: Option.some("main") });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        project_ref: "abcdefghijklmnopqrst",
+        message: "Deleted production (main branch)",
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production when the delete request fails to connect", () => {
+    const layer = buildRuntime({
+      out: mockOutput({ format: "text" }),
+      api: mockCommandPlatformApi({ network: "fail" }),
+      cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+    });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        runBranchesDelete({ ...baseFlags, name: Option.some(VALID_REF) }),
+      );
+      expect(error).toMatchObject({
+        _tag: "BranchesDeleteNetworkError",
+        message: expect.stringContaining("failed to delete production (main branch): "),
+      });
     }).pipe(Effect.provide(layer));
   });
 

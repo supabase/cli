@@ -86,15 +86,15 @@ export const branchesUpdateDeclaration = {
   config,
   output: V1UpdateABranchConfigOutput.mapFields((fields) => ({
     ...fields,
-    message: Schema.Literal("Updated preview branch"),
+    message: Schema.Literals(["Updated preview branch", "Updated production (main branch)"]),
   })),
   handler: branchesUpdate,
   resolveProject: (flags: BranchesUpdateFlags) => resolveProjectTarget(flags, { parent: true }),
   hooks: {
-    onResultReady: (_: BranchResult, { ux }: ResultReadyContext) =>
+    onResultReady: ({ output }: BranchResult, { ux }: ResultReadyContext) =>
       Effect.gen(function* () {
         const flag = Option.getOrUndefined(Option.flatten(yield* Effect.serviceOption(OutputFlag)));
-        yield* ux.writeStderrLine("Updated preview branch:", {
+        yield* ux.writeStderrLine(`${output.message}:`, {
           suppressInMachineMode: legacyBranchEncoder(flag) === undefined,
         });
       }),

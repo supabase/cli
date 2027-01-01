@@ -110,6 +110,18 @@ function apiOptions(opts: SetupOpts): MockCommandPlatformApiOpts {
         if (request.method === "GET" && request.url.includes("/v1/branches/")) {
           return jsonResponse(request, 200, BRANCH_CONFIG);
         }
+        if (
+          request.method === "GET" &&
+          request.url === `${API}/v1/projects/${VALID_REF}/branches/main`
+        ) {
+          return jsonResponse(request, 200, {
+            ...UPDATED,
+            name: "main",
+            project_ref: VALID_REF,
+            parent_project_ref: VALID_REF,
+            is_default: true,
+          });
+        }
         return jsonResponse(request, 200, null);
       }),
   };
@@ -183,6 +195,57 @@ describe("branches update integration", () => {
         activeFlags: { name: true },
         requests: api.requests,
         exact: true,
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production in the consent and result text for the main branch", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* runBranchesUpdate({
+        ...baseFlags,
+        branchId: Option.some("main"),
+        name: Option.some("renamed"),
+      });
+      expect(out.stderrText).toContain(
+        "Confirmed by --yes: Update production (main branch) on project abcdefghijklmnopqrst\n",
+      );
+      expect(out.stderrText).toContain("Updated production (main branch):\n");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production in the JSON result for the main branch", () => {
+    const { layer, out } = setup({ format: "json" });
+    return Effect.gen(function* () {
+      yield* runBranchesUpdate({
+        ...baseFlags,
+        branchId: Option.some("main"),
+        name: Option.some("renamed"),
+      });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        name: "renamed",
+        message: "Updated production (main branch)",
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("names production when the update request fails to connect", () => {
+    const layer = buildRuntime({
+      out: mockOutput({ format: "text" }),
+      api: mockCommandPlatformApi({ network: "fail" }),
+      cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+    });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        runBranchesUpdate({
+          ...baseFlags,
+          branchId: Option.some(VALID_REF),
+          name: Option.some("renamed"),
+        }),
+      );
+      expect(error).toMatchObject({
+        _tag: "BranchesUpdateNetworkError",
+        message: expect.stringContaining("failed to update production (main branch): "),
       });
     }).pipe(Effect.provide(layer));
   });

@@ -7,6 +7,7 @@ import {
   BranchesPauseNetworkError,
   BranchesPauseUnexpectedStatusError,
 } from "../branches.errors.ts";
+import { describeBranchTarget } from "../branches.consent.ts";
 import { promptBranchId } from "../branches.prompt.ts";
 import { resolveBranchProjectRef } from "../branches.resolver.ts";
 import type { BranchesPauseFlags } from "./pause.command.ts";
@@ -28,7 +29,7 @@ export const branchesPause = Effect.fn("branches.pause")(function* (
   const branchInput = yield* promptBranchId(flags.name, ref);
   const branchRef = yield* resolveBranchProjectRef(branchInput, ref);
   yield* ux.requireHostedMutationConsent({
-    action: `Pause preview branch ${branchInput}`,
+    action: `Pause ${describeBranchTarget({ branchInput, branchRef, parentRef: ref })}`,
     details: [`Branch project ref: ${branchRef}`],
   });
   yield* ux

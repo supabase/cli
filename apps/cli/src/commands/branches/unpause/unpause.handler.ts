@@ -7,6 +7,7 @@ import {
   BranchesUnpauseNetworkError,
   BranchesUnpauseUnexpectedStatusError,
 } from "../branches.errors.ts";
+import { describeBranchTarget } from "../branches.consent.ts";
 import { promptBranchId } from "../branches.prompt.ts";
 import { resolveBranchProjectRef } from "../branches.resolver.ts";
 import type { BranchesUnpauseFlags } from "./unpause.command.ts";
@@ -28,7 +29,7 @@ export const branchesUnpause = Effect.fn("branches.unpause")(function* (
   const branchInput = yield* promptBranchId(flags.name, ref);
   const branchRef = yield* resolveBranchProjectRef(branchInput, ref);
   yield* ux.requireHostedMutationConsent({
-    action: `Unpause preview branch ${branchInput}`,
+    action: `Unpause ${describeBranchTarget({ branchInput, branchRef, parentRef: ref })}`,
     details: [`Branch project ref: ${branchRef}`],
   });
   yield* ux

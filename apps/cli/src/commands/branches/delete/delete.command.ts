@@ -32,7 +32,7 @@ const resolveBranchesDeleteProject = (flags: BranchesDeleteFlags) =>
 
 const BranchesDeleteResult = Schema.Struct({
   project_ref: Schema.String,
-  message: Schema.Literal("Deleted preview branch"),
+  message: Schema.Literals(["Deleted preview branch", "Deleted production (main branch)"]),
 });
 
 export const branchesDeleteDeclaration = {

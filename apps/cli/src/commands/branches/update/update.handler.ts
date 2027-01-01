@@ -8,18 +8,20 @@ import {
   BranchesUpdateNetworkError,
   BranchesUpdateUnexpectedStatusError,
 } from "../branches.errors.ts";
+import { branchTargetKind, describeBranchTarget } from "../branches.consent.ts";
 import { promptBranchId } from "../branches.prompt.ts";
 import { resolveBranchProjectRef } from "../branches.resolver.ts";
 import type { BranchesUpdateFlags } from "./update.command.ts";
 
 type UpdatedBranch = typeof V1UpdateABranchConfigOutput.Type;
 
-const mapUpdateError = mapHttpError({
-  networkError: BranchesUpdateNetworkError,
-  statusError: BranchesUpdateUnexpectedStatusError,
-  networkMessage: (cause) => `failed to update preview branch: ${cause}`,
-  statusMessage: (status, body) => `unexpected update branch status ${status}: ${body}`,
-});
+const mapUpdateError = (targetKind: string) =>
+  mapHttpError({
+    networkError: BranchesUpdateNetworkError,
+    statusError: BranchesUpdateUnexpectedStatusError,
+    networkMessage: (cause) => `failed to update ${targetKind}: ${cause}`,
+    statusMessage: (status, body) => `unexpected update branch status ${status}: ${body}`,
+  });
 
 export const branchesUpdate = Effect.fn("branches.update")(function* (
   flags: BranchesUpdateFlags,
@@ -33,7 +35,7 @@ export const branchesUpdate = Effect.fn("branches.update")(function* (
   const branchRef = yield* resolveBranchProjectRef(branchInput, ref);
 
   yield* ux.requireHostedMutationConsent({
-    action: `Update preview branch ${branchInput}`,
+    action: `Update ${describeBranchTarget({ branchInput, branchRef, parentRef: ref })}`,
     details: [
       `Branch project ref: ${branchRef}`,
       ...(Option.isSome(flags.name) ? [`Rename to: ${flags.name.value}`] : []),
@@ -43,6 +45,7 @@ export const branchesUpdate = Effect.fn("branches.update")(function* (
     ],
   });
 
+  const targetKind = branchTargetKind({ branchRef, parentRef: ref });
   const updated: UpdatedBranch = yield* ux
     .task(
       "Updating branch...",
@@ -54,6 +57,6 @@ export const branchesUpdate = Effect.fn("branches.update")(function* (
         ...(Option.isSome(flags.notifyUrl) ? { notify_url: flags.notifyUrl.value } : {}),
       }),
     )
-    .pipe(Effect.catch(mapUpdateError));
-  return { output: { ...updated, message: "Updated preview branch" as const }, hookData: updated };
+    .pipe(Effect.catch(mapUpdateError(targetKind)));
+  return { output: { ...updated, message: `Updated ${targetKind}` as const }, hookData: updated };
 });
