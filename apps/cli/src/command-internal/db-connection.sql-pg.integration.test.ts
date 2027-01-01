@@ -445,6 +445,7 @@ const fakeBatchServer = (
                   C: "42601",
                   M: "syntax error at or near bad",
                   D: "batch detail",
+                  H: "batch hint",
                   P: "10",
                 }),
               );
@@ -912,6 +913,23 @@ describe("dbConnectionLayer extended batches", () => {
           expect(server.sockets.length).toBeGreaterThan(openedBeforeRedial);
         }),
       );
+    }),
+  );
+
+  it.live("keeps the server error fields when a raw query is rejected", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeBatchServer({ failAt: 0 });
+      const error = yield* runWithBatchServer(server, (session) =>
+        session.queryRaw("SELECT bad").pipe(Effect.flip),
+      );
+      expect(error).toMatchObject({
+        _tag: "DbExecError",
+        message: "failed to execute query: error: syntax error at or near bad",
+        code: "42601",
+        detail: "batch detail",
+        position: 10,
+        hint: "batch hint",
+      });
     }),
   );
 

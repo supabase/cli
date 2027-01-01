@@ -61,6 +61,12 @@ type NormalizedCliError = {
   readonly detail?: string;
   readonly suggestion?: string;
   readonly entitlement?: PlanGateEntitlement;
+  /** Postgres SQLSTATE of a rejected SQL statement; `code` is the error's own tag. */
+  readonly sqlState?: string;
+  /** Postgres `Hint` field of a rejected SQL statement. */
+  readonly hint?: string;
+  /** 1-based character index of the error in a rejected SQL statement. */
+  readonly position?: number;
 };
 
 type ErrorRecord = Record<string, unknown>;
@@ -224,12 +230,18 @@ export function normalizeCliError(
     // separator line); `readString` would trim exactly that away.
     const suggestion = readRawString(error, "suggestion");
     const entitlement = readEntitlement(error);
+    const sqlState = readString(error, "sqlState");
+    const hint = readString(error, "hint");
+    const position = error["position"];
     return {
       code,
       message,
       ...(detail && detail !== message ? { detail } : {}),
       ...(suggestion !== undefined && suggestion.length > 0 ? { suggestion } : {}),
       ...(entitlement === undefined ? {} : { entitlement }),
+      ...(sqlState === undefined ? {} : { sqlState }),
+      ...(hint === undefined ? {} : { hint }),
+      ...(typeof position === "number" ? { position } : {}),
     };
   }
 

@@ -102,6 +102,9 @@ interface OutputShape {
     readonly detail?: string;
     readonly suggestion?: string;
     readonly entitlement?: PlanGateEntitlement;
+    readonly sqlState?: string;
+    readonly hint?: string;
+    readonly position?: number;
   }) => Effect.Effect<void>;
   /**
    * Writes a raw chunk to stdout or stderr without framing.

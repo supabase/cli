@@ -17,6 +17,10 @@ import {
   sanitizeErrorBody,
   unexpectedStatusMessage,
 } from "../../../command-internal/http-errors.ts";
+import type {
+  DbConnectError,
+  DbExecError,
+} from "../../../command-internal/db-connection.errors.ts";
 import { DbConnection, type DbSession } from "../../../command-internal/db-connection.service.ts";
 import { AgentFlag, DnsResolverFlag, OutputFlag } from "../../../command-internal/global-flags.ts";
 import {
@@ -77,8 +81,16 @@ const decodeJsonBody = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown)
 const isRowObject = (element: unknown): element is { readonly [key: string]: unknown } | null =>
   element === null || Predicate.isObject(element);
 
-const toExecError = (cause: { readonly message: string }) =>
-  new DbQueryExecError({ message: cause.message });
+const toExecError = (cause: DbExecError | DbConnectError) =>
+  cause._tag === "DbExecError"
+    ? new DbQueryExecError({
+        message: cause.message,
+        sqlState: cause.code,
+        detail: cause.detail,
+        position: cause.position,
+        hint: cause.hint,
+      })
+    : new DbQueryExecError({ message: cause.message });
 
 const READ_ONLY_LOCK_TIMEOUT = "5s";
 

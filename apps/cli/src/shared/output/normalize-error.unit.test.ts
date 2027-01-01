@@ -58,6 +58,24 @@ describe("normalizeCliError", () => {
     });
   });
 
+  test("keeps the server error fields of a rejected SQL statement", () => {
+    const error = {
+      _tag: "ExampleError",
+      message: "query failed",
+      sqlState: "42703",
+      hint: "server hint",
+      position: 8,
+    };
+
+    expect(normalizeCliError(error)).toEqual({
+      code: "ExampleError",
+      message: "query failed",
+      sqlState: "42703",
+      hint: "server hint",
+      position: 8,
+    });
+  });
+
   test("CliConfigParseError keeps its tag as code and names the file and cause in its message", () => {
     const error = new CliConfigParseError({
       path: "supabase/config.toml",
