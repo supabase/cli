@@ -36,8 +36,6 @@ const reportUnattempted = Effect.fnUntraced(function* (skipped: ReadonlyArray<st
     return;
   }
   const output = yield* Output;
-  // A label rather than a sentence, so it reads the same for one name or six
-  // and carries no verb to agree with the count.
   yield* output.raw(`Not attempted: ${skipped.join(", ")}\n`, "stderr");
 });
 
@@ -58,8 +56,7 @@ const reportStillBuilding = Effect.fnUntraced(function* (building: ReadonlyArray
 });
 
 /**
- * `supabase compute push [name...]` — deploys the named compute,
- * or every compute when none are named.
+ * `supabase compute push [name...]` deploys the named compute or every compute when none are named.
  *
  * Deploys run one at a time: each is a server-side container build, and several
  * at once would hammer the alpha's per-project capacity. The first failure
@@ -77,15 +74,10 @@ export const computePush = Effect.fn("compute.push")(function* (
   const path = yield* Path.Path;
   const linkedProjectCache = yield* LinkedProjectCache;
   const telemetryState = yield* TelemetryState;
-
-  // Resolved here, outside the block below, since caching it is one of that
-  // block's own finalizers — everything else that can fail belongs inside so
-  // those failures still flush telemetry.
   const projectRef = yield* resolveProjectTarget(flags);
 
   yield* Effect.gen(function* () {
     const project = yield* loadComputeProject;
-
     const requested =
       flags.names.length > 0
         ? yield* Effect.forEach(flags.names, validateComputeName)
@@ -118,25 +110,16 @@ export const computePush = Effect.fn("compute.push")(function* (
       }
     }
 
-    // Before the first deploy, not after the last one: this payload always
-    // carries a `compute` array, so `-o env` can never encode it, and finding
-    // that out at the end means failing with the remote project already changed.
     yield* rejectComputeEnvOutput();
-
     yield* requireHostedMutationConsent({
       action: `Deploy compute ${names.join(", ")}`,
     });
 
     const machineOutput = yield* computeMachineOutputRequested();
     const deployed: Array<Record<string, unknown>> = [];
-    // Accepted, but not finished: their builds outlive a failure further down
-    // the loop, so the failure path has to name them. See `reportStillBuilding`.
     const stillBuilding: Array<string> = [];
     for (const [index, name] of names.entries()) {
       if (names.length > 1 && !machineOutput && output.format === "text") {
-        // Progress, not an outcome, so this is text-only on both axes:
-        // `machineOutput` tracks `-o` (which leaves `output.format` as `text`),
-        // and `--output-format json` asked for a stream of events instead.
         yield* output.raw(
           `Deploying Compute ${index + 1}/${names.length}: ${aqua(name)}\n`,
           "stderr",
@@ -152,6 +135,7 @@ export const computePush = Effect.fn("compute.push")(function* (
         exposure: flags.exposure,
         secretsScope: flags.secretsScope.pipe(Option.orElse(() => flags.secretsScopeCustom)),
         noWait: flags.noWait,
+        waitForServing: true,
         machineOutput,
         ...(options.pollSchedule === undefined ? {} : { pollSchedule: options.pollSchedule }),
         ...(options.pollRetrySchedule === undefined
@@ -170,8 +154,6 @@ export const computePush = Effect.fn("compute.push")(function* (
       }
     }
 
-    // Only for a run that deployed several: one compute already said so itself,
-    // and repeating it as a summary reads like a second deploy.
     if (names.length > 1 && !machineOutput && output.format === "text") {
       yield* output.raw(
         `Deployed ${names.length} Compute to project ${projectRef}: ${names
@@ -181,9 +163,6 @@ export const computePush = Effect.fn("compute.push")(function* (
     }
 
     const payload = { project_ref: projectRef, compute: deployed };
-
-    // `-o` asks for a machine-readable stdout, so nothing human may be written
-    // to it — `output.success` logs to stdout in text mode.
     if (yield* emitComputeMachineOutput(payload)) {
       return;
     }

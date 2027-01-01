@@ -1,8 +1,8 @@
 import { cliConfigFormatForPath } from "@supabase/config/internal";
-import { Effect, FileSystem, Option, Path, type Schedule } from "effect";
+import { Clock, Effect, FileSystem, Option, Path, type Schedule } from "effect";
 import { Output } from "../output/output.service.ts";
 import { emitSuccessTrailer } from "../cli/success-trailer.ts";
-import { renderComputeDetails } from "./compute-format.ts";
+import { formatWaited, renderComputeDetails } from "./compute-format.ts";
 import { aqua } from "../../command-internal/colors.ts";
 import { type ConfigFileRef, configSetting } from "../../command-internal/config-advice.ts";
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
@@ -34,8 +34,10 @@ import {
 import { computeUrl } from "./compute-url.ts";
 import {
   awaitComputeBuild,
+  awaitComputeServing,
   createComputeUpload,
   deployCompute,
+  isComputeServing,
   parseComputeSecretsScopeToAPIFormat,
   uploadBuildContext,
   type ComputeDeploySpec,
@@ -341,6 +343,7 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
   readonly secretsScope: Option.Option<ComputeSecretsScope>;
 
   readonly noWait: boolean;
+  readonly waitForServing?: boolean;
   readonly pollSchedule?: Schedule.Schedule<unknown>;
   readonly pollRetrySchedule?: Schedule.Schedule<unknown>;
 
@@ -403,19 +406,50 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
   );
 
   yield* input.onAccepted?.(accepted) ?? Effect.void;
-  const settled =
-    input.noWait || accepted.buildState !== "building"
-      ? accepted
-      : yield* awaitComputeBuild(api, projectRef, name, {
+  const shortCircuit = input.noWait || accepted.buildState === "failed";
+  const startedAt = yield* Clock.currentTimeMillis;
+  let builtAt: number | undefined = accepted.buildState === "building" ? undefined : startedAt;
+  const settled = shortCircuit
+    ? accepted
+    : input.waitForServing
+      ? yield* awaitComputeServing(api, projectRef, name, {
           schedule: input.pollSchedule,
           retrySchedule: input.pollRetrySchedule,
           refSuffix: input.refSuffix,
           statusCommand: input.statusCommand,
           onPoll: (polled) =>
-            polled.buildState === "building"
-              ? deploying.message("Building compute...")
-              : Effect.void,
-        }).pipe(Effect.tapError(() => deploying.fail()));
+            Effect.gen(function* () {
+              if (polled.buildState === "building") {
+                return yield* deploying.message("Building compute...");
+              }
+              builtAt ??= yield* Clock.currentTimeMillis;
+              if (!isComputeServing(polled)) {
+                const tally =
+                  polled.instances === undefined
+                    ? `${polled.spec.instances} declared`
+                    : `${polled.instances.ready}/${polled.instances.declared} serving${
+                        polled.instances.stale > 0 ? `, ${polled.instances.stale} stale` : ""
+                      }`;
+                yield* deploying.message(`Starting instances... ${tally}`);
+              }
+            }),
+        }).pipe(Effect.tapError(() => deploying.fail()))
+      : accepted.buildState === "building"
+        ? yield* awaitComputeBuild(api, projectRef, name, {
+            schedule: input.pollSchedule,
+            retrySchedule: input.pollRetrySchedule,
+            refSuffix: input.refSuffix,
+            statusCommand: input.statusCommand,
+            onPoll: (polled) =>
+              polled.buildState === "building"
+                ? deploying.message("Building compute...")
+                : Effect.void,
+          }).pipe(Effect.tapError(() => deploying.fail()))
+        : accepted;
+  const finishedAt = yield* Clock.currentTimeMillis;
+  const waited = shortCircuit
+    ? undefined
+    : { total: finishedAt - startedAt, build: (builtAt ?? finishedAt) - startedAt };
 
   yield* Effect.annotateCurrentSpan({
     "compute.waited": !input.noWait && accepted.buildState === "building",
@@ -456,6 +490,26 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
         ["Size", formatApiSize(settled.spec.size)],
         ["Image", imageVersion ?? ""],
         ["Access", settled.spec.exposure],
+        ...(input.waitForServing
+          ? [
+              [
+                "Instances",
+                settled.instances === undefined
+                  ? `${settled.spec.instances} declared`
+                  : `${settled.instances.ready}/${settled.instances.declared} serving${
+                      settled.instances.stale > 0 ? `, ${settled.instances.stale} stale` : ""
+                    }`,
+              ] as const,
+              [
+                "Waited",
+                waited === undefined
+                  ? ""
+                  : waited.build < 1000
+                    ? formatWaited(waited.total)
+                    : `${formatWaited(waited.total)} (${formatWaited(waited.build)} building)`,
+              ] as const,
+            ]
+          : []),
         ["Secrets Scope", formatSecretsScope(settledSecretsScope ?? "")],
         ["URL", url ?? ""],
       ]),
@@ -478,5 +532,11 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     ...(imageVersion === undefined ? {} : { image_version: imageVersion }),
     build_state: settled.buildState,
     ...(url === undefined ? {} : { url }),
+    ...(input.waitForServing && settled.instances !== undefined
+      ? { instances_ready: settled.instances.ready, instances_stale: settled.instances.stale }
+      : {}),
+    ...(input.waitForServing && waited !== undefined
+      ? { waited_ms: waited.total, waited_build_ms: waited.build }
+      : {}),
   };
 });
