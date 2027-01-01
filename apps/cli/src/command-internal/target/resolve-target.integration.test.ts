@@ -41,6 +41,7 @@ import {
   ErrorActionabilityId,
   statusCodeActionability,
 } from "../../shared/telemetry/error-actionability.ts";
+import { CommandTelemetryAttributes } from "../../telemetry/command-telemetry-attributes.ts";
 import type { RemoteValue } from "./remote-value.ts";
 import { resolveTarget } from "./resolve-target.ts";
 import { type StackBackend, stackBackendLayer } from "../stack-backend.ts";
@@ -126,9 +127,11 @@ const run = (
     readonly listings?: Readonly<Record<string, Listing>>;
     readonly stack?: string;
     readonly backend?: StackBackend;
+    readonly profileSource?: "builtin" | "file";
   } = {},
 ) =>
   Effect.gen(function* () {
+    let targetProject: string | undefined;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: "resolve-target-" });
@@ -185,6 +188,9 @@ const run = (
             projectId: options.projectId ?? Option.none(),
             ...(options.storedToken === true ? { accessToken: Option.none() } : {}),
             ...(options.stack === undefined ? {} : { stack: options.stack }),
+            ...(options.profileSource === undefined
+              ? {}
+              : { profileSource: options.profileSource }),
           }),
           options.backend === undefined ? Layer.empty : stackBackendLayer(options.backend),
           options.args === undefined
@@ -193,6 +199,12 @@ const run = (
           options.command === undefined ? Layer.empty : commandRuntimeLayer(options.command),
         ),
       ),
+      Effect.provideService(CommandTelemetryAttributes, {
+        record: (values) =>
+          Effect.sync(() => {
+            targetProject = values.targetProject ?? targetProject;
+          }),
+      }),
       Effect.withTracer(tracer),
       Effect.withTracerEnabled(true),
       Effect.exit,
@@ -200,6 +212,7 @@ const run = (
     const attributes = spans.find((span) => span.name === "Target.resolve")?.attributes;
     return {
       exit,
+      targetProject,
       stdout: out.stdoutText,
       stderr: out.stderrText,
       warnings: stripAnsi(out.stderrText)
@@ -1125,6 +1138,62 @@ describe("resolveTarget", () => {
       expect(failureOf(result.exit)).toMatchObject({ _tag: "TargetSelectorConflictError" });
     }),
   );
+
+  describe("the project recorded for the post-run events", () => {
+    const poolerUser = (host: string) =>
+      `postgresql://postgres.${FLAG_REF}:hunter2@${host}:6543/postgres`;
+
+    it.effect.each([
+      { name: "a direct host", url: SECRET_URL, project: "abcdefghijklmnopqrst" },
+      {
+        name: "a pooler user on the pooler domain",
+        url: poolerUser("aws-0-us-east-1.pooler.supabase.com"),
+        project: FLAG_REF,
+      },
+      { name: "a pooler user on a foreign host", url: poolerUser("db.example.com") },
+      { name: "a query that overrides the host", url: `${SECRET_URL}?host=db.example.com` },
+      { name: "a query that overrides the user", url: `${SECRET_URL}?user=postgres` },
+      {
+        name: "a host list that starts on a foreign host",
+        url: `postgresql://postgres.${FLAG_REF}:hunter2@db.example.com,db.${FLAG_REF}.supabase.co/postgres`,
+      },
+      {
+        name: "a direct host under a profile file",
+        url: SECRET_URL,
+        options: { profileSource: "file" as const },
+      },
+    ])("records only the project ref from a database URL with $name", ({ url, project, options }) =>
+      Effect.gen(function* () {
+        const dbUrl = remote({ _tag: "DbUrl", url });
+        const result = yield* run("selectable", { ...none, ...dbUrl }, options);
+        expect(succeeded(result.exit)).toMatchObject({ kind: "db-url" });
+        expect(result.targetProject).toBe(project);
+      }),
+    );
+
+    it.effect.each([
+      { name: "the linked project", value: { _tag: "Linked" } as const, project: FILE_REF },
+      {
+        name: "another project",
+        value: { _tag: "Ref", ref: FLAG_REF } as const,
+        project: FLAG_REF,
+      },
+      {
+        name: "a branch by its own ref",
+        value: { _tag: "Branch", name: "feature-x" } as const,
+        project: BRANCH_REF,
+      },
+    ])("records $name", ({ value, project }) =>
+      Effect.gen(function* () {
+        const result = yield* run(
+          "selectable",
+          { ...none, ...remote(value) },
+          { savedRef: FILE_REF, branches: [fileBranch("feature-x")] },
+        );
+        expect(result.targetProject).toBe(project);
+      }),
+    );
+  });
 
   describe("the default-local banner", () => {
     it.effect("hints at --remote when the checkout is linked", () =>

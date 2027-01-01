@@ -32,6 +32,8 @@ export type ConvertReason = (typeof CONVERT_REASONS)[number];
 /** Properties that code below a command handler adds to its `cli_command_executed` event. */
 export interface CommandTelemetryAttributeValues {
   readonly processControlledFailure?: CliErrorActionability;
+  /** Sent as the project group of the post-run events, never as a property. */
+  readonly targetProject?: string;
   readonly [PropConvertTarget]?: "toml" | "jsonc";
   readonly [PropConvertReason]?: ConvertReason;
   readonly [PropConvertMovedCommentCount]?: number;
@@ -48,6 +50,7 @@ export interface CommandTelemetryAttributeValues {
 
 type SuccessAttributes = CommandTelemetryAttributeValues & {
   readonly processControlledFailure?: never;
+  readonly targetProject?: never;
   readonly [PropConfigKey]?: never;
 };
 
