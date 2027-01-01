@@ -52,7 +52,7 @@ export const dbTransferPull: Scenario = {
     exitCode: 0,
     shadowDatabase: true,
     files: {
-      "supabase/config.toml": 'project_id = "compat-transfer"\n[db]\nshadow_port = 57440\n',
+      "supabase/config.toml": 'project_id = "compat-transfer"\n[db]\nshadow_port = 25440\n',
     },
     history: {
       seed: seed + "CREATE TABLE public.notes(id int);",
